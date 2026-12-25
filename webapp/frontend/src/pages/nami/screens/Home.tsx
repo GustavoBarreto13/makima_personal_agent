@@ -103,7 +103,6 @@ export function Home() {
           <span className="ds-sr-only" aria-live="polite">{said}</span>
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
           <DebtCheerCard />
-          <TipSuggestionCard />
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}
           {/* Só aparece quando há o que ver lá (FR-059). A frase não fala em atraso como falha: só diz onde está a ajuda. */}
@@ -119,6 +118,8 @@ export function Home() {
               </div>
             )}
           </section>
+          {/* Uma ideia nunca passa na frente do que pede ação: fica depois de conferir, pagar e lançar. */}
+          <TipSuggestionCard />
           <div>
             <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls="nm-detalhes" onClick={() => { setOpen(!open); setOpened(true) }}>{open ? 'Esconder detalhes do mês' : 'Ver detalhes do mês'}</Button>
             <Collapse open={open} id="nm-detalhes">{opened && <MonthDetails current={p} today={today} asked={asked} />}</Collapse>

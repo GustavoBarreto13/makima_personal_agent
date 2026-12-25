@@ -142,6 +142,10 @@ ANNOTATION_OVERRIDES: dict[str, str] = {
     # Nami: muda uma regra que vale em todos os canais; o cliente deve pedir confirmação ao dono.
     "save_instruction": "destructive",
     "answer_tip_suggestion": "destructive",
+    # `resolve_*` costuma ser busca (`resolve_person`), mas estas três gravam.
+    "resolve_personal_loan": "write",
+    "resolve_unsaid": "write",
+    "resolve_trip_orphans": "destructive",
     # Lê a base, mas marca o que foi entregue: não é só leitura.
     "preparar_dicas": "write",
     # Flashcards: grava em lote (até template de um tipo inteiro); o cliente deve pedir confirmação.

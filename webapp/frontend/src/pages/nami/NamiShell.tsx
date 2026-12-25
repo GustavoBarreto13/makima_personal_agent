@@ -72,7 +72,7 @@ export function NamiShell() {
   const clearCheer = useCallback(() => setCheer(null), [])
   // Desfazer das ações do Início: fica no shell para valer em qualquer tela da Nami. Desfez? A comemoração sai também.
   const undone = useCallback(() => { setCheer(null); reload() }, [reload])
-  const { offer: offerUndo, noUndo, last: lastUndo, undoLatest } = useUndo(namiApi, undone)
+  const { offer: offerUndo, noUndo, settled: undoSettled, last: lastUndo, undoLatest } = useUndo(namiApi, undone)
   const payDebt = useCallback<NamiCtx['payDebt']>(async (body, name) => {
     const r = await namiApi.payDebt(body)
     offerUndo(r.quitou ? `Quitada: ${name}` : `Pago: ${name}`, { type: 'debt', token: r.undo_token })
@@ -183,9 +183,9 @@ export function NamiShell() {
 
   // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
-    accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
+    accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
     openPay: setPay, payDebt, cheer, clearCheer, quickCapture, save, remove,
-  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
+  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
 
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {

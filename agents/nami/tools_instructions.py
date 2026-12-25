@@ -27,15 +27,17 @@ from typing import Any, Callable
 
 import psycopg2.extras
 
-from agents.nami.debt_math import ORDEM_PADRAO, ORDENS_VALIDAS, RITMO_PADRAO, RITMOS_NOMES, RITMOS_PCT
+from agents.nami.debt_math import ORDEM_PADRAO, ORDENS_VALIDAS, RITMO_PADRAO, RITMOS_NOMES, RITMOS_PCT, refazer_plano
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _norm, _today_date
 from agents.nami.tools_debts import (
     CAMPOS_DE_REGRA,
     RegraNaoCabe,
-    desfazer_regra_on_cursor,
+    linha_do_tempo_do_plano,
+    momento_do_plano,
     mudar_regra_on_cursor,
     recalcular_plano_on_cursor,
+    refazer_plano_on_cursor,
     travar_plano,
 )
 from agents.nami.tools_inbox import _texto_limpo, cursor_dict
@@ -119,33 +121,41 @@ def _aplicar(cur: Any, instruction_id: str, estado: dict) -> None:
                 (estado["texto"], estado["texto"], estado["valor"], estado["ativa"], instruction_id))
 
 
-def _recibo(cur: Any, instruction_id: str, antes: dict, depois: dict) -> str:
+def _recibo(cur: Any, linha: dict, antes: dict, depois: dict, extra_antes: float) -> str:
     """Guardar o antes e o depois de uma instrução e devolver o token do Desfazer"""
     token = str(uuid.uuid4())
+    # Gasto protegido muda a conta do plano: o recibo também guarda o valor extra de antes e de depois.
+    momento = momento_do_plano(cur, token, extra_antes) if linha["tipo"] == "gasto_protegido" else {}
     cur.execute("INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'instruction', %s)",
-                (token, psycopg2.extras.Json({"id": instruction_id, "antes": antes, "depois": depois})))
+                (token, psycopg2.extras.Json({"id": linha["id"], "antes": antes, "depois": depois, **momento})))
     return token
 
 
 def _historico(cur: Any, limite: int = 5) -> list[dict]:
-    """Ler as últimas mudanças ainda valendo, da mais nova para a mais antiga"""
+    """Ler as últimas mudanças ainda valendo, da mais nova para a mais antiga
+
+    O "antes" mostrado é o que vale hoje sem aquela mudança, e não o que estava na tela no dia.
+    """
+    base, _ = linha_do_tempo_do_plano(cur)
     cur.execute("SELECT u.token, u.action, u.payload, u.created_at, i.tipo FROM nami_undo u "
                 "LEFT JOIN nami_instructions i ON i.id = u.payload->>'id' "
-                "WHERE u.undone_at IS NULL AND (u.action = 'instruction' OR (u.action = 'debt_plan' AND u.payload ? 'campos')) "
-                "ORDER BY u.seq DESC LIMIT %s", (limite,))
+                "WHERE u.undone_at IS NULL AND (u.action = 'instruction' OR (u.action = 'debt_plan' AND u.payload ? 'escolhas')) ORDER BY u.seq")
     por_campo = {campo: regra for regra, campo in CAMPOS_DE_REGRA.items()}
-    saida = []
+    plano, textos, saida = base, {}, []
     for r in cur.fetchall():
         p = r["payload"]
         if r["action"] == "debt_plan":
-            regra = por_campo[p["campos"][0]]
-            nome, antes, depois = _NOMES[regra], _legivel(regra, p["antes"][p["campos"][0]]), _legivel(regra, p["depois"])
+            anterior, plano = plano, refazer_plano(plano, [p])
+            if "campos" not in p:
+                continue   # salvar o plano aparece em "Minhas dívidas"
+            campo = p["campos"][0]
+            nome, antes, depois = _NOMES[por_campo[campo]], _legivel(por_campo[campo], anterior[campo]), _legivel(por_campo[campo], p["depois"])
         else:
             nome = "Gasto protegido" if r["tipo"] == "gasto_protegido" else "Conversa"
-            antes, depois = (_descrever(e) for e in (p["antes"], p["depois"]))
-        saida.append({"undo_token": r["token"], "nome": nome, "antes": antes, "depois": depois,
-                      "quando": r["created_at"].isoformat()})
-    return saida
+            antes, depois = _descrever(textos.get(p["id"], _estado(None))), _descrever(p["depois"])
+            textos[p["id"]] = p["depois"]
+        saida.append({"undo_token": r["token"], "nome": nome, "antes": antes, "depois": depois, "quando": r["created_at"].isoformat()})
+    return saida[::-1][:limite]
 
 
 def _descrever(estado: dict) -> str | None:
@@ -181,9 +191,8 @@ def _conferir_regra(tipo: str, texto: str, valor: Any) -> Any:
     if tipo in ("folga", "gasto_dia_a_dia"):
         return _dinheiro(valor, zero=True)
     escolha = _norm(texto).replace(" ", "_")
-    validos = tuple(RITMOS_PCT) if tipo == "ritmo" else ORDENS_VALIDAS
-    if escolha not in validos:
-        raise ValueError(f"Escolha uma destas opções: {', '.join(validos)}.")
+    if escolha not in (RITMOS_PCT if tipo == "ritmo" else ORDENS_VALIDAS):
+        raise ValueError("Escolha um ritmo: Leve, Equilibrado ou Rápido." if tipo == "ritmo" else "Escolha uma ordem: mais cara primeiro ou menor primeiro.")
     return escolha
 
 
@@ -231,7 +240,7 @@ def save_instruction(tipo: str, texto: str = "", valor: float | None = None, ins
 
 def _salvar_texto(cur: Any, tipo: str, texto: str, valor: float | None, instruction_id: str) -> dict:
     """Criar ou corrigir um gasto protegido ou uma instrução de conversa"""
-    travar_plano(cur)
+    extra = float(travar_plano(cur)["extra_mensal"] or 0.0)
     cur.execute("SELECT * FROM nami_instructions WHERE tipo = %s AND ativa ORDER BY created_at, id", (tipo,))
     ativas = cur.fetchall()
     atual = next((i for i in ativas if i["id"] == instruction_id), None)
@@ -258,7 +267,8 @@ def _salvar_texto(cur: Any, tipo: str, texto: str, valor: float | None, instruct
     depois = _estado(cur.fetchone())
     if tipo == "gasto_protegido":
         recalcular_plano_on_cursor(cur, _today_date(), conferir=True)
-    return {"status": "ok", "changed": True, "id": novo_id, "texto": texto, "undo_token": _recibo(cur, novo_id, antes, depois)}
+    return {"status": "ok", "changed": True, "id": novo_id, "texto": texto, 
+            "undo_token": _recibo(cur, {"id": novo_id, "tipo": tipo}, antes, depois, extra)}
 
 
 @com_banco
@@ -275,9 +285,9 @@ def remove_instruction(instruction_id: str) -> dict:
     try:
         with cursor_dict() as cur:
             if chave in CAMPOS_DE_REGRA:
-                token = mudar_regra_on_cursor(cur, chave, _PADROES[chave], _today_date())
+                token = mudar_regra_on_cursor(cur, chave, _PADROES[chave], _today_date(), origem="padrao")
                 return {"status": "ok", "changed": token is not None, "undo_token": token}
-            travar_plano(cur)
+            extra = float(travar_plano(cur)["extra_mensal"] or 0.0)
             cur.execute("SELECT * FROM nami_instructions WHERE id = %s", (chave,))
             linha = cur.fetchone()
             if linha is None:
@@ -288,7 +298,7 @@ def remove_instruction(instruction_id: str) -> dict:
             _aplicar(cur, chave, depois)
             if linha["tipo"] == "gasto_protegido":
                 recalcular_plano_on_cursor(cur, _today_date())
-            return {"status": "ok", "changed": True, "undo_token": _recibo(cur, chave, antes, depois)}
+            return {"status": "ok", "changed": True, "undo_token": _recibo(cur, linha, antes, depois, extra)}
     except RegraNaoCabe as exc:
         return erro("invalid", str(exc))
 
@@ -302,6 +312,7 @@ def undo_instruction(undo_token: str) -> dict:
 
     Returns:
         {"status": "ok", "changed"}: `changed: false` se já estava desfeito ou se uma mudança mais nova continua valendo.
+        Erro `conflict` quando voltar criaria uma instrução repetida ou passaria do limite; o recibo continua valendo.
     """
     from agents.nami.tools_tips import ACOES, desfazer_dica_on_cursor  # lá dentro usa este módulo: importar no topo daria volta
 
@@ -314,27 +325,40 @@ def undo_instruction(undo_token: str) -> dict:
             return erro("not_found", "Não achei o que desfazer.")
         if acao["undone_at"]:
             return {"status": "ok", "changed": False}
+        if acao["action"] == "instruction":
+            return _desfazer_texto(cur, acao)
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (acao["token"],))
         if acao["action"] in ACOES:
             return {"status": "ok", "changed": desfazer_dica_on_cursor(cur, acao)}
-        if acao["action"] == "debt_plan":
-            cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1")
-            antes = dict(cur.fetchone())
-            desfazer_regra_on_cursor(cur, acao, _today_date())
-            cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1")
-            campo = acao["payload"]["campos"][0]
-            return {"status": "ok", "changed": cur.fetchone()[campo] != antes[campo]}
-        p = acao["payload"]
-        cur.execute("SELECT token, payload FROM nami_undo WHERE action = 'instruction' AND undone_at IS NULL AND seq > %s "
-                    "AND payload->>'id' = %s ORDER BY seq LIMIT 1 FOR UPDATE", (acao["seq"], p["id"]))
-        if seguinte := cur.fetchone():
-            # Houve outra mudança depois: o que vale é dela, e o "antes" dela passa a ser o nosso.
-            cur.execute("UPDATE nami_undo SET payload = %s WHERE token = %s",
-                        (psycopg2.extras.Json({**seguinte["payload"], "antes": p["antes"]}), seguinte["token"]))
-            return {"status": "ok", "changed": False}
-        _aplicar(cur, p["id"], p["antes"])
-        recalcular_plano_on_cursor(cur, _today_date())
-        return {"status": "ok", "changed": True}
+        antes, depois = refazer_plano_on_cursor(cur, _today_date())
+        campo = acao["payload"]["campos"][0]
+        return {"status": "ok", "changed": antes[campo] != depois[campo]}
+
+
+def _desfazer_texto(cur: Any, acao: dict) -> dict:
+    """Desfazer uma mudança em gasto protegido ou conversa: fica o que diz a última mudança que ainda vale"""
+    chave = acao["payload"]["id"]
+    cur.execute("SELECT token, payload, undone_at FROM nami_undo WHERE action = 'instruction' AND payload->>'id' = %s ORDER BY seq", (chave,))
+    recibos = cur.fetchall()
+    vivos = [r["payload"]["depois"] for r in recibos if r["undone_at"] is None and r["token"] != acao["token"]]
+    novo = vivos[-1] if vivos else recibos[0]["payload"]["antes"]
+    cur.execute("SELECT * FROM nami_instructions WHERE id = %s", (chave,))
+    linha = cur.fetchone()
+    if novo["ativa"]:
+        cur.execute("SELECT texto FROM nami_instructions WHERE tipo = %s AND ativa AND id <> %s", (linha["tipo"], chave))
+        outras = [_norm(r["texto"]) for r in cur.fetchall()]
+        # Conferido antes de gastar o recibo: resolvido o motivo, o mesmo Desfazer funciona.
+        if _norm(novo["texto"]) in outras:
+            return erro("conflict", "Você já tem uma instrução igual a essa.")
+        if len(outras) >= MAX_ATIVAS:
+            return erro("conflict", f"São no máximo {MAX_ATIVAS}. Tire uma antes de trazer esta de volta.")
+    cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (acao["token"],))
+    antes = _estado(linha)
+    _aplicar(cur, chave, novo)
+    if linha["tipo"] == "gasto_protegido":
+        refazer_plano_on_cursor(cur, _today_date())
+    cur.execute("SELECT * FROM nami_instructions WHERE id = %s", (chave,))
+    return {"status": "ok", "changed": _estado(cur.fetchone()) != antes}
 
 
 # ─── Conversa: as instruções acompanham as leituras da Nami no MCP (FR-079) ──

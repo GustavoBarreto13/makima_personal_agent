@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 
 from agents.kurisu.rag_local import config, querylog, search
 from agents.kurisu.recency import aplicar_recencia, garantir_slot_wiki
@@ -25,9 +26,15 @@ def _top_n() -> int:
 
 #: Quanto a documentação da própria Makima perde de ``score`` quando a pergunta não é sobre a Makima.
 DESCONTO_DOCUMENTACAO = 0.05
-PASTA_DOCUMENTACAO = "kurisu://70 Documentação/"
+PASTA_DOCUMENTACAO = "kurisu://70 documentacao/"
 _SOBRE_A_MAKIMA = re.compile(r"\b(makima|nami|kaguya|kurisu|frieren|akane|marin|mai|komi|violet|maomao|yato|lucy|futaba|hermes|caderno|app|"
                              r"aplicativo|tela|atalho|manual|documenta\w+)\b", re.IGNORECASE)
+
+
+def _do_manual(trecho: dict) -> bool:
+    """Dizer se o trecho é do manual da Makima, com ou sem acento no nome da pasta"""
+    uri = unicodedata.normalize("NFKD", (trecho.get("uri") or "").lower())
+    return "".join(c for c in uri if not unicodedata.combining(c)).startswith(PASTA_DOCUMENTACAO)
 
 
 def rebaixar_documentacao(query: str, trechos: list[dict]) -> list[dict]:
@@ -41,20 +48,19 @@ def rebaixar_documentacao(query: str, trechos: list[dict]) -> list[dict]:
         trechos: Trechos no contrato de ``search.montar_trecho`` (usa ``score`` e ``uri``).
 
     Returns:
-        Os trechos em ordem de ``score`` já com o desconto; a mesma lista se a pergunta cita a Makima.
+        Os trechos na mesma ordem, com o ``score`` do manual menor (nunca abaixo de zero); quem ordena é
+        ``aplicar_recencia``. Sem trecho do manual, ou se a pergunta cita a Makima, devolve a própria lista.
 
     Example:
         >>> t = [{"uri": "kurisu://70 Documentação/Nami.md#0", "score": 0.84}, {"uri": "kurisu://40 Biblioteca/Aula.md#0", "score": 0.82}]
-        >>> [x["uri"][9:11] for x in rebaixar_documentacao("como sair das dívidas", t)]
-        ['40', '70']
-        >>> [x["uri"][9:11] for x in rebaixar_documentacao("como uso a Nami", t)]
-        ['70', '40']
+        >>> [round(x["score"], 2) for x in rebaixar_documentacao("como sair das dívidas", t)]
+        [0.79, 0.82]
+        >>> rebaixar_documentacao("como uso a Nami", t) is t
+        True
     """
-    if _SOBRE_A_MAKIMA.search(query):
+    if _SOBRE_A_MAKIMA.search(query) or not any(_do_manual(t) for t in trechos):
         return trechos
-    ajustados = [{**t, "score": (t.get("score") or 0.0) - DESCONTO_DOCUMENTACAO}
-                 if (t.get("uri") or "").startswith(PASTA_DOCUMENTACAO) else t for t in trechos]
-    return sorted(ajustados, key=lambda t: t.get("score") or 0.0, reverse=True)
+    return [{**t, "score": max((t.get("score") or 0.0) - DESCONTO_DOCUMENTACAO, 0.0)} if _do_manual(t) else t for t in trechos]
 
 
 def _resultado_local(query: str, fn: str, top_n: int) -> tuple[dict, dict]:

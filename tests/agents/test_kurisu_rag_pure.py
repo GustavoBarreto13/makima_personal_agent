@@ -220,3 +220,24 @@ def test_indexacao_manda_lotes_pequenos_para_a_pergunta_nao_esperar(monkeypatch)
     monkeypatch.setattr(embeddings.requests, "post", lambda url, json, timeout: (tamanhos.append(len(json["texts"])), Resposta(len(json["texts"])))[1])
     assert len(embeddings.embed(["t"] * 20)) == 20
     assert max(tamanhos) <= 8
+
+
+def test_sem_trecho_do_manual_a_ordem_da_busca_e_identica_a_de_antes(monkeypatch):
+    """A busca é de todos (chat, Violet, Caderno): só o manual pode mudar de lugar"""
+    import random
+    from agents.kurisu.rag_local import facade
+    from agents.kurisu.recency import aplicar_recencia
+
+    monkeypatch.setattr(facade, "_log", lambda *a, **k: None)
+    r = random.Random(7)
+    for _ in range(200):
+        trechos = [_trecho_real(f"40 Biblioteca/{i}.md", r.choice([0.725, 0.73, r.uniform(0.6, 0.9)])) for i in range(12)]
+        monkeypatch.setattr(facade.search, "buscar", lambda *a, _t=trechos, **k: {"status": "ok", "trechos": _t, "motor": "hibrido"})
+        assert facade.buscar("como sair das dívidas", "wiki", 12)["trechos"] == aplicar_recencia(trechos)
+
+
+def test_desconto_do_manual_nao_fica_negativo_e_vale_sem_acento():
+    from agents.kurisu.rag_local import facade
+    for pasta in ("70 Documentação", "70 Documentacao"):
+        so_palavras = _trecho_real(f"{pasta}/Nami.md", 0.03)
+        assert [t["score"] for t in facade.rebaixar_documentacao("como sair das dívidas", [so_palavras])] == [0.0]

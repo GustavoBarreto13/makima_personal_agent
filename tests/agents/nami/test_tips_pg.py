@@ -57,12 +57,21 @@ def _nota(i: str, texto: str = "Para sair das dívidas, separe o dinheiro do mê
     path = path or f"40 Biblioteca/Aula {i}.md"
     titulo = path.rsplit("/", 1)[-1][:-3]
     run_dml("DELETE FROM rag_chunks WHERE source_ref = %(r)s", {"r": f"note:{i}"})
-    run_dml("INSERT INTO kurisu_notes (id, path, title, title_norm, content_hash) VALUES (%(i)s, %(p)s, %(t)s, %(t)s, %(v)s) "
-            "ON CONFLICT (id) DO UPDATE SET content_hash = EXCLUDED.content_hash", {"i": i, "p": path, "t": titulo, "v": versao})
+    run_dml("INSERT INTO kurisu_notes (id, path, title, title_norm, content_hash, body_md) VALUES (%(i)s, %(p)s, %(t)s, %(t)s, %(v)s, %(x)s) "
+            "ON CONFLICT (id) DO UPDATE SET content_hash = EXCLUDED.content_hash, body_md = EXCLUDED.body_md",
+            {"i": i, "p": path, "t": titulo, "v": versao, "x": texto})
     run_dml("INSERT INTO rag_chunks (corpus, domain, source_ref, chunk_idx, note_id, path, title, content_hash, embed_model, texto, embedding, search_vec) "
             "VALUES ('biblioteca', 'biblioteca', %(r)s, 0, %(i)s, %(p)s, %(t)s, %(v)s, %(m)s, %(x)s, %(e)s::vector, to_tsvector('portuguese', %(x)s))",
             {"r": f"note:{i}", "i": i, "p": path, "t": titulo, "v": versao, "m": config.EMBED_MODEL_ID, "x": texto,
              "e": embeddings.vetor_para_sql(rag_fakes.vetor_falso(texto))})
+
+
+def _trecho(i: str, idx: int, texto: str) -> None:
+    """Acrescentar mais um trecho à nota no índice, sem mudar o primeiro"""
+    run_dml("INSERT INTO rag_chunks (corpus, domain, source_ref, chunk_idx, note_id, path, title, content_hash, embed_model, texto, embedding, search_vec) "
+            "SELECT corpus, domain, source_ref, %(n)s, note_id, path, title, content_hash, embed_model, %(x)s, %(e)s::vector, search_vec "
+            "FROM rag_chunks WHERE source_ref = %(r)s AND chunk_idx = 0",
+            {"r": f"note:{i}", "n": idx, "x": texto, "e": embeddings.vetor_para_sql(rag_fakes.vetor_falso(texto))})
 
 
 def _refs(lote: dict) -> set:
@@ -79,7 +88,8 @@ def _salvar(*dicas: dict, sugestao: dict | None = None) -> dict:
     return r
 
 
-def _divida() -> None:
+def _divida(plano: bool = True) -> str | None:
+    """Renda, conta fixa e um cartão com dívida; com plano, a folga fica por conta da Nami"""
     contas.create_account(name="Banco", type="corrente", data_inicio="2026-01-01")
     for i, valor, kind in (("renda", 5000, "renda"), ("aluguel", 1500, "conta_fixa")):
         run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, categoria, kind, status) "
@@ -87,7 +97,7 @@ def _divida() -> None:
     card = cc.register_credit_card(name="Roxo", account_name="Banco", limite=9000, taxa_juros_mensal=0.03, closing_day=6, due_day=13,
                                    current_debt=0)["id"]
     assert tools.create_transaction("Antiga", 6000, "Despesa", "Lazer", conta="Roxo", card_id=card, data="2026-08-10")["status"] == "ok"
-    assert debts.save_debt_plan(ritmo="equilibrado", gasto_dia_a_dia=1000, folga_mensal=500)["status"] == "ok"
+    return debts.save_debt_plan(ritmo="equilibrado", gasto_dia_a_dia=1000)["undo_token"] if plano else None
 
 
 def _plano() -> dict:
@@ -158,7 +168,45 @@ def test_saude_diario_e_manual_da_makima_ficam_de_fora():
     _nota("d", path="10 Diário/2026-12-10.md")
     _nota("m", path="70 Documentação/Makima/Nami.md")
     _nota("x", "Receita de bolo de fubá da semana.")
+    _nota("v", "Fomos de trem até a praia e voltamos no domingo. " * 20 + "O dinheiro do mês deu para sair das dívidas.")
+    _nota("p", path="50 Pessoas/Dívidas da Ana.md")
+    _nota("mm", path="40 Biblioteca/Maomao/Custos.md")
+    _nota("f", "Dinheiro do mês: dívidas, gastos com a farmácia e o convênio Unimed.")
+    _nota("l", "Dinheiro e dívidas do mês, como falei em [[Diário/2026-12-01]].")
+    # Saúde num trecho e dinheiro no outro: a nota toda fica de fora.
+    _nota("dois")
+    _trecho("dois", 1, "Quando o Crohn aperta, falto ao trabalho.")
+    # O sinal só está nas propriedades, ou a nota é de um item da Komi.
+    _nota("prop")
+    run_dml("UPDATE kurisu_notes SET frontmatter = '{\"tags\": [\"saúde\"]}' WHERE id = 'prop'")
+    _nota("komi")
+    run_dml("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES ('komi', 'komi', 'person', '1')")
     assert _refs(tips.preparar_dicas()) == {"note:ok"}
+
+
+@pytest.mark.parametrize("onde", ["trecho", "corpo", "pasta"])
+def test_nota_que_passou_a_falar_de_saude_leva_a_dica_embora(onde):
+    _nota("a")
+    _salvar(_dica("a"))
+    if onde == "trecho":
+        _trecho("a", 1, "Depois da colonoscopia, descansei.")
+    elif onde == "corpo":   # o índice ainda não foi refeito
+        run_dml("UPDATE kurisu_notes SET body_md = body_md || ' Paguei a terapia.' WHERE id = 'a'")
+    else:
+        run_dml("UPDATE kurisu_notes SET path = '40 Biblioteca/Saúde/Aula a.md' WHERE id = 'a'")
+    assert tips.preparar_dicas()["novidades"] == [] and tips.list_tips()["dicas"] == []
+
+
+def test_pausar_enquanto_a_busca_roda_vale_na_hora(monkeypatch):
+    _nota("a")
+    certo = embeddings.embed
+
+    def pausa_no_meio(textos, kind="passage"):
+        tips.pause_tips(True)
+        return certo(textos, kind)
+    monkeypatch.setattr(embeddings, "embed", pausa_no_meio)
+    r = tips.preparar_dicas()
+    assert r["pausado"] and r["novidades"] == [] and run_select("SELECT * FROM nami_tip_sources") == []
 
 
 def test_no_maximo_seis_notas_por_vez_e_o_resto_vem_depois():
@@ -265,10 +313,49 @@ def test_agora_nao_guarda_a_sugestao_e_uma_por_semana(monkeypatch):
     assert _sugerir(valor=900, nota="c")["sugestao"] == "guardada"
 
 
-def test_regra_escolhida_pelo_dono_vence_a_sugestao():
+@pytest.mark.parametrize("porta", ["minhas_regras", "minhas_dividas"])
+def test_regra_escolhida_pelo_dono_em_qualquer_porta_vence_a_sugestao(porta):
     _divida()
-    regras.save_instruction("folga", valor=700)
+    if porta == "minhas_regras":
+        regras.save_instruction("folga", valor=700)
+    else:
+        assert debts.save_debt_plan(folga_mensal=500)["status"] == "ok"
     assert _sugerir()["sugestao"] == "o dono já escolheu essa regra"
+    # Devolver a escolha para a Nami libera a próxima sugestão.
+    regras.remove_instruction("folga")
+    assert _sugerir(nota="b")["sugestao"] == "guardada"
+
+
+def test_sem_plano_ativo_nao_ha_sugestao():
+    _divida(plano=False)
+    _nota("a")
+    assert tips.preparar_dicas()["pode_sugerir"] is False
+    assert _sugerir()["sugestao"] != "guardada" and tips.list_tips()["sugestao"] is None
+
+
+@pytest.mark.parametrize("motivo", ["nota_apagada", "dica_tirada", "dono_escolheu", "plano_desfeito"])
+def test_sugestao_aberta_acaba_quando_perde_o_sentido(motivo):
+    plano = _divida()
+    _sugerir()
+    sid = tips.list_tips()["sugestao"]["id"]
+    if motivo == "nota_apagada":
+        run_dml("UPDATE kurisu_notes SET deleted_at = NOW() WHERE id = 'a'")
+        _nota("z")   # o Cofre não ficou vazio
+        tips.preparar_dicas()
+        desfazer = None
+    elif motivo == "dica_tirada":
+        desfazer = tips.remove_tip(tips.list_tips()["dicas"][0]["id"])
+    elif motivo == "dono_escolheu":
+        desfazer = regras.save_instruction("folga", valor=640)
+    else:
+        debts.undo_debt_action(plano)
+        desfazer = None
+    assert tips.list_tips()["sugestao"] is None
+    antes = _plano()
+    assert tips.answer_tip_suggestion(sid, True)["code"] == "conflict" and _plano() == antes
+    if desfazer:
+        regras.undo_instruction(desfazer["undo_token"])
+        assert tips.list_tips()["sugestao"]["id"] == sid
 
 
 @pytest.mark.parametrize("regra, valor", [("taxa", 1), ("folga", "abc"), ("folga", -1), ("ritmo", "turbo"), ("ordem", ["x"]), ("folga", 500)])

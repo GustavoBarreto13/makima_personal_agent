@@ -42,6 +42,8 @@ export interface NamiCtx {
   offerUndo: (message: string, action: UndoAction, joins?: string[]) => void
   /** Chamar quando dá certo uma ação que não tem Desfazer: desliga só o Ctrl+Z, para ele não atingir uma mais antiga. */
   noUndo: () => void
+  /** A ação deste recibo já foi desfeita por outro caminho: tira da fila e recolhe o aviso. */
+  undoSettled: (token: string) => void
   /** A ação mais recente que ainda dá para desfazer (vale 10 min), ou null. */
   lastUndo: { id: number; message: string } | null
   undoLatest: () => void

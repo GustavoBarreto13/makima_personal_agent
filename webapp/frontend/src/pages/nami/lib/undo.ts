@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
+import { ApiError } from '../../../lib/api'
 import type { namiApi } from '../namiApi'
 import { rulesApi } from '../rulesApi'
 import type { InboxPatch } from '../types'
@@ -200,7 +201,9 @@ export function useUndo(api: UndoApi, reload: () => void) {
       toast(friendly(err, 'Não deu para desfazer agora. Confira a internet e tente de novo.'), { tone: 'error' })
       // Recusa definitiva sai da frente, para não esconder o Desfazer anterior. O começo fica: a mensagem do
       // servidor diz o que tirar antes, e aí dá para tentar outra vez.
-      if (isRefused(err) && e.action.type !== 'setup') { remove(e.id); undoneAt.current = Date.now() }
+      // Regra repetida ou acima do limite (409) também fica: resolvido o motivo, o mesmo Desfazer funciona.
+      const canRetry = e.action.type === 'setup' || (e.action.type === 'rule' && err instanceof ApiError && err.status === 409)
+      if (isRefused(err) && !canRetry) { remove(e.id); undoneAt.current = Date.now() }
       latest.current.reload()   // sem resposta, pode ter gravado: a tela mostra o que existe de verdade
     } finally {
       running.current = false
@@ -255,5 +258,14 @@ export function useUndo(api: UndoApi, reload: () => void) {
    */
   const noUndo = useCallback(() => writeSession(NO_HOTKEY, true), [])
 
-  return { offer, noUndo, last, undoLatest }
+  /**
+   * Uma ação foi desfeita por outro caminho (o histórico de "Minhas regras"): ela sai da fila, e o aviso na tela se
+   * recolhe para não cobrir a lista. As outras continuam na linha do Início e no Ctrl+Z.
+   */
+  const settled = useCallback((token: string) => {
+    writeSession(KEY, read().filter((e) => !('token' in e.action && e.action.token === token)).map((e) => ({ ...e, quiet: true })))
+    show()
+  }, [show])
+
+  return { offer, noUndo, settled, last, undoLatest }
 }

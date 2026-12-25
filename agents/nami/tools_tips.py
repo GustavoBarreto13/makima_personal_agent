@@ -23,7 +23,7 @@ from agents.nami.debt_math import ORDENS_VALIDAS, RITMOS_PCT
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _norm, _today_date
 from agents.nami.tools_debts import (
-    CAMPOS_DE_REGRA, RegraNaoCabe, desfazer_regra_on_cursor, mudar_regra_on_cursor, numeros_do_plano_on_cursor, travar_plano,
+    CAMPOS_DE_REGRA, RegraNaoCabe, escolha_do_dono, mudar_regra_on_cursor, numeros_do_plano_on_cursor, refazer_plano_on_cursor, travar_plano,
 )
 from agents.nami.tools_inbox import _texto_limpo, cursor_dict
 from agents.nami.tools_instructions import _dinheiro, _legivel, _reais, textos_para_conversa
@@ -96,16 +96,20 @@ def preparar_dicas() -> dict:
         lidas = {r["source_ref"]: r["versao"] for r in cur.fetchall()}
         cur.execute("SELECT source_ref FROM nami_tips WHERE status = 'removida'")
         fechadas = [r["source_ref"] for r in cur.fetchall()]
+        cur.execute("SELECT source_ref FROM nami_tips UNION SELECT source_ref FROM nami_tip_sources")
+        guardadas = [r["source_ref"] for r in cur.fetchall()]
     # Fora da transação: esta parte espera a rede e não pode segurar o plano travado.
-    achado = notas_de_dinheiro(lidas, fechadas)
+    achado = notas_de_dinheiro(lidas, fechadas, guardadas)
     if achado["status"] != "ok":
         return erro("unavailable", "Não consegui ler a base agora. As dicas atuais continuam.")
     lote = str(uuid.uuid4()) if achado["notas"] else None
     with cursor_dict() as cur:
-        travar_plano(cur)
-        # Nota apagada leva a dica junto. A que o dono removeu fica, para nunca voltar.
-        cur.execute("DELETE FROM nami_tips WHERE status = 'ativa' AND source_ref <> ALL(%s)", (list(achado["existentes"]),))
-        cur.execute("DELETE FROM nami_tip_sources WHERE source_ref <> ALL(%s)", (list(achado["existentes"]),))
+        plano = travar_plano(cur)
+        if _pausada(cur):   # o dono pausou enquanto a busca esperava a rede
+            return {"status": "ok", "pausado": True, "lote": None, "novidades": []}
+        # Nota apagada, ou que passou a falar de saúde, leva a dica junto. A que o dono removeu fica, para nunca voltar.
+        cur.execute("DELETE FROM nami_tips WHERE status = 'ativa' AND source_ref <> ALL(%s)", (list(achado["liberadas"]),))
+        cur.execute("DELETE FROM nami_tip_sources WHERE source_ref <> ALL(%s)", (list(achado["liberadas"]),))
         for n in achado["notas"]:
             cur.execute("INSERT INTO nami_tip_sources (source_ref, versao, fonte, lote) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT (source_ref) DO UPDATE SET versao = EXCLUDED.versao, fonte = EXCLUDED.fonte, lote = EXCLUDED.lote, "
@@ -113,7 +117,7 @@ def preparar_dicas() -> dict:
         cur.execute("SELECT texto FROM nami_tips WHERE status = 'ativa' ORDER BY updated_at DESC")
         atuais = [r["texto"] for r in cur.fetchall()]
         cur.execute("SELECT 1 FROM nami_tip_suggestions WHERE semana = %s", (_semana(_today_date()),))
-        livre = cur.fetchone() is None and numeros_do_plano_on_cursor(cur, _today_date()) is not None
+        livre = cur.fetchone() is None and plano["ativo"] and numeros_do_plano_on_cursor(cur, _today_date()) is not None
     return {"status": "ok", "lote": lote, "novidades": [{k: n[k] for k in ("source_ref", "fonte", "trechos")} for n in achado["notas"]],
             "dicas_atuais": atuais, "instrucoes_do_dono": textos_para_conversa(), "pode_sugerir": livre}
 
@@ -190,6 +194,8 @@ def _valor_da_sugestao(regra: str, valor: Any) -> Any:
 def _efeito(cur: Any, regra: str, valor: Any) -> dict | None:
     """Calcular o antes e o depois de uma sugestão sem gravar nada; None se não muda ou não cabe"""
     hoje = _today_date()
+    if not travar_plano(cur)["ativo"]:   # sem plano não existe "extra de agora" para comparar
+        return None
     antes = numeros_do_plano_on_cursor(cur, hoje)
     if antes is None:
         return None
@@ -213,10 +219,7 @@ def _guardar_sugestao(cur: Any, s: dict, fontes: dict, motivos: dict) -> str:
         valor = _valor_da_sugestao(regra, s.get("valor"))
     except ValueError as exc:
         return str(exc)
-    cur.execute("SELECT payload->>'origem' AS origem FROM nami_undo WHERE action = 'debt_plan' AND undone_at IS NULL "
-                "AND payload->'campos' ? %s ORDER BY seq DESC LIMIT 1", (CAMPOS_DE_REGRA[regra],))
-    ultima = cur.fetchone()
-    if ultima and ultima["origem"] == "dono":
+    if escolha_do_dono(cur, regra):
         return "o dono já escolheu essa regra"
     if _efeito(cur, regra, valor) is None:
         return "não muda os números"
@@ -224,6 +227,20 @@ def _guardar_sugestao(cur: Any, s: dict, fontes: dict, motivos: dict) -> str:
                 "ON CONFLICT (semana) DO NOTHING RETURNING id",
                 (str(uuid.uuid4()), _semana(_today_date()), ref, fontes[ref]["fonte"], motivos[ref], regra, str(valor)))
     return "guardada" if cur.fetchone() else "já houve uma sugestão nesta semana"
+
+
+def _ainda_vale(cur: Any, s: dict) -> bool:
+    """Dizer se a sugestão aberta ainda faz sentido
+
+    Ela acaba quando a dica dela sai (nota apagada ou dica tirada), quando o dono escolhe a regra em qualquer porta ou
+    quando a regra muda depois dela. É conferido na hora, então desfazer essas ações traz a sugestão de volta.
+    """
+    cur.execute("SELECT 1 FROM nami_tips WHERE source_ref = %s AND status = 'ativa'", (s["source_ref"],))
+    if cur.fetchone() is None or escolha_do_dono(cur, s["regra"]):
+        return False
+    cur.execute("SELECT 1 FROM nami_undo WHERE action = 'debt_plan' AND undone_at IS NULL AND payload->'escolhas' ? %s AND created_at > %s",
+                (CAMPOS_DE_REGRA[s["regra"]], s["created_at"]))
+    return cur.fetchone() is None
 
 
 def _frases(efeito: dict) -> list[str]:
@@ -254,7 +271,7 @@ def list_tips() -> dict:
                   "data": r["updated_at"].isoformat()} for r in cur.fetchall()]
         cur.execute("SELECT * FROM nami_tip_suggestions WHERE semana = %s AND status = 'aberta'", (_semana(_today_date()),))
         s, sugestao = cur.fetchone(), None
-        if s:
+        if s and _ainda_vale(cur, s):
             valor = float(s["valor"]) if s["regra"] == "folga" else s["valor"]
             # Recalculado a cada leitura: os números de sexta podem não valer mais na segunda.
             if efeito := _efeito(cur, s["regra"], valor):
@@ -302,7 +319,7 @@ def pause_tips(pausar: bool) -> dict:
         if antes == bool(pausar):
             return {"status": "ok", "changed": False, "undo_token": None}
         cur.execute("UPDATE nami_settings SET dicas_pausadas = %s", (bool(pausar),))
-        return {"status": "ok", "changed": True, "undo_token": _recibo(cur, "tip_pause", {"antes": antes})}
+        return {"status": "ok", "changed": True, "undo_token": _recibo(cur, "tip_pause", {"antes": antes, "depois": bool(pausar)})}
 
 
 @com_banco
@@ -318,13 +335,15 @@ def answer_tip_suggestion(suggestion_id: str, aplicar: bool) -> dict:
     """
     try:
         with cursor_dict() as cur:
-            travar_plano(cur)
+            plano = travar_plano(cur)
             cur.execute("SELECT * FROM nami_tip_suggestions WHERE id = %s", (_texto_limpo(suggestion_id),))
             s = cur.fetchone()
             if s is None:
                 return erro("not_found", "Não achei essa sugestão.")
             if s["status"] != "aberta":
                 return {"status": "ok", "changed": False, "undo_token": None}
+            if aplicar and not (plano["ativo"] and _ainda_vale(cur, s)):
+                return erro("conflict", "Essa sugestão não vale mais. Nada mudou.")
             valor = float(s["valor"]) if s["regra"] == "folga" else s["valor"]
             regra = mudar_regra_on_cursor(cur, s["regra"], valor, _today_date(), origem="dica") if aplicar else None
             cur.execute("UPDATE nami_tip_suggestions SET status = %s WHERE id = %s", ("aplicada" if aplicar else "dispensada", s["id"]))
@@ -343,18 +362,16 @@ def desfazer_dica_on_cursor(cur: Any, acao: dict) -> bool:
         cur.execute("UPDATE nami_tips SET status = 'ativa' WHERE id = %s AND status = 'removida'", (p["id"],))
         return cur.rowcount > 0
     if acao["action"] == "tip_pause":
-        cur.execute("SELECT token, payload FROM nami_undo WHERE action = 'tip_pause' AND undone_at IS NULL AND seq > %s ORDER BY seq LIMIT 1",
-                    (acao["seq"],))
-        if seguinte := cur.fetchone():
-            # A escolha mais nova continua valendo e herda o "antes" desta.
-            cur.execute("UPDATE nami_undo SET payload = %s WHERE token = %s", (psycopg2.extras.Json({"antes": p["antes"]}), seguinte["token"]))
-            return False
-        cur.execute("UPDATE nami_settings SET dicas_pausadas = %s", (p["antes"],))
-        return True
+        # Vale a última escolha que ficou; sem nenhuma, o que era antes da primeira.
+        cur.execute("SELECT payload, undone_at FROM nami_undo WHERE action = 'tip_pause' ORDER BY seq")
+        recibos = cur.fetchall()
+        vivos = [r["payload"]["depois"] for r in recibos if r["undone_at"] is None]
+        novo, atual = (vivos[-1] if vivos else recibos[0]["payload"]["antes"]), _pausada(cur)
+        cur.execute("UPDATE nami_settings SET dicas_pausadas = %s", (novo,))
+        return novo != atual
     if p["regra"]:
-        cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s AND undone_at IS NULL RETURNING *", (p["regra"],))
-        # Se o dono já desfez a regra pelo histórico, não há o que voltar de novo.
-        if recibo := cur.fetchone():
-            desfazer_regra_on_cursor(cur, recibo, _today_date())
+        # Se o dono já desfez a regra pelo histórico, refazer dá o mesmo resultado.
+        cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s AND undone_at IS NULL", (p["regra"],))
+        refazer_plano_on_cursor(cur, _today_date())
     cur.execute("UPDATE nami_tip_suggestions SET status = 'aberta' WHERE id = %s", (p["id"],))
     return True

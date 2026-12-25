@@ -127,6 +127,47 @@ describe('Minhas regras', () => {
   })
 })
 
+describe('Revisão 1', () => {
+  it('cada regra tem a explicação à vista, sem abrir nada', async () => {
+    start()
+    for (const hint of ['Quanto fica livre todo mês, fora das dívidas.', 'Mercado, transporte e o resto que varia.', 'Quanto da sobra vai para as dívidas.', 'Qual dívida recebe o extra antes.'])
+      expect(await screen.findByText(hint)).toBeTruthy()
+  })
+
+  it('ritmo personalizado: explica, pede a escolha e não manda "personalizado" para o servidor', async () => {
+    api.list.mockResolvedValue({ ...RULES, regras: RULES.regras.map((r) => (r.id === 'ritmo' ? { ...r, valor: 'personalizado', texto: 'Personalizado', padrao: false } : r)) })
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'Mudar Ritmo das dívidas' }))
+    expect(screen.getByText(/Hoje vale o valor que você escolheu/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    expect(await screen.findByText('Escolha uma opção para trocar.')).toBeTruthy()
+    expect(api.save).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Leve' }))
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith({ tipo: 'ritmo', texto: 'leve' }))
+  })
+
+  it('desfazer pelo histórico recolhe o aviso anterior, e a mesma ação não é oferecida de novo', async () => {
+    api.list.mockResolvedValue({ ...RULES, historico: [{ ...RULES.historico[0], undo_token: 'tok-2' }] })
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'Tirar: Academia' }))
+    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Últimas mudanças' }))
+    await user.click(await screen.findByRole('button', { name: /^Desfazer: Folga por mês/ }))
+    await screen.findByText('Mudança desfeita')
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull()
+    expect(sessionStorage.length ? JSON.stringify({ ...sessionStorage }) : '').not.toContain('tok-2')
+  })
+
+  it('no Início, a ideia da semana vem depois de pagar e de lançar', async () => {
+    start('#inicio')
+    const idea = await screen.findByText('Uma ideia para esta semana')
+    const before = (el: Element) => !!(el.compareDocumentPosition(idea) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(before(screen.getByRole('heading', { name: 'Lançar' }))).toBe(true)
+    for (const pay of screen.queryAllByRole('button', { name: 'Paguei' })) expect(before(pay)).toBe(true)
+  })
+})
+
 describe('Dicas e sugestão da semana', () => {
   it('mostra três dicas com a fonte, tira uma com Desfazer e pausa a leitura', async () => {
     const user = start()

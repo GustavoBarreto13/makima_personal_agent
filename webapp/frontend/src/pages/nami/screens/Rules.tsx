@@ -53,6 +53,7 @@ export function Rules() {
   const remove = (id: string, message: string) => run(async () => saved(message, await rulesApi.remove(id)))
   const undoOld = (token: string) => run(async () => {
     await rulesApi.undo(token)
+    nami.undoSettled(token)
     nami.reload()
     toast('Mudança desfeita', { tone: 'success' })
   })
@@ -85,6 +86,7 @@ export function Rules() {
                 <b className="nm-wrap">{r.nome}</b>
                 {/* Valor em dinheiro passa por `money` para respeitar o "esconder valores". */}
                 <span className="nm-wrap">{typeof r.valor === 'number' ? `${nami.money(r.valor)} por mês` : r.texto}{r.padrao && ' · escolha da Nami'}</span>
+                <span className="nm-wrap nm-rule-hint">{HINTS[r.id]}</span>
               </span>
               <IconButton icon="edit" label={`Mudar ${r.nome}`} onClick={() => setForm({ rule: r })} />
             </div>
@@ -127,7 +129,9 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   const item = editing !== 'new' && 'item' in editing ? editing.item : null
   const choices = rule && (rule.id === 'ritmo' || rule.id === 'ordem') ? CHOICES[rule.id] : null
   const [kind, setKind] = useState<Instruction['tipo']>(item?.tipo ?? 'gasto_protegido')
-  const [text, setText] = useState(item?.texto ?? (choices ? String(rule?.valor ?? '') : ''))
+  // "Personalizado" não é uma das opções: nada vem marcado, e a pessoa escolhe antes de salvar.
+  const custom = !!choices && !choices.some((c) => c.value === rule?.valor)
+  const [text, setText] = useState(item?.texto ?? (choices && !custom ? String(rule?.valor) : ''))
   const [value, setValue] = useState<number | null>(item ? item.valor : typeof rule?.valor === 'number' ? rule.valor : null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -146,6 +150,7 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   const save = async () => {
     if (saving) return
     if (rule && !choices && value === null) { setError('Diga um valor. Pode ser zero.'); return }
+    if (choices && !text) { setError('Escolha uma opção para trocar.'); return }
     if (!rule && !text.trim()) { setError('Escreva o que você quer.'); return }
     const body: RuleBody = rule
       ? { tipo: rule.id, ...(choices ? { texto: text } : { valor: value }) }
@@ -157,7 +162,7 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   return (
     <Modal size="sm" title={rule?.nome ?? (item ? 'Editar instrução' : 'Nova instrução')} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}>
       {rule && choices && (
-        <Field label={HINTS[rule.id]} error={error}>
+        <Field label={HINTS[rule.id]} hint={custom ? 'Hoje vale o valor que você escolheu em Minhas dívidas. Escolha uma opção para trocar.' : undefined} error={error}>
           {() => <SegmentedControl label={rule.nome} value={text} options={choices} onChange={(v) => { setText(v); setError(null) }} />}
         </Field>
       )}

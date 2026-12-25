@@ -243,3 +243,44 @@ def test_rotas_exigem_login_e_id_desconhecido_da_404(api):
     from webapp.backend.main import app
     app.dependency_overrides.clear()
     assert TestClient(app).get("/api/finances/rules").status_code == 401
+
+
+def test_desfazer_a_retirada_nao_cria_instrucao_repetida_e_o_recibo_continua_valendo():
+    a = regras.save_instruction("conversa", "Fale curto")
+    tirada = regras.remove_instruction(a["id"])
+    b = regras.save_instruction("conversa", "Fale curto")
+    r = regras.undo_instruction(tirada["undo_token"])
+    assert r["code"] == "conflict" and len(regras.list_instructions()["conversa"]) == 1
+    regras.undo_instruction(b["undo_token"])
+    assert regras.undo_instruction(tirada["undo_token"])["changed"]
+    assert [i["id"] for i in regras.list_instructions()["conversa"]] == [a["id"]]
+
+
+def test_desfazer_a_retirada_nao_passa_do_limite():
+    tirada = regras.remove_instruction(regras.save_instruction("conversa", "Regra velha")["id"])
+    for i in range(regras.MAX_ATIVAS):
+        assert regras.save_instruction("conversa", f"Regra {i}")["changed"]
+    assert regras.undo_instruction(tirada["undo_token"])["code"] == "conflict"
+    assert len(regras.list_instructions()["conversa"]) == regras.MAX_ATIVAS
+
+
+def test_historico_mostra_o_antes_que_vale_hoje():
+    a = regras.save_instruction("folga", valor=800)
+    regras.save_instruction("folga", valor=600)
+    regras.undo_instruction(a["undo_token"])
+    assert [(h["antes"], h["depois"]) for h in regras.list_instructions()["historico"]] == [("10% da renda", "R$ 600,00 por mês")]
+
+
+def test_ritmo_que_nao_existe_explica_as_opcoes_como_estao_na_tela():
+    assert "Leve, Equilibrado ou Rápido" in regras.save_instruction("ritmo", "personalizado")["message"]
+
+
+def test_tool_que_grava_nao_se_apresenta_como_leitura():
+    from mcp_servers.makima.registry import DOMAINS, tool_annotations
+
+    for nome in ("resolve_personal_loan", "resolve_unsaid", "resolve_trip_orphans", "preparar_dicas", "save_instruction"):
+        assert tool_annotations(nome).readOnlyHint is False, nome
+    assert tool_annotations("resolve_person").readOnlyHint
+    regras.save_instruction("conversa", "Fale curto")
+    grava = next(t for t in DOMAINS["nami"] if t.__name__ == "resolve_personal_loan")
+    assert "instrucoes_do_dono" not in grava("nao-existe")

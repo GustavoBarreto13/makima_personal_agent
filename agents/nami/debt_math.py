@@ -998,3 +998,47 @@ def mensagem_celebracao_quitacao(
             )
         return f"Mais uma quitada: {nome_divida} chegou a zero! A próxima da fila é {nome_prox}."
     return f"Parabéns! {nome_divida} chegou a zero — você fechou todas as dívidas do plano."
+
+
+# ─── Desfazer: o plano é sempre o resultado das ações que ainda valem (FR-077) ───────────────
+
+CAMPOS_DE_ESCOLHA = ("ordem", "ritmo", "folga_mensal", "gasto_dia_a_dia", "origem_nota", "origem_perguntada")
+
+
+def refazer_plano(base: dict, acoes: list[dict]) -> dict:
+    """Montar o plano a partir do estado inicial e das ações vivas, na ordem em que aconteceram
+
+    Desfazer uma ação é tirá-la da lista e montar de novo. Assim nenhum recibo precisa saber o que mudou depois dele, e
+    a ordem dos Desfazer não importa.
+
+    Args:
+        base: Foto do plano antes da primeira ação.
+        acoes: Uma entrada por ação: ``escolhas`` (só os campos que o dono escolheu nela) e, em salvamento de plano,
+            ``salvo`` (ligado, corte dos cartões, começo, dívida inicial, extra do dia e gasto médio usado).
+
+    Returns:
+        A foto do plano. ``extra_mensal`` só é definitivo no ritmo personalizado; nos outros, quem chama recalcula.
+
+    Example:
+        >>> base = {"ativo": False, "ritmo": "equilibrado", "extra_mensal": 0.0, "folga_mensal": None, "gasto_dia_a_dia": None}
+        >>> folga = lambda v: {"escolhas": {"folga_mensal": v}}
+        >>> refazer_plano(base, [folga(300.0), folga(800.0)])["folga_mensal"]
+        800.0
+        >>> refazer_plano(base, [folga(300.0)])["folga_mensal"], refazer_plano(base, []) == base
+        (300.0, True)
+    """
+    estado = dict(base)
+    for acao in acoes:
+        escolhas, salvo = acao["escolhas"], acao.get("salvo")
+        estado.update({c: escolhas[c] for c in CAMPOS_DE_ESCOLHA if c in escolhas})
+        personalizado = estado["ritmo"] == "personalizado"
+        if salvo:
+            estado.update({c: salvo[c] for c in ("ativo", "cartoes_congelados", "started_at", "divida_inicial_total")})
+            if estado["gasto_dia_a_dia"] is None:
+                estado["gasto_dia_a_dia"] = salvo["gasto_medio"]
+            if not personalizado:
+                estado["extra_mensal"] = salvo["extra_mensal"]
+        # No personalizado o valor é escolha do dono: fica o último que ele disse.
+        if personalizado and "extra_mensal" in escolhas:
+            estado["extra_mensal"] = escolhas["extra_mensal"]
+    return estado
