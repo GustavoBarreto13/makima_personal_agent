@@ -12,8 +12,10 @@ Usage:
     python -m scripts.send_budget_alert
 """
 
+import calendar
 import logging
 import sys
+from datetime import date
 
 from agents.motor import motor
 from agents.nami.tools import _today_date
@@ -26,14 +28,55 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(me
 _ALERT_THRESHOLD_PCT = 90.0
 
 
-def _build_message(envelopes: list[dict]) -> str:
-    """Monta a mensagem agrupada com as categorias em alerta (FR-007)."""
-    lines = ["💸 <b>Nami:</b> alerta de orçamento!", ""]
+def _dias_restantes_no_mes(today: date) -> int:
+    """Dias restantes no mês contando hoje (mínimo 1)."""
+    ultimo_dia = calendar.monthrange(today.year, today.month)[1]
+    return max(ultimo_dia - today.day + 1, 1)
+
+
+def _build_message(envelopes: list[dict], today: date | None = None) -> str:
+    """Monta a mensagem agrupada com fato e um passo pequeno, sem bronca (FR-007, FR-038)."""
+    ref_date = today or _today_date()
+    lines = ["🧭 <b>Nami:</b> atualização do seu orçamento", ""]
+    estourados: list[dict] = []
     for e in envelopes:
-        estado = "ESTOUROU" if e["estourado"] else "quase lá"
+        if e["estourado"]:
+            estourados.append(e)
+            passou = max(e["gasto"] - e["limite"], 0.0)
+            lines.append(
+                f"🔸 <b>{e['categoria']}</b> — passou do limite em <b>R${passou:.2f}</b> "
+                f"(R${e['gasto']:.2f} de R${e['limite']:.2f}, {e['pct_usado']:.0f}%)"
+            )
+        else:
+            falta = max(e["limite"] - e["gasto"], 0.0)
+            lines.append(
+                f"🟡 <b>{e['categoria']}</b> — perto do limite, restam <b>R${falta:.2f}</b> "
+                f"(R${e['gasto']:.2f} de R${e['limite']:.2f}, {e['pct_usado']:.0f}%)"
+            )
+
+    dias = _dias_restantes_no_mes(ref_date)
+    dia_label = "1 dia" if dias == 1 else f"{dias} dias"
+    lines.append("")
+    if estourados:
+        total_passou = sum(max(e["gasto"] - e["limite"], 0.0) for e in estourados)
+        if dias > 1:
+            por_dia = total_passou / dias
+            lines.append(
+                f"Passo pequeno: faltam {dia_label} no mês — segurar cerca de "
+                f"<b>R${por_dia:.2f}/dia</b> no resto do mês ou ajustar esse limite no app "
+                "já ajuda a equilibrar."
+            )
+        else:
+            lines.append(
+                "Passo pequeno: é o último dia do mês — vale só acompanhar e, se fizer "
+                "sentido, ajustar esse limite para o próximo mês no app."
+            )
+    else:
+        menor_restante = min(max(e["limite"] - e["gasto"], 0.0) for e in envelopes)
+        por_dia = menor_restante / dias
         lines.append(
-            f"{'🔴' if e['estourado'] else '🟡'} <b>{e['categoria']}</b> — {estado} "
-            f"(R${e['gasto']:.2f} de R${e['limite']:.2f}, {e['pct_usado']:.0f}%)"
+            f"Passo pequeno: faltam {dia_label} no mês — mantendo a categoria dentro de "
+            f"cerca de <b>R${por_dia:.2f}/dia</b>, ela fecha no azul."
         )
     return "\n".join(lines)
 
@@ -59,7 +102,8 @@ def _dedup_key(month: str, envelopes: list[dict]) -> str:
 
 def main() -> int:
     """Executa o job. Returns 0 em sucesso (com ou sem envio), 1 em falha estrutural."""
-    month = _today_date().strftime("%Y-%m")
+    today = _today_date()
+    month = today.strftime("%Y-%m")
 
     try:
         result = get_budget_status(month)
@@ -87,7 +131,7 @@ def main() -> int:
     # Antes o alerta saía todo dia enquanto a categoria seguisse acima de 90%; agora só
     # volta quando uma categoria nova entra ou uma "quase lá" estoura.
     if not send_notification(
-        _build_message(envelopes_em_alerta), title="Nami · Orçamento", link="makima://nami", agent="nami",
+        _build_message(envelopes_em_alerta, today=today), title="Nami · Orçamento", link="makima://nami", agent="nami",
         kind="nami_budget_alert", dedup_key=_dedup_key(month, envelopes_em_alerta), skip_if_sent=True,
     ):
         log.error("Falha ao enviar alerta: nenhum canal recebeu a notificação")

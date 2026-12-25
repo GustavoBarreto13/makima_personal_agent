@@ -34,11 +34,17 @@ def _envelope(categoria="Mercado", gasto=95.0, limite=100.0, pct=95.0, estourado
     return {"categoria": categoria, "gasto": gasto, "limite": limite, "pct_usado": pct, "estourado": estourado}
 
 
-def test_alerta_de_orcamento_distingue_estourou_de_quase_la():
-    texto = send_budget_alert._build_message([
-        _envelope("Mercado", 95, 100, 95), _envelope("Lazer", 120, 100, 120, estourado=True),
-    ])
-    assert "quase lá" in texto and "ESTOUROU" in texto and "Lazer" in texto
+def test_alerta_de_orcamento_distingue_passou_do_limite_de_perto_do_limite():
+    texto = send_budget_alert._build_message(
+        [
+            _envelope("Mercado", 95, 100, 95),
+            _envelope("Lazer", 120, 100, 120, estourado=True),
+        ],
+        today=date(2026, 11, 20),
+    )
+    assert "perto do limite" in texto and "passou do limite" in texto and "Lazer" in texto
+    assert "Passo pequeno:" in texto
+    assert "ESTOUROU" not in texto and "alerta de orçamento!" not in texto
 
 
 def test_alerta_de_orcamento_fica_quieto_quando_tudo_esta_dentro_do_limite():

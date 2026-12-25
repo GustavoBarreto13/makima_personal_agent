@@ -91,31 +91,37 @@ def process() -> dict:
                     id=sub["id"], valor=float(sub["valor"]), data=next_billing.isoformat(),
                 )
                 if result.get("status") == "ok":
-                    launched.append(f"💸 <b>{sub['name']}</b> — R${float(sub['valor']):.2f}")
+                    launched.append(f"• <b>{sub['name']}</b> — R${float(sub['valor']):.2f}")
                 else:
                     errors.append(f"{sub['name']}: {result.get('message')}")
             elif not already_notified_today:
-                # Conta fixa manual: não lança automaticamente, apenas pede confirmação do valor real
-                pending_confirmation.append(f"⏳ <b>{sub['name']}</b> — confirme o valor real")
+                # Conta fixa manual: não lança automaticamente, apenas lembra com um passo simples
+                pending_confirmation.append(
+                    f"• <b>{sub['name']}</b> — previsto R${float(sub['valor']):.2f} "
+                    "(quando pagar, toque em Paguei no app ou me diga o valor)"
+                )
                 _mark_notice_sent(sub["id"], today)
         elif days_until == _WARNING_DAYS and not already_notified_today:
             # Aviso preventivo D-3: marca last_notice_date para não repetir se o job rodar novamente no dia
             data_fmt = next_billing.strftime("%d/%m")
-            warned_d3.append(f"📅 <b>{sub['name']}</b> — R${float(sub['valor']):.2f} em {data_fmt}")
+            warned_d3.append(f"• <b>{sub['name']}</b> — R${float(sub['valor']):.2f} em {data_fmt}")
             _mark_notice_sent(sub["id"], today)
 
-    # Monta a mensagem agrupada (FR-007) — só envia se houver algo a dizer.
+    # Monta a mensagem agrupada (FR-007) — tom leve e factual (FR-038); só envia se houver algo a dizer.
     blocks: list[str] = []
     if launched:
-        blocks.append("✅ <b>Lançadas automaticamente</b>\n" + "\n".join(launched))
+        blocks.append("✅ <b>Já lançadas no seu mapa</b>\n" + "\n".join(launched))
     if warned_d3:
-        blocks.append("🔔 <b>Cobrando em 3 dias</b>\n" + "\n".join(warned_d3))
+        blocks.append("🔔 <b>Vencem em 3 dias</b>\n" + "\n".join(warned_d3))
     if pending_confirmation:
-        blocks.append("⚠️ <b>Vencem hoje — aguardando confirmação</b>\n" + "\n".join(pending_confirmation))
+        blocks.append("🗓️ <b>Contas para confirmar quando pagar</b>\n" + "\n".join(pending_confirmation))
     if errors:
-        blocks.append("❌ <b>Erros ao lançar</b>\n" + "\n".join(errors))
+        blocks.append("ℹ️ <b>Não consegui lançar sozinha</b>\n" + "\n".join(errors))
 
-    html = "\n\n".join(blocks)
+    html = (
+        "🧭 <b>Nami:</b> resumo das suas contas recorrentes\n\n" + "\n\n".join(blocks)
+        if blocks else ""
+    )
     return {
         "html": html,
         "launched": len(launched), "warned_d3": len(warned_d3),
@@ -135,7 +141,7 @@ def main() -> int:
         print("[recurring-charges] nada a lançar ou avisar hoje")
         return 0
 
-    if not send_notification(summary["html"], title="Nami · Cobranças", link="makima://nami", agent="nami", kind="nami_recurring"):
+    if not send_notification(summary["html"], title="Nami · Contas recorrentes", link="makima://nami", agent="nami", kind="nami_recurring"):
         log.error("Falha ao enviar notificação: nenhum canal recebeu")
         return 1
 

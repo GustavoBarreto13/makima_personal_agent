@@ -66,9 +66,16 @@ def build_report() -> str:
         summary.get("summary", {}).items(), key=lambda kv: kv[1], reverse=True,
     )[:5]
 
-    # Monta o corpo em HTML simples compatível com Telegram, Discord e Central de Avisos.
+    # Monta o corpo em HTML simples compatível com Telegram, Discord e Central de Avisos
+    # no tom Nami sem bronca (FR-038): reconhece o hábito de acompanhar + fatos + 1 passo pequeno.
+    abertura = (
+        "Boa por acompanhar o mês — ter o mapa claro já tira um peso na hora de planejar o próximo."
+        if total > 0
+        else f"Sem gastos registrados em {month} — tudo bem, o mês novo começa leve daqui."
+    )
     lines = [
-        f"📊 <b>Nami:</b> fechamento de {month}",
+        f"🧭 <b>Nami:</b> fechamento de {month}",
+        abertura,
         "",
         f"<b>Total gasto: R${total:.2f}</b>",
     ]
@@ -85,7 +92,30 @@ def build_report() -> str:
     if health.get("status") == "ok":
         lines.append("")
         lines.append(f"💚 <b>Saúde financeira: {health['score']}/100</b>")
-        lines.append(health.get("message", ""))
+        health_msg = (health.get("message") or "").replace("Ponto fraco:", "Onde cabe olhar:")
+        if health_msg:
+            lines.append(health_msg)
+
+    lines.append("")
+    if top_cats:
+        top_cat, top_val = top_cats[0]
+        if variacao > 0 and prev_total > 0:
+            lines.append(
+                f"Passo pequeno para o mês novo: <b>{top_cat}</b> puxou mais "
+                f"(R${top_val:.2f}) — vale dar uma olhada nela em 2 minutos no app "
+                "para escolher o ritmo deste mês."
+            )
+        else:
+            lines.append(
+                f"Passo pequeno para o mês novo: <b>{top_cat}</b> foi a maior categoria "
+                f"(R${top_val:.2f}) — vale confirmar no app se o plano deste mês está "
+                "com a cara que você quer."
+            )
+    else:
+        lines.append(
+            "Passo pequeno para o mês novo: quando quiser retomar, abra a Nami e use "
+            '"Recomeçar de hoje" — sem precisar pôr o passado em dia.'
+        )
 
     return "\n".join(lines)
 
