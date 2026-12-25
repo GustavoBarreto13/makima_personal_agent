@@ -46,7 +46,6 @@ from agents.nami.tools_installments import create_installment_on_cursor, parcela
 logger = logging.getLogger(__name__)
 
 MAX_IDS = 50                                  # teto de pendências por chamada (contrato)
-JANELA_REPETICAO = timedelta(minutes=2)       # o mesmo aviso dentro disto é a mesma compra
 # O banco pode avisar uns dias antes do vencimento, e o "Paguei" pode vir até um mês depois dele.
 ALCANCE_DO_PAGUEI = timedelta(days=ATRASO_MAXIMO_DIAS + PROXIMO_VENCIMENTO_DIAS)
 KINDS = ("gasto", "entrada", "estorno", "nao_entendi")
