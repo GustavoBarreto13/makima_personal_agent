@@ -516,9 +516,18 @@ def test_apagar_a_compra_no_extrato_devolve_a_meta_e_o_desfazer_refaz_a_ligacao(
     tools.delete_transaction(tx)
     goals.take_from_goal(m["id"], 500)
     r = api.post(f"{G}/restore-purchase", json={"transaction_id": tx})
-    assert r.status_code == 409 and "retirada" in r.json()["detail"]
+    assert r.status_code == 409 and "não está mais na meta" in r.json()["detail"]
     assert run_select("SELECT deleted FROM transactions WHERE id = %s", (tx,))[0]["deleted"] is True
     assert goals.undo_goal_action(usou["undo_token"])["status"] == "ok"
     assert api.post(f"{G}/restore-purchase", json={"transaction_id": "nada"}).status_code == 404
+    # Meta desfeita: a compra não volta sozinha, senão pesaria inteira no livre.
+    n = _cria(name="Outra", valor=300)
+    goals.add_to_goal(n["meta"]["id"], 300, "2026-11-10")
+    goals.use_goal_money(n["meta"]["id"], 300, conta="Itau")
+    tx = run_select("SELECT id FROM transactions WHERE source = 'meta' AND NOT deleted")[0]["id"]
+    tools.delete_transaction(tx)
+    assert goals.undo_goal_action(n["undo_token"])["status"] == "ok"
+    livres = _livres()
+    assert api.post(f"{G}/restore-purchase", json={"transaction_id": tx}).status_code == 409 and _livres() == livres
 
 

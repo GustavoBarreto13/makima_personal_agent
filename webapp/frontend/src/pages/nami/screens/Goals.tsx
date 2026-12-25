@@ -106,7 +106,7 @@ function GoalDetail({ id, onBack }: { id: string; onBack: () => void }) {
       <Page>
         <div className="nm-goals" onClickCapture={guard}>
           <div>{back}</div>
-          {cheer && <section className="ds-card nm-pend" role="status"><p className="nm-pend-top"><b>{g.name}: você chegou lá!</b></p><p className="nm-note">{isDebt ? 'Essa dívida acabou. O que ia para ela agora é seu.' : `${money(g.guardado)} guardados, de pouco em pouco.`}</p></section>}
+          {cheer && <section className="ds-card nm-pend" role="status"><p className="nm-pend-top"><b>{g.name}: você chegou lá!</b></p><p className="nm-note">{isDebt ? 'Essa dívida acabou. O que ia para ela agora é seu.' : `${money(g.guardado + g.usado)} juntados, de pouco em pouco.`}</p></section>}
           <section className="ds-card nm-pend" aria-labelledby="nm-meta">
             <h2 id="nm-meta" className="nm-goal-top"><Icon name={g.icon as IconName} size={22} /><span>{g.name}</span></h2>
             <ProgressBar value={g.pct} label={`${g.pct}%`} />

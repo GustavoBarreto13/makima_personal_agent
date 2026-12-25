@@ -1037,7 +1037,7 @@ def restore_goal_purchase(transaction_id: str) -> dict:
     Recriar o gasto daria um id novo, sem ligação com a meta, e o livre pagaria a compra outra vez.
 
     Returns:
-        ``{"status": "ok", "changed"}``, ou erro ``conflict`` se o dinheiro já saiu da meta por outro caminho.
+        ``{"status": "ok", "changed"}``, ou erro ``conflict`` se a meta foi desfeita ou o dinheiro já saiu dela.
     """
     transaction_id = _texto_limpo(transaction_id)
     try:
@@ -1046,12 +1046,16 @@ def restore_goal_purchase(transaction_id: str) -> dict:
             ligada = cur.fetchone()
             if ligada is None:
                 return erro("not_found", "Não achei essa compra.")
-            cur.execute("SELECT id FROM nami_goals WHERE id = %s FOR UPDATE", (ligada["goal_id"],))
+            cur.execute("SELECT deleted FROM nami_goals WHERE id = %s FOR UPDATE", (ligada["goal_id"],))
+            if cur.fetchone()["deleted"]:
+                # Sem a meta, a compra voltaria pesando inteira no livre, sem ninguém para explicar.
+                return erro("conflict", "A meta dessa compra foi desfeita. Se você comprou mesmo, lance o gasto de novo.")
             cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = %s AND deleted", (transaction_id,))
             mudou = cur.rowcount > 0
             _conferir_saldo(cur, ligada["goal_id"])
-    except _JaSaiu as exc:
-        return erro("conflict", str(exc))
+    except _JaSaiu:
+        # A mensagem padrão mandaria desfazer "a compra", que é justamente a que está voltando.
+        return erro("conflict", "O dinheiro dessa compra não está mais na meta. Separe de novo ou lance o gasto direto.")
     _touch_calendar()
     return {"status": "ok", "changed": mudou}
 
