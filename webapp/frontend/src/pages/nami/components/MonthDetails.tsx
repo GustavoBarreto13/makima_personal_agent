@@ -69,7 +69,7 @@ export function MonthDetails({ current, today, asked }: { current: Plan; today: 
         {recent.data === null
           ? recent.status === 'error' ? <ErrorState onRetry={recent.retry} /> : <LoadingState count={2} />
           : recent.data.transactions.length === 0
-            ? <p className="nm-note">Ainda não há lançamentos.</p>
+            ? <><p className="nm-note">O que você lançar aparece aqui.</p><Button icon="add" onClick={() => nami.openEntry()}>Lançar</Button></>
             : <div className="ds-list">{recent.data.transactions.map((tx) => <TxRow key={tx.id} tx={tx} today={today} onOpen={() => (tx.tipo === 'Transferencia' ? nami.goto('transactions') : nami.openEntry({ edit: tx }))} />)}</div>}
       </section>
 

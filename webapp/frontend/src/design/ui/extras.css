@@ -398,3 +398,13 @@
 .ds-description .ds-mde-area { field-sizing: content; min-height: 120px; max-height: none; height: auto; overflow: hidden; resize: none; }
 .ds-description .ds-edit-desc, .ds-description .ds-read-desc { display: flex; gap: var(--ds-space-1); align-items: center; color: var(--ds-accent); font-size: var(--ds-text-sm); background: transparent; border: 0; cursor: pointer; }
 .ds-description .ds-read-desc { padding: 0 var(--ds-space-3) var(--ds-space-2); font-weight: 600; }
+
+/* <HelpTerm>: palavra tocável com explicação curta (help.tsx) */
+.ds-term { position: relative; display: inline-flex; align-items: center; gap: var(--ds-space-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+/* a palavra é pequena: a área de toque passa das bordas dela sem empurrar o texto em volta */
+.ds-term::after { content: ''; position: absolute; inset: calc(-1 * var(--ds-space-3)) calc(-1 * var(--ds-space-2)); }
+.ds-term:hover, .ds-term[aria-expanded="true"] { color: var(--ds-accent-deep); }
+.ds-help { position: absolute; z-index: var(--ds-z-popover); width: max-content; max-width: min(300px, calc(100% - 24px)); padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-r-md); background: var(--ds-glass-pop); box-shadow: var(--ds-edge), var(--ds-shadow-lg); backdrop-filter: blur(var(--ds-blur)) saturate(1.8); color: var(--ds-ink-1); font-size: var(--ds-text-sm); line-height: 1.5; animation: ds-fadescale var(--ds-dur-fast) var(--ds-ease-out); }
+.ds-help:focus { outline: none; }
+.ds-help p { margin: var(--ds-space-1) 0 0; color: var(--ds-ink-2); }
+.ds-help.ds-closing { animation: ds-fadescale-out var(--ds-dur-quick) var(--ds-ease-in) both; pointer-events: none; }

@@ -18,8 +18,9 @@ const STEPS = [
 ]
 const LAST = STEPS.length - 1
 
-/** `onClose` só existe quando a pessoa abriu o assistente por conta própria (dá para sair sem gravar). */
-export function SetupWizard({ onDone, onClose }: { onDone: () => void; onClose?: () => void }) {
+/** `onDone` diz se algo foi gravado (`false` = pulou tudo).
+ *  `onClose` só existe quando a pessoa abriu o assistente por conta própria (dá para sair sem gravar). */
+export function SetupWizard({ onDone, onClose }: { onDone: (saved: boolean) => void; onClose?: () => void }) {
   const nami = useNami()
   const [d, setD] = useState<SetupDraft>(() => ({ ...EMPTY_DRAFT, ...readSession<Partial<SetupDraft>>(KEY, {}) }))
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -66,7 +67,7 @@ export function SetupWizard({ onDone, onClose }: { onDone: () => void; onClose?:
       writeSession(KEY, again)
       nami.offerUndo(body ? 'Tudo pronto' : 'Começo pulado', { type: 'setup', token: undo_token })
       nami.reload()
-      onDone()
+      onDone(body !== null)
     } catch (e) {
       setFailure(friendly(e, 'Não consegui salvar agora. Tudo que você digitou continua aqui: confira a internet e tente de novo.'))
     } finally {

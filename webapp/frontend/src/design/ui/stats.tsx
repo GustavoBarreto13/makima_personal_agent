@@ -235,6 +235,8 @@ export interface StatsPageProps {
   momentsClass?: string
   /** Estado vazio do período. */
   emptyHint?: string
+  /** Botão para começar, no estado vazio. */
+  emptyAction?: ReactNode
   /** Compara com o ano anterior (padrão). `false` tira os selos de variação, para telas sem cobrança. */
   compare?: boolean
   /** Título do mapa de calor (padrão "Dias com registro"; finanças: "Dias com gasto"). */
@@ -247,14 +249,14 @@ export interface StatsPageProps {
 const INTEGER_UNITS = new Set(['treinos', 'R$', 'sessões', 'filmes', 'interações', 'notas', 'respostas'])
 
 /** Página de estatísticas padrão de todo agente: hero, KPIs, mapa de calor, barras, rankings e recordes. */
-export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, maxYear, onYear, today, heatThresholds, formatDaily, metrics, metric, onMetric, ratings, renderMoment, momentsClass = 'ds-grid', emptyHint, heatmapTitle = 'Dias com registro', monthlyTitle = 'Ritmo por mês', compare = true }: StatsPageProps) {
+export function StatsPage({ payload, hero, afterHero, heatMarkLabel, minYear, maxYear, onYear, today, heatThresholds, formatDaily, metrics, metric, onMetric, ratings, renderMoment, momentsClass = 'ds-grid', emptyHint, emptyAction, heatmapTitle = 'Dias com registro', monthlyTitle = 'Ritmo por mês', compare = true }: StatsPageProps) {
   const year = payload?.period.year ?? maxYear
   const nav = <YearNav year={year} min={minYear} max={maxYear} onChange={onYear} />
   if (!payload || payload.kpis.every((k) => !k.value)) {
     return (
       <Page wide>
         <div className="ds-inline">{nav}</div>
-        <EmptyState icon="stats" title={`Sem registros em ${year}`} hint={emptyHint ?? 'Registre algo para ver as estatísticas deste ano.'} />
+        <EmptyState icon="stats" title={`Sem registros em ${year}`} hint={emptyHint ?? 'Registre algo para ver as estatísticas deste ano.'} action={emptyAction} />
       </Page>
     )
   }

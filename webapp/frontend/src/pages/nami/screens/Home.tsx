@@ -2,13 +2,14 @@
 //   livre esta semana → pra conferir → próximo vencimento → linha rápida → detalhes do mês (recolhidos).
 // Recarregar é sempre silencioso: a tela não pisca e o que está sendo digitado não some.
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useAutoRefresh } from '../../../design/headless/useAutoRefresh'
 import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader, SegmentedControl, Swap } from '../../../design'
 import { DebtCheerCard } from '../components/DebtCheer'
 import { EntryCapture } from '../components/EntryCapture'
 import { GoalNudge } from '../components/GoalNudge'
+import { TourInvite } from '../components/Guide'
 import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
 import { NextDue } from '../components/NextDue'
@@ -16,6 +17,7 @@ import { SetupWizard } from '../components/SetupWizard'
 import { TipSuggestionCard } from '../components/TipSuggestionCard'
 import { useNami } from '../context'
 import { freeView, type Span } from '../lib/free'
+import type { Spot } from '../lib/guide'
 import { payableKey } from '../lib/pay'
 import { useKeep } from '../lib/useKeep'
 import { ScreenMoved, useScreenGuard } from '../lib/useTapLock'
@@ -25,6 +27,11 @@ import { namiApi } from '../namiApi'
 const REFRESH_MS = 5 * 60_000
 /** O destaque mostra um número por vez; a pessoa alterna entre os dois. */
 const SPANS: { value: Span; label: string }[] = [{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }]
+
+/** Onde fica cada lugar que o guia mostra, e quanto esperar: os detalhes do mês levam um instante para abrir. */
+const SPOTS: Record<Spot, { at: string; wait: number }> = {
+  inicio: { at: '.ds-hero', wait: 0 }, conferir: { at: '.nm-focus', wait: 0 }, lancar: { at: '.nm-capture input', wait: 0 }, recomecar: { at: '#nm-recomecar', wait: 600 },
+}
 
 export function Home() {
   const nami = useNami()
@@ -52,7 +59,7 @@ export function Home() {
   const setup = plan.data !== null && (plan.data.needs_setup || wizard)
   const last = nami.lastUndo
   // Quando uma seção encolhe, a de baixo sobe para debaixo do dedo: a tela inteira ignora toques por um instante.
-  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id, nami.cheer?.name, plan.data.metas_semana?.map((m) => m.id).join('+')].join())
+  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id, nami.tour.invite, nami.cheer?.name, plan.data.metas_semana?.map((m) => m.id).join('+')].join())
 
   // Se a seção usada sumiu (última conta paga, última ação desfeita), o foco vai para a seção que ficou no lugar.
   const used = useRef<'pay' | 'undo' | null>(null)
@@ -66,6 +73,24 @@ export function Home() {
     if (document.activeElement === document.body) target?.focus({ preventScroll: true })
   }, [next, last])
 
+  // Veio do guia: rola até o lugar e põe o foco nele, para o leitor de tela continuar dali.
+  const { spot, spotDone } = nami
+  const ready = plan.data !== null
+  useEffect(() => {
+    if (!spot || !ready) return
+    if (setup) { spotDone(); return }   // no começo em 3 passos, esses lugares ainda não existem
+    if (spot === 'recomecar') { setOpen(true); setOpened(true) }
+    const t = setTimeout(() => {
+      const el = review.current?.querySelector<HTMLElement>(SPOTS[spot].at)
+      spotDone()
+      if (!el) return
+      if (el.tabIndex < 0) el.tabIndex = -1
+      el.focus({ preventScroll: true })
+      el.scrollIntoView?.({ block: 'center' })
+    }, SPOTS[spot].wait)
+    return () => clearTimeout(t)
+  }, [spot, spotDone, ready, setup])
+
   if (plan.data === null) return <Page>{plan.status === 'error' ? <ErrorState onRetry={plan.retry} /> : <LoadingState variant="stat" count={4} />}</Page>
   const p = plan.data
   const free = freeView(p, span, today, nami.money)
@@ -75,7 +100,7 @@ export function Home() {
     setSpan(to)
     setSaid(`${next.label}: ${nami.money(next.value)}`)
   }
-  if (setup) return <SetupWizard onDone={() => setWizard(false)} onClose={p.needs_setup ? undefined : () => setWizard(false)} />
+  if (setup) return <SetupWizard onDone={(saved) => { setWizard(false); if (saved) nami.tour.first() }} onClose={p.needs_setup ? undefined : () => setWizard(false)} />
 
   return (
     <ScreenMoved.Provider value={moved}>
@@ -103,6 +128,7 @@ export function Home() {
           />
           <span className="ds-sr-only" aria-live="polite">{said}</span>
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
+          <TourInvite />
           <DebtCheerCard />
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}
@@ -127,6 +153,7 @@ export function Home() {
             <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls="nm-detalhes" onClick={() => { setOpen(!open); setOpened(true) }}>{open ? 'Esconder detalhes do mês' : 'Ver detalhes do mês'}</Button>
             <Collapse open={open} id="nm-detalhes">{opened && <MonthDetails current={p} today={today} asked={asked} />}</Collapse>
           </div>
+          <Button className="nm-ignore" variant="ghost" size="sm" icon="help" onClick={() => nami.openGuide('livre')}>Como funciona</Button>
         </div>
       </Page>
     </ScreenMoved.Provider>

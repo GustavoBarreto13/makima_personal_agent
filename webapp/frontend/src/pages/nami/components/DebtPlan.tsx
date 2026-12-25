@@ -10,6 +10,7 @@ import { useKeep } from '../lib/useKeep'
 import { useTapLock } from '../lib/useTapLock'
 import { namiApi } from '../namiApi'
 import type { ActiveDebtPlan, DebtOrder, DebtPace, DebtPaceOption } from '../types'
+import { Word } from './Word'
 
 const ORDERS: { value: DebtOrder; label: string }[] = [{ value: 'mais_cara', label: 'Mais cara primeiro' }, { value: 'menor_primeiro', label: 'Menor primeiro' }]
 const PACE: Record<DebtPace, string> = { leve: 'Leve', equilibrado: 'Equilibrado', rapido: 'Rápido', personalizado: 'Do seu jeito' }
@@ -43,6 +44,7 @@ export function DebtPlan({ active, lead, onOffer }: { active: ActiveDebtPlan | n
             <Button disabled={busy.size > 0} onClick={toggleMin}>{busy.size > 0 ? 'Enviando…' : min ? 'Voltar ao ritmo' : 'Este mês só o mínimo'}</Button>
             <Button variant="ghost" aria-expanded={open} aria-controls="nm-ritmos" iconRight={open ? 'up' : 'down'} onClick={() => setOpen(!open)}>Mudar o plano</Button>
           </div>
+          <Word id="minimo" ask="O que é o mínimo?" />
           {note && <p className="nm-pend-note" role="alert">{note}</p>}
           {open && <div id="nm-ritmos"><Paces lead={lead} active={active} onSaved={() => setOpen(false)} onOffer={onOffer} /></div>}
         </div>

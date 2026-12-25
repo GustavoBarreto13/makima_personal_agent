@@ -559,3 +559,7 @@ CREATE TABLE IF NOT EXISTS nami_bank_arrivals (
     PRIMARY KEY (inbox_id, canal)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_bank_arrivals_event ON nami_bank_arrivals(event_id) WHERE event_id IS NOT NULL;
+
+-- ─── Guia no app (spec 092, US 8) ────────────────────────────────────────────────────────────
+-- O passeio já apareceu uma vez (ou o convite para ele): não volta sozinho. Rever fica em "Como funciona".
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS tour_visto BOOLEAN NOT NULL DEFAULT FALSE;

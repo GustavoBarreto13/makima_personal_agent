@@ -20,7 +20,7 @@ o que é intenção futura e o que é só registro do passado:
 - [`../webapp/README.md`](../webapp/README.md) e [`../webapp/docs/`](../webapp/docs/) — documentação técnica do webapp (arquitetura, API REST, frontend, deploy, Design System)
 
 - [`referencia/POSTGRES.md`](referencia/POSTGRES.md) — o banco inteiro: 129 tabelas ativas em todos os domínios/infra, coluna a coluna, padrões e pegadinhas
-- [`referencia/NAMI_GUIA_DE_USO.md`](referencia/NAMI_GUIA_DE_USO.md) — Nami em linguagem leiga: começo, "Pra conferir", Desfazer e como ligar os avisos do Nubank no celular
+- [`referencia/NAMI_GUIA_DE_USO.md`](referencia/NAMI_GUIA_DE_USO.md) — Nami em linguagem leiga: começo, "Pra conferir", ligar o celular, e-mail e boletos, importar, metas, dívidas, regras, avisos e recomeçar
 - [`referencia/ORCA.md`](referencia/ORCA.md) — equipe de agentes no Orca: o que é próprio da Makima (papéis e modelos ficam na skill global `equipe-orca`)
 - [`referencia/MAESTRI.md`](referencia/MAESTRI.md) — como remontar a equipe de agentes do Maestri do zero (cópia da configuração em [`referencia/maestri/`](referencia/maestri/))
 - [`referencia/BACKUP_POSTGRES.md`](referencia/BACKUP_POSTGRES.md) — como o backup diário funciona, como verificar e restaurar

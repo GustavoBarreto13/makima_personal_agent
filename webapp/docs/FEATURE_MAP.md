@@ -52,6 +52,7 @@ Para cada tela tocada na tarefa (ou na rotina pós-release):
 - **Metas (`#metas`):** "Separei" não é gasto; usar o dinheiro da meta lança o gasto e tira da meta numa ação só, sem mudar o livre; meta de dívida anda só com pagamento real; nada fica negativo; no Início, até 3, depois de "Lançar".
 - **Minhas regras (`#minhas-regras`):** só o dono muda (tela ou conversa); folga, ritmo e ordem são a mesma linha de Minhas dívidas; dica só de nota declarada de finanças e sem sinal de saúde; no máximo uma sugestão por semana, que só vale com "Aplicar".
 - **Importar (`#importar`) e boletos:** prévia antes de gravar; reimportar não repete; a mesma compra por e-mail, arquivo, MacroDroid ou app conta uma vez e duas iguais de verdade continuam duas; boleto só vira lembrete com o toque; na dúvida, boleto é de saúde e não sai da Makima.
+- **Como funciona:** no fim do Início, em Mais e no Ctrl+K; passeio de 5 passos uma vez só, que dá para pular e rever.
 - **Avisos (`#avisos`):** um por semana, só com algo a conferir ou a pagar; "Pagou a luz?" no máximo 2 vezes por vencimento e 3 por dia; "Ainda não" encerra; modo discreto nunca recebe o valor no widget.
 
 ### Nami · Minhas dívidas (`/nami/dividas`, spec 092, US 10)

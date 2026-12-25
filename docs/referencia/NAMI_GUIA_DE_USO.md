@@ -1,163 +1,275 @@
 # Nami: guia de uso
 
-Rascunho da spec 092. Vale depois que a primeira entrega estiver publicada.
+Leia só a parte de que precisar. No app, o mesmo guia está em **Como funciona**, no fim do Início e em **Mais**.
 
-## A Nami em 5 linhas
+**(a confirmar)** marca o que ainda não foi visto funcionando de verdade.
 
-1. **Livre esta semana** é quanto dá para gastar nesta semana. Contas fixas do mês e o que está em "Pra conferir" já saíram dessa conta.
-2. **Pra conferir** mostra o que o banco avisou, até 3 por vez. Nada é lançado sozinho.
-3. **Tá certo** lança. **Ignorar** tira da lista e devolve o valor ao livre.
-4. **Desfazer** vale por 10 minutos: no aviso, na linha "Desfazer · …" do Início ou com Ctrl+Z no computador.
-5. **Recomeçar de hoje** fica em "Ver detalhes do mês". Os números passam a contar de hoje, e nada é apagado.
+| Quero… | Vá para |
+|---|---|
+| Começar | [Primeiros passos](#primeiros-passos) |
+| Confirmar as compras | [Pra conferir](#pra-conferir) |
+| Fazer o celular avisar a Nami | [Ligar o celular](#ligar-o-celular) |
+| Entender um boleto que apareceu | [E-mail e boletos](#e-mail-e-boletos) |
+| Trazer as compras de um arquivo | [Importar do banco](#importar-do-banco) |
+| Anotar um gasto | [Linha rápida](#linha-rápida) |
+| Juntar dinheiro | [Metas](#metas) |
+| Sair das dívidas | [Minhas dívidas](#minhas-dívidas) |
+| Voltar depois de um tempo | [Recomeçar](#recomeçar) |
 
-Ficou uns dias sem abrir? Tudo bem. Comece por uma compra só.
+## A Nami em 4 linhas
 
-## Primeira vez: 3 passos
+1. **Livre esta semana** é quanto dá para gastar nos próximos 7 dias, ou até o mês acabar.
+2. O que o banco avisa fica em **Pra conferir**. Nada é lançado sozinho.
+3. **Tá certo** lança. **Ignorar** tira da lista.
+4. Tocou errado? **Desfazer** vale por 10 minutos.
 
-1. **Quanto entra por mês?** Pode ser aproximado. O saldo da conta é opcional.
+## Primeiros passos
+
+1. **Quanto entra por mês?** Pode ser aproximado.
 2. **Quais contas são fixas?** Toque nas suas e ponha um valor aproximado.
 3. **Qual cartão você usa?** Nome, final e dia do vencimento.
 
-Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer passo dá para usar **Pular por agora** ou **Voltar**. No mês em que você começa, o número é uma estimativa.
+Dá para **Pular por agora** em qualquer passo. No fim, um passeio de 5 passos curtos mostra a tela. Ele também pode ser pulado e só aparece sozinho uma vez.
 
-## O Início
+### O número do Início
 
-- **Livre esta semana:** o número grande, com quanto dá por dia. É a parte do livre do mês que cabe nos próximos 7 dias. Toque em **Mês** para ver o mês inteiro.
-- **Se passou do que entra:** o número mostra quanto passou no mês. O passo é pequeno: até o fim do mês, só o que já está previsto. No mês seguinte a conta começa de novo.
-- **Pra conferir:** para mudar a categoria, toque nela (aparece como "… · trocar"). Se faltar algo, o botão é **Completar**. Com mais de uma pronta, há **Tudo certo nestas N**.
-- Se parecer repetido, a Nami pergunta: **É o mesmo** ou **É outro gasto**. Se parecer uma conta sua: **É essa** ou **É outra**.
-- **Próximo vencimento:** **Paguei** lança o valor esperado. Se foi outro, **Outro valor**. Fatura de cartão: **Pagar**.
-- **Lançar:** escreva numa linha, por exemplo `45 ifood @nubank`.
-- O livre já desconta a parcela de empréstimo do mês e a parte combinada no plano de dívidas. O total que você deve nunca sai do livre.
-- Se um débito parecer a parcela de um empréstimo, a Nami pergunta: **É essa** abate o empréstimo, **É outro gasto** lança separado.
-- **Menu:** Início, Lançamentos e Cartões ficam à vista. O resto (recorrentes, resumo, contas, parcelamentos, empréstimos, orçamentos e lista de compras) está em **Mais**, junto com **Minhas dívidas**.
-- **Botão +:** no celular, ele fica nas outras telas. No Início, use a linha **Lançar**; ao tocar nela aparece o formulário completo.
+- Já saíram dele: as contas do mês, a parcela das dívidas, as metas e o que está em Pra conferir.
+- Toque em **Mês** para ver o mês inteiro.
+- Se o mês passou do que entra, a tela mostra quanto. Até o fim do mês, fique no que já está previsto.
+
+### Palavra difícil?
+
+Toque na palavra com **pontinhos embaixo**. Aparecem uma ou duas frases.
+
+## Pra conferir
+
+Aparecem até 3 compras por vez.
+
+| A Nami mostra | O que fazer |
+|---|---|
+| Uma compra sua | **Tá certo** |
+| Algo que não quer lançar | **Ignorar** |
+| Categoria errada | Toque nela e escolha outra |
+| Falta o cartão ou o valor | **Completar** |
+| "Parece o mesmo que…" | **É o mesmo** ou **É outro gasto** |
+| "Parece a sua conta…" | **É essa** ou **É outra** |
+| "Parece a parcela…" de um empréstimo | **É essa** abate o empréstimo; **É outro gasto** lança separado |
+| "Não entendi bem" | **Completar** ou **Ignorar** |
+
+Juntou muita coisa? Com 10 ou mais esperando, aparece **Ignorar as mais antigas**.
+
+## Ligar o celular
+
+### Pelo app da Makima (recomendado)
+
+Precisa da versão nova do app Android.
+
+1. No app, abra **Nami → Mais → Avisos**.
+2. Em **Compras do banco**, toque em **Ligar**.
+3. Na lista do Android, ligue **Makima**.
+
+A opção está cinza? Abra **Configurações → Apps → Makima → menu ⋮ → Permitir configurações restritas** e tente de novo **(a confirmar no aparelho)**.
+
+- O app lê só avisos do **Nubank** e do **Itaú** que falam de dinheiro.
+- Sem internet, a compra espera no celular e vai depois.
+- Um aviso não entrou? Ele aparece ali para você lançar à mão. Depois, toque em **Já lancei**.
+- Sair da sua conta no app desliga a leitura e apaga o que estava esperando.
+
+> **Itaú (a confirmar):** a leitura foi feita com exemplos públicos. Ainda falta conferir com um aviso de verdade, de compra e de Pix. O que ela não entender aparece como "Não entendi bem".
+
+### Pelo MacroDroid (alternativa)
+
+Use se o leitor do app não funcionar no seu celular. O passo a passo está [no fim desta página](#macrodroid-passo-a-passo).
+
+Os dois podem ficar ligados por uns dias. O mesmo aviso entra uma vez só; na dúvida, a Nami mostra os dois e você ignora um. Quando o app estiver funcionando bem, desligue o MacroDroid.
+
+## E-mail e boletos
+
+A Makima lê seus e-mails uma vez por dia, de manhã. Ela nunca apaga nem responde nada.
+
+- **Compra no e-mail:** vai para Pra conferir. Se o banco já avisou a mesma compra, ela não entra de novo.
+- **Conta fixa que chegou:** só o valor deste mês muda. Se não for isso, toque em **Voltar ao de antes**.
+- **Boleto em PDF:** aparece em Pra conferir com quem cobra, valor e vencimento. **Criar lembrete** põe na sua lista da Kaguya.
+
+Criar o lembrete não é pagar. O gasto só entra quando você confirma o pagamento.
+
+Depois do lembrete criado, o PDF fica em **Mais → Importar fatura → Boletos guardados**.
+
+**E o Google Drive?** É opcional e vem desligado. Mesmo ligado, boleto de saúde **nunca** vai para lá. Se a Nami ficar na dúvida, também não manda, até você tocar em **não é de saúde**.
+
+## Importar do banco
+
+Serve para trazer de uma vez o que já passou.
+
+1. No app ou no site do **Nubank** ou do **Itaú**, exporte a fatura ou o extrato em **CSV** ou **OFX**. São dois tipos de arquivo que os bancos oferecem; qualquer um serve.
+2. Na Nami, abra **Mais → Importar fatura** e toque em **Escolher o arquivo**.
+3. Diga de qual cartão ou conta ele é.
+4. Toque em **Ver o que vai entrar**. Se estiver bom, **Pôr em Pra conferir**.
+
+O que já estava na Nami não repete. **Desfazer** tira o arquivo inteiro.
+
+O caminho para exportar muda em cada banco, e a leitura ainda não foi testada com um arquivo real **(a confirmar)**.
+
+## Linha rápida
+
+No Início, em **Lançar**, escreva o valor, o que foi e de onde saiu:
+
+| Escreva | O que acontece |
+|---|---|
+| `45 ifood @nubank` | gasto de R$ 45 no Nubank |
+| `ontem 30 uber` | gasto com a data de ontem |
+| `1200 tv 10x @nubank` | compra em 10 parcelas; 1200 é o total |
+| `+3500 salário @itau` | dinheiro que entrou |
+
+Faltou algo? A Nami abre o formulário já preenchido.
+
+## Metas
+
+1. Abra **Metas** e toque em **Criar uma meta**.
+2. Escolha **Juntar**, **Comprar** ou **Quitar dívida**.
+3. Ponha o valor. A data é opcional.
+
+A Nami mostra quanto separar por semana e já tira isso do livre.
+
+- **Guardou o dinheiro?** Toque em **Separei**. A Nami não mexe no banco: ela só anota.
+- **Comprou?** Use **Usei o dinheiro**. Ele lança o gasto e baixa a meta de uma vez; não lance de novo.
+- **Precisou do dinheiro?** **Tirar dinheiro** devolve ao livre.
+- **A data passou?** A Nami só pergunta se você quer escolher outra.
+- **Meta de dívida** anda sozinha a cada pagamento.
 
 ## Minhas dívidas
 
-Fica em **Mais**. Quando há parcela no mês ou algo atrasado, o Início também mostra o caminho. Tudo ali tem **Desfazer**.
+Fica em **Mais**. A tela mostra um passo por vez.
 
-- **O passo de agora:** uma coisa só. Toque em **Paguei** e confira o valor.
-- **Como sair delas:** três ritmos, Leve, Equilibrado (já marcado) ou Rápido. Cada um diz quanto vai por mês, quanto sobra, quando acaba e os juros. Se um ritmo não vence os juros, ele não aparece e a tela diz o mínimo por mês que faz a dívida cair. Se nada couber, o caminho é renegociar, com o valor que dá para oferecer.
-- **Pagou por outro lugar?** Vale igual. A fatura paga em **Cartões** também conta como a parte do mês.
-- **Quando uma dívida zera:** toque em **Passar para ela** e o valor que sobrou vai para a próxima.
-- **Este mês só o mínimo:** para um mês difícil. A previsão se ajusta e o plano segue no mês seguinte.
-- **Parcelei com o banco:** diga em quantas vezes e o valor. A fatura sai do atraso e as parcelas vão para os próximos meses.
-- **Já acertei:** para dívida com pessoa perdoada ou paga por fora. Não lança gasto.
-- **Se precisar:** o que pagar primeiro num mês apertado e a comparação de uma proposta do banco.
+- **Como sair delas:** escolha Leve, Equilibrado ou Rápido. Cada um diz quanto vai por mês e quando acaba.
+- **Paguei:** confira o valor e pronto. A fatura paga em **Cartões** também conta.
+- **Este mês só o mínimo:** para um mês difícil. No seguinte, o plano continua.
+- **Parcelei com o banco:** diga em quantas vezes e o valor. A fatura sai do atraso.
+- **Já acertei:** para dívida com pessoa que foi perdoada ou paga por fora. Não lança gasto.
+- **Se precisar:** o que pagar primeiro num mês apertado, comparar uma proposta do banco e entender as palavras.
 
-Empréstimo que **já sai do salário** não pede conta nem "Paguei": a parcela já vem descontada da renda.
+Do livre sai só a parte deste mês, nunca o total. Empréstimo que já sai do salário não pede **Paguei**.
 
-Dívida com pessoa sem data fica só na lista. Com dia certo, entra em "A pagar".
+O custo do atraso é uma estimativa. Para chegar mais perto, abra o cartão, toque em **Editar** e preencha **Juros ao mês**.
 
 ### As palavras
 
-- **Rotativo:** quando a fatura não é paga inteira, o que faltou vira dívida com juros, dos mais altos que existem.
-- **Mínimo:** o menor valor que o banco aceita para a fatura não atrasar. O resto vai para o rotativo.
-- **Parcelar a fatura:** o banco divide em parcelas fixas. Quase sempre custa menos que o rotativo e tem data para acabar.
-- **Mais cara primeiro:** o extra vai para a de juros maiores. Você paga menos no total.
-- **Menor primeiro:** o extra vai para a menor. Ela some logo, mas pode custar um pouco mais.
+| Palavra | O que é |
+|---|---|
+| Fatura | A conta do cartão: as compras de um mês para pagar de uma vez |
+| Fechamento | O dia em que a fatura para de receber compras |
+| Vencimento | O último dia para pagar sem juros nem multa |
+| Rotativo | O que faltou pagar da fatura e virou dívida com juros muito altos |
+| Mínimo | O menor valor que o banco aceita para não atrasar; o resto vai para o rotativo |
+| Parcelar a fatura | Dividir em parcelas fixas; quase sempre custa menos que o rotativo |
+| Mais cara primeiro | O extra vai para a de juros maiores; você paga menos no total |
+| Menor primeiro | O extra vai para a menor, que some logo; pode custar um pouco mais |
+| Folga | O dinheiro que fica com você todo mês, fora das dívidas |
 
-O custo do atraso é sempre uma estimativa. Para chegar mais perto, abra o cartão, toque em **Editar** e preencha **Juros ao mês**.
+## Minhas regras
 
-## A notificação no celular
+Fica em **Mais**. O que você pede uma vez vale no app e na conversa com a Makima.
 
-Cada compra nova gera um aviso da Nami.
+- **O que muda a conta:** folga, gasto do dia a dia, ritmo e ordem das dívidas. Não sabe? Fica a escolha da Nami.
+- **Do meu jeito:** o que não cortar, como a academia, e como você prefere conversar.
+- **Dicas da sua base:** toda sexta, a Nami procura algo sobre dinheiro nas suas notas e mostra de qual nota veio. Dica tirada não volta. Dá para pausar.
+- **Uma ideia para esta semana:** às vezes aparece no Início. Só muda algo se você tocar em **Aplicar**.
 
-- **Tá certo** lança e **Ignorar** tira da lista, sem abrir o app.
-- Depois do toque, o aviso mostra **Desfazer**.
-- Os botões só aparecem com a **versão nova do app** instalada. Sem ela, o aviso chega sem eles.
-- Se houver algo a responder (parece repetido, pode ser uma conta, falta o cartão), toque no aviso: o app abre.
-- A partir da 3ª compra em 10 minutos, vem um aviso só. Todas continuam em "Pra conferir".
+Mudou de ideia? Em **Últimas mudanças** dá para desfazer, mesmo dias depois.
 
-### Esconder o valor na tela bloqueada
+## Avisos e widget
 
-O aviso da Nami já é marcado como privado. Para o Android esconder o conteúdo, abra **Configurações → Notificações → Notificações na tela de bloqueio** e escolha **ocultar conteúdo sensível** **(a confirmar no aparelho: os nomes mudam)**.
+Os botões nos avisos e o widget precisam da versão nova do app **(a confirmar no aparelho)**.
+
+- **Compra nova:** o aviso traz **Tá certo** e **Ignorar**. Se faltar algo, toque nele para abrir o app.
+- **Aviso da semana:** domingo às 19h, com o que há pra conferir e quanto está livre. Sem nada a fazer, ele não vem. Mude o dia, a hora ou desligue em **Mais → Avisos**.
+- **"Pagou a luz?":** chega no dia do vencimento, com **Paguei** e **Ainda não**. No máximo 2 avisos por conta e 3 perguntas por dia. **Ainda não** encerra os avisos daquele vencimento; a conta continua em A pagar.
+- **Widget "Dinheiro da semana":** segure o dedo num espaço vazio da tela inicial, toque em **Widgets** e procure **Makima**. Mostra o livre, o que há pra conferir e **Lançar gasto**. Para esconder o valor, ligue **Modo discreto**.
+
+Para esconder o conteúdo na tela bloqueada, procure as opções de notificação do Android. O nome muda entre aparelhos.
+
+## Recomeçar
+
+Ficou uns dias, ou meses, sem abrir? Tudo bem. Escolha um:
+
+- **Só continuar:** comece por uma compra só.
+- **Recomeçar de hoje:** no Início, abra **Ver detalhes do mês**; o botão fica no fim. Os números passam a contar de hoje. Nada é apagado, e dá para desfazer.
+
+## Perguntas frequentes
+
+**Pagar a fatura conta como gasto?** Não. Cada compra já contou no livre.
+
+**E transferir entre as minhas contas?** Também não. Se aparecer em Pra conferir, toque em **Ignorar**.
+
+**Uma compra foi devolvida. E agora?** Ela aparece como **Estorno** e abate do que você gastou.
+
+**A mesma compra veio pelo aviso, pelo e-mail e pelo arquivo?** Com certeza de que é a mesma, a Nami conta uma vez. Na dúvida, ela pergunta.
+
+**O Desfazer sumiu.** Ele vale 10 minutos. Depois disso, abra **Lançamentos** e edite ou exclua.
+
+**Dá para usar conversando?** Sim. Diga à Makima "gastei 45 no ifood".
+
+**Alguém vê meus valores na tela?** Ligue **Ocultar valores** nas Preferências.
 
 ---
 
-## Ligar os avisos do Nubank (MacroDroid)
+## MacroDroid, passo a passo
 
-O MacroDroid é um app que repete tarefas no celular. Aqui ele lê o aviso do Nubank e manda para a sua Makima.
+O MacroDroid é um app que repete tarefas no celular. Aqui ele manda o aviso do Nubank para a sua Makima. Dá para fazer um passo por vez e parar no meio.
 
-Tenha à mão:
+Tenha à mão o `<endereço-da-sua-Makima>` e o `<token-do-banco>`, a senha desse canal: é o que vem depois de `banco=` na variável `HOOK_TOKENS`, no servidor.
 
-- `<endereço-da-sua-Makima>`
-- `<token-do-banco>`: a senha desse canal. É o que vem depois de `banco=` na variável `HOOK_TOKENS`, no servidor.
+Os nomes estão em inglês e podem aparecer traduzidos no seu aparelho.
 
-Os nomes abaixo estão em inglês. No seu aparelho podem aparecer traduzidos. O que está marcado **(a confirmar)** ainda não foi visto na documentação oficial nem no aparelho.
+### 1. Quando começa
 
-Pode fazer um passo por vez e parar no meio.
-
-### 1. Gatilho (quando a tarefa começa)
-
-1. Instale o MacroDroid e crie uma **macro** (uma tarefa automática) chamada `Nami Nubank`.
-2. Adicione o gatilho **Notification** e escolha **Notification Received** (notificação recebida). [Documentação](https://wiki.macrodroid.com/wiki/index.php/Trigger:_Notification)
-3. Filtre pelo app **Nubank** (`com.nu.production`). Não filtre por palavras: a Nami já separa o que é compra.
-4. Quando o Android pedir, libere o **acesso às notificações** para o MacroDroid.
-
-Se o Android disser que a opção é restrita: abra as informações do app MacroDroid, toque no menu de três pontos e em "Permitir configurações restritas" **(a confirmar)**.
+1. Instale o MacroDroid e crie uma **macro** (tarefa automática) chamada `Nami Nubank`.
+2. Adicione o gatilho **Notification → Notification Received**. [Documentação](https://wiki.macrodroid.com/wiki/index.php/Trigger:_Notification)
+3. Escolha o app **Nubank** (`com.nu.production`). Não filtre por palavras.
+4. Libere o **acesso às notificações** quando o Android pedir.
 
 ### 2. Limpar o texto
 
-Aspas ou uma quebra de linha no aviso estragam o envio. Por isso o texto passa por uma limpeza antes.
+Aspas e quebras de linha estragam o envio.
 
-1. Crie duas **variáveis locais** (caixinhas para guardar texto) do tipo texto: `titulo` e `texto`. [Documentação](https://wiki.macrodroid.com/wiki/index.php?title=Variables)
-2. Ação **Set Variable** (definir variável): em `titulo`, coloque `{not_title}`, o título do aviso.
-3. Outra **Set Variable**: em `texto`, coloque `{notification}`, o corpo do aviso. [Os dois nomes](https://wiki.macrodroid.com/wiki/index.php/Magic_text2)
-4. Ação **Text Manipulation** (mexer no texto), opção **Replace all** (trocar tudo). [Documentação](https://wiki.macrodroid.com/wiki/index.php/Action:_Text_Manipulation)
+1. Crie duas **variáveis locais** de texto: `titulo` e `texto`. [Documentação](https://wiki.macrodroid.com/wiki/index.php?title=Variables)
+2. Com **Set Variable**, ponha `{not_title}` em `titulo` e `{notification}` em `texto`. [Os dois nomes](https://wiki.macrodroid.com/wiki/index.php/Magic_text2)
+3. Com **Text Manipulation → Replace all**, faça estas duas trocas em cada variável. [Documentação](https://wiki.macrodroid.com/wiki/index.php/Action:_Text_Manipulation)
 
-Faça duas trocas em `titulo` e as mesmas duas em `texto`, guardando o resultado na própria variável.
-
-**Troca 1:** junta as linhas. Procure o que está abaixo e troque por **um espaço**.
-
-```text
-\s+
-```
-
-**Troca 2:** tira aspas e barras invertidas. Procure o que está abaixo e troque por um apóstrofo (`'`).
-
-```text
-"|\\
-```
-
-O valor continua igual. No nome da loja, só as aspas viram apóstrofo.
+| Procure | Troque por |
+|---|---|
+| `\s+` | um espaço |
+| `["\\]` | um apóstrofo (`'`) |
 
 ### 3. Enviar
 
-Adicione a ação **HTTP Request** (enviar para um endereço da internet). [Documentação](https://wiki.macrodroid.com/wiki/index.php/Action:_HTTP_Request)
+Adicione a ação **HTTP Request**. [Documentação](https://wiki.macrodroid.com/wiki/index.php/Action:_HTTP_Request)
 
 | Onde | O que colocar |
 |---|---|
 | Método | `POST` |
 | URL | `https://<endereço-da-sua-Makima>/api/hooks/banco` |
-| Aba **Header Params** (cabeçalhos) | nome `X-Hook-Token`, valor `<token-do-banco>` |
-| Aba **Content Body** (corpo), tipo | `application/json` **(a confirmar na lista)** |
-| Corpo | o bloco abaixo |
+| **Header Params** | nome `X-Hook-Token`, valor `<token-do-banco>` |
+| **Content Body**, tipo | `application/json` **(a confirmar na lista)** |
+| Corpo | a linha abaixo |
 
 ```json
 {"app": "com.nu.production", "titulo": "{lv=titulo}", "texto": "{lv=texto}"}
 ```
 
-Não digite `{lv=titulo}` e `{lv=texto}` de memória: insira as variáveis pelo botão de inserir texto automático do MacroDroid **(a confirmar o formato)**. [Sobre o texto automático](https://wiki.macrodroid.com/wiki/index.php?title=Magic_text)
+Insira `{lv=titulo}` e `{lv=texto}` pelo botão de texto automático, sem digitar **(a confirmar o formato)**.
 
-**Horário (opcional).** Sem ele, a Nami usa a hora em que o aviso chega, o que já serve. Se a lista de texto automático tiver a hora em segundos **(a confirmar)**, acrescente `"quando": "..."` no corpo.
+Para o **Itaú**, faça uma cópia da macro, escolha o app do Itaú e troque `com.nu.production` por `com.itau` **(a confirmar com um aviso real)**.
 
-Salve a macro e deixe ligada.
+### 4. Não deixar o Android fechar
 
-### 4. Não deixar o Android fechar o app
+Nas configurações do Android, abra **MacroDroid → Bateria → Sem restrições** **(a confirmar: o nome muda)**. "Forçar parada" desliga o acesso às notificações.
 
-Nas configurações do Android, abra o MacroDroid, vá em **Bateria** e escolha **Sem restrições** **(a confirmar: o nome muda entre aparelhos)**.
+O token fica dentro da macro. Apague-o antes de compartilhar a macro com alguém.
 
-Cuidado: "Forçar parada" desliga o acesso às notificações. Se fizer isso, libere de novo. [Solução de problemas](https://wiki.macrodroid.com/wiki/index.php?title=Troubleshooting)
+### Testar sem comprar nada
 
-O token fica guardado dentro da macro. Se for compartilhar ou exportar a macro, apague o token antes.
-
----
-
-## Testar sem comprar nada
-
-**Primeiro, o caminho até a Nami.** No computador, troque os dois marcadores e rode:
+No computador, troque os dois marcadores e rode:
 
 ```bash
 curl -i -X POST "https://<endereço-da-sua-Makima>/api/hooks/banco" \
@@ -166,42 +278,20 @@ curl -i -X POST "https://<endereço-da-sua-Makima>/api/hooks/banco" \
   -d '{"app":"com.nu.production","titulo":"Compra aprovada","texto":"Compra de R$ 1,00 em TESTE"}'
 ```
 
-Deu certo se vier `202` e, no Início da Nami, aparecer a compra de R$ 1,00. Toque em **Ignorar** para tirar.
-
-**Depois, o envio pelo celular.** Faça uma cópia da macro, troque o gatilho por um toque manual e, no lugar de `{not_title}` e `{notification}`, escreva `Compra aprovada` e `Compra de R$ 2,00 em "TESTE"`. Rode. Deve aparecer a compra de R$ 2,00. Ignore e apague a cópia.
-
-A leitura do aviso de verdade só se confirma na próxima compra.
+Deu certo se vier `202` e a compra de R$ 1,00 aparecer em Pra conferir. Toque em **Ignorar** para tirar.
 
 ### Se não chegar
-
-A resposta `202` só diz que a entrega foi aceita. Promoção, fatura e saldo são aceitos e não aparecem na lista.
 
 | O que apareceu | O que olhar |
 |---|---|
 | `401` | o token está diferente |
-| `404` | o endereço está errado, ou o token `banco` não está configurado no servidor |
-| `400` | o corpo não é um JSON válido: confira as trocas do passo 2 e as aspas do corpo |
+| `404` | o endereço, ou falta o token `banco` no servidor |
+| `400` | as trocas do passo 2 e as aspas do corpo |
 | `429` | muitos envios seguidos: espere um minuto |
-| `503` | a Nami não conseguiu gravar: tente de novo daqui a pouco |
+| `503` | a Nami não conseguiu gravar: tente daqui a pouco |
+| `202`, mas nada na lista | promoção, fatura e saldo são aceitos e não aparecem |
 | nada chega ao servidor | macro ligada, acesso às notificações, bateria e internet |
 
-O registro do MacroDroid (**System Log**) mostra se a macro rodou **(a confirmar)**.
+### Pausar e desligar
 
-Repetir o mesmo teste em menos de 2 minutos não cria outra compra.
-
----
-
-## Pausar e desligar
-
-- **Pausar:** desligue a chave da macro `Nami Nubank`. Para voltar, ligue.
-- **Desligar de vez:** apague a macro e retire o acesso às notificações do MacroDroid nas configurações do Android.
-
-As compras feitas durante a pausa não chegam depois. Se quiser, lance pela linha rápida, ou não lance.
-
----
-
-## Itaú
-
-Por enquanto, o aviso do Itaú **não é lido** pela Nami.
-
-Só observe: na próxima compra com o Itaú, chega alguma notificação no celular? Se chegar, anote como o texto aparece, sem número de cartão ou conta. Isso decide o próximo passo.
+Desligue a chave da macro para pausar. Para desligar de vez, apague a macro e retire o acesso às notificações do MacroDroid. O que foi comprado na pausa não chega depois.

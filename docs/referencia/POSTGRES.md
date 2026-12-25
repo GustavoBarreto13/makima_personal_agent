@@ -470,6 +470,7 @@ Preferências da Nami: sempre uma linha só (`id = 1`).
 | `tracking_since` | DATE | SIM | — | Começo ou último "Recomeçar de hoje". |
 | `setup_done` | BOOLEAN | NÃO | `FALSE` | O começo em 3 passos foi concluído. |
 | `setup_skipped` | BOOLEAN | NÃO | `FALSE` | O dono tocou em "Pular por agora". |
+| `tour_visto` | BOOLEAN | NÃO | `FALSE` | O passeio do guia (ou o convite) já apareceu. |
 | `dicas_pausadas` | BOOLEAN | NÃO | `FALSE` | Leitura semanal da base pausada pelo dono. |
 | `review_on` / `review_dow` / `review_time` / `review_changed_at` | — | — | ligado, domingo, 19h | Aviso da semana: se está ligado, dia (0 = segunda), hora e última mudança. |
 

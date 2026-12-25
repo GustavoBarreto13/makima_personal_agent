@@ -399,6 +399,7 @@ Router `webapp/backend/routers/nami_ritual.py`. Corpo e resposta: docstring e mo
 | `GET` | `/api/finances/review` | Ler o dia e a hora do aviso semanal. |
 | `PATCH` | `/api/finances/review` | Mudar o aviso semanal; devolve `undo_token`. |
 | `GET` | `/api/finances/payments/{transaction_id}` | Ler um lançamento pelo id (404 se ele não existe mais). |
+- Guia no app: `GET /api/finances/guide` (`{tour_visto}`) e `POST /api/finances/guide/tour-seen` (`routers/nami_guide.py`).
 - Fora do `/api/finances`: `GET /api/widgets/nami[?discreet=true]` e `POST /api/widgets/bank-notifications` (token de widget; 30 por minuto, 32 KB), e as ações `nami_due` e `nami_due_undo` em `POST /api/push/action`.
 - **`get_month_plan`:** a reserva das metas baixa o livre da semana e o do mês; tocar em "Separei" no valor sugerido não muda nenhum dos dois.
 

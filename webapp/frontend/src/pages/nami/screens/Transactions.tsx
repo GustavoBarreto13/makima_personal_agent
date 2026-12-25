@@ -7,6 +7,7 @@ import { useCollection } from '../../../design/headless/useCollection'
 import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Modal, Page } from '../../../design'
 import { TxRow } from '../components/TxRow'
 import { useNami } from '../context'
+import { WORDS } from '../lib/guide'
 import { makeTxSchema, windowFor } from '../lib/txSchema'
 import { namiApi } from '../namiApi'
 import type { Transaction } from '../types'
@@ -107,7 +108,7 @@ function TransferInfo({ tx, siblings, onClose }: { tx: Transaction; siblings: Tr
     >
       <p><b>{nami.money(Math.abs(tx.valor))}</b> em {tx.data.slice(8)}/{tx.data.slice(5, 7)}/{tx.data.slice(0, 4)}</p>
       <p className="nm-note">{from && to ? `${from.conta} → ${to.conta}` : tx.name}</p>
-      <p className="ds-hint">Transferência não é gasto nem entrada: só move dinheiro. Excluir apaga as duas pontas.</p>
+      <p className="ds-hint">{WORDS.transferencia.text} Excluir apaga as duas pontas.</p>
     </Modal>
   )
 }

@@ -24,6 +24,7 @@ from webapp.backend.routers import goals as goals_router
 from webapp.backend.routers import nami_rules as nami_rules_router
 from webapp.backend.routers import nami_entradas as nami_entradas_router
 from webapp.backend.routers import nami_ritual as nami_ritual_router
+from webapp.backend.routers import nami_guide as nami_guide_router
 from webapp.backend.routers import books as books_router
 from webapp.backend.routers import journal as journal_router
 from webapp.backend.routers import tasks as tasks_router
@@ -77,6 +78,8 @@ app.include_router(nami_rules_router.router, prefix="/api/finances", tags=["fina
 app.include_router(nami_entradas_router.router, prefix="/api/finances", tags=["finances"])
 # Aviso semanal e correção do "Pagou a luz?" (spec 092, US 7).
 app.include_router(nami_ritual_router.router, prefix="/api/finances", tags=["finances"])
+# Guia da Nami: se o passeio já apareceu (spec 092, US 8)
+app.include_router(nami_guide_router.router, prefix="/api/finances", tags=["finances"])
 
 # --- Router de livros ---
 # Registra todos os endpoints da Frieren sob /api/books

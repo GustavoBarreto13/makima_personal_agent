@@ -14,14 +14,17 @@ import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { AppShell, useShellRoute, ErrorState, LoadingState, Page, SettingRow, Select, Toggle } from '../../design'
 import { EntryForm } from './components/EntryForm'
+import { GuidePanel, TourModal } from './components/Guide'
 import { NavMenu } from './components/NavMenu'
 import { PayModal } from './components/PayModal'
 import { NamiContext, type DebtCheer, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
 import { applySuggestion, canSaveQuickly, draftFromCapture, emptyDraft, toSources, txToDraft, type EntryDraft, type Source } from './lib/entry'
 import { friendly } from './lib/errors'
+import { partOf, type GuidePart, type PartId, type Spot } from './lib/guide'
 import { MAIN, NAV, SCREENS as MENU } from './lib/menu'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
 import { useUndo } from './lib/undo'
+import { useTour } from './lib/useTour'
 import { deletedTransaction, submitEntry, updateEntry } from './lib/submit'
 import { namiApi } from './namiApi'
 import { ritualApi } from './ritualApi'
@@ -110,6 +113,14 @@ export function NamiShell() {
 
   // Replace (não push): trocar de aba não enche o histórico do navegador.
   const goto = useCallback((v: ViewId) => gotoSub(VIEW_HASH[v], true), [gotoSub])
+
+  // Guia: o passeio, o painel "Como funciona" e o lugar do Início para onde ele leva.
+  const tour = useTour()
+  const [guide, setGuide] = useState<PartId | null>(null)
+  const [spot, setSpot] = useState<Spot | null>(null)
+  const spotDone = useCallback(() => setSpot(null), [])
+  const openGuide = useCallback((part?: PartId) => setGuide(part ?? partOf(view)), [view])
+  const followGuide = (go: GuidePart['go']) => { setGuide(null); setSpot(go.spot ?? null); goto(go.view as ViewId) }
 
   // Abre o formulário: editando um lançamento, ou novo (gasto usa a origem padrão; entrada/transferência exigem conta).
   const openEntry = useCallback((open: OpenEntry = {}) => {
@@ -200,8 +211,8 @@ export function NamiShell() {
   // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
     accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
-    openPay: setPay, payDebt, cheer, clearCheer, quickCapture, save, remove,
-  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
+    openPay: setPay, payDebt, cheer, clearCheer, quickCapture, save, remove, tour, openGuide, spot, spotDone,
+  }), [tour, openGuide, spot, spotDone, payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
 
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
@@ -228,7 +239,7 @@ export function NamiShell() {
         nav={NAV}
         active={view}
         onNavigate={(id) => goto(id as ViewId)}
-        navSlot={<NavMenu active={view} onNavigate={goto} />}
+        navSlot={<NavMenu active={view} onNavigate={goto} onHelp={() => openGuide()} />}
         mobileTabs={MAIN}
         primary={{ label: 'Lançar', icon: 'add', key: 'n', onClick: () => openEntry() }}
         title={MENU[view].label}
@@ -240,6 +251,7 @@ export function NamiShell() {
           { id: 'nami.entry.gasto', label: 'Lançar um gasto', icon: 'expense', run: () => openEntry({ kind: 'gasto' }) },
           { id: 'nami.entry.entrada', label: 'Lançar uma entrada', icon: 'income', run: () => openEntry({ kind: 'entrada' }) },
           { id: 'nami.entry.transfer', label: 'Transferir entre contas ou pagar fatura', icon: 'transfer', keywords: 'pagar fatura cartão', run: () => openEntry({ kind: 'transferencia' }) },
+          { id: 'nami.guide', label: 'Como funciona', icon: 'help', keywords: 'ajuda guia passeio', run: () => openGuide() },
         ]}
         preferences={
           <>
@@ -255,6 +267,8 @@ export function NamiShell() {
         {body}
         {entry && <EntryForm key={entry.editing?.id ?? 'novo'} initial={entry.initial} editing={entry.editing} onClose={() => setEntry(null)} />}
         {pay && <PayModal req={pay} onClose={() => setPay(null)} />}
+        {guide && <GuidePanel part={guide} onPart={setGuide} onGo={followGuide} onClose={() => setGuide(null)} />}
+        {tour.open && <TourModal />}
       </AppShell>
     </NamiContext.Provider>
   )

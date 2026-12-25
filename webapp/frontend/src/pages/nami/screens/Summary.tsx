@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import { fmtMoney, fmtPercent, todayISO } from '../../../design/core/format'
 import type { StatsPayload } from '../../../design/core/stats'
-import { ErrorState, LoadingState, Page, StatsPage } from '../../../design'
+import { Button, ErrorState, LoadingState, Page, StatsPage } from '../../../design'
 import { useNami } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
@@ -59,7 +59,8 @@ export function Summary() {
       metrics={[{ value: 'expense', label: 'Despesas' }, { value: 'income', label: 'Entradas' }]}
       metric={metric}
       onMetric={(m) => setMetric(m as Metric)}
-      emptyHint="Lance um gasto ou uma entrada para ver a retrospectiva deste ano."
+      emptyHint="Aqui aparece como foi o ano: o que entrou, o que saiu e para onde foi."
+      emptyAction={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar</Button>}
     />
   )
 }

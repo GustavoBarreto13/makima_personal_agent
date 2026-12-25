@@ -8,6 +8,7 @@ import { toast } from '../../../design/headless/toast'
 import { Button, DetailPage, EmptyState, ErrorState, InfoRow, LoadingState, Page, ProgressBar, SectionHeader, StatusChip, type Status } from '../../../design'
 import { InvoicePlanForm } from '../components/DebtForms'
 import { CardForm } from '../components/CardForm'
+import { Word } from '../components/Word'
 import { useNami } from '../context'
 import { lateText } from '../lib/debts'
 import { useLoad } from '../lib/useLoad'
@@ -114,7 +115,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
         icon="card"
         hue={25}
         subtitle={`Limite ${nami.money(info.limite)} · disponível ${nami.money(info.limite_disponivel)} · fecha dia ${info.closing_day}, vence dia ${info.due_day}`}
-        chips={current ? <StatusChip status={STATUS[current.status].status} label={`Fatura ${STATUS[current.status].label.toLowerCase()}`} /> : undefined}
+        chips={<>{current && <StatusChip status={STATUS[current.status].status} label={`Fatura ${STATUS[current.status].label.toLowerCase()}`} />}<Word id="fatura" ask="O que é a fatura?" /></>}
         actions={
           <>
             <Button variant="primary" icon="invoice" onClick={pay} disabled={info.divida_atual <= 0}>Pagar fatura</Button>
@@ -126,7 +127,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
         onTab={setTab}
         tabs={invoices.map((inv) => ({ id: inv.id, label: tabLabel(inv), content: <InvoiceView invoice={inv} card={card} /> }))}
       />
-      {invoices.length === 0 && <EmptyState icon="invoice" title="Nenhuma fatura ainda" hint="Lance uma compra neste cartão para ver a fatura." />}
+      {invoices.length === 0 && <EmptyState icon="invoice" title="Nenhuma fatura ainda" hint="As compras deste cartão aparecem aqui, mês a mês." action={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar uma compra</Button>} />}
     </Page>
   )
 }
@@ -142,10 +143,10 @@ function InvoiceView({ invoice, card }: { invoice: Invoice; card: Card }) {
         <div className="ds-kpi ds-card"><span className="ds-mono">Total</span><span className="ds-v nm-amt">{money(invoice.total)}</span></div>
         <div className="ds-kpi ds-card"><span className="ds-mono">Pago</span><span className="ds-v nm-amt">{money(invoice.pago)}</span></div>
         <div className="ds-kpi ds-card"><span className="ds-mono">Falta pagar</span><span className="ds-v nm-amt">{money(invoice.restante)}</span></div>
-        <div className="ds-kpi ds-card"><span className="ds-mono">Vence</span><span className="ds-v">{fmtDate(invoice.due)}</span><StatusChip status={st.status} label={st.label} /></div>
+        <div className="ds-kpi ds-card"><span className="ds-mono"><Word id="vencimento">Vence</Word></span><span className="ds-v">{fmtDate(invoice.due)}</span><StatusChip status={st.status} label={st.label} /></div>
       </div>
       <p className="nm-note">
-        Compras de {fmtDate(invoice.start)} a {fmtDate(invoice.closing)}. Pagamentos abatem da fatura mais antiga primeiro.
+        De {fmtDate(invoice.start)} até o <Word id="fechamento">fechamento</Word>, em {fmtDate(invoice.closing).replace(/\.$/, '')}. Pagamentos abatem da fatura mais antiga primeiro.
       </p>
       {(invoice.status === 'atrasada' || invoice.status === 'fechada') && invoice.restante > 0 && (
         <div className="nm-pend-panel">

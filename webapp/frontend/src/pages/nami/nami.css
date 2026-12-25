@@ -241,3 +241,23 @@ h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
 .nm-refused .ds-btn { flex: none; }
 .nm-when { display: flex; gap: var(--ds-space-2); }
 .nm-when > .ds-select { width: auto; }
+
+/* ─── Guia (spec 092, US 8): convite, passeio e "Como funciona" ─── */
+.nm-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2) var(--ds-space-3); padding: var(--ds-space-3) var(--ds-space-4); color: var(--ds-ink-2); }
+.nm-skip { margin-right: auto; }   /* longe de "Próximo", para não pular sem querer */
+.nm-tour { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.nm-tour p { margin: 0; line-height: 1.5; }
+/* altura parecida em todos os passos: o botão "Próximo" não foge do dedo */
+.nm-tour > p:nth-child(2) { min-height: 4.5em; }
+.nm-example { display: flex; align-items: center; gap: var(--ds-space-3); margin: 0; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-r-md); background: var(--ds-card-2); color: var(--ds-ink-2); }
+.nm-example > b { margin-left: auto; }
+.nm-guide-panel { display: flex; flex-direction: column; gap: var(--ds-space-4); }
+.nm-guide-panel > .ds-btn:last-child { align-self: flex-start; }
+.nm-guide-part { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.nm-guide-part h3 { display: flex; align-items: center; gap: var(--ds-space-2); margin: 0; font-family: var(--ds-font-display); font-weight: 800; font-size: var(--ds-text-xl); }
+.nm-guide-part p { margin: 0; line-height: 1.55; }
+.nm-guide-nav { display: flex; align-items: center; justify-content: space-between; }
+.nm-guide-nav .nm-note { margin: 0; }
+.nm-guide-list { display: flex; flex-direction: column; padding-top: var(--ds-space-2); }
+.nm-guide-item { justify-content: flex-start; }
+.nm-guide-item[aria-current] { color: var(--ds-accent-deep); background: var(--ds-accent-tint); }
