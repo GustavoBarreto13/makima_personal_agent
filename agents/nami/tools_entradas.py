@@ -278,6 +278,24 @@ def registrar_conta(cur: Any, ref: str, cobrador: str | None, assunto: str, valo
 
 
 @com_banco
+def list_contas_atualizadas() -> dict:
+    """Listar as contas fixas que ganharam o valor deste mês nos últimos 7 dias, com o Desfazer de cada uma
+
+    Returns:
+        ``{"status": "ok", "items": [{name, valor, mes, undo_token}]}``, no máximo 3, só as que ainda valem.
+    """
+    with cursor_dict() as cur:
+        cur.execute(
+            """SELECT u.token, u.payload FROM nami_undo u JOIN nami_valores_esperados v
+                      ON v.subscription_id = u.payload->>'sub' AND v.mes = (u.payload->>'mes')::date AND v.origem = u.payload->>'origem'
+                WHERE u.action = 'valor_esperado' AND u.undone_at IS NULL AND u.created_at > NOW() - INTERVAL '7 days'
+                ORDER BY u.seq DESC LIMIT 3""")
+        itens = [{"name": u["payload"]["name"], "valor": float(u["payload"]["valor"]), "mes": u["payload"]["mes"][:7], "undo_token": u["token"]}
+                 for u in cur.fetchall()]
+    return {"status": "ok", "items": itens}
+
+
+@com_banco
 def desfazer_entrada(undo_token: str) -> dict:
     """Desfaz uma ação das entradas: valor de conta atualizado, importação de arquivo ou "ignorar as antigas".
 
@@ -287,6 +305,9 @@ def desfazer_entrada(undo_token: str) -> dict:
     Returns:
         {"status": "ok", "changed": bool, "message"}. Repetir não muda nada.
     """
+    from agents.nami import tools_importar      # registra como se desfaz a importação
+
+    tools_importar.devolver_confirmadas(undo_token)
     with cursor_dict() as cur:
         travar_entradas(cur)
         cur.execute("SELECT action, payload, undone_at FROM nami_undo WHERE token = %s AND action = ANY(%s) FOR UPDATE",
