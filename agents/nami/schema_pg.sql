@@ -355,3 +355,55 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
     pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo: 'pessoa', debt_id, valor, valor_previsto, transaction_id, data, ativo}]
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+
+-- ─── Instruções do dono e dicas da base de conhecimento (spec 092, US 12 e 13) ───────────────
+-- Só o que NÃO é número do plano: folga, ritmo, ordem e gasto do dia a dia continuam em `nami_debt_plan`, uma vez só.
+-- O histórico e o Desfazer ficam em `nami_undo` (action = 'instruction' e 'debt_plan' com "campos").
+CREATE TABLE IF NOT EXISTS nami_instructions (
+    id         TEXT PRIMARY KEY,
+    tipo       TEXT NOT NULL CHECK (tipo IN ('conversa', 'gasto_protegido')),
+    texto      TEXT NOT NULL,                  -- a instrução, ou o nome do gasto protegido
+    valor      NUMERIC(14, 2) CHECK (valor IS NULL OR valor > 0), -- gasto protegido: quanto por mês (opcional)
+    ativa      BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Leitura semanal pausada pelo dono (FR-084).
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS dicas_pausadas BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Notas já entregues ao Hermes e em que versão: é o que evita ler a mesma coisa duas vezes.
+CREATE TABLE IF NOT EXISTS nami_tip_sources (
+    source_ref  TEXT PRIMARY KEY,              -- identidade da nota no índice da Kurisu ('note:<id>')
+    versao      TEXT NOT NULL,                 -- resumo do conteúdo da nota quando foi entregue
+    fonte       TEXT NOT NULL,                 -- título para mostrar
+    lote        TEXT NOT NULL,                 -- qual preparo entregou: o salvar só aceita o mesmo lote
+    lida        BOOLEAN NOT NULL DEFAULT FALSE,
+    prepared_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- No máximo uma dica por nota. A que o dono removeu fica guardada como 'removida' e impede a volta.
+CREATE TABLE IF NOT EXISTS nami_tips (
+    id         TEXT PRIMARY KEY,
+    source_ref TEXT NOT NULL UNIQUE,
+    versao     TEXT NOT NULL,
+    fonte      TEXT NOT NULL,
+    texto      TEXT NOT NULL,
+    situacao   TEXT NOT NULL DEFAULT '',       -- quando a dica ajuda ("mês apertado")
+    status     TEXT NOT NULL DEFAULT 'ativa' CHECK (status IN ('ativa', 'removida')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- No máximo uma sugestão por semana: a segunda-feira da semana é única (FR-082).
+CREATE TABLE IF NOT EXISTS nami_tip_suggestions (
+    id         TEXT PRIMARY KEY,
+    semana     DATE NOT NULL UNIQUE,
+    source_ref TEXT NOT NULL,
+    fonte      TEXT NOT NULL,
+    motivo     TEXT NOT NULL,                  -- o texto da dica que levou à sugestão
+    regra      TEXT NOT NULL CHECK (regra IN ('folga', 'ritmo', 'ordem')),
+    valor      TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'aberta' CHECK (status IN ('aberta', 'aplicada', 'dispensada')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
