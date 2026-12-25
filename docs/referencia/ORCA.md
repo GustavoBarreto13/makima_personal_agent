@@ -19,16 +19,12 @@ Resumo para consulta rápida. Se divergir da skill `equipe-orca`, vale a skill.
 
 ```text
 VOCÊ
- └─ COORDENAÇÃO · Claude Sonnet (planeja, confere, faz commits)
+ └─ COORDENAÇÃO · Claude Opus 5.6 (planeja, confere, junta, faz commits)
      1. Plano ............ espera o ok do Gustavo
-     2. Construção ....... numa worktree
-          Backend ........ Gemini Neon (agy)
-          Frontend ....... Claude Opus 5.6 (Claude Code)
-                           sem cota: Opus 5.5 (agy)
+     2. Construção ....... Claude Opus 5.6 (Claude Code), backend e frontend
+                           até 4 frentes juntas, uma worktree para cada
      3. Gate ............. testes do projeto, uma vez
-     4. Revisão cruzada
-          do backend ..... Claude Opus 5.5 (agy)
-          do frontend .... Gemini Neon (agy)
+     4. Revisão .......... Gemini Neon (agy), telas validadas no servidor
           até 2 rodadas; 3ª só por falha grave
      5. Documentar ....... Coordenação
      6. Entrega .......... push só com o ok do Gustavo
