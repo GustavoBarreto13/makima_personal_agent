@@ -1,5 +1,7 @@
 package br.com.gustavo.makima;
 
+import br.com.gustavo.makima.bank.BankSender;
+import br.com.gustavo.makima.bank.BankStore;
 import br.com.gustavo.makima.widgets.WidgetStore;
 import br.com.gustavo.makima.widgets.WidgetUpdater;
 import com.getcapacitor.Plugin;
@@ -26,6 +28,7 @@ public class WidgetBridgePlugin extends Plugin {
             return;
         }
         WidgetStore.setAuth(getContext(), token, call.getString("apiBase"));
+        BankSender.kick(getContext()); // compras do banco que esperavam a sessão voltar
         WidgetUpdater.refreshSoon(getContext());
         call.resolve();
     }
@@ -34,6 +37,7 @@ public class WidgetBridgePlugin extends Plugin {
     @PluginMethod
     public void clear(PluginCall call) {
         WidgetStore.clearAuth(getContext());
+        BankStore.INSTANCE.setOn(getContext(), false); // saiu da conta: o leitor do banco para e a fila é apagada
         WidgetUpdater.refreshSoon(getContext());
         call.resolve();
     }

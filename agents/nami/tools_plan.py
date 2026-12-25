@@ -352,7 +352,7 @@ def get_month_plan(month: str = "") -> dict:
         if estado.get("has_debts"):
             from agents.nami.tools_debts import debt_plan_month_effect
 
-            efeito_dividas = debt_plan_month_effect(year, m, today, since if estimativa else None, estimativa)
+            efeito_dividas = debt_plan_month_effect(year, m, today, since if estimativa else None, estimativa, recomeco=since)
             emprestimos_pendentes = efeito_dividas["emprestimos_pendentes"]
             desconto_folha = efeito_dividas["desconto_folha"]
             dividas_plano_mes = efeito_dividas["dividas_plano_mes"]

@@ -230,3 +230,14 @@ h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
 .nm-import > .ds-field { max-width: 440px; }
 .nm-import + .nm-import { margin-top: var(--ds-space-4); }
 .nm-sample .nm-note { margin: 0 0 0 var(--ds-space-1); }
+
+/* Avisos (US 7): dia e hora do aviso da semana e leitor do banco */
+.nm-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-3); padding: var(--ds-space-4); }
+.nm-notice > .ds-setrow { width: 100%; }
+.nm-notice p { margin: 0; }
+.nm-refused { display: flex; flex-direction: column; gap: var(--ds-space-2); width: 100%; margin: 0; padding: 0; list-style: none; }
+.nm-refused li { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+.nm-refused span { min-width: 0; overflow-wrap: anywhere; }
+.nm-refused .ds-btn { flex: none; }
+.nm-when { display: flex; gap: var(--ds-space-2); }
+.nm-when > .ds-select { width: auto; }

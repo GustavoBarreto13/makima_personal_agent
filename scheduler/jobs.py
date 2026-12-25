@@ -638,3 +638,15 @@ def run_futaba_xbox_sync() -> None:
     res = sync_xbox(full=False)
     if res.get("status") != "ok":
         raise RuntimeError(f"futaba_xbox_sync falhou: {res.get('message')}")
+
+
+def run_nami_weekly_review() -> None:
+    """Aviso semanal da Nami (spec 092): o próprio motor decide se é a hora e se há algo a dizer.
+
+    Raises:
+        RuntimeError: Banco ou canais fora do ar; a rodada seguinte tenta de novo.
+    """
+    # Import tardio, como nos outros jobs que rodam em processo.
+    from agents.nami.tools_ritual import run_weekly_review
+
+    run_weekly_review()

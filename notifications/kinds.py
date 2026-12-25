@@ -64,6 +64,11 @@ KINDS: dict[str, dict] = {
         "label": "Contas e assinaturas",
         "description": "Cobranças a vencer, lançadas automaticamente ou a confirmar.",
     },
+    "nami_weekly_review": {
+        "agent": "nami", "long": False,
+        "label": "Sua semana na Nami",
+        "description": "Uma vez por semana, no dia e hora que você escolher, só quando há algo a conferir ou a pagar.",
+    },
     "nami_monthly_report": {
         "agent": "nami", "long": True,
         "label": "Relatório mensal da Nami",

@@ -18,18 +18,25 @@ Rotas:
     GET  /habits                      — hábitos com a semana (domingo → sábado)
     POST /habits/{id}/checkin         — marcar hoje
     DELETE /habits/{id}/checkin       — desmarcar hoje (desfazer)
+    GET  /nami                        — o "livre" com o mesmo rótulo do Início e quantas compras há pra conferir
+    POST /bank-notifications          — uma notificação do banco lida pelo próprio app (substitui o MacroDroid)
 
 Usage:
     app.include_router(widgets_router.router, prefix="/api/widgets", tags=["widgets"])
 """
 
+import logging
 import math
 import re
+import time
+from collections import defaultdict, deque
 from datetime import date, timedelta
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
+import psycopg2
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field, ValidationError
 
 from agents.db import run_select
 from agents.kaguya import tools_habits, tools_tasks
@@ -40,8 +47,14 @@ from agents.kaguya.tools_calendar import list_tasks_in_range
 from agents.kaguya.tools_tasks import list_tasks, list_my_day
 from agents.kaguya.tools_views import list_view_inbox, list_view_next7
 from agents.kaguya.tz import now_sp, today_sp
+from agents.nami.inbox_push import avisar_compra
+from agents.nami.tools_inbox import receive_notification
+from agents.nami.tools_plan import get_month_plan
+from agents.nami.tools_ritual import numero_do_inicio
 from webapp.backend.deps import require_user
 from webapp.backend.widget_auth import WidgetAuthError, issue_widget_token, read_widget_token
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -580,3 +593,83 @@ def widget_uncheck(habit_id: int, _: dict = Depends(require_widget)) -> dict:
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message", "Não foi possível desmarcar."))
     return {"status": "ok"}
+
+
+# ─── Nami: livre da semana e leitor do banco (spec 092) ───────────────────────
+
+# Mesmos limites da rota de hooks do banco: o celular manda uma notificação por vez.
+_MAX_BYTES_DO_LEITOR = 32 * 1024
+_LEITURAS_POR_MINUTO = 30
+_acessos_do_leitor: dict[str, deque[float]] = defaultdict(deque)     # por aparelho
+
+
+@router.get("/nami")
+def widget_nami(discreet: bool = Query(default=False), _: dict = Depends(require_widget)) -> dict:
+    """Ler o número grande do Início (com centavos) e quantas compras esperam na caixa.
+
+    Args:
+        discreet: No modo discreto o valor e o rótulo nem saem do servidor: não há o que ficar guardado no celular.
+    """
+    plano = get_month_plan()
+    if plano.get("status") != "ok":
+        raise HTTPException(status_code=503, detail="Tente de novo em instantes.")
+    valor, rotulo = (None, None) if discreet else numero_do_inicio(plano)
+    return {"value": valor, "label": rotulo, "inbox": plano["inbox_count"], "updated_at": now_sp().isoformat(timespec="minutes")}
+
+
+class BankNotification(BaseModel):
+    """Uma notificação lida pelo app.
+
+    Attributes:
+        id: Número próprio dado pelo celular; reenviar com o mesmo número não duplica.
+        app: Pacote do banco.
+        titulo: Título da notificação.
+        texto: Corpo da notificação.
+        quando: Hora da notificação, em milissegundos. Relógio errado não recusa a compra: vale a hora da chegada.
+    """
+
+    id: str = Field(pattern=r"^[a-f0-9]{16,64}$")
+    app: str = Field(max_length=100)
+    titulo: str = Field(default="", max_length=500)
+    texto: str = Field(default="", max_length=4000)
+    quando: int
+
+
+def _cabe_no_minuto(aparelho: str) -> bool:
+    """Contar a leitura na janela de 1 minuto deste aparelho e dizer se ainda cabe"""
+    agora, fila = time.monotonic(), _acessos_do_leitor[aparelho]
+    while fila and agora - fila[0] > 60:
+        fila.popleft()
+    if len(fila) >= _LEITURAS_POR_MINUTO:
+        return False
+    fila.append(agora)
+    return True
+
+
+@router.post("/bank-notifications", status_code=202)
+async def bank_notification(request: Request, depois: BackgroundTasks, quem: dict = Depends(require_widget)) -> dict:
+    """Receber UMA notificação do banco lida pelo app; a resposta é sempre igual e nada do texto vai para o log.
+
+    Raises:
+        HTTPException: 429 acima do limite por minuto, 413 corpo grande, 422 corpo inválido e 503 se o banco de dados não
+            responder. Em todos o celular guarda a compra; em 429 e 503 ele tenta de novo sozinho.
+    """
+    if not _cabe_no_minuto(quem["did"]):
+        raise HTTPException(status_code=429, detail="Muitas chamadas; tente em um minuto.")
+    corpo = bytearray()
+    async for pedaco in request.stream():       # para de ler assim que passa do limite
+        corpo += pedaco
+        if len(corpo) > _MAX_BYTES_DO_LEITOR:
+            raise HTTPException(status_code=413, detail="Corpo grande demais.")
+    try:
+        body = BankNotification.model_validate_json(bytes(corpo))
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="Dados inválidos.") from None     # sem ecoar o texto recebido
+    try:
+        nova = await run_in_threadpool(receive_notification, body.app, body.titulo, body.texto, body.quando, canal="app", evento=body.id)
+    except psycopg2.Error as exc:
+        logger.warning("leitor do app: a Nami não conseguiu gravar (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Tente de novo em instantes.") from None
+    if nova["id"]:
+        depois.add_task(avisar_compra, nova["id"])
+    return {"status": "accepted"}

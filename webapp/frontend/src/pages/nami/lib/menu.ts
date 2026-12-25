@@ -21,6 +21,7 @@ export const SCREENS: Record<ViewId, Omit<NavEntry, 'id'>> = {
   shopping: { label: 'Lista de compras', icon: 'cart' },
   rules: { label: 'Minhas regras', icon: 'values' },
   import: { label: 'Importar fatura', icon: 'import' },
+  notices: { label: 'Avisos', icon: 'bell' },
 }
 
 /** As que ficam sempre à vista (também são as abas de baixo no celular, ao lado de "Mais"). */

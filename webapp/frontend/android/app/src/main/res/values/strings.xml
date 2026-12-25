@@ -22,5 +22,8 @@
     <string name="widget_habits_desc">A semana dos seus hábitos; um toque marca hoje.</string>
     <string name="widget_habit_name">Hábito</string>
     <string name="widget_habit_desc">Um hábito: anel de consistência ou a semana em bolinhas.</string>
+    <string name="widget_nami_name">Dinheiro da semana</string>
+    <string name="widget_nami_desc">Quanto está livre, o que há pra conferir e um botão para lançar um gasto.</string>
+    <string name="bank_reader_name">Makima: compras do banco</string>
     <string name="widget_config_title">Configurar widget</string>
 </resources>

@@ -33,7 +33,11 @@ object WidgetStore {
 
     @JvmStatic
     fun clearAuth(ctx: Context) {
-        prefs(ctx).edit().remove("token").putBoolean("needs_login", true).apply()
+        // Sair da conta apaga também o que os widgets guardaram (tarefas, agenda, dinheiro). A configuração de cada um fica.
+        val p = prefs(ctx)
+        val e = p.edit().putBoolean("needs_login", true)
+        logoutKeys(p.all.keys).forEach(e::remove)
+        e.commit()
     }
 
     fun token(ctx: Context): String? = prefs(ctx).getString("token", null)
@@ -67,6 +71,13 @@ object WidgetStore {
     }
 
     /** Todas as chaves de fonte que já têm cache. */
+    /** Apaga o que nenhum widget da tela usa mais: ligar o modo discreto, por exemplo, tira do aparelho o valor antigo. */
+    fun pruneCache(ctx: Context, active: Set<String>) {
+        val e = prefs(ctx).edit()
+        staleCacheKeys(prefs(ctx).all.keys, active).forEach(e::remove)
+        e.commit()
+    }
+
     fun cacheKeys(ctx: Context): List<String> = prefs(ctx).all.keys.filter { it.startsWith("cache_") }.map { it.removePrefix("cache_") }
 
     /** Chaves de fonte em uso pelos widgets que existem agora (o worker só busca o que alguém mostra). */
@@ -91,6 +102,13 @@ object WidgetStore {
     const val UNDO_WINDOW_MS = 8_000L
 }
 
+/** O que o logout apaga: a sessão, os dados guardados e o "Desfazer" pendente. */
+fun logoutKeys(all: Set<String>): Set<String> = all.filterTo(mutableSetOf()) { it == "token" || it == "undo" || it.startsWith("cache_") }
+
+/** Dados guardados de fontes que nenhum widget usa agora. */
+fun staleCacheKeys(all: Set<String>, active: Set<String>): Set<String> =
+    all.filterTo(mutableSetOf()) { it.startsWith("cache_") && it.removePrefix("cache_") !in active }
+
 data class CachedPayload(val data: JSONObject, val fetchedAt: Long)
 
 /** Como cada tipo de widget vira uma chave de cache + um caminho da API (uma fonte pode alimentar vários widgets). */
@@ -99,6 +117,8 @@ object SourceKey {
         KIND_TASKS -> "tasks|" + cfg.optString("source", "view:myday")
         KIND_AGENDA -> "agenda|" + cfg.optInt("days", DEFAULT_AGENDA_DAYS) + "|" + cfg.optString("sources", "") + "|" + if (cfg.optBoolean("overdue", true)) "1" else "0"
         KIND_HABITS -> "habits"
+        // Discreto é outra fonte: o servidor nem manda o valor, então ele não fica guardado no aparelho.
+        KIND_NAMI -> if (cfg.optBoolean("discreet")) "nami|discreet" else "nami"
         else -> null
     }
 
@@ -108,6 +128,7 @@ object SourceKey {
         return when (parts[0]) {
             "tasks" -> "/api/widgets/tasks?source=" + java.net.URLEncoder.encode(parts[1], "UTF-8")
             "agenda" -> "/api/widgets/agenda?days=${parts[1]}" + (if (parts[2].isBlank()) "" else "&sources=${parts[2]}") + (if (parts.getOrNull(3) == "0") "&overdue=false" else "")
+            "nami" -> "/api/widgets/nami" + if (parts.getOrNull(1) == "discreet") "?discreet=true" else ""
             else -> "/api/widgets/habits"
         }
     }
@@ -115,6 +136,7 @@ object SourceKey {
     const val KIND_TASKS = "tasks"
     const val KIND_AGENDA = "agenda"
     const val KIND_HABITS = "habits"
+    const val KIND_NAMI = "nami"
     /** Agenda sem `sources` = tudo que o Calendário da Kaguya mostra (as fontes que o usuário não ocultou lá). */
     const val DEFAULT_AGENDA_DAYS = 30
 }

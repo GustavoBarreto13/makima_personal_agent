@@ -18,7 +18,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Trata o toque nos botões da notificação (tarefas da Kaguya e compras da Nami).
+ * Trata o toque nos botões da notificação (tarefas da Kaguya, compras e contas da Nami).
  *
  * <p>Chama {@code POST /api/push/action} com o token assinado que veio no push. Esse token vale só
  * para aquele item, então o receptor não precisa da sessão do usuário (que gira a cada uso).
@@ -27,6 +27,8 @@ import org.json.JSONObject;
  *   <li>Tarefa: deu certo, fecha a notificação; deu errado, troca por um aviso "toque para abrir".
  *   <li>Compra: a mesma notificação vira "Lançado" ou "Ignorado" com "Desfazer". Sem rede, ela fica como estava,
  *       com os botões, e diz que não deu.
+ *   <li>Conta vencendo: "Paguei" vira "Lançado" com "Desfazer" e "Corrigir"; "Ainda não"
+ *       fecha o aviso na hora e conta ao servidor quando houver internet.
  * </ul>
  */
 public class PushActionReceiver extends BroadcastReceiver {
@@ -51,6 +53,13 @@ public class PushActionReceiver extends BroadcastReceiver {
         final String acao = intent.getStringExtra(MakimaMessagingService.EXTRA_ACTION);
         final Bundle dados = intent.getBundleExtra(MakimaMessagingService.EXTRA_DADOS);
         if (acao == null || dados == null || dados.getString("token") == null) return;
+
+        if ("nami_not_yet".equals(acao)) {
+            NotificationManagerCompat.from(ctx).cancel(MakimaMessagingService.numero(dados));
+            // O servidor precisa saber, para não perguntar de novo. Sem internet, a resposta vai quando ela voltar.
+            PushReplyWorker.enqueue(ctx.getApplicationContext(), dados.getString("token"), acao);
+            return;
+        }
 
         // goAsync: a rede não pode rodar na thread principal, mas o Android só deixa o receptor
         // "vivo" por alguns segundos — a thread avisa que terminou com finish().
@@ -99,18 +108,26 @@ public class PushActionReceiver extends BroadcastReceiver {
             return novo;
         }
 
+        // "Paguei" devolve o endereço do lançamento criado, para corrigir o valor com um toque.
+        String link = r.corpo.isNull("link") ? "" : r.corpo.optString("link", "");
         String desfazer = r.corpo.isNull("undo_token") ? "" : r.corpo.optString("undo_token", "");
         if (desfazer.isEmpty()) {
             // Foi um "Desfazer": volta a notificação original, com "Tá certo" e "Ignorar".
             Bundle antes = dados.getBundle("antes");
-            return antes == null ? novo : antes;
+            if (antes != null) return antes;
+            // Já estava pago pelo app: diz isso e tira os botões. Não há o que desfazer por aqui.
+            novo.putString("title", r.corpo.optString("message", "Feito"));
+            novo.putString("actions", link.isEmpty() ? "" : "nami_fix");
+            if (!link.isEmpty()) novo.putString("link", link);
+            return novo;
         }
         // "Lançado" ou "Ignorado": guarda como era antes, para o Desfazer trazer de volta.
         Bundle antes = new Bundle(novo);
         novo.putBundle("antes", antes);
         novo.putString("title", r.corpo.optString("message", "Feito"));
         novo.putString("token", desfazer);
-        novo.putString("actions", "nami_undo");
+        novo.putString("actions", link.isEmpty() ? "nami_undo" : "nami_undo,nami_fix");
+        if (!link.isEmpty()) novo.putString("link", link);
         return novo;
     }
 
@@ -128,7 +145,7 @@ public class PushActionReceiver extends BroadcastReceiver {
     }
 
     /** Faz o POST e devolve a resposta, com sucesso ou com erro. */
-    private static Resposta enviar(String token, String acao) throws Exception {
+    static Resposta enviar(String token, String acao) throws Exception {
         URL url = new URL(BuildConfig.API_BASE_URL + "/api/push/action");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         try {

@@ -32,6 +32,7 @@ object WidgetUpdater {
         Provider(AgendaReceiver::class.java, SourceKey.KIND_AGENDA, AgendaWidget()),
         Provider(HabitsReceiver::class.java, SourceKey.KIND_HABITS, HabitsWidget()),
         Provider(HabitReceiver::class.java, SourceKey.KIND_HABITS, HabitWidget()),
+        Provider(NamiReceiver::class.java, SourceKey.KIND_NAMI, NamiWidget()),
     )
 
     /** Liga a atualização periódica (idempotente: chamar de novo não reinicia o relógio). */
@@ -68,7 +69,9 @@ object WidgetUpdater {
     /** Busca todas as fontes em uso e redesenha tudo. Devolve false se alguma busca falhou por rede. */
     suspend fun refreshAllNow(ctx: Context): Boolean {
         var ok = true
-        for (key in activeKeys(ctx)) {
+        val active = activeKeys(ctx)
+        WidgetStore.pruneCache(ctx, active) // antes da rede: vale também sem internet
+        for (key in active) {
             when (WidgetApi.refresh(ctx, key)) {
                 is ApiResult.Ok -> Unit
                 ApiResult.LoginNeeded -> { redrawAll(ctx); return true } // sem sessão não adianta tentar as outras

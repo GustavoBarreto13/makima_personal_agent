@@ -31,6 +31,7 @@ import psycopg2
 import psycopg2.extras
 
 from agents.db import get_conn
+from agents.nami import arrivals
 from agents.nami.bank_parse import APP_ITAU, APP_NUBANK, MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO, parse_notification
 from agents.nami.pareamento import (
     JANELA_DIAS, parear_emprestimos, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
@@ -45,7 +46,6 @@ from agents.nami.tools_installments import create_installment_on_cursor, parcela
 logger = logging.getLogger(__name__)
 
 MAX_IDS = 50                                  # teto de pendências por chamada (contrato)
-JANELA_REPETICAO = timedelta(minutes=2)       # o mesmo aviso dentro disto é a mesma compra
 # O banco pode avisar uns dias antes do vencimento, e o "Paguei" pode vir até um mês depois dele.
 ALCANCE_DO_PAGUEI = timedelta(days=ATRASO_MAXIMO_DIAS + PROXIMO_VENCIMENTO_DIAS)
 KINDS = ("gasto", "entrada", "estorno", "nao_entendi")
@@ -272,7 +272,8 @@ def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_nor
 
 # ─── Chegada ─────────────────────────────────────────────────────────────────
 
-def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) -> dict:
+def receive_notification(app: str, titulo: str, texto: str, quando: Any = None, *, canal: str = "hook",
+                         evento: str | None = None) -> dict:
     """Ler uma notificação do banco e, se for movimentação, criar a pendência
 
     Args:
@@ -280,6 +281,8 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
         titulo: Título da notificação.
         texto: Corpo da notificação.
         quando: Hora da notificação, se o celular mandar.
+        canal: Por onde chegou: ``"hook"`` (MacroDroid) ou ``"app"`` (leitor do app).
+        evento: Número próprio da notificação, dado pelo leitor do app.
 
     Returns:
         ``{"id": <uuid>}`` da pendência nova, ou ``{"id": None}`` quando não é movimentação ou é repetida.
@@ -300,20 +303,22 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
     with cursor_dict() as cur:
         # Trava pelo aviso: dois envios iguais ao mesmo tempo entram um de cada vez.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (fingerprint,))
-        # Se os dois avisos têm a hora do celular, só a mesma hora é repetição: duas compras iguais no mesmo minuto são duas.
-        # Se falta a hora em um deles, vale a janela de 2 minutos.
-        cur.execute("SELECT 1 FROM nami_inbox WHERE fingerprint = %(fp)s AND CASE WHEN has_quando AND %(tem)s "
-                    "THEN occurred_at = %(em)s ELSE occurred_at BETWEEN %(de)s AND %(ate)s END LIMIT 1",
-                    {"fp": fingerprint, "tem": tem_hora, "em": ocorreu,
-                     "de": ocorreu - JANELA_REPETICAO, "ate": ocorreu + JANELA_REPETICAO})
-        repetido = cur.fetchone()
+        # Primeiro o par entre os dois caminhos do celular (MacroDroid e leitor do app) e a repetição do próprio aviso.
+        if arrivals.ja_chegou(cur, canal=canal, evento=evento, fingerprint=fingerprint, ocorreu=ocorreu, tem_hora=tem_hora):
+            return {"id": None}
         # Import aqui dentro: `tools_entradas` usa este módulo.
         from agents.nami.tools_entradas import aviso_ja_visto, registrar_movimento
 
-        if repetido or aviso_ja_visto(cur, fingerprint, ocorreu, tem_hora, JANELA_REPETICAO):
+        # Depois, a compra que já veio por e-mail ou arquivo.
+        if aviso_ja_visto(cur, fingerprint, ocorreu, tem_hora, arrivals.JANELA):
             return {"id": None}
-        feito = registrar_movimento(cur, lido, source="banco", ref=f"{fingerprint}:{'h' if tem_hora else 'c'}:{ocorreu.isoformat()}", app=app, titulo=titulo,
-                                    texto=texto, fingerprint=fingerprint, ocorreu=ocorreu, tem_hora=tem_hora)
+        ref = f"{fingerprint}:{'h' if tem_hora else 'c'}:{ocorreu.isoformat()}"
+        feito = registrar_movimento(cur, lido, source="banco", ref=ref, app=app, titulo=titulo, texto=texto, fingerprint=fingerprint,
+                                    ocorreu=ocorreu, tem_hora=tem_hora)
+        # Anota o caminho também quando o aviso só comprovou uma compra que já existia: o outro caminho ainda pode chegar.
+        cur.execute("SELECT inbox_id FROM nami_comprovantes WHERE source = 'banco' AND ref = %s AND inbox_id IS NOT NULL", (ref,))
+        if feito["veredito"] != "repetido" and (ligado := cur.fetchone()):
+            arrivals.anotar(cur, ligado["inbox_id"], canal, evento)
     # Se o e-mail ou o extrato já tinha trazido esta compra, o aviso vira só um comprovante dela.
     return {"id": feito["id"] if feito["veredito"] in ("novo", "talvez") else None}
 

@@ -44,7 +44,7 @@ CONTAS_SUGERIDAS = [
     {"key": "academia", "name": "Academia", "categoria": "Academia", "icon": "Dumbbell"},
     {"key": "streaming", "name": "Streaming", "categoria": "Assinaturas", "icon": "Tv"},
 ]
-_CAMPOS_SETTINGS = ("tracking_since", "setup_done", "setup_skipped")
+_CAMPOS_SETTINGS = ("tracking_since", "setup_done", "setup_skipped", "review_on", "review_dow", "review_time")
 _JA_USADO = "Seu começo já está em uso. Para mudar algo, edite em Contas, Contas fixas ou Cartões."
 _USADO = "Algo criado no começo já está em uso. Apague primeiro o que usa essa conta, cartão ou conta fixa."
 
@@ -417,7 +417,7 @@ def undo_setup(undo_token: str) -> dict:
     """
     with cursor_dict() as cur:
         _travar_settings(cur)
-        cur.execute("SELECT * FROM nami_undo WHERE token = %s AND action IN ('setup', 'skip', 'restart') FOR UPDATE",
+        cur.execute("SELECT * FROM nami_undo WHERE token = %s AND action IN ('setup', 'skip', 'restart', 'review') FOR UPDATE",
                     (_texto_limpo(undo_token),))
         acao = cur.fetchone()
         if acao is None:
@@ -428,6 +428,9 @@ def undo_setup(undo_token: str) -> dict:
             return erro("conflict", _USADO)
         for chave, m in acao["payload"]["mudancas"].items():
             _voltar(cur, acao["seq"], chave, m["antes"], m["depois"])
+        if acao["action"] == "review":
+            # Voltar ao dia antigo também não pode disparar um aviso de um horário que já passou.
+            cur.execute("UPDATE nami_settings SET review_changed_at = clock_timestamp() WHERE id = 1")
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (acao["token"],))
     _depois_de_mudar()
     return {"status": "ok"}

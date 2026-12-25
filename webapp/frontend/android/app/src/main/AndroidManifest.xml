@@ -78,6 +78,21 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_habit_info" />
         </receiver>
+        <receiver android:name=".widgets.NamiReceiver" android:label="@string/widget_nami_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_nami_info" />
+        </receiver>
+
+        <!-- Leitor das notificações do banco (spec 092). Só o próprio Android consegue ligar este serviço (permission abaixo),
+             e só depois de a pessoa autorizar nas configurações. A lista de bancos lidos está em bank/BankQueue.kt. -->
+        <service
+            android:name=".bank.BankNotificationListener"
+            android:label="@string/bank_reader_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+
         <!-- A tela de configuração é aberta pelo launcher ao soltar o widget: precisa ser exported. -->
         <activity
             android:name=".widgets.WidgetConfigActivity"

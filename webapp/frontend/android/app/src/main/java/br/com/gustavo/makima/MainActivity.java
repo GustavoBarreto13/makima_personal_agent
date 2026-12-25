@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareIntentPlugin.class);
         registerPlugin(VoiceInputPlugin.class);
         registerPlugin(WidgetBridgePlugin.class);
+        registerPlugin(BankReaderPlugin.class);
         // O app pode ter sido aberto pelo menu Compartilhar: guarda o texto para o JavaScript ler.
         ShareIntentPlugin.capture(getIntent());
         super.onCreate(savedInstanceState);

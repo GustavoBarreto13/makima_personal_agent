@@ -529,3 +529,33 @@ BEGIN
         ALTER TABLE tasks ADD COLUMN privada BOOLEAN NOT NULL DEFAULT FALSE;
     END IF;
 END $$;
+
+-- ─── Ritual da semana, aviso de vencimento e leitor do celular (spec 092, US 7 e US 1) ─────────
+-- Dia e hora do aviso semanal. O dia segue o Python: 0 = segunda … 6 = domingo.
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_on   BOOLEAN  NOT NULL DEFAULT TRUE;
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_dow  SMALLINT NOT NULL DEFAULT 6 CHECK (review_dow BETWEEN 0 AND 6);
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_time TIME     NOT NULL DEFAULT '19:00';
+-- Só vale horário marcado depois da última mudança: trocar o dia nunca dispara um aviso "atrasado" na hora.
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
+
+-- Registro de cada aviso: quem grava a chave primeiro manda, mesmo com dois agendadores ligados. 'sending' que nunca virou
+-- 'sent' é um processo que caiu no meio: não se sabe se o aviso saiu, e na dúvida ele NÃO é repetido.
+CREATE TABLE IF NOT EXISTS nami_notice_log (
+    key        TEXT PRIMARY KEY,               -- 'semana:<dia>T<hora>', 'vence:<tipo>:<id>:<vencimento>:<1|2|resposta>', 'lancado:<id>'…
+    form       TEXT NOT NULL DEFAULT 'push',   -- 'push' (pergunta com botões), 'resumo' (linha do resumo), 'semana', 'resposta'
+    day        DATE NOT NULL,                  -- dia em São Paulo: é por ele que se conta o limite de perguntas do dia
+    status     TEXT NOT NULL DEFAULT 'sending' CHECK (status IN ('sending', 'sent', 'none', 'failed')),
+    attempts   INTEGER NOT NULL DEFAULT 1,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Por onde cada pendência do banco chegou (webhook do MacroDroid ou leitor do app). É o que impede a mesma compra de
+-- entrar duas vezes com os dois ligados, sem juntar duas compras iguais de verdade.
+CREATE TABLE IF NOT EXISTS nami_bank_arrivals (
+    inbox_id   TEXT NOT NULL,
+    canal      TEXT NOT NULL CHECK (canal IN ('hook', 'app')),
+    event_id   TEXT,                           -- número próprio que o app dá a cada notificação
+    arrived_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (inbox_id, canal)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_bank_arrivals_event ON nami_bank_arrivals(event_id) WHERE event_id IS NOT NULL;

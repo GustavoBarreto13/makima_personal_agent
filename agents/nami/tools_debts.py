@@ -1174,6 +1174,7 @@ def debt_plan_month_effect(
     today: date,
     since: date | None = None,
     estimativa: bool = False,
+    recomeco: date | None = None,
 ) -> dict:
     """Calcular o impacto das dívidas e do plano de quitação no plano do mês (FR-050, FR-055, FR-066, FR-071).
 
@@ -1196,12 +1197,15 @@ def debt_plan_month_effect(
         today: Data atual em America/Sao_Paulo.
         since: Data de "Recomeçar de hoje", se houver.
         estimativa: True no mês de começo/recomeço depois do dia 1.
+        recomeco: Data de "Recomeçar de hoje" em qualquer mês: parcela anterior a ela não volta a ser cobrada na virada do mês.
 
     Returns:
         Dicionário com ``emprestimos_pendentes``, ``desconto_folha``, ``dividas_plano_mes``,
         ``a_pagar``, ``cartoes_no_plano``, ``faturas_fora_do_plano``, ``tem_divida_atrasada``, ``tem_parcela_divida_mes``.
     """
     ensure_schema()
+    # Vencimento anterior ao "Recomeçar de hoje" não volta a ser cobrado, nem quando o mês vira (FR-022).
+    corte = recomeco or since
     is_current = (year, month) == (today.year, today.month)
     is_future = (year, month) > (today.year, today.month)
     if not is_current and not is_future:
@@ -1315,7 +1319,7 @@ def debt_plan_month_effect(
                     break
                 if due in pagos_deste:
                     continue
-                if since and due < since:
+                if corte and due < corte:
                     continue
                 pmt = loan_installment_at(l, idx)
                 if pmt <= 0:
@@ -1370,7 +1374,7 @@ def debt_plan_month_effect(
             )
             if atrasada_unica:
                 due = p["due_date"]
-            if due is None or (since and due < since):
+            if due is None or (corte and due < corte):
                 continue
             pmt = personal_loan_monthly_value(p)
             if pmt <= 0:

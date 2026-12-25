@@ -12,9 +12,9 @@ from pydantic import BaseModel
 
 from agents.db import run_select
 from agents.kaguya import tools_tasks
-from agents.nami import tools_inbox
+from agents.nami import tools_inbox, tools_ritual
 from webapp.backend.push_actions import (
-    ACTIONS_BY_KIND, VALID_ACTIONS, PushActionError, read_action_token, sign_action_token,
+    NOT_YET_MAX_AGE_SECONDS, ACTIONS_BY_KIND, VALID_ACTIONS, PushActionError, read_action_token, sign_action_token,
 )
 
 router = APIRouter()
@@ -34,6 +34,7 @@ def run_push_action(body: PushActionBody) -> dict:
     Args:
         body: Token assinado e a ação. Tarefa: `complete`, `snooze_1h` ou `tomorrow`. Compra: `nami_accept`,
             `nami_ignore` ou `nami_undo` (este último com o `undo_token` devolvido pela ação anterior).
+            Conta vencendo: `nami_paid`, que também devolve `link` para corrigir.
 
     Returns:
         Tarefa: `{"status": "ok", "message": ...}`. Compra: também `undo` e `undo_token`. Repetir um toque
@@ -46,13 +47,20 @@ def run_push_action(body: PushActionBody) -> dict:
     if body.action not in VALID_ACTIONS:
         raise HTTPException(status_code=400, detail="Ação inválida.")
     try:
-        kind, id = read_action_token(body.token)
+        kind, id = read_action_token(body.token, NOT_YET_MAX_AGE_SECONDS if body.action == "nami_not_yet" else None)
     except PushActionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     if body.action not in ACTIONS_BY_KIND[kind]:
         raise HTTPException(status_code=403, detail="Esse botão não vale para este aviso. Abra o app.")
     if kind == "task":
         return _acao_da_tarefa(id, body.action)
+    if kind == "nami_due" and body.action == "nami_not_yet":
+        return _feito(_conferir(tools_ritual.not_yet_due(id))["message"], None)
+    if kind == "nami_due":
+        return _pagar_conta(id)
+    if kind == "nami_due_undo":
+        _conferir(tools_ritual.undo_due(id))
+        return _feito("Desfeito", None)
     return _desfazer_compra(id) if kind == "nami_undo" else _acao_da_compra(id, body.action)
 
 
@@ -116,6 +124,15 @@ def _acao_da_compra(inbox_id: str, action: str) -> dict:
     if atual["can_accept"]:
         raise HTTPException(status_code=503, detail="Não consegui agora. Tente de novo.")
     raise HTTPException(status_code=409, detail="Confira no app.")
+
+
+def _pagar_conta(alvo: str) -> dict:
+    """Lançar o "Paguei" do aviso; `link` abre o lançamento no app para corrigir o valor"""
+    r = _conferir(tools_ritual.pay_due(alvo))
+    recibo, tx = r["undo_id"], r["transaction_id"]
+    return {"status": "ok", "message": r["message"], "undo": recibo is not None,
+            "undo_token": sign_action_token(recibo, "nami_due_undo") if recibo else None,
+            "link": f"makima://nami/corrigir/{tx}" if tx else None}
 
 
 def _desfazer_compra(recibo: str) -> dict:
