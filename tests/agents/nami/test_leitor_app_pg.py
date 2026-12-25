@@ -35,6 +35,9 @@ def _banco():
 
 @pytest.fixture
 def api(monkeypatch):
+    # A hora é lida a cada teste: num lote longo, a da importação já teria saído da janela de 2 minutos.
+    global AGORA
+    AGORA = datetime.now(tools._TZ).replace(microsecond=0)
     for t in ("nami_bank_arrivals", "nami_inbox", "transactions", "subscriptions", "accounts"):
         run_dml(f"DELETE FROM {t}")
     widgets._acessos_do_leitor.clear() if hasattr(widgets, "_acessos_do_leitor") else None
@@ -51,12 +54,9 @@ def api(monkeypatch):
     app.dependency_overrides.clear()
 
 
-AGORA = datetime.now(tools._TZ).replace(microsecond=0)
-
-
-def leitor(api, n, quando=AGORA, texto=TEXTO, pacote=NU, titulo="Compra aprovada"):
+def leitor(api, n, quando=None, texto=TEXTO, pacote=NU, titulo="Compra aprovada"):
     r = api.post(f"{W}/bank-notifications", json={"id": hashlib.sha256(str(n).encode()).hexdigest(), "app": pacote, "titulo": titulo,
-                                                  "texto": texto, "quando": int(quando.timestamp() * 1000)})
+                                                  "texto": texto, "quando": int((quando or AGORA).timestamp() * 1000)})
     assert r.status_code == 202 and r.json() == {"status": "accepted"}
 
 
