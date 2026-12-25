@@ -119,6 +119,12 @@ def _fazer(acao: tuple, card: str) -> dict:
     return debts.set_debt_plan_month_mode(a[0])
 
 
+def _falta_pagar() -> float:
+    """Quanto falta para quitar o cartão agora"""
+    pago = run_select("SELECT COALESCE(sum(valor), 0) AS v FROM transactions WHERE NOT deleted AND card_id IS NOT NULL AND tipo = 'Transferencia'")
+    return max(6000 - float(pago[0]["v"]), 0.0)
+
+
 def _sortear(r: random.Random, n: int) -> tuple:
     return r.choice([
         lambda: ("plano", r.choice([
@@ -128,7 +134,7 @@ def _sortear(r: random.Random, n: int) -> tuple:
         lambda: ("regra", "ritmo", r.choice(["leve", "rapido", "equilibrado"])), lambda: ("regra", "ordem", r.choice(["menor_primeiro", "mais_cara"])),
         lambda: ("regra", "gasto_protegido", r.choice(["Academia", "Curso"]), r.choice([700, 1200])),
         lambda: ("tirar", r.choice(["folga", "ritmo", "ordem", "gasto_dia_a_dia"])), lambda: ("tirar_protegido", "Academia"),
-        lambda: ("sugestao", r.choice([400, 900]), n), lambda: ("pagar", r.choice([100, 250])), lambda: ("modo", r.choice(["minimo", "normal"])),
+        lambda: ("sugestao", r.choice([400, 900]), n), lambda: ("pagar", r.choice([100, 250])), lambda: ("pagar", _falta_pagar()), lambda: ("modo", r.choice(["minimo", "normal"])),
     ])()
 
 
@@ -190,7 +196,7 @@ def test_sorteio_desfazer_em_qualquer_ordem_e_igual_a_refazer_so_o_que_vale(mund
 
 # ─── Os casos que a revisão achou ────────────────────────────────────────────
 
-def test_os_casos_da_revisao_1(mundo):
+def test_os_casos_das_revisoes(mundo):
     """Os passos exatos que quebraram: o sorteio cobre a família, estes ficam como lembrança"""
     plano = {"ritmo": "equilibrado", "folga_mensal": 500, "gasto_dia_a_dia": 1000}
     comeco = _estado()
@@ -205,6 +211,25 @@ def test_os_casos_da_revisao_1(mundo):
         regras.undo_instruction(g["undo_token"])
         debts.undo_debt_action(n["undo_token"])
         assert _estado() == com_plano   # antes o livre ganhava R$ 120 que não existiam
+    # Revisão 2: a regra muda com a dívida quitada, e o pagamento é desfeito depois.
+    pago = debts.pay_debt_plan_part("cartao", mundo, 6000)
+    regras.save_instruction("folga", valor=800)
+    debts.undo_debt_action(pago["undo_token"])
+    assert float(_plano()["extra_mensal"]) == 1620   # ficava 1800, e o livre perdia R$ 180
+    # Empréstimo quitado libera a parcela; desfeito o pagamento, ela volta a contar no que cabe.
+    carro = loans.register_loan(name="Carro", tipo="veiculo", sistema_amortizacao="PRICE", valor_original=6000, taxa_juros_mensal=0.015,
+                                num_parcelas=12, parcelas_pagas=11, valor_parcela=550, primeiro_vencimento="2026-01-20", conta="Banco")["id"]
+    pago = debts.pay_debt_plan_part("emprestimo", carro, 550)
+    regras.save_instruction("folga", valor=900)
+    assert float(_plano()["extra_mensal"]) == 1560
+    debts.undo_debt_action(pago["undo_token"])
+    assert float(_plano()["extra_mensal"]) == 1230   # 60% de 6000 - 1500 - 1000 - 900 - 550; ficava 1560
+    # O extra que o salvamento ignorou (ritmo pronto) não pode aparecer quando o personalizado volta.
+    debts.save_debt_plan(ritmo="personalizado", extra_mensal=700)
+    equilibrado = debts.save_debt_plan(ritmo="equilibrado")
+    debts.save_debt_plan(extra_mensal=999)
+    debts.undo_debt_action(equilibrado["undo_token"])
+    assert (_plano()["ritmo"], float(_plano()["extra_mensal"])) == ("personalizado", 700)
 
 # ─── Recibos gravados pela versão publicada (v0.84.1) ────────────────────────
 
