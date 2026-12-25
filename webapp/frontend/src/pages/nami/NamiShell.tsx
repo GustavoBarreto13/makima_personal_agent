@@ -18,11 +18,13 @@ import { NavMenu } from './components/NavMenu'
 import { PayModal } from './components/PayModal'
 import { NamiContext, type DebtCheer, type NamiCtx, type OpenEntry, type PayRequest, type ViewId } from './context'
 import { applySuggestion, canSaveQuickly, draftFromCapture, emptyDraft, toSources, txToDraft, type EntryDraft, type Source } from './lib/entry'
+import { friendly } from './lib/errors'
 import { MAIN, NAV, SCREENS as MENU } from './lib/menu'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
 import { useUndo } from './lib/undo'
 import { deletedTransaction, submitEntry, updateEntry } from './lib/submit'
 import { namiApi } from './namiApi'
+import { ritualApi } from './ritualApi'
 import { Accounts } from './screens/Accounts'
 import { Budgets } from './screens/Budgets'
 import { Cards } from './screens/Cards'
@@ -30,6 +32,7 @@ import { Debts } from './screens/Debts'
 import { Home } from './screens/Home'
 import { Installments } from './screens/Installments'
 import { Loans } from './screens/Loans'
+import { Notices } from './screens/Notices'
 import { Recurring } from './screens/Recurring'
 import { Shopping } from './screens/Shopping'
 import { Summary } from './screens/Summary'
@@ -121,6 +124,16 @@ export function NamiShell() {
     openEntry({ kind: 'gasto' })
   }, [sub, boot, gotoSub, openEntry])
 
+  // "Corrigir" do aviso "Pagou a luz?" (makima://nami/corrigir/<id>): abre o lançamento criado, já em edição.
+  useEffect(() => {
+    if (!sub.startsWith('corrigir/') || boot !== 'ok') return
+    const id = sub.slice('corrigir/'.length)
+    gotoSub(VIEW_HASH.home, true)
+    ritualApi.getPayment(id)
+      .then((r) => openEntry({ edit: r.transaction }))
+      .catch((e: unknown) => toast(friendly(e, 'Não deu para abrir agora. Ele está em Lançamentos.'), { tone: 'error' }))
+  }, [sub, boot, gotoSub, openEntry])
+
   // Grava (cria ou edita) e oferece Desfazer por 10 min; lembra a origem usada em gastos para a próxima vez.
   const save = useCallback(async (draft: EntryDraft, editing?: Transaction | null) => {
     const result = editing ? await updateEntry(editing, draft, namiApi, money) : await submitEntry(draft, namiApi, money)
@@ -189,14 +202,14 @@ export function NamiShell() {
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
     home: `${month} de ${today.slice(0, 4)}`, transactions: 'Tudo que entrou e saiu', cards: 'Faturas e limites', recurring: 'Todo mês', summary: 'Retrospectiva',
-    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
+    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', budgets: 'Limites por categoria', shopping: 'Mercado e mais', notices: 'Quando a Nami chama você',
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
   // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
-    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, budgets: () => <Budgets />, shopping: () => <Shopping />,
+    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, budgets: () => <Budgets />, shopping: () => <Shopping />, notices: () => <Notices />,
   }
   const body = boot === 'loading'
     ? <Page><LoadingState variant="stat" count={4} /></Page>

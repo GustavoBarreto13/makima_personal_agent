@@ -254,6 +254,8 @@
   .ds-ov{align-items:flex-end;padding:0 0 var(--ds-kb,0px)}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
   .ds-ov.ds-closing .ds-modal{animation:ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both}.ds-grab{display:block}
   .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-toast>span{flex:1}.ds-toast button{min-width:44px;min-height:44px}.ds-money,.ds-money input{min-height:44px}.ds-dp{left:auto;right:0}
+  /* o aviso (com "Desfazer") sobe o bastante para não cobrir o botão "+": 76 de base + 54 do botão + 12 de folga */
+  .ds-frame:has(.ds-fab) .ds-toasts{bottom:calc(142px + var(--ds-safe-bottom))}
   /* janela aberta no celular: ela sobe de baixo, então o aviso vai para o topo e não cobre campos nem resultado */
   .ds-frame:has(.ds-ov:not([data-modeless])) .ds-toasts{top:calc(12px + var(--ds-safe-top));bottom:auto}
 }
