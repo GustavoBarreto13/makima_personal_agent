@@ -181,9 +181,17 @@
 .nm-after { margin-top: var(--ds-space-2); }
 /* o detalhe da dívida quebra em vez de cortar: "acaba em…" e "atrasada há…" precisam ser lidos inteiros */
 .nm-act .ds-t > .nm-wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-.nm-debts { display: contents; }
+.nm-debts { display: flex; flex-direction: column; gap: inherit; }
+.nm-debts:focus { outline: none; }
+/* linhas de "Se precisar": rótulo à esquerda e seta no fim, como numa lista */
+.nm-row { justify-content: space-between; text-align: left; }
+/* convite para renegociar, junto dos ritmos: discreto, sem disputar com o botão principal */
+.nm-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); width: 100%; }
+.nm-offer > .nm-note { flex: 1 1 220px; }
 /* celular: sem o retrato, o passo de agora cabe na primeira tela */
 @container ds-frame (max-width: 639px) {
+  /* o "+" flutuante cobriria os botões do fim; lançar gasto continua no Início e em Lançamentos */
+  .ds-app:has(.nm-debts) .ds-fab { display: none; }
   .nm-debts .ds-hero-p { display: none; }
   .nm-debts .ds-hero { min-height: 0; }
 }

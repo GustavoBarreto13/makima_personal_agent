@@ -3,7 +3,10 @@
 import type { PayRequest } from '../context'
 import type { PlanPayable } from '../types'
 
-export const payRequestOf = (item: PlanPayable): PayRequest => (item.kind === 'fatura'
+export const payRequestOf = (item: PlanPayable): PayRequest => (item.plano_divida
+  // Parte do mês de um cartão que está no plano: paga pela rota das dívidas, que sabe comemorar e desfazer.
+  ? { kind: 'divida', tipo: 'cartao', id: item.id, name: item.name.replace(/^Fatura /, ''), valor: item.valor }
+  : item.kind === 'fatura'
   ? { kind: 'fatura', cardId: item.id, name: item.name.replace(/^Fatura /, ''), valor: item.valor, invoice: item.invoice }
   : item.kind === 'emprestimo' || item.kind === 'pessoa'
     ? { kind: 'divida', tipo: item.kind, id: item.id, name: item.name, valor: item.valor }

@@ -50,5 +50,5 @@ Para cada tela tocada na tarefa (ou na rotina pós-release):
 ### Nami · Minhas dívidas (`/nami/dividas`, spec 092, US 10)
 
 - **Entrada:** Mais → Minhas dívidas; no Início, só com dívida atrasada ou parcela no mês.
-- **Invariantes:** um passo por vez; o destaque é o próximo marco e a data final fica recolhida; no máximo 3 dívidas à vista; custo de atraso sempre dito como estimativa; toda gravação com Desfazer; com plano ativo, o valor sugerido para o cartão é a parte do mês, nunca a fatura inteira.
+- **Invariantes:** um passo por vez; o destaque é o próximo marco e a data final fica recolhida; no máximo 3 dívidas à vista; custo de atraso sempre dito como estimativa; toda gravação com Desfazer; com plano ativo, o valor sugerido para o cartão (na tela e no Início) é a parte do mês, nunca a fatura inteira; parte paga por qualquer tela não volta a ser pedida; desconto em folha nunca pede conta nem "Paguei"; um botão de destaque por vez; sem ritmo que vença os juros, mostra o mínimo que faz a dívida cair e leva a renegociar.
 - **Na caixa:** débito parecido com parcela pergunta "É essa" ou "É outro gasto" e trava o "Paguei" da mesma parcela no Início.

@@ -51,12 +51,13 @@ function BankLoans() {
             <div key={l.id} className="ds-lrow nm-act nm-budget" style={{ cursor: 'default' }}>
               <span className="ds-t">
                 <b>{l.name}</b>
-                <span>{LOAN_TYPES[l.tipo] ?? l.tipo} · {l.sistema_amortizacao} · {fmtPercent(l.taxa_juros_mensal, 2)} ao mês · {l.parcelas_pagas} de {l.num_parcelas_total} parcelas</span>
+                <span>{LOAN_TYPES[l.tipo] ?? l.tipo} · {l.sistema_amortizacao} · {fmtPercent(l.taxa_juros_mensal, 2)} ao mês · {l.parcelas_pagas} de {l.num_parcelas_total} parcelas{l.desconto_folha ? ' · já sai do salário' : ''}</span>
                 <ProgressBar value={l.parcelas_pagas} max={l.num_parcelas_total || 1} label={`${l.name}: ${l.parcelas_pagas} de ${l.num_parcelas_total} parcelas pagas`} />
               </span>
               <span className="nm-amt">{nami.money(l.saldo_devedor)}</span>
               <Button size="sm" onClick={() => setSim(l)}>Simular</Button>
-              <Button size="sm" variant="primary" onClick={() => void payInstallment(l)}>Paguei a parcela</Button>
+              {/* Desconto em folha não pede "Paguei": a parcela sai antes de o salário cair (FR-050). */}
+              {!l.desconto_folha && <Button size="sm" variant="primary" onClick={() => void payInstallment(l)}>Paguei a parcela</Button>}
               <IconButton icon="edit" label={`Editar ${l.name}`} onClick={() => setForm({ loan: l })} />
             </div>
           ))}

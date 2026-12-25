@@ -1,4 +1,4 @@
-// Cartão em 5 campos: nome, conta que paga a fatura, limite, dia de fechamento e dia de vencimento.
+// Cartão: nome, conta que paga a fatura, limite, dia de fechamento, dia de vencimento e, se a pessoa souber, os juros.
 
 import { useState } from 'react'
 import { toast } from '../../../design/headless/toast'
@@ -9,7 +9,7 @@ import { namiApi } from '../namiApi'
 import type { Card } from '../types'
 
 // Rascunho do formulário: o que o usuário digitou, ainda não salvo. `limite` é null até ele preencher.
-interface Draft { name: string; account: string; limite: number | null; closing: number; due: number }
+interface Draft { name: string; account: string; limite: number | null; closing: number; due: number; taxa: string }
 
 // Dia de fechamento/vencimento só faz sentido de 1 a 31 (e inteiro).
 const inDay = (n: number) => Number.isInteger(n) && n >= 1 && n <= 31
@@ -25,6 +25,8 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
     limite: card?.limite ?? null,
     closing: card?.closing_day ?? 6,
     due: card?.due_day ?? 13,
+    // Fração no servidor (0.145), porcentagem na tela (14.5). Zero = não informada: o campo fica vazio.
+    taxa: card?.taxa_juros_mensal ? String(Math.round(card.taxa_juros_mensal * 10000) / 100) : '',
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({})
   const [saving, setSaving] = useState(false)
@@ -41,14 +43,21 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
     if (d.limite === null || !(d.limite > 0)) e.limite = 'Informe o limite do cartão.'
     if (!inDay(d.closing)) e.closing = 'Dia de 1 a 31.'
     if (!inDay(d.due)) e.due = 'Dia de 1 a 31.'
+    const rate = Number(d.taxa || 0)
+    if (!(rate >= 0 && rate <= 100)) e.taxa = 'De 0 a 100, ou deixe em branco.'
     if (Object.keys(e).length) { setErrors(e); return }
     setSaving(true)
     try {
       // Edição não envia a conta; criação envia o nome dela.
-      if (card) await namiApi.updateCard(card.id, { name: d.name.trim(), limite: d.limite as number, closing_day: d.closing, due_day: d.due })
-      else await namiApi.createCard({ name: d.name.trim(), account_name: d.account, limite: d.limite as number, closing_day: d.closing, due_day: d.due })
-      nami.noUndo()
-      toast(card ? 'Cartão atualizado' : `Cartão ${d.name.trim()} cadastrado`, { tone: 'success' })
+      const body = { name: d.name.trim(), limite: d.limite as number, closing_day: d.closing, due_day: d.due }
+      if (card) {
+        await namiApi.updateCard(card.id, { ...body, taxa_juros_mensal: rate / 100 })   // vazio volta para a média do mercado
+        nami.offerUndo('Cartão atualizado', { type: 'card-edited', id: card.id, body: { name: card.name, limite: card.limite, closing_day: card.closing_day, due_day: card.due_day, taxa_juros_mensal: card.taxa_juros_mensal ?? 0 } })
+      } else {
+        await namiApi.createCard({ ...body, account_name: d.account, ...(rate > 0 ? { taxa_juros_mensal: rate / 100 } : {}) })
+        nami.noUndo()
+        toast(`Cartão ${d.name.trim()} cadastrado`, { tone: 'success' })
+      }
       setDirty(false) // já salvo: fechar não deve perguntar nada
       nami.reload() // recarrega os dados da Nami para o cartão aparecer na tela
       onSaved?.()
@@ -85,6 +94,9 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
           {(a) => <NumberInput {...a} min={1} max={31} value={d.due} onChange={(e) => set({ due: Number(e.target.value) })} />}
         </Field>
       </div>
+      <Field label="Juros ao mês (%), se souber" hint="Está na fatura, em rotativo. Em branco, a Nami usa a média do mercado." error={errors.taxa}>
+        {(a) => <NumberInput {...a} min={0} max={100} step={0.01} value={d.taxa} placeholder="Ex.: 14,5" onChange={(e) => set({ taxa: e.target.value })} />}
+      </Field>
     </Modal>
   )
 }

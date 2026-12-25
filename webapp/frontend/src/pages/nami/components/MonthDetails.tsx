@@ -124,11 +124,11 @@ function PayRow({ item, today, asked }: { item: PlanPayable; today: string; aske
   return (
     <div className="ds-lrow nm-act" style={{ '--ds-ch': categoryHue(item.kind) } as CSSProperties}>
       <span className="ds-lead"><Icon name={icon} size={18} /></span>
-      <span className="ds-t"><b>{item.name}</b><span>{late ? 'venceu' : 'vence'} {fmtRelative(item.due, today)}</span></span>
+      <span className="ds-t"><b>{item.name}</b><span>{late ? 'venceu' : 'vence'} {fmtRelative(item.due, today)}{item.plano_divida ? ' · parte do plano' : ''}</span></span>
       <StatusChip status="planned" label={late ? 'Em aberto' : 'Pendente'} />
       <span className="nm-amt">{nami.money(item.valor)}</span>
       <IconButton icon={reminded ? 'check' : 'bell'} label={reminded ? `Lembrete de ${item.name} criado` : `Lembrar de ${item.name} na Kaguya`} onClick={() => void remind()} disabled={reminded} />
-      {asked ? <span className="nm-note">{asked}</span> : <Button size="sm" onClick={() => nami.openPay(payRequestOf(item))}>{item.kind === 'fatura' ? 'Pagar' : 'Paguei'}</Button>}
+      {asked ? <span className="nm-note">{asked}</span> : <Button size="sm" onClick={() => nami.openPay(payRequestOf(item))}>{item.kind === 'fatura' && !item.plano_divida ? 'Pagar' : 'Paguei'}</Button>}
     </div>
   )
 }

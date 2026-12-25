@@ -173,7 +173,7 @@ export const namiApi = {
 
   createCard: (body: {
     name: string; account_name: string; limite: number;
-    closing_day: number; due_day: number;
+    closing_day: number; due_day: number; taxa_juros_mensal?: number;
     brand?: string; last4?: string; grad?: string;
   }): Promise<{ status: string }> =>
     api.post('/api/finances/cards', body),
@@ -295,7 +295,7 @@ export const namiApi = {
     api.post('/api/finances/loans', body),
 
   updateLoan: (id: string, body: {
-    name?: string; notes?: string; status?: string; parcelas_pagas?: number;
+    name?: string; notes?: string; status?: string; parcelas_pagas?: number; desconto_folha?: boolean;
   }): Promise<{ status: string }> =>
     api.patch(`/api/finances/loans/${id}`, body),
 

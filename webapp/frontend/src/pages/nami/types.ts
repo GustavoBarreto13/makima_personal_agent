@@ -272,6 +272,7 @@ export interface PlanPayable {
   invoice?: string      // só fatura: "AAAA-MM" do fechamento
   parcela_numero?: number   // só empréstimo: qual parcela é esta
   num_parcelas?: number     // só empréstimo: de quantas
+  plano_divida?: boolean    // só fatura: true = `valor` é a parte do mês no plano de dívidas, não a fatura inteira
 }
 
 /** Shape do GET /api/finances/plan */
@@ -494,6 +495,12 @@ export interface Debt {
   parcelas_pagas?: number
   num_parcelas_total?: number
   custo_atraso?: LateCost | null
+  desconto_folha?: boolean               // true = já sai do salário: nunca pede "Paguei"
+  // O mês desta dívida, contando pagamentos feitos por qualquer tela:
+  pago_mes?: number
+  parte_mes_plano?: number               // quanto o plano (ou a parcela) pede neste mês
+  parte_mes_restante?: number            // quanto disso ainda falta
+  mes_quitado?: boolean
   faturas_atrasadas?: { invoice_id: string; due: string; restante: number; dias_atraso: number }[]
 }
 
@@ -507,6 +514,7 @@ export interface ActiveDebtPlan {
   ritmo: DebtPace
   extra_mensal: number
   parte_mes: number
+  pago_mes?: number             // quanto já foi pago neste mês, por qualquer tela
   modo_mes_atual: 'normal' | 'minimo'
   quanto_ja_diminuiu: number
   proximo_marco: DebtMilestone | null
@@ -539,11 +547,13 @@ export interface DebtPaceOption {
 
 /** GET /debts/plan: os ritmos possíveis para o que cabe no mês. */
 export interface DebtPlanOptions {
-  capacidade: { renda: number; cabe_extra_positivo: number }
+  capacidade: { renda: number; cabe_extra?: number; cabe_extra_positivo: number }
   precisa_gasto_dia_a_dia: boolean
   ordem: DebtOrder
   ritmos: DebtPaceOption[]
-  minimo_para_cair: number
+  ritmos_bloqueados?: string[]  // ritmos que não cobrem os juros e por isso não vieram
+  minimo_para_cair: number      // só a parte além das parcelas
+  minimo_total_mes?: number     // o total por mês a partir do qual a dívida começa a cair
   renegociar_recomendado: boolean
   nao_cabe_no_orcamento: boolean
   valor_possivel_oferecer: number
@@ -554,7 +564,7 @@ export interface DebtPlanOptions {
 export interface SaveDebtPlanBody { ritmo: DebtPace; ordem: DebtOrder; extra_mensal?: number; gasto_dia_a_dia?: number }
 /** Corpo do POST /debts/plan/pay. `emprestimo_extra` = além da parcela normal. */
 export interface PayDebtBody { tipo: DebtKind | 'emprestimo_extra'; debt_id: string; valor?: number; data?: string; from_account?: string; lanca_despesa?: boolean }
-export interface PayDebtResult { undo_token: string; quitou?: boolean; proxima_divida?: NextDebt | null }
+export interface PayDebtResult { undo_token: string; quitou?: boolean; valor_liberado_mensal?: number; proxima_divida?: NextDebt | null }
 
 /** POST /debts/renegotiation/compare */
 export interface RenegotiationResult {

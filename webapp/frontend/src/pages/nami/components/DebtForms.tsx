@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { fmtPercent } from '../../../design/core/format'
+import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { Button, Field, Modal, MoneyInput, NumberInput } from '../../../design'
 import { useNami } from '../context'
 import { monthName, offerText } from '../lib/debts'
@@ -41,8 +42,9 @@ export function InvoicePlanForm({ cardId, cardName, invoiceId, valor, onClose }:
       } catch (e) { setError(friendly(e, OFFLINE)) }
     })
   }
+  useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); save() } }])
   return (
-    <Modal size="sm" title="Parcelei com o banco" onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={busy.size > 0} onClick={save}>{busy.size > 0 ? 'Salvando…' : 'Registrar'}</Button></>}>
+    <Modal size="sm" title="Parcelei com o banco" onClose={onClose} dirty={each !== null || times !== 12} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={busy.size > 0} onClick={save}>{busy.size > 0 ? 'Salvando…' : 'Registrar'}</Button></>}>
       <p className="nm-note">Fatura de {monthName(invoiceId)} do {cardName}, {nami.money(valor)}. Ela sai do atraso e as parcelas entram nos próximos meses.</p>
       <Terms times={times} each={each} error={error} onTimes={(n) => { setTimes(n); setError(null) }} onEach={(v) => { setEach(v); setError(null) }} />
       {each !== null && each > 0 && <p className="nm-note" role="status">No total: {nami.money(times * each)}</p>}
@@ -65,6 +67,7 @@ export function OfferForm({ onClose }: { onClose: () => void }) {
       try { setResult(await namiApi.compareRenegotiation(times, each)) } catch (e) { setError(friendly(e, OFFLINE)) }
     })
   }
+  useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); compare() } }])
   return (
     <Modal size="sm" title="Comparar uma proposta" onClose={onClose} footer={<><Button onClick={onClose}>Fechar</Button><Button variant="primary" disabled={busy.size > 0} onClick={compare}>{busy.size > 0 ? 'Comparando…' : 'Comparar'}</Button></>}>
       <p className="nm-note">Vale para as dívidas de juros altos ou atrasadas. Aqui é só uma conta: nada é gravado.</p>

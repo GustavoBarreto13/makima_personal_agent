@@ -15,7 +15,7 @@ const ORDERS: { value: DebtOrder; label: string }[] = [{ value: 'mais_cara', lab
 const PACE: Record<DebtPace, string> = { leve: 'Leve', equilibrado: 'Equilibrado', rapido: 'Rápido', personalizado: 'Do seu jeito' }
 const OFFLINE = 'Não consegui guardar agora. Confira a internet e tente de novo.'
 
-export function DebtPlan({ active, onOffer }: { active: ActiveDebtPlan | null; onOffer: () => void }) {
+export function DebtPlan({ active, lead, onOffer }: { active: ActiveDebtPlan | null; lead: boolean; onOffer: () => void }) {
   const nami = useNami()
   const [open, setOpen] = useState(false)
   const { busy, run } = useTapLock('plano')
@@ -34,25 +34,25 @@ export function DebtPlan({ active, onOffer }: { active: ActiveDebtPlan | null; o
 
   return (
     <section aria-labelledby="nm-plano">
-      <SectionHeader title={active ? 'Seu plano' : 'Escolha um ritmo'} id="nm-plano" />
+      <SectionHeader title={active ? 'Seu plano' : 'Como sair delas'} id="nm-plano" />
       {active ? (
         <div className="ds-card nm-pend">
           <p className="nm-pend-top"><b>{PACE[active.ritmo]}</b><span className="nm-amt">{nami.money(active.parte_mes)} neste mês</span></p>
-          <p className="nm-note">{min ? 'Este mês é só o mínimo. A previsão já foi ajustada, e no próximo o plano segue.' : `${active.ordem === 'mais_cara' ? 'Mais cara primeiro' : 'Menor primeiro'}. Esse valor já saiu do livre.`}</p>
+          <p className="nm-note">{min ? 'Este mês é só o mínimo. A previsão já foi ajustada, e no próximo o plano segue.' : `${active.ordem === 'mais_cara' ? 'Mais cara primeiro' : 'Menor primeiro'}. Esse valor já saiu do livre.`}{(active.pago_mes ?? 0) > 0 && ` Já pago neste mês: ${nami.money(active.pago_mes ?? 0)}.`}</p>
           <div className="nm-two">
             <Button disabled={busy.size > 0} onClick={toggleMin}>{busy.size > 0 ? 'Enviando…' : min ? 'Voltar ao ritmo' : 'Este mês só o mínimo'}</Button>
             <Button variant="ghost" aria-expanded={open} aria-controls="nm-ritmos" iconRight={open ? 'up' : 'down'} onClick={() => setOpen(!open)}>Mudar o plano</Button>
           </div>
           {note && <p className="nm-pend-note" role="alert">{note}</p>}
-          {open && <div id="nm-ritmos"><Paces active={active} onSaved={() => setOpen(false)} onOffer={onOffer} /></div>}
+          {open && <div id="nm-ritmos"><Paces lead={lead} active={active} onSaved={() => setOpen(false)} onOffer={onOffer} /></div>}
         </div>
-      ) : <Paces active={null} onSaved={() => undefined} onOffer={onOffer} />}
+      ) : <Paces lead={lead} active={null} onSaved={() => undefined} onOffer={onOffer} />}
     </section>
   )
 }
 
 /** A escolha: ordem, três ritmos e um botão. Sem ritmo que caiba, o caminho vira renegociar (FR-068 e FR-070). */
-function Paces({ active, onSaved, onOffer }: { active: ActiveDebtPlan | null; onSaved: () => void; onOffer: () => void }) {
+function Paces({ active, lead, onSaved, onOffer }: { active: ActiveDebtPlan | null; lead: boolean; onSaved: () => void; onOffer: () => void }) {
   const nami = useNami()
   const [order, setOrder] = useState<DebtOrder>(active?.ordem ?? 'mais_cara')
   const [daily, setDaily] = useState<number | null>(null)      // o que está sendo digitado
@@ -70,7 +70,7 @@ function Paces({ active, onSaved, onOffer }: { active: ActiveDebtPlan | null; on
     return (
       <div className="ds-card nm-pend">
         <p className="nm-dup">Para montar os ritmos, a Nami precisa saber quanto entra por mês.</p>
-        <Button variant="primary" onClick={() => nami.goto('recurring')}>Cadastrar o que entra</Button>
+        <Button variant={lead ? 'primary' : undefined} onClick={() => nami.goto('recurring')}>Cadastrar o que entra</Button>
       </div>
     )
   }
@@ -78,16 +78,21 @@ function Paces({ active, onSaved, onOffer }: { active: ActiveDebtPlan | null; on
     return (
       <form className="ds-card nm-pend" onSubmit={(e) => { e.preventDefault(); if (daily !== null) setSent(daily) }}>
         <Field label="Quanto você gasta por mês no dia a dia?" hint="Mercado, transporte, lanche. Pode ser aproximado.">{(a) => <MoneyInput {...a} value={daily} onChange={setDaily} />}</Field>
-        <Button type="submit" variant="primary" disabled={daily === null}>Ver os ritmos</Button>
+        <Button type="submit" variant={lead ? 'primary' : undefined} disabled={daily === null}>Ver os ritmos</Button>
       </form>
     )
   }
-  if (d.ritmos.length === 0) {
+  const offerText = d.valor_possivel_oferecer > 0 ? `Dá para oferecer ao banco até ${nami.money(d.valor_possivel_oferecer)} por mês.` : 'Vale ligar para o banco e pedir uma parcela menor.'
+  const minimum = d.minimo_total_mes ?? 0
+  if (d.ritmos.length === 0 || d.nao_cabe_no_orcamento) {
+    // Dois motivos diferentes: as parcelas já passam do que cabe, ou cabem mas não vencem os juros.
+    const tight = (d.capacidade.cabe_extra ?? 0) < 0
     return (
       <div className="ds-card nm-pend">
         <p className="nm-pend-top"><b>O melhor passo agora é renegociar</b></p>
-        <p className="nm-dup">Hoje os juros crescem mais do que cabe no mês. {d.valor_possivel_oferecer > 0 ? `Dá para oferecer ao banco até ${nami.money(d.valor_possivel_oferecer)} por mês.` : 'Vale ligar para o banco e pedir uma parcela menor.'}</p>
-        <Button variant="primary" onClick={onOffer}>Comparar uma proposta</Button>
+        <p className="nm-dup">{tight ? 'As parcelas de hoje passam do que cabe no mês.' : 'Hoje os juros crescem mais do que cabe no mês.'} {offerText}</p>
+        {!tight && minimum > 0 && <p className="nm-note">Para a dívida começar a cair, o total por mês precisa ser de pelo menos {nami.money(minimum)}.</p>}
+        <Button variant={lead ? 'primary' : undefined} onClick={onOffer}>Comparar uma proposta</Button>
       </div>
     )
   }
@@ -114,13 +119,20 @@ function Paces({ active, onSaved, onOffer }: { active: ActiveDebtPlan | null; on
           </Button>
         ))}
       </div>
+      {!!d.ritmos_bloqueados?.length && minimum > 0 && <p className="nm-note">Abaixo de {nami.money(minimum)} por mês no total, os juros crescem mais que o pagamento. Por isso há menos ritmos aqui.</p>}
       <SegmentedControl label="Qual atacar primeiro" value={order} onChange={setOrder} options={ORDERS} />
       <p className="nm-note">
         {order === 'mais_cara' ? 'O valor extra vai para a de juros maiores.' : 'O valor extra vai para a menor, que acaba antes.'}
         {saving > 0 && (order === 'mais_cara' ? ` Economiza cerca de ${nami.money(saving)} de juros.` : ` Custa cerca de ${nami.money(saving)} a mais de juros.`)}
       </p>
-      <Button variant="primary" block disabled={busy.size > 0} onClick={save}>{busy.size > 0 ? 'Salvando…' : active ? `Mudar para o ${chosen.nome}` : `Começar no ${chosen.nome}`}</Button>
+      <Button variant={lead ? 'primary' : undefined} block disabled={busy.size > 0} onClick={save}>{busy.size > 0 ? 'Salvando…' : active ? `Mudar para o ${chosen.nome}` : `Começar no ${chosen.nome}`}</Button>
       {note && <p className="nm-pend-note" role="alert">{note}</p>}
+      {d.renegociar_recomendado && (
+        <div className="nm-offer">
+          <p className="nm-note">Tem dívida cara ou atrasada. {offerText}</p>
+          <Button size="sm" onClick={onOffer}>Comparar uma proposta</Button>
+        </div>
+      )}
     </div>
   )
 }

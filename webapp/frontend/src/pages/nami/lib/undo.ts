@@ -33,6 +33,9 @@ export type UndoAction =
   | { type: 'installment-deleted'; id: string; body: Body<'createInstallment'> }
   | { type: 'subscription-deleted'; id: string; body: Body<'createSubscription'> }
   | { type: 'budget-deleted'; body: Body<'createBudget'> }
+  | { type: 'loan-created'; id: string }                   // cadastrou empréstimo: apaga
+  | { type: 'loan-edited'; id: string; body: Body<'updateLoan', 1> }               // editou: volta os dados antigos
+  | { type: 'card-edited'; id: string; body: Body<'updateCard', 1> }
   | { type: 'shopping-item-deleted'; listId: string; name: string }
 
 /** O corpo que uma função da API recebe (o argumento de número `N`). */
@@ -40,7 +43,7 @@ type Body<K extends keyof typeof namiApi, N extends number = 0> = Parameters<(ty
 
 export type UndoApi = Pick<typeof namiApi, 'restoreInbox' | 'updateInbox' | 'undoPaySubscription' | 'updateSubscription' | 'deleteTransfer' | 'undoSetup' | 'undoDebt'
   | 'deleteTransaction' | 'updateTransaction' | 'createTransaction' | 'createTransfer' | 'deleteInstallment' | 'createInstallment' | 'createSubscription'
-  | 'createBudget' | 'addShoppingItems'> & LookApi
+  | 'createBudget' | 'addShoppingItems' | 'deleteLoan' | 'updateLoan' | 'updateCard'> & LookApi
 
 /** O que voltou de uma exclusão ganha um id novo: ações mais antigas que citam o id velho precisam saber. */
 export type Swap = { from: string; to: string }
@@ -109,6 +112,9 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'installment': await api.deleteInstallment(a.id); return true
     case 'installment-deleted': return { from: a.id, to: (await api.createInstallment(a.body)).group_id }
     case 'subscription-deleted': await api.createSubscription(a.body); return { from: a.id, to: '' }   // o servidor não diz o id novo
+    case 'loan-created': await api.deleteLoan(a.id); return true
+    case 'loan-edited': await api.updateLoan(a.id, a.body); return true
+    case 'card-edited': await api.updateCard(a.id, a.body); return true
     case 'budget-deleted': await api.createBudget(a.body); return true
     case 'shopping-item-deleted': await api.addShoppingItems(a.listId, a.name); return { from: '', to: '' }   // nem aqui
   }

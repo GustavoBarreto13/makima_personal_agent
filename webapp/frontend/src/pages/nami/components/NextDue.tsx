@@ -23,10 +23,10 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
   const goFocus = useReturnFocus()
   const sending = busy.has(itemKey)
   const off = sending || stale
-  const invoice = item.kind === 'fatura'
+  const invoice = item.kind === 'fatura' && !item.plano_divida   // com plano, é só a parte combinada do mês
   // Parcela de empréstimo paga em um toque. Dívida com pessoa abre o formulário: falta dizer de qual conta saiu.
   const loan = item.kind === 'emprestimo'
-  const form = invoice || item.kind === 'pessoa'
+  const form = item.kind === 'fatura' || item.kind === 'pessoa'
   const part = loan && item.parcela_numero ? `parcela ${item.parcela_numero} de ${item.num_parcelas}` : ''
   const open = () => { onTouch(); nami.openPay(payRequestOf(item)) }
 
@@ -57,7 +57,7 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
       <SectionHeader title="Próximo vencimento" id="nm-vence" />
       <div ref={box} tabIndex={-1} role="group" aria-labelledby="nm-vence" className="ds-card nm-pend nm-box" aria-busy={sending || undefined}>
         <p className="nm-pend-top"><b>{item.name}</b><span className="nm-amt">{nami.money(item.valor)}</span></p>
-        <p className="nm-note">{item.due < today ? 'Venceu' : 'Vence'} {fmtRelative(item.due, today)}{invoice ? '' : part ? ` · ${part}` : item.kind === 'pessoa' ? ' · combinado com a pessoa' : ' · valor esperado'}</p>
+        <p className="nm-note">{item.due < today ? 'Venceu' : 'Vence'} {fmtRelative(item.due, today)}{item.plano_divida ? ' · a parte deste mês no plano' : invoice ? '' : part ? ` · ${part}` : item.kind === 'pessoa' ? ' · combinado com a pessoa' : ' · valor esperado'}</p>
         {asked ? <p className="nm-dup">{asked}</p> : form
           ? <Button variant="primary" block disabled={off} onClick={open}>{invoice ? 'Pagar' : 'Paguei'}</Button>
           : (

@@ -2,6 +2,8 @@
 // As telas da Nami (cartões, recorrentes, resumo, contas, orçamentos, parcelamentos, empréstimos, lista de compras)
 // pelo shell de verdade, com a API simulada: o que o usuário vê e o que cada ação manda para o servidor.
 
+import type { BankLoan } from './types'
+import { ApiError } from '../../lib/api'
 import { todayISO } from '../../design/core/format'
 import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -270,7 +272,72 @@ describe('Minhas dívidas (US 10)', () => {
     const user = start()
     await user.click(await screen.findByRole('button', { name: 'Começar no Equilibrado' }))
     await waitFor(() => expect(api.saveDebtPlan).toHaveBeenCalledWith({ ritmo: 'equilibrado', ordem: 'mais_cara' }))
-    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await user.click(await screen.findByRole('button', { name: /^Desfazer · Plano Equilibrado/ }))   // a linha da tela, não o aviso
     await waitFor(() => expect(api.undoDebt).toHaveBeenCalledWith('tok-plan'))
+  })
+
+  it('um destaque por vez: com passo de agora, "Começar" fica discreto', async () => {
+    start()
+    const begin = await screen.findByRole('button', { name: 'Começar no Equilibrado' })
+    expect(begin.className).not.toContain('ds-primary')
+    expect(screen.getByRole('button', { name: 'Paguei' }).className).toContain('ds-primary')
+  })
+
+  it('sem ritmo que caiba, diz o mínimo que faz a dívida cair e leva à proposta (FR-068)', async () => {
+    vi.mocked(api.getDebts).mockResolvedValue(overview as never)
+    vi.mocked(api.getDebtPlan).mockResolvedValue({ ...plan, ritmos: [], nao_cabe_no_orcamento: true, minimo_total_mes: 1275, valor_possivel_oferecer: 750 } as never)
+    const user = open('#dividas')
+    expect(await screen.findByText(/pelo menos R\$ 1\.275,00/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Comparar uma proposta' }))
+    expect(await dialog('Comparar uma proposta')).toBeTruthy()
+  })
+
+  it('dívida cara com ritmos também convida a renegociar (FR-070)', async () => {
+    vi.mocked(api.getDebts).mockResolvedValue(overview as never)
+    vi.mocked(api.getDebtPlan).mockResolvedValue({ ...plan, renegociar_recomendado: true, valor_possivel_oferecer: 1320 } as never)
+    open('#dividas')
+    expect(await screen.findByText(/até R\$ 1\.320,00 por mês/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Comparar uma proposta' })).toBeTruthy()
+  })
+
+  const payoff = async (user: ReturnType<typeof start>) => {
+    vi.mocked(api.payDebt).mockResolvedValue({ undo_token: 'tok-q', quitou: true, valor_liberado_mensal: 100, proxima_divida: { id: 'd1', tipo: 'emprestimo', name: 'Curso' } } as never)
+    await user.click(await screen.findByRole('button', { name: 'Paguei' }))
+    await user.click(within(await dialog('Pagar Moto')).getByRole('button', { name: 'Paguei' }))
+    return screen.findByRole('button', { name: 'Passar para ela' })
+  }
+
+  it('"Passar para ela" sem plano cria um com o valor liberado, com Desfazer', async () => {
+    const user = start()
+    await user.click(await payoff(user))
+    await waitFor(() => expect(api.saveDebtPlan).toHaveBeenCalledWith({ ritmo: 'personalizado', ordem: 'mais_cara', extra_mensal: 100 }))
+    expect((await screen.findAllByRole('button', { name: /^Desfazer · .*passam para Curso/ })).length).toBeGreaterThan(0)
+  })
+
+  it('se o valor sozinho não cobre os juros, explica e oferece os ritmos', async () => {
+    const user = start()
+    const pass = await payoff(user)
+    vi.mocked(api.saveDebtPlan).mockRejectedValueOnce(new ApiError('não cobre', 400))
+    await user.click(pass)
+    expect(await screen.findByRole('button', { name: 'Ver os ritmos' })).toBeTruthy()
+  })
+})
+
+describe('Desconto em folha (FR-050)', () => {
+  it('na lista diz que já sai do salário e não pede "Paguei a parcela"', async () => {
+    const { loans } = (await (api.getLoans as unknown as () => Promise<unknown>)()) as { loans: BankLoan[] }
+    vi.mocked(api.getLoans).mockResolvedValue({ loans: loans.slice(0, 1).map((l) => ({ ...l, desconto_folha: true })) } as never)
+    open('#emprestimos')
+    expect(await screen.findByText(/já sai do salário/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Paguei a parcela' })).toBeNull()
+  })
+
+  it('no cadastro, "Já sai do salário" esconde a conta', async () => {
+    const user = open('#emprestimos')
+    await user.click(await screen.findByRole('button', { name: 'Novo empréstimo' }))
+    const d = await dialog('Novo empréstimo')
+    expect(within(d).getByLabelText(/Conta que paga/)).toBeTruthy()
+    await user.click(within(d).getByRole('button', { name: 'Já sai do salário' }))
+    expect(within(d).queryByLabelText(/Conta que paga/)).toBeNull()
   })
 })

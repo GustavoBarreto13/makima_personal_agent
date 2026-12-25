@@ -75,9 +75,9 @@ export function NamiShell() {
   const payDebt = useCallback<NamiCtx['payDebt']>(async (body, name) => {
     const r = await namiApi.payDebt(body)
     offerUndo(r.quitou ? `Quitada: ${name}` : `Pago: ${name}`, { type: 'debt', token: r.undo_token })
-    // Só a parcela normal sobra para a próxima: o valor extra do plano já segue sozinho para ela.
-    const monthly = body.tipo === 'emprestimo' || body.tipo === 'pessoa'
-    if (r.quitou) setCheer({ name, freed: monthly ? body.valor : 0, next: r.proxima_divida ?? null })
+    // Sobra a parcela que a dívida cobrava por mês, também quando ela zera por um pagamento extra. No cartão não há
+    // parcela a passar: o valor extra do plano já segue sozinho para a próxima.
+    if (r.quitou) setCheer({ name, freed: body.tipo === 'cartao' ? 0 : r.valor_liberado_mensal ?? 0, next: r.proxima_divida ?? null })
     reload()
   }, [offerUndo, reload])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.

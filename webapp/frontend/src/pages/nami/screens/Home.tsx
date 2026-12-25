@@ -50,7 +50,7 @@ export function Home() {
   const setup = plan.data !== null && (plan.data.needs_setup || wizard)
   const last = nami.lastUndo
   // Quando uma seção encolhe, a de baixo sobe para debaixo do dedo: a tela inteira ignora toques por um instante.
-  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id].join())
+  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id, nami.cheer?.name].join())
 
   // Se a seção usada sumiu (última conta paga, última ação desfeita), o foco vai para a seção que ficou no lugar.
   const used = useRef<'pay' | 'undo' | null>(null)

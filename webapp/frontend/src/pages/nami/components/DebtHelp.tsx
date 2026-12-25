@@ -26,7 +26,7 @@ export function DebtHelp({ onOffer }: { onOffer: () => void }) {
     const open = topic === id
     return (
       <div>
-        <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls={`nm-ajuda-${id}`} onClick={() => setTopic(open ? null : id)}>{label}</Button>
+        <Button block className="nm-row" iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls={`nm-ajuda-${id}`} onClick={() => setTopic(open ? null : id)}>{label}</Button>
         <Collapse open={open} id={`nm-ajuda-${id}`}>{open && <div className="nm-help">{content()}</div>}</Collapse>
       </div>
     )
@@ -36,7 +36,7 @@ export function DebtHelp({ onOffer }: { onOffer: () => void }) {
       <SectionHeader title="Se precisar" id="nm-ajuda" />
       <div className="nm-paces">
         {item('first', 'Mês apertado: o que pago primeiro?', () => <PayFirstList />)}
-        <Button block onClick={onOffer}>O banco me fez uma proposta</Button>
+        <Button block className="nm-row" iconRight="right" onClick={onOffer}>O banco me fez uma proposta</Button>
         {item('guide', 'Entenda as palavras', () => (
           <dl className="ds-card nm-pend nm-guide">{GUIDE.map((g) => <div key={g.term}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl>
         ))}
@@ -48,13 +48,16 @@ export function DebtHelp({ onOffer }: { onOffer: () => void }) {
 /** As três primeiras pela ordem do que custa mais atrasar; sem cobrança pelo resto. */
 function PayFirstList() {
   const nami = useNami()
+  const [all, setAll] = useState(false)
   const list = useKeep(() => namiApi.getPayFirst(), 'primeiro', nami.rev)
   if (list.data === null) return list.status === 'error' ? <ErrorState onRetry={list.retry} /> : <LoadingState count={2} />
+  const order = list.data.ordem
   const WHY = { cartao: 'os juros do cartão são os que mais crescem', emprestimo: 'evita multa e juros de atraso', pessoa: 'sem juros: dá para avisar e combinar outra data' }
   return (
     <>
       <p className="nm-note">Comece de cima. Se não der para tudo, o de baixo pode esperar uma conversa.</p>
-      <div className="ds-list">{list.data.ordem.slice(0, 3).map((x, i) => <InfoRow key={`${x.tipo}-${x.id}`} title={`${i + 1}. ${x.name}`} detail={WHY[x.tipo]} value={x.valor_mes > 0 ? nami.money(x.valor_mes) : 'Sem data'} />)}</div>
+      <div className="ds-list">{(all ? order : order.slice(0, 3)).map((x, i) => <InfoRow key={`${x.tipo}-${x.id}`} title={`${i + 1}. ${x.name}`} detail={WHY[x.tipo]} value={x.valor_mes > 0 ? nami.money(x.valor_mes) : 'Sem data'} />)}</div>
+      {order.length > 3 && <div className="nm-pend-more nm-after"><Button variant="ghost" size="sm" iconRight={all ? 'up' : 'down'} aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todas (${order.length})`}</Button></div>}
     </>
   )
 }

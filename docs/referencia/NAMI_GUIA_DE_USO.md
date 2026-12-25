@@ -38,11 +38,15 @@ Toque em **Continuar** e, no fim, em **Ver quanto está livre**. Em qualquer pas
 Fica em **Mais**. Quando há parcela no mês ou algo atrasado, o Início também mostra o caminho. Tudo ali tem **Desfazer**.
 
 - **O passo de agora:** uma coisa só. Toque em **Paguei** e confira o valor.
-- **Escolha um ritmo:** Leve, Equilibrado (já marcado) ou Rápido. Cada um diz quanto vai por mês, quanto sobra, quando acaba e os juros.
+- **Como sair delas:** três ritmos, Leve, Equilibrado (já marcado) ou Rápido. Cada um diz quanto vai por mês, quanto sobra, quando acaba e os juros. Se um ritmo não vence os juros, ele não aparece e a tela diz o mínimo por mês que faz a dívida cair. Se nada couber, o caminho é renegociar, com o valor que dá para oferecer.
+- **Pagou por outro lugar?** Vale igual. A fatura paga em **Cartões** também conta como a parte do mês.
+- **Quando uma dívida zera:** toque em **Passar para ela** e o valor que sobrou vai para a próxima.
 - **Este mês só o mínimo:** para um mês difícil. A previsão se ajusta e o plano segue no mês seguinte.
 - **Parcelei com o banco:** diga em quantas vezes e o valor. A fatura sai do atraso e as parcelas vão para os próximos meses.
 - **Já acertei:** para dívida com pessoa perdoada ou paga por fora. Não lança gasto.
 - **Se precisar:** o que pagar primeiro num mês apertado e a comparação de uma proposta do banco.
+
+Empréstimo que **já sai do salário** não pede conta nem "Paguei": a parcela já vem descontada da renda.
 
 Dívida com pessoa sem data fica só na lista. Com dia certo, entra em "A pagar".
 
@@ -54,7 +58,7 @@ Dívida com pessoa sem data fica só na lista. Com dia certo, entra em "A pagar"
 - **Mais cara primeiro:** o extra vai para a de juros maiores. Você paga menos no total.
 - **Menor primeiro:** o extra vai para a menor. Ela some logo, mas pode custar um pouco mais.
 
-O custo do atraso é sempre uma estimativa. Para chegar mais perto, cadastre a taxa do cartão.
+O custo do atraso é sempre uma estimativa. Para chegar mais perto, abra o cartão, toque em **Editar** e preencha **Juros ao mês**.
 
 ## A notificação no celular
 

@@ -25,11 +25,13 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   // Só contas correntes podem pagar parcela (cartões ficam de fora da lista).
   const accounts = nami.sources.filter((s) => s.kind === 'account')
   const [d, setD] = useState<LoanDraft>(() => ({
-    folha: false,   // true = a parcela já sai do salário antes de ele cair (FR-050)
+    folha: loan?.desconto_folha ?? false,   // true = a parcela já sai do salário antes de ele cair (FR-050)
     nome: loan?.name ?? '', tipo: loan?.tipo ?? 'pessoal', sistema: loan?.sistema_amortizacao ?? 'PRICE', original: loan?.valor_original ?? null,
     parcela: loan?.valor_parcela ?? null, prazo: loan?.num_parcelas_total ?? 12, pagas: loan?.parcelas_pagas ?? 0,
     taxa: loan ? Math.round(loan.taxa_juros_mensal * 10000) / 100 : 1.5, conta: loan?.conta ?? accounts[0]?.name ?? '',
   }))
+  // Cadastrado direto na folha, o contrato não tem conta: voltar para "Sai da conta" deixaria a parcela sem de onde sair.
+  const noAccount = loan !== null && loan.desconto_folha && !accounts.some((a) => a.name === loan.conta)
   const [errors, setErrors] = useState<LoanErrors>({})
   const [saving, setSaving] = useState(false)
   // dirty: o usuário mexeu em algo? O Modal usa isso para avisar antes de descartar alterações.
@@ -46,20 +48,22 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       if (d.parcela === null || !(d.parcela > 0)) e.parcela = 'Informe o valor da parcela.'
       if (!(d.prazo >= 1)) e.prazo = 'Informe o número de parcelas.'
       if (d.pagas < 0 || d.pagas > d.prazo) e.pagas = 'Entre 0 e o total de parcelas.'
-      if (!d.conta) e.conta = 'Escolha a conta que paga.'
+      if (!d.folha && !d.conta) e.conta = 'Escolha a conta que paga.'
     } else if (d.pagas < 0 || d.pagas > loan.num_parcelas_total) e.pagas = 'Entre 0 e o total de parcelas.'
     if (Object.keys(e).length) { setErrors(e); return }
     setSaving(true)
     try {
-      if (loan) await namiApi.updateLoan(loan.id, { name: d.nome.trim(), parcelas_pagas: d.pagas })
-      else {
-        await namiApi.registerLoan({
+      const message = loan ? 'Empréstimo atualizado' : `${d.nome.trim()} cadastrado`
+      if (loan) {
+        await namiApi.updateLoan(loan.id, { name: d.nome.trim(), parcelas_pagas: d.pagas, ...(noAccount ? {} : { desconto_folha: d.folha }) })
+        nami.offerUndo(message, { type: 'loan-edited', id: loan.id, body: { name: loan.name, parcelas_pagas: loan.parcelas_pagas, desconto_folha: loan.desconto_folha } })
+      } else {
+        const r = await namiApi.registerLoan({
           desconto_folha: d.folha, nome: d.nome.trim(), tipo: d.tipo, sistema: d.sistema, valor_original: d.original as number, taxa_juros_mensal: d.taxa / 100,
-          prazo_meses: d.prazo, parcelas_pagas: d.pagas, valor_parcela: d.parcela as number, conta: d.conta,
+          prazo_meses: d.prazo, parcelas_pagas: d.pagas, valor_parcela: d.parcela as number, conta: d.folha ? '' : d.conta,
         })
+        nami.offerUndo(message, { type: 'loan-created', id: r.id })
       }
-      nami.noUndo()
-      toast(loan ? 'Empréstimo atualizado' : `${d.nome.trim()} cadastrado`, { tone: 'success' })
       setDirty(false)
       nami.reload()
       onClose()
@@ -92,12 +96,18 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       }
     >
       <Field label="Nome" error={errors.nome}>{(a) => <Input {...a} data-autofocus="" value={d.nome} placeholder="Ex.: Carro Onix" autoComplete="off" onChange={(e) => set({ nome: e.target.value })} />}</Field>
+      <div className="ds-field">
+        <span className="ds-lbl-f">Como paga</span>
+        {noAccount
+          ? <p className="nm-note">Já sai do salário. Para passar a sair de uma conta, cadastre o contrato de novo com ela.</p>
+          : <SegmentedControl label="Como paga" value={d.folha ? 'salary' : 'account'} onChange={(v) => set({ folha: v === 'salary' })} options={[{ value: 'account', label: 'Sai da conta' }, { value: 'salary', label: 'Já sai do salário' }]} />}
+        {d.folha && !noAccount && <p className="nm-note">A parcela já vem descontada da renda. A Nami não pede para pagar.</p>}
+      </div>
       {!loan && (
         <>
           <div className="ds-cols2" style={{ gap: 12 }}>
-            <SegmentedControl label="Como paga" value={d.folha ? 'salary' : 'account'} onChange={(v) => set({ folha: v === 'salary' })} options={[{ value: 'account', label: 'Sai da conta' }, { value: 'salary', label: 'Já sai do salário' }]} />
             <Field label="Tipo">{(a) => <Select {...a} value={d.tipo} onChange={(e) => set({ tipo: e.target.value })}>{Object.entries(LOAN_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>}</Field>
-            <Field label="Conta que paga" error={errors.conta}>{(a) => <Select {...a} value={d.conta} onChange={(e) => set({ conta: e.target.value })}>{accounts.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}</Select>}</Field>
+            {!d.folha && <Field label="Conta que paga" error={errors.conta}>{(a) => <Select {...a} value={d.conta} onChange={(e) => set({ conta: e.target.value })}>{accounts.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}</Select>}</Field>}
           </div>
           <div className="ds-cols2" style={{ gap: 12 }}>
             <Field label="Valor financiado" error={errors.original}>{(a) => <MoneyInput {...a} value={d.original} onChange={(original) => set({ original })} />}</Field>
@@ -214,14 +224,19 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
         </>
       }
     >
-      {!loan && <SegmentedControl label="Direção" value={direction} onChange={setDirection} options={[{ value: 'lent', label: 'Emprestei' }, { value: 'borrowed', label: 'Peguei emprestado' }]} />}
+      {!loan && (
+        <div className="ds-field">
+          <span className="ds-lbl-f">O que aconteceu</span>
+          <SegmentedControl label="O que aconteceu" value={direction} onChange={setDirection} options={[{ value: 'lent', label: 'Emprestei' }, { value: 'borrowed', label: 'Peguei' }]} />
+        </div>
+      )}
       <Field label="Pessoa" error={error}>{(a) => <Input {...a} data-autofocus="" value={person} placeholder="Ex.: Ana" autoComplete="off" onChange={(e) => { setPerson(e.target.value); setError(null) }} />}</Field>
       <Field label="Valor total">{(a) => <MoneyInput {...a} value={total} onChange={setTotal} />}</Field>
       <div className="ds-cols2" style={{ gap: 12 }}>
         <Field label="Parcelas">{(a) => <NumberInput {...a} min={1} value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))} />}</Field>
         <Field label="Já pagas">{(a) => <NumberInput {...a} min={0} value={pagas} onChange={(e) => setPagas(Number(e.target.value))} />}</Field>
       </div>
-      {mine && <SegmentedControl label="Quando pagar" value={dated ? 'day' : 'none'} onChange={(v) => setDated(v === 'day')} options={[{ value: 'none', label: 'Sem data' }, { value: 'day', label: 'Tem dia certo' }]} />}
+      {mine && <div className="ds-field"><span className="ds-lbl-f">Quando pagar</span><SegmentedControl label="Quando pagar" value={dated ? 'day' : 'none'} onChange={(v) => setDated(v === 'day')} options={[{ value: 'none', label: 'Sem data' }, { value: 'day', label: 'Tem dia certo' }]} /></div>}
       {hasDay && <Field label="Dia do mês da parcela" hint={mine ? 'Entra em A pagar e já sai do livre.' : 'Sem juros: é um acordo informal.'}>{(a) => <NumberInput {...a} min={1} max={28} value={day} onChange={(e) => setDay(Number(e.target.value))} />}</Field>}
       <Field label="Observação">{(a) => <Textarea {...a} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
     </Modal>
