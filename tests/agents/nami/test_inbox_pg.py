@@ -502,7 +502,7 @@ def test_quando_uma_recorrencia_e_sugerida(rec, valor, para, sugere):
 def test_sugestao_tem_o_formato_do_contrato_e_escolhe_a_mais_proxima():
     recorrente(id="longe", dia=27)
     recorrente(nome="Aluguel novo", id="perto", dia=24, valor=1020)
-    assert um(pix())["maybe_recurrence"] == {"id": "perto", "name": "Aluguel novo", "valor": 1020.0, "due": "2026-12-24"}
+    assert um(pix())["maybe_recurrence"] == {"id": "perto", "name": "Aluguel novo", "categoria": "Moradia", "valor": 1020.0, "due": "2026-12-24"}
 
 
 def test_vencimento_no_comeco_do_mes_seguinte_tambem_conta(monkeypatch):
