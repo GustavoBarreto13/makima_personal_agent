@@ -19,6 +19,7 @@ export const SCREENS: Record<ViewId, Omit<NavEntry, 'id'>> = {
   loans: { label: 'Empréstimos', icon: 'loan' },
   budgets: { label: 'Orçamentos', icon: 'stats' },
   shopping: { label: 'Lista de compras', icon: 'cart' },
+  rules: { label: 'Minhas regras', icon: 'values' },
 }
 
 /** As que ficam sempre à vista (também são as abas de baixo no celular, ao lado de "Mais"). */

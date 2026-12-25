@@ -32,6 +32,7 @@ import { Home } from './screens/Home'
 import { Installments } from './screens/Installments'
 import { Loans } from './screens/Loans'
 import { Recurring } from './screens/Recurring'
+import { Rules } from './screens/Rules'
 import { Shopping } from './screens/Shopping'
 import { Summary } from './screens/Summary'
 import { Transactions } from './screens/Transactions'
@@ -72,7 +73,7 @@ export function NamiShell() {
   const clearCheer = useCallback(() => setCheer(null), [])
   // Desfazer das ações do Início: fica no shell para valer em qualquer tela da Nami. Desfez? A comemoração sai também.
   const undone = useCallback(() => { setCheer(null); reload() }, [reload])
-  const { offer: offerUndo, noUndo, last: lastUndo, undoLatest } = useUndo(namiApi, undone)
+  const { offer: offerUndo, noUndo, settled: undoSettled, last: lastUndo, undoLatest } = useUndo(namiApi, undone)
   const payDebt = useCallback<NamiCtx['payDebt']>(async (body, name) => {
     const r = await namiApi.payDebt(body)
     offerUndo(r.quitou ? `Quitada: ${name}` : `Pago: ${name}`, { type: 'debt', token: r.undo_token })
@@ -184,21 +185,21 @@ export function NamiShell() {
 
   // Contexto entregue às telas; `useMemo` evita re-renderizar todas a cada render do shell.
   const ctx = useMemo<NamiCtx>(() => ({
-    accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
+    accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, hide: prefs.hide, money, goto, openEntry,
     openPay: setPay, payDebt, cheer, clearCheer, quickCapture, save, remove,
-  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
+  }), [payDebt, cheer, clearCheer, accounts, cards, categories, sources, defaultSource, rev, reload, offerUndo, noUndo, undoSettled, lastUndo, undoLatest, prefs.hide, money, goto, openEntry, quickCapture, save, remove])
 
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
     home: `${month} de ${today.slice(0, 4)}`, transactions: 'Tudo que entrou e saiu', cards: 'Faturas e limites', recurring: 'Todo mês', summary: 'Retrospectiva',
-    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', goals: 'De pouco em pouco', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
+    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', goals: 'De pouco em pouco', budgets: 'Limites por categoria', shopping: 'Mercado e mais', rules: 'Do seu jeito',
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
   // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
-    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, goals: () => <Goals />, budgets: () => <Budgets />, shopping: () => <Shopping />,
+    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, goals: () => <Goals />, budgets: () => <Budgets />, shopping: () => <Shopping />, rules: () => <Rules />,
   }
   const body = boot === 'loading'
     ? <Page><LoadingState variant="stat" count={4} /></Page>

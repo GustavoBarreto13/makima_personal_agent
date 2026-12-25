@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from calendar import monthrange
 from datetime import date, datetime, timedelta
+import hashlib
 import uuid
 from typing import Any
 
@@ -39,6 +40,7 @@ import psycopg2.extras
 
 from agents.nami.card_ledger import SOURCE_PLANO
 from agents.nami.debt_math import (
+    CAMPOS_DE_ESCOLHA,
     DEFAULT_FOLGA_PCT,
     ORDEM_PADRAO,
     ORDENS_VALIDAS,
@@ -52,11 +54,13 @@ from agents.nami.debt_math import (
     minimo_para_dividas_cairem,
     montar_ritmos,
     ordenar_o_que_pagar_primeiro,
+    refazer_plano,
     simular_quitacao,
 )
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _insert_transfer_pair,
+    _norm,
     _resolve_account,
     _today,
     _today_date,
@@ -892,6 +896,276 @@ def _estimar_gasto_dia_a_dia(cur: Any, today: date) -> tuple[float | None, int]:
     return _moeda(media), len(rows)
 
 
+# ─── Regras do dono que mudam a conta (FR-078, FR-079) ───────────────────────
+# Folga, ritmo, ordem e gasto do dia a dia moram SÓ em ``nami_debt_plan``. "Minhas regras", o Hermes e a tela de
+# dívidas leem e gravam a mesma linha; ``tools_instructions`` é só outra porta para ela.
+
+# Nome da regra para quem usa -> coluna do plano.
+CAMPOS_DE_REGRA = {
+    "folga": "folga_mensal",
+    "gasto_dia_a_dia": "gasto_dia_a_dia",
+    "ritmo": "ritmo",
+    "ordem": "ordem",
+}
+
+
+# O que só um salvamento de plano muda.
+CAMPOS_SALVOS = ("ativo", "cartoes_congelados", "started_at", "divida_inicial_total", "extra_mensal")
+
+
+class RegraNaoCabe(ValueError):
+    """A regra faria o plano ativo parar de cobrir os juros; o texto pode ser mostrado ao dono."""
+
+
+def _ritmo_da_regra(plano: dict) -> str:
+    """Dizer qual dos três ritmos marcar (o personalizado não é um deles, então cai no padrão)."""
+    return plano["ritmo"] if plano.get("ritmo") in RITMOS_PCT else RITMO_PADRAO
+
+
+def piso_protegido(cur: Any) -> float:
+    """Somar o que o dono protegeu por mês: o gasto do dia a dia nunca é calculado abaixo disso.
+
+    O que já é conta fixa fica de fora, porque ela já é descontada da renda.
+    """
+    cur.execute("SELECT texto, valor FROM nami_instructions WHERE tipo = 'gasto_protegido' AND ativa AND valor IS NOT NULL")
+    protegidos = cur.fetchall()
+    if not protegidos:
+        return 0.0
+    cur.execute("SELECT name FROM subscriptions WHERE status = 'ativa' AND COALESCE(deleted, FALSE) = FALSE AND kind <> 'renda'")
+    fixas = {_norm(r["name"]) for r in cur.fetchall()}
+    return _moeda(sum(float(p["valor"]) for p in protegidos if _norm(p["texto"]) not in fixas))
+
+
+def _foto_do_plano(plano: dict) -> dict:
+    """Copiar o plano num formato que cabe no JSON do Desfazer."""
+    return {
+        "ativo": bool(plano["ativo"]),
+        "ordem": plano["ordem"],
+        "ritmo": plano["ritmo"],
+        "extra_mensal": float(plano["extra_mensal"] or 0.0),
+        "folga_mensal": float(plano["folga_mensal"]) if plano["folga_mensal"] is not None else None,
+        "gasto_dia_a_dia": float(plano["gasto_dia_a_dia"]) if plano["gasto_dia_a_dia"] is not None else None,
+        "divida_inicial_total": float(plano["divida_inicial_total"] or 0.0),
+        "cartoes_congelados": plano["cartoes_congelados"] or {},
+        "origem_perguntada": bool(plano["origem_perguntada"]),
+        "origem_nota": plano["origem_nota"],
+        "started_at": plano["started_at"].isoformat() if plano["started_at"] else None,
+    }
+
+
+def travar_plano(cur: Any) -> dict:
+    """Travar a linha do plano: mudanças de regra, instrução e dica acontecem uma de cada vez."""
+    cur.execute("INSERT INTO nami_debt_plan (id) VALUES (1) ON CONFLICT DO NOTHING")
+    cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1 FOR UPDATE")
+    plano = dict(cur.fetchone())
+    _completar_recibos_antigos(cur, _foto_do_plano(plano))
+    return plano
+
+
+# ─── Recibos do plano: cada um guarda o que a ação ESCOLHEU e nunca mais é remendado ──────────
+# O plano depois de um Desfazer é refeito do zero: estado inicial + ações que ainda valem, em ordem (``refazer_plano``).
+
+def _acoes_vivas(cur: Any) -> list[dict]:
+    """Listar, em ordem, as ações que mudam o plano e ainda valem (salvar plano, regra e gasto protegido)."""
+    cur.execute("SELECT u.token, u.seq, u.action, u.payload, u.created_at FROM nami_undo u "
+                "LEFT JOIN nami_instructions i ON u.action = 'instruction' AND i.id = u.payload->>'id' "
+                "WHERE u.undone_at IS NULL AND (u.action = 'debt_plan' OR i.tipo = 'gasto_protegido') ORDER BY u.seq")
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _marca(tokens: list[str]) -> str:
+    """Resumir um conjunto de ações vivas: o mesmo conjunto dá sempre a mesma marca."""
+    return hashlib.sha256(",".join(sorted(tokens)).encode()).hexdigest()[:24]
+
+
+def _completar_recibos_antigos(cur: Any, atual: dict) -> None:
+    """Dar aos recibos da v0.84.1 (só ``antes``) o formato de hoje, antes de qualquer mudança nova.
+
+    Naquela versão o ``antes`` de cada recibo vivo já era o resultado do vivo anterior. Então o "depois" de um é o
+    "antes" do seguinte, e o do último é o plano de agora. Como eles não dizem o que foi escolhido, contam como se o
+    dono tivesse escolhido tudo.
+    """
+    cur.execute("SELECT token, payload FROM nami_undo WHERE action = 'debt_plan' AND undone_at IS NULL AND NOT payload ? 'escolhas' "
+                "ORDER BY seq")
+    antigos = cur.fetchall()
+    vivos: list[str] = []
+    for i, r in enumerate(antigos):
+        p = r["payload"]
+        depois = antigos[i + 1]["payload"]["antes"] if i + 1 < len(antigos) else atual
+        novo = {**p, "marcas": [_marca(vivos), _marca([*vivos, r["token"]])], "extras": [p["antes"]["extra_mensal"], depois["extra_mensal"]]}
+        if p.get("campos"):
+            novo["escolhas"] = {p["campos"][0]: p["depois"]}
+        else:
+            novo["escolhas"] = {c: depois[c] for c in (*CAMPOS_DE_ESCOLHA, "extra_mensal")}
+            novo["salvo"] = {**{c: depois[c] for c in CAMPOS_SALVOS}, "gasto_medio": depois["gasto_dia_a_dia"]}
+        vivos.append(r["token"])
+        cur.execute("UPDATE nami_undo SET payload = %s WHERE token = %s", (psycopg2.extras.Json(novo), r["token"]))
+
+
+def momento_do_plano(cur: Any, token: str, extra_antes: float) -> dict:
+    """Anotar num recibo quais ações valiam antes e depois dele, com o valor extra de cada momento.
+
+    Serve para o Desfazer devolver o valor exato que já esteve em uso, e não um parecido recalculado com a renda de hoje.
+    Chamar depois de gravar a mudança e antes de gravar o recibo.
+    """
+    vivas = [a["token"] for a in _acoes_vivas(cur)]
+    return {"marcas": [_marca(vivas), _marca([*vivas, token])], "extras": [extra_antes, _foto_do_plano(_ler_plano(cur))["extra_mensal"]]}
+
+
+def _guardar_desfazer_plano(cur: Any, antes: dict, payload: dict) -> str:
+    """Gravar o recibo de uma mudança no plano e devolver o token."""
+    token = str(uuid.uuid4())
+    cur.execute("INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'debt_plan', %s)", (token, psycopg2.extras.Json(
+        {"antes": antes, **payload, **momento_do_plano(cur, token, antes["extra_mensal"])})))
+    return token
+
+
+def linha_do_tempo_do_plano(cur: Any) -> tuple[dict, list[dict]]:
+    """Ler o estado inicial do plano e as ações vivas que o mudaram, em ordem."""
+    cur.execute("SELECT payload->'antes' AS antes FROM nami_undo WHERE action = 'debt_plan' AND payload ? 'escolhas' ORDER BY seq LIMIT 1")
+    primeira = cur.fetchone()
+    return (primeira["antes"] if primeira else _foto_do_plano(_ler_plano(cur))), _acoes_vivas(cur)
+
+
+def refazer_plano_on_cursor(cur: Any, today: date) -> tuple[dict, dict]:
+    """Refazer o plano com as ações que ainda valem (chamar depois de marcar o recibo como desfeito).
+
+    Args:
+        cur: Cursor com o plano já travado.
+        today: Hoje em America/Sao_Paulo.
+
+    Returns:
+        ``(foto de antes, foto de depois)``.
+    """
+    antes = _foto_do_plano(_ler_plano(cur))
+    base, vivas = linha_do_tempo_do_plano(cur)
+    novo = refazer_plano(base, [a["payload"] for a in vivas if a["action"] == "debt_plan"])
+    recalcular = False
+    if novo["ativo"] and novo["ritmo"] != "personalizado":
+        # Este mesmo conjunto de ações já esteve em uso? Então vale o valor extra daquele momento.
+        marca = _marca([a["token"] for a in vivas])
+        cur.execute("SELECT payload FROM nami_undo WHERE payload->'marcas' ? %s ORDER BY seq DESC LIMIT 1", (marca,))
+        if achado := cur.fetchone():
+            p = achado["payload"]
+            novo["extra_mensal"] = p["extras"][1 if p["marcas"][1] == marca else 0]
+        else:
+            recalcular = True
+    cur.execute(
+        """
+        UPDATE nami_debt_plan
+           SET ativo = %s, ordem = %s, ritmo = %s, extra_mensal = %s, folga_mensal = %s, gasto_dia_a_dia = %s,
+               divida_inicial_total = %s, cartoes_congelados = %s, origem_perguntada = %s, origem_nota = %s,
+               started_at = %s, updated_at = clock_timestamp()
+         WHERE id = 1
+        """,
+        (novo["ativo"], novo["ordem"], novo["ritmo"], novo["extra_mensal"], novo["folga_mensal"], novo["gasto_dia_a_dia"],
+         novo["divida_inicial_total"], psycopg2.extras.Json(novo["cartoes_congelados"]), novo["origem_perguntada"],
+         novo["origem_nota"], novo["started_at"]),
+    )
+    if recalcular:
+        recalcular_plano_on_cursor(cur, today)
+    return antes, _foto_do_plano(_ler_plano(cur))
+
+
+def escolha_do_dono(cur: Any, regra: str) -> bool:
+    """Dizer se vale uma escolha do próprio dono para a regra, feita em qualquer porta (tela, conversa ou plano)."""
+    campo = CAMPOS_DE_REGRA[regra]
+    ultima = next((a["payload"] for a in reversed(_acoes_vivas(cur)) if campo in a["payload"].get("escolhas", {})), None)
+    if ultima is None:
+        return False
+    if "origem" in ultima:
+        return ultima["origem"] == "dono"
+    # Salvamento do plano. O padrão também conta quando ele tocou na opção; vazio é "a Nami escolhe".
+    return ultima["escolhas"][campo] is not None
+
+
+def _extra_pelas_regras(cur: Any, today: date, plano: dict) -> tuple[list[dict], dict, float]:
+    """Calcular o valor extra por mês com as regras de agora.
+
+    Returns:
+        ``(dívidas do plano, capacidade, extra)``.
+    """
+    coletado = _coletar_dividas(cur, today, plano)
+    renda, fixas = _renda_e_fixas_mensais(cur)
+    media, _ = _estimar_gasto_dia_a_dia(cur, today)
+    gasto = float(plano["gasto_dia_a_dia"]) if plano["gasto_dia_a_dia"] is not None else (media or 0.0)
+    capacidade = calcular_o_que_cabe(
+        renda=max(renda - sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"]), 0.0),
+        contas_fixas=fixas,
+        parcelas_obrigatorias=(
+            sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
+            + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
+        ),
+        gasto_dia_a_dia=max(gasto, piso_protegido(cur)),
+        folga=float(plano["folga_mensal"]) if plano["folga_mensal"] is not None else None,
+    )
+    if plano["ritmo"] == "personalizado":
+        extra = float(plano["extra_mensal"] or 0.0)
+    else:
+        extra = _moeda(capacidade["cabe_extra_positivo"] * RITMOS_PCT[plano["ritmo"]])
+    return coletado["do_plano"], capacidade, extra
+
+
+def recalcular_plano_on_cursor(cur: Any, today: date, conferir: bool = False) -> None:
+    """Atualizar o valor extra do plano ativo depois que uma regra mudou.
+
+    Args:
+        cur: Cursor com o plano já travado.
+        today: Hoje em America/Sao_Paulo.
+        conferir: True ao criar uma regra; False ao desfazer, que volta a um estado que já valeu.
+
+    Raises:
+        RegraNaoCabe: Com ``conferir``, se o plano deixaria de cobrir os juros (FR-068).
+    """
+    plano = _ler_plano(cur)
+    # Sem plano ativo não há valor combinado; no ritmo personalizado, quem escolheu o valor foi o dono.
+    if not plano["ativo"] or plano["ritmo"] == "personalizado":
+        return
+    dividas, capacidade, extra = _extra_pelas_regras(cur, today, plano)
+    if not dividas:
+        return
+    if conferir:
+        sim = simular_quitacao(dividas, extra_mensal=extra, ordem=plano["ordem"], hoje=today)
+        if capacidade["cabe_extra"] < -0.005 or not sim["cobre_juros"] or not sim["quitavel"]:
+            raise RegraNaoCabe("Com essa regra, o seu plano de dívidas deixaria de cobrir os juros. Nada mudou.")
+    cur.execute("UPDATE nami_debt_plan SET extra_mensal = %s, updated_at = clock_timestamp() WHERE id = 1", (extra,))
+
+
+def mudar_regra_on_cursor(cur: Any, regra: str, valor: Any, today: date, origem: str = "dono") -> str | None:
+    """Gravar uma regra de cálculo e devolver o token do Desfazer (None se já era assim).
+
+    Args:
+        cur: Cursor aberto; trava o plano.
+        regra: Chave de ``CAMPOS_DE_REGRA``.
+        valor: Valor já conferido (None volta ao padrão em folga e gasto).
+        today: Hoje em America/Sao_Paulo.
+        origem: ``dono``, ``dica`` (sugestão aceita) ou ``padrao`` (o dono devolveu a escolha para a Nami). Só ``dono``
+            impede uma sugestão contrária.
+
+    Raises:
+        RegraNaoCabe: Se o plano ativo deixaria de cobrir os juros.
+    """
+    campo = CAMPOS_DE_REGRA[regra]
+    antes = _foto_do_plano(travar_plano(cur))
+    if antes[campo] == valor:
+        return None
+    # `campo` vem do mapa fixo acima, nunca de quem chamou.
+    cur.execute(f"UPDATE nami_debt_plan SET {campo} = %s, updated_at = clock_timestamp() WHERE id = 1", (valor,))
+    recalcular_plano_on_cursor(cur, today, conferir=True)
+    return _guardar_desfazer_plano(cur, antes, {"campos": [campo], "depois": valor, "origem": origem, "escolhas": {campo: valor}})
+
+
+def numeros_do_plano_on_cursor(cur: Any, today: date) -> dict | None:
+    """Resumir o plano com as regras de agora (para mostrar o efeito de uma sugestão); None sem dívida."""
+    plano = _ler_plano(cur)
+    dividas, _, extra = _extra_pelas_regras(cur, today, plano)
+    if not dividas:
+        return None
+    sim = simular_quitacao(dividas, extra_mensal=extra, ordem=plano["ordem"], hoje=today)
+    return {"extra_mensal": extra, "quitavel": sim["quitavel"], "meses": sim["meses_total"],
+            "data_termino": sim["data_termino"], "juros_total": sim["juros_total"]}
+
+
 # ─── Integração com o plano do mês (`tools_plan.get_month_plan`) ─────────────
 
 def debt_plan_month_effect(
@@ -1614,8 +1888,10 @@ def simulate_debt_plan(
         coletado, comeca_do_zero, _ = _dividas_para_salvar(cur, today, plano)
         renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
         media_hist, meses_hist = _estimar_gasto_dia_a_dia(cur, today)
+        piso = piso_protegido(cur)
 
-    ordem_eff = ordem or (plano["ordem"] if plano.get("ativo") else ORDEM_PADRAO)
+    # A ordem e o ritmo guardados são a regra do dono: valem também antes de existir um plano ativo (FR-079).
+    ordem_eff = ordem or plano["ordem"]
     if ordem_eff not in ORDENS_VALIDAS:
         return erro("invalid", "ordem deve ser 'mais_cara' ou 'menor_primeiro'")
 
@@ -1646,6 +1922,8 @@ def simulate_debt_plan(
         gasto_dia_eff = 0.0
         gasto_dia_origem = "sem_historico"
         precisa_perguntar = True
+    # O que o dono protegeu nunca fica de fora da conta, mesmo que o gasto informado seja menor.
+    gasto_dia_eff = max(gasto_dia_eff, piso)
 
     folga_eff = (
         float(folga)
@@ -1667,7 +1945,7 @@ def simulate_debt_plan(
         ordem=ordem_eff,
         hoje=today,
         ritmos_pct=RITMOS_PCT,
-        ritmo_padrao=plano["ritmo"] if (plano.get("ativo") and plano["ritmo"] in RITMOS_PCT) else RITMO_PADRAO,
+        ritmo_padrao=_ritmo_da_regra(plano),
         apenas_minimo_mes_atual=mes_state["modo"] == "minimo",
     )
 
@@ -1712,8 +1990,8 @@ def simulate_debt_plan(
 
 @com_banco
 def save_debt_plan(
-    ritmo: str = RITMO_PADRAO,
-    ordem: str = ORDEM_PADRAO,
+    ritmo: str = "",
+    ordem: str = "",
     extra_mensal: float | None = None,
     folga_mensal: float | None = None,
     gasto_dia_a_dia: float | None = None,
@@ -1727,8 +2005,8 @@ def save_debt_plan(
     estado anterior em ``nami_undo`` (FR-077).
 
     Args:
-        ritmo: ``"leve"``, ``"equilibrado"``, ``"rapido"`` ou ``"personalizado"``.
-        ordem: ``"mais_cara"`` (padrão) ou ``"menor_primeiro"``.
+        ritmo: ``"leve"``, ``"equilibrado"``, ``"rapido"`` ou ``"personalizado"`` (vazio = o que o dono já escolheu).
+        ordem: ``"mais_cara"`` ou ``"menor_primeiro"`` (vazio = a que o dono já escolheu; no começo, mais cara).
         extra_mensal: Valor extra mensal (obrigatório para ``"personalizado"``; nos 3 ritmos,
             calculado automaticamente pelo que cabe).
         folga_mensal: Folga mensal em reais (None = usa padrão de 10% da renda).
@@ -1739,9 +2017,9 @@ def save_debt_plan(
     Returns:
         ``{"status": "ok", "undo_token", "plano", "simulacao"}`` ou erro.
     """
-    if ordem not in ORDENS_VALIDAS:
+    if ordem and ordem not in ORDENS_VALIDAS:
         return erro("invalid", "ordem deve ser 'mais_cara' ou 'menor_primeiro'")
-    if ritmo not in (*RITMOS_PCT, "personalizado"):
+    if ritmo and ritmo not in (*RITMOS_PCT, "personalizado"):
         return erro("invalid", "ritmo deve ser 'leve', 'equilibrado', 'rapido' ou 'personalizado'")
     if folga_mensal is not None and float(folga_mensal) < 0:
         return erro("invalid", "folga_mensal não pode ser negativa")
@@ -1750,9 +2028,21 @@ def save_debt_plan(
 
     today = _today_date()
     with cursor_dict() as cur:
-        cur.execute("INSERT INTO nami_debt_plan (id) VALUES (1) ON CONFLICT DO NOTHING")
-        cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1 FOR UPDATE")
-        antes = dict(cur.fetchone())
+        antes = travar_plano(cur)
+        # O Desfazer precisa saber o que foi escolhido AGORA, e não o que veio de antes.
+        escolhas = {campo: valor for campo, valor in (
+            ("ritmo", ritmo or None), ("ordem", ordem or None), ("origem_nota", origem_nota),
+            ("folga_mensal", None if folga_mensal is None else round(float(folga_mensal), 2)),
+            ("gasto_dia_a_dia", None if gasto_dia_a_dia is None else round(float(gasto_dia_a_dia), 2)),
+            ("extra_mensal", None if extra_mensal is None else _moeda(float(extra_mensal))),
+            ("origem_perguntada", True if marcar_origem_perguntada or origem_nota is not None else None),
+        ) if valor is not None}
+        # Sem escolha nova, vale a regra que o dono já deixou guardada (FR-079).
+        ordem = ordem or antes["ordem"]
+        if not ritmo:
+            ritmo = antes["ritmo"]
+            if ritmo == "personalizado" and extra_mensal is None:
+                extra_mensal = float(antes["extra_mensal"] or 0.0)
 
         coletado, comeca_do_zero, congelados = _dividas_para_salvar(cur, today, antes)
         norm = coletado["do_plano"]
@@ -1787,7 +2077,7 @@ def save_debt_plan(
             renda=max(renda_cad - desconto_folha, 0.0),
             contas_fixas=fixas_cad,
             parcelas_obrigatorias=parcelas_obrig,
-            gasto_dia_a_dia=gasto_dia_novo or 0.0,
+            gasto_dia_a_dia=max(gasto_dia_novo or 0.0, piso_protegido(cur)),
             folga=folga_nova,
             folga_pct=DEFAULT_FOLGA_PCT,
         )
@@ -1846,24 +2136,9 @@ def save_debt_plan(
             ),
         )
 
-        undo_token = str(uuid.uuid4())
-        snapshot_antes = {
-            "ativo": bool(antes["ativo"]),
-            "ordem": antes["ordem"],
-            "ritmo": antes["ritmo"],
-            "extra_mensal": float(antes["extra_mensal"] or 0.0),
-            "folga_mensal": float(antes["folga_mensal"]) if antes["folga_mensal"] is not None else None,
-            "gasto_dia_a_dia": float(antes["gasto_dia_a_dia"]) if antes["gasto_dia_a_dia"] is not None else None,
-            "divida_inicial_total": float(antes["divida_inicial_total"] or 0.0),
-            "cartoes_congelados": antes["cartoes_congelados"] or {},
-            "origem_perguntada": bool(antes["origem_perguntada"]),
-            "origem_nota": antes["origem_nota"],
-            "started_at": antes["started_at"].isoformat() if antes["started_at"] else None,
-        }
-        cur.execute(
-            "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'debt_plan', %s)",
-            (undo_token, psycopg2.extras.Json({"antes": snapshot_antes})),
-        )
+        salvo = _foto_do_plano(_ler_plano(cur))
+        undo_token = _guardar_desfazer_plano(cur, _foto_do_plano(antes), {
+            "escolhas": escolhas, "salvo": {**{c: salvo[c] for c in CAMPOS_SALVOS}, "gasto_medio": media_hist}})
 
     return {
         "status": "ok",
@@ -1881,6 +2156,28 @@ def save_debt_plan(
         },
         "simulacao": sim,
     }
+
+
+def _completar_modos_antigos(cur: Any, month: str) -> None:
+    """Anotar nos recibos da v0.84.1 qual modo cada um deixou: é o "antes" do recibo seguinte, ou o de agora."""
+    cur.execute("SELECT token, payload FROM nami_undo WHERE action = 'debt_month_mode' AND payload->>'month' = %s ORDER BY seq", (month,))
+    recibos = cur.fetchall()
+    for i, r in enumerate(recibos):
+        if "modo" not in r["payload"]:
+            modo = recibos[i + 1]["payload"]["antes"]["modo"] if i + 1 < len(recibos) else _ler_mes(cur, month)["modo"]
+            cur.execute("UPDATE nami_undo SET payload = %s WHERE token = %s", (psycopg2.extras.Json({**r["payload"], "modo": modo}), r["token"]))
+
+
+def _refazer_modo_do_mes(cur: Any, month: str) -> None:
+    """Deixar o mês no modo da última escolha que ainda vale (ou como era antes da primeira)."""
+    cur.execute("SELECT payload, undone_at FROM nami_undo WHERE action = 'debt_month_mode' AND payload->>'month' = %s ORDER BY seq", (month,))
+    recibos = cur.fetchall()
+    vivos = [r["payload"]["modo"] for r in recibos if r["undone_at"] is None]
+    if not vivos and not recibos[0]["payload"]["antes"]["existed"]:
+        # A linha nasceu só para guardar o modo; se ganhou pagamento, ela fica.
+        cur.execute("DELETE FROM nami_debt_plan_months WHERE month = %s AND pagamentos = '[]'::jsonb", (month,))
+    cur.execute("UPDATE nami_debt_plan_months SET modo = %s, updated_at = clock_timestamp() WHERE month = %s",
+                (vivos[-1] if vivos else recibos[0]["payload"]["antes"]["modo"], month))
 
 
 @com_banco
@@ -1904,7 +2201,8 @@ def set_debt_plan_month_mode(modo: str = "minimo", month: str = "") -> dict:
         return erro("invalid", "month deve estar no formato AAAA-MM")
 
     with cursor_dict() as cur:
-        plano = _ler_plano(cur)
+        plano = travar_plano(cur)
+        _completar_modos_antigos(cur, mes_key)
         cur.execute(
             "SELECT month, modo, pagamentos FROM nami_debt_plan_months WHERE month = %s FOR UPDATE",
             (mes_key,),
@@ -1926,7 +2224,7 @@ def set_debt_plan_month_mode(modo: str = "minimo", month: str = "") -> dict:
         undo_token = str(uuid.uuid4())
         cur.execute(
             "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'debt_month_mode', %s)",
-            (undo_token, psycopg2.extras.Json({"month": mes_key, "antes": antes})),
+            (undo_token, psycopg2.extras.Json({"month": mes_key, "antes": antes, "modo": modo})),
         )
         coletado = _coletar_dividas(cur, today, plano)
 
@@ -2276,6 +2574,7 @@ def compare_renegotiation_offer(
         coletado = _coletar_dividas(cur, today, plano)
         renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
         media_hist, _ = _estimar_gasto_dia_a_dia(cur, today)
+        piso = piso_protegido(cur)
 
     norm = coletado["normalizadas"]
     if debt_ids:
@@ -2307,14 +2606,14 @@ def compare_renegotiation_offer(
         renda=max(renda_cad - desconto_folha, 0.0),
         contas_fixas=fixas_cad,
         parcelas_obrigatorias=parcelas_obrig,
-        gasto_dia_a_dia=gasto_dia,
+        gasto_dia_a_dia=max(gasto_dia, piso),
         folga=folga,
     )
 
     extra_atual = (
         float(plano["extra_mensal"] or 0.0)
         if plano.get("ativo")
-        else round(capacidade["cabe_extra_positivo"] * RITMOS_PCT[RITMO_PADRAO], 2)
+        else round(capacidade["cabe_extra_positivo"] * RITMOS_PCT[_ritmo_da_regra(plano)], 2)
     )
     res = comparar_proposta_renegociacao(
         dividas_alvo=alvo,
@@ -2542,6 +2841,8 @@ def undo_debt_action(undo_token: str) -> dict:
         return erro("not_found", "Não achei o que desfazer.")
 
     with cursor_dict() as cur:
+        # Trava o plano antes do recibo, na mesma ordem de quem salva: dois Desfazer juntos esperam um pelo outro.
+        travar_plano(cur)
         cur.execute(
             "SELECT * FROM nami_undo WHERE token = %s AND action = ANY(%s) FOR UPDATE",
             (token, list(_DEBT_UNDO_ACTIONS)),
@@ -2556,55 +2857,19 @@ def undo_debt_action(undo_token: str) -> dict:
         p = acao["payload"]
 
         if act == "debt_plan":
-            a = p["antes"]
-            # Existe um salvamento mais novo ainda valendo? Então o plano atual é dele, e não muda.
-            cur.execute(
-                "SELECT token, payload FROM nami_undo WHERE action = 'debt_plan' AND undone_at IS NULL AND seq > %s "
-                "ORDER BY seq LIMIT 1 FOR UPDATE",
-                (acao["seq"],),
-            )
-            seguinte = cur.fetchone()
-            if seguinte:
-                # Tira esta versão do meio da fila: o seguinte passa a voltar para o que havia antes dela.
-                cur.execute(
-                    "UPDATE nami_undo SET payload = %s WHERE token = %s",
-                    (psycopg2.extras.Json({**seguinte["payload"], "antes": a}), seguinte["token"]),
-                )
-                cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
+            cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
+            antes, depois = refazer_plano_on_cursor(cur, _today_date())
+            if antes == depois:
                 return {
                     "status": "ok",
                     "action": act,
                     "changed": False,
                     "message": "Seu plano atual é mais novo e continua valendo.",
                 }
-            cur.execute(
-                """
-                UPDATE nami_debt_plan
-                   SET ativo = %s, ordem = %s, ritmo = %s, extra_mensal = %s,
-                       folga_mensal = %s, gasto_dia_a_dia = %s, divida_inicial_total = %s,
-                       cartoes_congelados = %s, origem_perguntada = %s, origem_nota = %s,
-                       started_at = %s, updated_at = clock_timestamp()
-                 WHERE id = 1
-                """,
-                (
-                    a["ativo"], a["ordem"], a["ritmo"], a["extra_mensal"],
-                    a["folga_mensal"], a["gasto_dia_a_dia"], a["divida_inicial_total"],
-                    psycopg2.extras.Json(a["cartoes_congelados"]),
-                    a["origem_perguntada"], a["origem_nota"], a["started_at"],
-                ),
-            )
         elif act == "debt_month_mode":
-            if p["antes"]["existed"]:
-                cur.execute(
-                    "UPDATE nami_debt_plan_months SET modo = %s, updated_at = clock_timestamp() WHERE month = %s",
-                    (p["antes"]["modo"], p["month"]),
-                )
-            else:
-                cur.execute("DELETE FROM nami_debt_plan_months WHERE month = %s AND pagamentos = '[]'::jsonb", (p["month"],))
-                cur.execute(
-                    "UPDATE nami_debt_plan_months SET modo = 'normal', updated_at = clock_timestamp() WHERE month = %s",
-                    (p["month"],),
-                )
+            _completar_modos_antigos(cur, p["month"])
+            cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
+            _refazer_modo_do_mes(cur, p["month"])
         elif act == "debt_pay_card":
             cur.execute(
                 "UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE transfer_id = %s",

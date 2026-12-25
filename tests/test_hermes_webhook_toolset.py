@@ -70,10 +70,25 @@ def test_canal_restrito_mantem_o_caderno_e_o_aviso(canal):
 
 def test_cron_nao_perde_nenhum_outro_dominio():
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-    assert set(_alcance("cron")) == set(config["mcp_servers"]) - {"kurisu"}
+    # `kurisu` e `nami` completos ficam fora: o cron usa as entradas reduzidas dos dois.
+    assert set(_alcance("cron")) == set(config["mcp_servers"]) - {"kurisu", "nami"}
 
 
 def test_demais_canais_continuam_com_o_kurisu_completo():
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
     assert "include" not in (config["mcp_servers"]["kurisu"].get("tools") or {})
     assert "kurisu" in config["platform_toolsets"]["whatsapp"]
+
+
+# ─── Nami (spec 092, FR-080): texto de fora não muda gasto, plano nem instrução ──────────────────────────────────
+
+@pytest.mark.parametrize("canal", CANAIS_SEM_ESCRITA)
+def test_canal_que_le_texto_de_fora_nao_grava_na_nami(canal):
+    """Só leitura da Nami, mais o par das dicas, chega a quem processa e-mail, nota ou aviso"""
+    da_nami = {f.__name__ for f in registry.DOMAINS["nami"]}
+    leituras = {n for n in da_nami if registry.tool_annotations(n).readOnlyHint} | {"preparar_dicas", "salvar_dicas"}
+    alcance = _alcance(canal)
+    assert "nami" not in alcance
+    assert alcance.get("nami_rotina", set()) <= leituras
+
+

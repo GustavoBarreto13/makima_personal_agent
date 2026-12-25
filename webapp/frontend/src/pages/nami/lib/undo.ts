@@ -8,6 +8,7 @@ import { dismissToast, setUndoFallback, toast } from '../../../design/headless/t
 import { ApiError } from '../../../lib/api'
 import { goalsApi } from '../goalsApi'
 import type { namiApi } from '../namiApi'
+import { rulesApi } from '../rulesApi'
 import type { InboxPatch } from '../types'
 import { friendly, isRefused } from './errors'
 import { isOurs, twinKey, twins, type LookApi } from './recreate'
@@ -28,6 +29,7 @@ export type UndoAction =
   | { type: 'debt'; token: string }                        // qualquer ação de "Minhas dívidas"
   | { type: 'goal'; token: string }                        // qualquer ação de Metas
   | { type: 'goal-purchase-deleted'; id: string }          // excluiu do extrato uma compra paga com dinheiro de meta
+  | { type: 'rule'; token: string }                        // qualquer mudança em "Minhas regras"
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
@@ -111,6 +113,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'debt': await api.undoDebt(a.token); return true
     case 'goal': return (await goalsApi.undo(a.token)).changed
     case 'goal-purchase-deleted': return (await goalsApi.restorePurchase(a.id)).changed
+    case 'rule': await rulesApi.undo(a.token); return true
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true
     case 'tx-deleted': return { from: a.id, to: (await api.createTransaction(a.body, key)).id }
@@ -203,9 +206,9 @@ export function useUndo(api: UndoApi, reload: () => void) {
       toast(friendly(err, 'Não deu para desfazer agora. Confira a internet e tente de novo.'), { tone: 'error' })
       // Recusa definitiva sai da frente, para não esconder o Desfazer anterior. O começo fica: a mensagem do
       // servidor diz o que tirar antes, e aí dá para tentar outra vez.
-      // O mesmo vale para uma meta cujo dinheiro já saiu (409): a mensagem diz o que desfazer antes.
-      const goalWaits = e.action.type.startsWith('goal') && err instanceof ApiError && err.status === 409
-      if (isRefused(err) && e.action.type !== 'setup' && !goalWaits) { remove(e.id); undoneAt.current = Date.now() }
+      // Também ficam a meta cujo dinheiro já saiu e a regra repetida ou acima do limite (409): resolvido o motivo, o mesmo Desfazer funciona.
+      const waits409 = (e.action.type === 'rule' || e.action.type.startsWith('goal')) && err instanceof ApiError && err.status === 409
+      if (isRefused(err) && e.action.type !== 'setup' && !waits409) { remove(e.id); undoneAt.current = Date.now() }
       latest.current.reload()   // sem resposta, pode ter gravado: a tela mostra o que existe de verdade
     } finally {
       running.current = false
@@ -260,5 +263,14 @@ export function useUndo(api: UndoApi, reload: () => void) {
    */
   const noUndo = useCallback(() => writeSession(NO_HOTKEY, true), [])
 
-  return { offer, noUndo, last, undoLatest }
+  /**
+   * Uma ação foi desfeita por outro caminho (o histórico de "Minhas regras"): ela sai da fila, e o aviso na tela se
+   * recolhe para não cobrir a lista. As outras continuam na linha do Início e no Ctrl+Z.
+   */
+  const settled = useCallback((token: string) => {
+    writeSession(KEY, read().filter((e) => !('token' in e.action && e.action.token === token)).map((e) => ({ ...e, quiet: true })))
+    show()
+  }, [show])
+
+  return { offer, noUndo, settled, last, undoLatest }
 }

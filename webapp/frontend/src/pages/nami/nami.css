@@ -210,3 +210,13 @@ h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
 @container ds-frame (max-width: 639px) {
   .ds-app:has(.nm-goals) .ds-fab { display: none; }
 }
+
+/* ─── Minhas regras (spec 092, US 12) ─── */
+.nm-rules-empty { color: var(--ds-ink-2); }
+.nm-rules-history .ds-list { margin-top: var(--ds-space-3); }
+.nm-tip-from { color: var(--ds-ink-2); font-size: var(--ds-text-sm); overflow-wrap: anywhere; }
+@container ds-frame (max-width: 639px) {
+  /* o "+" flutuante cobriria os botões da direita (editar, tirar, Desfazer) */
+  .ds-app:has(#nm-regras) .ds-fab { display: none; }
+}
+.nm-act .ds-t > .nm-rule-hint { display: block; color: var(--ds-ink-2); }

@@ -96,7 +96,9 @@ from agents.nami.tools_budgets import (
 )
 from agents.nami.tools_health import get_financial_health_score
 from agents.nami.tools_inbox import accept_inbox, edit_inbox_item, ignore_inbox, list_inbox, restore_inbox
+from agents.nami.tools_instructions import list_instructions, remove_instruction, save_instruction, undo_instruction
 from agents.nami.tools_plan import get_month_plan
+from agents.nami.tools_tips import answer_tip_suggestion, list_tips, pause_tips, preparar_dicas, remove_tip, salvar_dicas
 from agents.nami.tools_setup import restart_tracking, undo_setup
 from agents.nami.tools_personal_loans import (
     list_personal_loans,
@@ -189,6 +191,18 @@ TOOLS = [
     what_to_pay_first,
     create_invoice_installment_plan,
     undo_debt_action,
+    # Regras e instruções do dono (spec 092, US 12)
+    list_instructions,
+    save_instruction,
+    remove_instruction,
+    undo_instruction,
+    # Dicas da base e sugestão da semana (spec 092, US 13)
+    preparar_dicas,
+    salvar_dicas,
+    list_tips,
+    remove_tip,
+    pause_tips,
+    answer_tip_suggestion,
     # Orçamento por categoria
     set_budget,
     get_budget_status,

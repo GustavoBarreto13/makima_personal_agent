@@ -55,11 +55,17 @@ sincronizar_scripts
 # Copia a skill das regras comuns dos crons para o volume (os jobs a anexam com --skill).
 docker cp "$RAIZ/hermes/skills/rotinas-makima" "$CONTAINER:/opt/data/skills/"
 docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/rotinas-makima
+# Skill nova da spec 092 (conversa sobre dívidas). A `nami-financas` não é copiada: a do volume pode ter ajustes feitos lá.
+docker cp "$RAIZ/hermes/skills/plano-dividas" "$CONTAINER:/opt/data/skills/"
+docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/plano-dividas
 
 # Opções comuns da Fase 3: só entrega local (o aviso sai por enviar_aviso), skill de regras e memória só leitura.
 COMUNS=(--skill rotinas-makima --script memoria_leitura.py)
 
 # Fase 3 — crons novos. Horários em America/Sao_Paulo (o Hermes lê `timezone` do config.yaml).
+# Dicas de dinheiro da base (spec 092, US 13): uma hora antes do fechamento, que pode citar o resultado. Não manda aviso.
+recriar_job dicas-nami "0 17 * * 5" \
+  "Execute o job dicas-nami seguindo a skill rotinas-makima. Este job não envia aviso." "${COMUNS[@]}"
 recriar_job fechamento-sexta "0 18 * * 5" \
   "Execute o job fechamento-sexta (tipo de aviso: makima_semana) seguindo a skill rotinas-makima." "${COMUNS[@]}"
 recriar_job auditoria-domingo "0 19 * * 0" \

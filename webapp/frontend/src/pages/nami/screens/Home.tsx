@@ -13,6 +13,7 @@ import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
 import { NextDue } from '../components/NextDue'
 import { SetupWizard } from '../components/SetupWizard'
+import { TipSuggestionCard } from '../components/TipSuggestionCard'
 import { useNami } from '../context'
 import { freeView, type Span } from '../lib/free'
 import { payableKey } from '../lib/pay'
@@ -120,6 +121,8 @@ export function Home() {
           </section>
           {/* Depois de "Lançar": as metas não empurram o número nem as ações para fora da primeira tela do celular (FR-037). */}
           <GoalNudge items={p.metas_semana} />
+          {/* Uma ideia nunca passa na frente do que pede ação: fica depois de conferir, pagar e lançar. */}
+          <TipSuggestionCard />
           <div>
             <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls="nm-detalhes" onClick={() => { setOpen(!open); setOpened(true) }}>{open ? 'Esconder detalhes do mês' : 'Ver detalhes do mês'}</Button>
             <Collapse open={open} id="nm-detalhes">{opened && <MonthDetails current={p} today={today} asked={asked} />}</Collapse>

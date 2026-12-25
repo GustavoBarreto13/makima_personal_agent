@@ -182,3 +182,33 @@ def test_backend_e_sempre_local_e_corpora_externos_padrao(monkeypatch):
     assert config.external_corpora() == ("biblioteca",)
     monkeypatch.setenv("RAG_EXTERNAL_CORPORA", "biblioteca, operacional, lixo")
     assert config.external_corpora() == ("biblioteca", "operacional")
+
+
+# ─── Manual da Makima atrás das aulas (spec 092, US 13) ───
+
+def _trecho_real(path: str, cos: float) -> dict:
+    """Trecho no contrato de verdade, para o teste quebrar se o contrato mudar"""
+    from agents.kurisu.rag_local.search import montar_trecho
+    linha = {"corpus": "biblioteca", "domain": "biblioteca", "path": path, "title": path, "source_ref": "note:x", "chunk_idx": 0, "texto": "t"}
+    return montar_trecho(linha, cos, None, 0.1, "hibrido")
+
+
+def test_so_o_manual_da_makima_muda_de_lugar_na_busca(monkeypatch):
+    """A busca é de todos (chat, Violet, Caderno): só o manual pode mudar de lugar"""
+    import random
+    from agents.kurisu.rag_local import facade
+    from agents.kurisu.recency import aplicar_recencia
+
+    monkeypatch.setattr(facade, "_log", lambda *a, **k: None)
+    r = random.Random(7)
+    for _ in range(200):
+        trechos = [_trecho_real(f"40 Biblioteca/{i}.md", r.choice([0.725, 0.73, r.uniform(0.6, 0.9)])) for i in range(12)]
+        monkeypatch.setattr(facade.search, "buscar", lambda *a, _t=trechos, **k: {"status": "ok", "trechos": _t, "motor": "hibrido"})
+        assert facade.buscar("como sair das dívidas", "wiki", 12)["trechos"] == aplicar_recencia(trechos)
+    aula = _trecho_real("40 Biblioteca/Aula.md", 0.84)
+    for pasta in ("70 Documentação", "70 Documentacao"):
+        manual = _trecho_real(f"{pasta}/Nami.md", 0.86)
+        monkeypatch.setattr(facade.search, "buscar", lambda *a, _m=manual, **k: {"status": "ok", "trechos": [_m, aula], "motor": "hibrido"})
+        assert "40 Biblioteca" in facade.buscar("como sair das dívidas", "wiki")["trechos"][0]["uri"]
+        assert "70 Doc" in facade.buscar("como a Nami cuida das dívidas", "wiki")["trechos"][0]["uri"]
+        assert facade.rebaixar_documentacao("como sair das dívidas", [_trecho_real(f"{pasta}/Nami.md", 0.03)])[0]["score"] == 0.0

@@ -14,6 +14,7 @@ módulo só é apagado na Etapa E7.
 import os
 from typing import Callable
 
+from agents.nami.tools_instructions import acompanhar as _acompanhar
 from agents.nami.toolset import TOOLS as _NAMI_TOOLS
 from agents.kaguya.toolset import TOOLS as _KAGUYA_TOOLS
 from agents.frieren.toolset import TOOLS as _FRIEREN_TOOLS
@@ -68,7 +69,7 @@ def cards_tools(write: bool | None = None) -> list[Callable]:
 
 
 DOMAINS: dict[str, list[Callable]] = {
-    "nami": _NAMI_TOOLS,
+    "nami": list(_NAMI_TOOLS),
     "kaguya": _KAGUYA_TOOLS,
     "frieren": _FRIEREN_TOOLS,
     "akane": _AKANE_TOOLS,
@@ -138,6 +139,15 @@ ANNOTATION_OVERRIDES: dict[str, str] = {
     # Maomao: apoio guiado e relatório só leem/calculam, não gravam nada.
     "difficult_meal_support": "read",
     "get_consultation_report": "read",
+    # Nami: muda uma regra que vale em todos os canais; o cliente deve pedir confirmação ao dono.
+    "save_instruction": "destructive",
+    "answer_tip_suggestion": "destructive",
+    # `resolve_*` costuma ser busca (`resolve_person`), mas estas três gravam.
+    "resolve_personal_loan": "write",
+    "resolve_unsaid": "write",
+    "resolve_trip_orphans": "destructive",
+    # Lê a base, mas marca o que foi entregue: não é só leitura.
+    "preparar_dicas": "write",
     # Flashcards: grava em lote (até template de um tipo inteiro); o cliente deve pedir confirmação.
     "aplicar_melhoria_deck": "destructive",
 }
@@ -149,6 +159,8 @@ for _nome in (
     "recommend_comfort_class", "suggest_mobility_apps", "forca_da_escrita", "padroes_emocionais",
     "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
     "fetch_recent_emails", "pick_backlog_game",
+    # Nami (spec 092): só calculam com as dívidas reais.
+    "simulate_debt_plan", "compare_renegotiation_offer", "what_to_pay_first",
     # Flashcards (spec 089): o nome não começa com verbo de leitura, mas só consulta.
     "inspecionar_notetype_cards", "estatisticas_cards", "sugerir_cards_da_nota",
 ):
@@ -185,3 +197,10 @@ def tool_annotations(name: str) -> ToolAnnotations:
     if tipo == "read":
         return ToolAnnotations(readOnlyHint=True)
     return ToolAnnotations(readOnlyHint=False, destructiveHint=(tipo == "destructive"))
+
+
+# Spec 092 (FR-079): as instruções de conversa do dono acompanham toda LEITURA da Nami. É aqui, num ponto só, para
+# valer igual em /mcp/nami (Hermes) e no agregado (claude.ai) sem repetir nada nas tools.
+DOMAINS["nami"] = [
+    _acompanhar(tool) if tool_annotations(tool.__name__).readOnlyHint else tool for tool in DOMAINS["nami"]
+]
