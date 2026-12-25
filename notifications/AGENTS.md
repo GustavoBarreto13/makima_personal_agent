@@ -12,7 +12,7 @@ Pacote compartilhado da **Central de Avisos** (spec 078): persiste e roteia tudo
 |---|---|
 | `schema_pg.sql` | DDL das 3 tabelas (`notifications`, `notification_prefs`, `newsletter_senders`) |
 | `schema.py` | `ensure_schema()` — cria/garante as tabelas sob demanda com lock consultivo |
-| `kinds.py` | Catálogo `KINDS` (19 tipos: `kaguya_digest`, `kaguya_review_reminder`, `reminder`, `akane_em_cartaz`, `lucy_digest`, `newsletter`, `violet_weekly_review`, `violet_carta` (chegada da carta para o futuro, sem o texto), `nami_budget_alert`, `nami_recurring`, `nami_monthly_report`, `makima_semana`, `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura`, `kurisu_rag_qualidade`, `kurisu_rag_desempenho`, `system` — os dois `kurisu_rag_*` são avisos do RAG local, spec 085, sem canal extra por padrão) + `VALID_CHANNELS` |
+| `kinds.py` | Catálogo `KINDS` (20 tipos: `kaguya_digest`, `kaguya_review_reminder`, `reminder`, `akane_em_cartaz`, `lucy_digest`, `newsletter`, `violet_weekly_review`, `violet_carta` (chegada da carta para o futuro, sem o texto), `nami_budget_alert`, `nami_recurring`, `nami_monthly_report`, `makima_semana`, `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `nami_weekly_review`, `kurisu_leitura`, `kurisu_rag_qualidade`, `kurisu_rag_desempenho`, `system` — os dois `kurisu_rag_*` são avisos do RAG local, spec 085, sem canal extra por padrão) + `VALID_CHANNELS` |
 | `store.py` | CRUD puro sobre `agents.db`: `record()`, `list_()`, `get()`, `set_state()`, `bulk()`, `unread_count()`, `purge()`, `dedup_exists()`, `id_by_dedup()` |
 | `prefs.py` | `channels_for(kind)`, `list_prefs()`, `set_channels()` — precedência: tabela `notification_prefs` > `channels` fixo do catálogo > envs (`NOTIFY_LONG_CHANNELS` / `NOTIFY_DEFAULT_CHANNELS`) |
 | `sanitize.py` | `sanitize()` via `nh3` (`telegram_html` ou `html` rico de newsletter — imagens movidas para `data-src`, tracking pixels 0/1px removidos), `to_plain()` e `to_summary()` |
@@ -36,7 +36,7 @@ O schema detalhado (colunas, tipos, índices) fica em [`docs/referencia/POSTGRES
 
 ## Tipos da spec 082 e `source_ref`
 
-`makima_semana` (longo), `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `kurisu_leitura` entram no catálogo
+`makima_semana` (longo), `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `nami_weekly_review`, `kurisu_leitura` entram no catálogo
 (`kinds.py`) e aparecem sozinhos na tela de Canais. `send_notification(..., source_ref=)` grava a origem do aviso (nome do
 cron/rota do Hermes); é por ela que "Conversar sobre isso" acha a sessão do Hermes. `store.id_by_dedup(chave)` devolve o id
 de um aviso já gravado. Quem escreve esses avisos é o Hermes, pela tool `enviar_aviso` (`agents/avisos/`), menos `nami_compra_detectada`:

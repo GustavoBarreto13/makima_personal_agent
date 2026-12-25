@@ -11,6 +11,23 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Nami, Metas (spec 092, US 5):** juntar, comprar ou quitar uma dívida, com quanto separar por semana e se cabe. "Separei" não vira gasto, e "Usei o dinheiro da meta" lança a compra e tira da meta de uma vez. Dá para criar a meta a partir de uma viagem da Yato.
+- **Nami, e-mail e boletos (spec 092, US 2 e 11):** gastos do e-mail entram no digest sem duplicar o que o banco já avisou; conta que chega muda só o valor do mês; boleto vira proposta de lembrete na Kaguya, com o PDF guardado. Boleto de saúde, ou em dúvida, não sai da Makima.
+- **Nami, importar fatura e extrato (spec 092, US 9):** CSV e OFX do Nubank e do Itaú, com prévia e Desfazer do arquivo inteiro. O aviso do Itaú também é lido, ainda sem um texto real para confirmar.
+- **Nami, Minhas regras (spec 092, US 12 a 14):** folga, ritmo, gastos protegidos e instruções de conversa valem no app, no Hermes e no claude.ai. O Hermes conduz o plano de dívidas, e a base de conhecimento traz dicas com fonte e no máximo uma sugestão por semana.
+- **Nami, celular (spec 092, US 1 e 7):** aviso da semana no horário escolhido, "Pagou a luz?" com Paguei e Ainda não, widget com o livre da semana e leitor de notificações do Nubank e do Itaú, que substitui o MacroDroid (pede a versão nova do app).
+
+### Changed
+- **Nami, "livre" com metas (spec 092):** o que está reservado para as metas da semana sai do livre da semana e do mês.
+- **Avisos de conta (spec 092):** no máximo 2 por vencimento; "Ainda não" encerra.
+
+### Fixed
+- **Kaguya:** concluir de novo uma tarefa de pagamento já paga não lança o gasto em dobro.
+- **Nami, Desfazer do plano de dívidas:** desfazer em qualquer ordem, com regras mudadas no meio, sempre volta ao valor certo.
+- **Kurisu, busca:** o manual da Makima não passa mais na frente das aulas, e a indexação deixa de travar a busca por significado.
+- **Celular:** o aviso de Desfazer não cobre mais o botão "+".
+
 ## [0.84.1] - 2026-12-25
 
 ### Added

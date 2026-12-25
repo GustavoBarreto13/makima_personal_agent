@@ -135,6 +135,7 @@ com `response_mime_type="application/json"` e `response_schema` (array de
   (`n8n-python-scripts/lucy_email_agent/main.py`).
 - Retry com backoff exponencial (`_MAX_RETRIES=3`, `_RETRY_BACKOFF=15s`) — falha após
   esgotar as tentativas levanta `ClassificationError` (falha estrutural, aborta o job).
+- **Finanças (spec 092):** a mesma chamada devolve os campos `fin_*`, e a Nami os concilia (`agents/nami/tools_email.py`). Nubank e Itaú são lidos sem IA, antes. E-mail com boleto, com PDF ilegível ou com PDF que fala de saúde **não vai ao Gemini**; vira boleto na caixa da Nami. O digest ganha uma linha da Nami.
 - `resp.usage_metadata` alimenta o rodapé de tokens/custo do digest.
 
 **Diferença do contrato do base**: o schema aqui é só o **array** de classificações — o
