@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
-import { entradasApi } from '../entradasApi'
+import { entradasApi, type BoletoPatch } from '../entradasApi'
 import type { namiApi } from '../namiApi'
 import type { InboxPatch } from '../types'
 import { friendly, isRefused } from './errors'
@@ -26,6 +26,7 @@ export type UndoAction =
   | { type: 'setup'; token: string }                       // começo, pular, recomeçar
   | { type: 'debt'; token: string }                        // qualquer ação de "Minhas dívidas"
   | { type: 'entrada'; token: string }                     // importação, conta que chegou, ignorar as antigas
+  | { type: 'boleto-edit'; id: string; patch: BoletoPatch }  // corrigir um boleto: volta os valores antigos
   | { type: 'boleto'; token: string }                      // "Criar lembrete" ou ignorar um boleto
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
@@ -109,6 +110,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'setup': await api.undoSetup(a.token); return true
     case 'debt': await api.undoDebt(a.token); return true
     case 'entrada': return (await entradasApi.undo(a.token)).changed
+    case 'boleto-edit': await entradasApi.editBoleto(a.id, a.patch); return true
     case 'boleto': return (await entradasApi.undoBoleto(a.token)).changed
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true

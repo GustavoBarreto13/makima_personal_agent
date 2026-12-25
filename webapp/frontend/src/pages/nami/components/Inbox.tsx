@@ -2,7 +2,7 @@
 // A linha só some depois que o servidor confirma. Se a internet falhar, ela volta a aceitar toques e diz o que houve.
 
 import { useRef, useState } from 'react'
-import { addDaysISO, fmtRelative } from '../../../design/core/format'
+import { addDaysISO, fmtRelative, MONTHS_LONG } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
 import { ApiError } from '../../../lib/api'
 import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../design'
@@ -92,7 +92,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
   const [askOld, setAskOld] = useState(false)
   // No máximo um boleto por vez, e ele ocupa um dos três lugares.
   const boletos = (entradas.data?.boletos ?? []).filter((b) => !entradas.isDropped(b.id)).slice(0, 1)
-  const contas = (entradas.data?.contas ?? []).filter((c) => !entradas.isDropped(c.undo_token)).slice(0, 1)
+  const contas = (entradas.data?.contas ?? []).filter((c) => !entradas.isDropped(c.undo_token))
 
   const waiting = (inbox.data?.items ?? []).filter((i) => !inbox.isDropped(i.id))
     .map((i) => ({
@@ -444,7 +444,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
       ) : <Button className="nm-ignore" variant="ghost" size="sm" onClick={() => setAskOld(true)}>Ignorar as mais antigas</Button>)}
       {contas.map((c) => (
         <p key={c.undo_token} className="nm-conta">
-          <span>{c.name} veio {nami.money(c.valor)} neste mês.</span>
+          <span>{c.name} veio {nami.money(c.valor)} {c.mes === today.slice(0, 7) ? 'neste mês' : `em ${MONTHS_LONG[Number(c.mes.slice(5, 7)) - 1]}`}.</span>
           <Button variant="ghost" size="sm" disabled={busy.has(c.undo_token)} aria-label={`Voltar ${c.name} ao valor de antes`} onClick={() => keepOldValue(c.undo_token)}>Voltar ao de antes</Button>
         </p>
       ))}

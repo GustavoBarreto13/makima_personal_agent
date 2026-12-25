@@ -4,6 +4,7 @@
 import { ShellRouter } from '../../design/test-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { todayISO } from '../../design/core/format'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import { ApiError } from '../../lib/api'
@@ -18,8 +19,8 @@ import { SETTLE_MS } from './lib/useTapLock'
 import { entradasApi } from './entradasApi'
 import { NamiShell } from './NamiShell'
 import { namiApi } from './namiApi'
-import { summary } from './screens/Import'
-import { inboxItem, resetApi, type TestApi } from './testApi'
+import { leftOut, summary } from './screens/Import'
+import { DATA, inboxItem, resetApi, type TestApi } from './testApi'
 
 const api = namiApi as unknown as TestApi
 const ent = entradasApi as unknown as Record<keyof typeof entradasApi, ReturnType<typeof vi.fn>>
@@ -28,7 +29,7 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const BOLETO = { id: 'b1', cobrador: 'Condomínio Sol', valor: 287.45, vencimento: '2026-12-28', saude: 'nao', conta_fixa: null, tem_pdf: true, aviso: null }
 const entradas = (patch: object) => ent.get.mockResolvedValue({ boletos: [], boletos_total: 0, drive_ligado: true, contas: [], ...patch })
-const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 1, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], undo_token: null }
+const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 3, fora_motivos: { fatura: 2, ilegivel: 1 }, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], undo_token: null }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => { resetApi(api); Object.values(ent).forEach((f) => f.mockReset()); ent.savedBoletos.mockResolvedValue({ items: [] }); entradas({}); window.location.hash = '' })
@@ -70,12 +71,34 @@ describe('Boletos em Pra conferir', () => {
 
   it('na dúvida de saúde avisa e deixa corrigir com um toque', async () => {
     entradas({ boletos: [{ ...BOLETO, saude: 'duvida', aviso: 'Pode ser de saúde, então o PDF fica só na Makima.' }], boletos_total: 1 })
-    ent.editBoleto.mockResolvedValue({ item: BOLETO })
+    ent.editBoleto.mockResolvedValue({ item: BOLETO, antes: { saude: 'duvida' } })
     mount()
     await screen.findByText(/Pode ser de saúde/)
     await click('não é de saúde')
     await waitFor(() => expect(ent.editBoleto).toHaveBeenCalledWith('b1', { saude: 'nao' }))
     expect(await screen.findByText(/pode ir para a sua pasta do Drive/)).toBeTruthy()
+    // A resposta tem o Desfazer dela, e ele devolve a dúvida.
+    await screen.findAllByText('Não é de saúde: Condomínio Sol')
+    await click(/desfazer/i)
+    await waitFor(() => expect(ent.editBoleto).toHaveBeenLastCalledWith('b1', { saude: 'duvida' }))
+  })
+
+  it('corrigir oferece Desfazer e devolve também o que estava em branco', async () => {
+    entradas({ boletos: [{ ...BOLETO, valor: null }], boletos_total: 1 })
+    ent.editBoleto.mockResolvedValue({ item: { ...BOLETO, cobrador: 'Sol Novo' }, antes: { cobrador: 'Condomínio Sol', valor: null } })
+    mount()
+    await click('Corrigir Condomínio Sol')
+    fireEvent.change(screen.getByLabelText('Quem cobra'), { target: { value: 'Sol Novo' } })
+    await click('Salvar: Condomínio Sol')
+    await screen.findAllByText('Corrigido: Sol Novo')
+    await click(/desfazer/i)
+    await waitFor(() => expect(ent.editBoleto).toHaveBeenLastCalledWith('b1', { cobrador: 'Condomínio Sol', valor: null }))
+  })
+
+  it('boleto de conta fixa também pergunta se é de saúde', async () => {
+    entradas({ boletos: [{ ...BOLETO, saude: 'duvida', aviso: 'Pode ser de saúde, então o PDF fica só na Makima.', conta_fixa: { id: 's1', name: 'Plano' } }], boletos_total: 1 })
+    mount()
+    expect(await screen.findByRole('button', { name: 'não é de saúde' })).toBeTruthy()
   })
 
   it('com o Drive desligado, não promete o Drive', async () => {
@@ -102,11 +125,26 @@ describe('Boletos em Pra conferir', () => {
 })
 
 describe('Conta que chegou e pendências antigas', () => {
+  it('mostra cada conta com o mês certo', async () => {
+    const mes = todayISO().slice(0, 7)
+    entradas({ contas: [{ name: 'Luz', valor: 100, mes, undo_token: 't1' }, { name: 'Água', valor: 50, mes: '2030-01', undo_token: 't2' }] })
+    mount()
+    expect(await screen.findByText(/Luz veio .*100,00 neste mês/)).toBeTruthy()
+    expect(screen.getByText(/Água veio .*50,00 em janeiro/)).toBeTruthy()
+  })
+
+  it('editar a conta fixa mostra o valor de sempre, não o deste mês', async () => {
+    api.getRecurringStatus.mockResolvedValue({ ...DATA.recurring, items: [{ ...DATA.recurring.items[2], valor: 287.45, valor_cadastrado: 250 }] })
+    mount('recorrentes')
+    fireEvent.click(await screen.findByRole('button', { name: /Editar Internet/ }))
+    expect((await screen.findByLabelText('Valor esperado') as HTMLInputElement).value).toBe('250,00')
+  })
+
   it('diz o valor deste mês e volta ao de antes', async () => {
     entradas({ contas: [{ name: 'Luz', valor: 287.45, mes: '2026-12', undo_token: 't1' }] })
     ent.undo.mockResolvedValue({ changed: true, message: 'Luz voltou ao valor de antes.' })
     mount()
-    await screen.findByText(/Luz veio .*287,45 neste mês/)
+    await screen.findByText(/Luz veio .*287,45/)
     await click('Voltar Luz ao valor de antes')
     await waitFor(() => expect(ent.undo).toHaveBeenCalledWith('t1'))
   })
@@ -176,6 +214,11 @@ describe('Importar fatura', () => {
     expect(await screen.findByText(/Não consegui abrir o PDF/)).toBeTruthy()
     await click('Baixar o PDF: Condomínio Sol')
     await waitFor(() => expect(ent.downloadPdf).toHaveBeenCalledTimes(2))
+  })
+
+  it('diz por que cada linha ficou de fora', () => {
+    expect(leftOut(RESULT)).toBe('2 pagamentos da fatura, 1 linha que não entendi')
+    expect(leftOut({ fora_motivos: { propria: 1 } })).toBe('1 transferência sua')
   })
 
   it('escreve o resumo no singular e no plural', () => {

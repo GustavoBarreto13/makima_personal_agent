@@ -18,6 +18,14 @@ export const summary = (r: ImportResult) => [
   r.talvez > 0 && plural(r.talvez, 'talvez seja repetida', 'talvez sejam repetidas'),
 ].filter(Boolean).join(', ')
 
+const OUT: Record<keyof ImportResult['fora_motivos'], [string, string]> = {
+  fatura: ['pagamento da fatura', 'pagamentos da fatura'], propria: ['transferência sua', 'transferências suas'], saldo: ['linha de saldo', 'linhas de saldo'],
+  registrada: ['transferência que já está na Nami', 'transferências que já estão na Nami'], ilegivel: ['linha que não entendi', 'linhas que não entendi'],
+}
+/** "2 pagamentos da fatura, 1 linha de saldo": por que cada linha não entrou. */
+export const leftOut = (r: Pick<ImportResult, 'fora_motivos'>) =>
+  (Object.keys(OUT) as (keyof typeof OUT)[]).filter((k) => r.fora_motivos[k]).map((k) => plural(r.fora_motivos[k]!, ...OUT[k])).join(', ')
+
 export function Import() {
   const nami = useNami()
   const input = useRef<HTMLInputElement>(null)
@@ -96,7 +104,7 @@ export function Import() {
             <p key={i} className="nm-pend-top nm-sample"><span>{l.nome ?? 'Sem nome'} <span className="nm-note">{fmtRelative(l.data, today)}</span></span><span className={l.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{l.kind === 'gasto' ? '' : '+ '}{nami.money(l.valor)}</span></p>
           ))}
           {preview.novas + preview.talvez > preview.amostra.length && <p className="nm-note">e mais {preview.novas + preview.talvez - preview.amostra.length}</p>}
-          {preview.fora > 0 && <p className="nm-note">{plural(preview.fora, 'linha fica de fora', 'linhas ficam de fora')}: pagamento de fatura, transferência sua ou saldo.</p>}
+          {preview.fora > 0 && <p className="nm-note">{plural(preview.fora, 'linha fica de fora', 'linhas ficam de fora')}: {leftOut(preview)}.</p>}
           <div className="nm-two">
             {!nothing && <Button variant="primary" disabled={busy} onClick={() => void send(true)}>{busy ? 'Importando…' : 'Pôr em Pra conferir'}</Button>}
             <Button disabled={busy} onClick={() => { setFile(null); if (input.current) input.current.value = ''; restart() }}>{nothing ? 'Escolher outro' : 'Cancelar'}</Button>

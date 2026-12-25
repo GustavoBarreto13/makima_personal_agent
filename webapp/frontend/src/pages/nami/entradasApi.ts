@@ -30,8 +30,9 @@ export interface ImportResult {
   novas: number
   talvez: number
   ja_estavam: number
-  /** Linhas que não são gasto: pagamento de fatura, transferência própria e saldo. */
+  /** Linhas que não entram, e quantas por motivo: nada some sem dizer. */
   fora: number
+  fora_motivos: Partial<Record<'fatura' | 'propria' | 'saldo' | 'registrada' | 'ilegivel', number>>
   amostra: { nome: string | null; valor: number; data: string; kind: 'gasto' | 'entrada' | 'estorno' }[]
   undo_token: string | null
 }
@@ -40,7 +41,7 @@ const BASE = '/api/finances'
 
 export const entradasApi = {
   get: (): Promise<Entradas> => api.get(`${BASE}/entradas?limit=1`),
-  editBoleto: (id: string, body: BoletoPatch): Promise<{ item: Boleto }> => api.patch(`${BASE}/boletos/${id}`, body),
+  editBoleto: (id: string, body: BoletoPatch): Promise<{ item: Boleto; antes: BoletoPatch }> => api.patch(`${BASE}/boletos/${id}`, body),
   acceptBoleto: (id: string): Promise<{ message: string; undo_id: string }> => api.post(`${BASE}/boletos/${id}/accept`, {}),
   ignoreBoleto: (id: string): Promise<{ undo_id: string }> => api.post(`${BASE}/boletos/${id}/ignore`, {}),
   undoBoleto: (undo_token: string): Promise<{ changed: boolean }> => api.post(`${BASE}/boletos/undo`, { undo_token }),
