@@ -18,6 +18,7 @@ def gate(tmp_path, monkeypatch):
         "tests/agents/test_kurisu_cards.py": "",
         "tests/test_shared_route.py": "from agents.kurisu import cards",
         "tests/test_unrelated.py": "",
+        "tests/test_avisos.py": "from scripts import envia_avisos",
         "webapp/frontend/src/cards.ts": "",
     }.items():
         file = tmp_path / path
@@ -31,7 +32,12 @@ def gate(tmp_path, monkeypatch):
     [
         ({"agents/kurisu/cards/browser.py"}, ["tests/agents/test_kurisu_cards.py", "tests/test_shared_route.py"]),
         ({"webapp/backend/routers/kurisu_cards.py"}, ["tests/agents/test_kurisu_cards.py", "tests/test_shared_route.py"]),
-        ({"agents/kurisu/schema_pg.sql"}, ["tests"]),
+        # O banco de um agente escolhe os testes dele, não a suíte inteira.
+        ({"agents/kurisu/schema_pg.sql"}, ["tests/agents/test_kurisu_cards.py", "tests/test_shared_route.py"]),
+        # Arquivo compartilhado escolhe quem cita o nome dele; sem ninguém citando, roda tudo (seguro).
+        ({"scripts/envia_avisos.py"}, ["tests/test_avisos.py"]),
+        ({"scripts/sem_nenhum_teste.py"}, ["tests"]),
+        ({"requirements.txt"}, ["tests"]),
         ({"tests/conftest.py"}, ["tests"]),
         ({"tests/test_unrelated.py"}, ["tests/test_unrelated.py"]),
         ({"tests/test_deleted.py"}, ["tests"]),
@@ -86,3 +92,23 @@ def test_changed_files_includes_branch_and_worktree(gate, tmp_path):
     local_paths = {"staged.py", "tests/test_unrelated.py", "new.py"}
     assert gate["changed_files"](None) == local_paths
     assert gate["changed_files"]("base") == local_paths | {"committed file.py"}
+
+
+def test_freio_de_testes_demais(gate, tmp_path, monkeypatch):
+    """Barrar teste que vira dezenas de casos e entrega que cria testes demais."""
+    combinacoes = (
+        "import pytest\nDIAS = [1, 2, 3, 4, 5]\n"
+        "@pytest.mark.parametrize('dia', DIAS)\n@pytest.mark.parametrize('mes', [1, 2, 3, 4, 5])\n"
+        "def test_combina(dia, mes):\n    pass\n"
+    )
+    (tmp_path / "tests/test_novo.py").write_text(combinacoes, encoding="utf-8")
+    muitos = "".join(f"+def test_{n}():\n" for n in range(41))
+    respostas = {"merge-base": "base\n", "ls-files": "tests/test_novo.py\n", "diff": muitos, "show": ""}
+    monkeypatch.setitem(gate, "_git_output", lambda args: respostas[args[0]])
+    monkeypatch.delenv("MAKIMA_TESTES_APROVADOS", raising=False)
+
+    achados = gate["check_test_bloat"]()
+    assert [a.rule for a in achados] == ["too-many-cases", "too-many-tests"]
+
+    monkeypatch.setenv("MAKIMA_TESTES_APROVADOS", "1")
+    assert gate["check_test_bloat"]() == []
