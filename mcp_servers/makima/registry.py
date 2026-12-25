@@ -145,7 +145,7 @@ ANNOTATION_OVERRIDES: dict[str, str] = {
 for _nome in (
     "plan_my_day", "check_category_budget", "compare_payoff_priority", "query_expenses",
     "simulate_accelerated_payment", "simulate_amortization", "simulate_debt_payoff",
-    "simulate_early_payoff", "preview_merge", "upcoming_birthdays", "sugerir_pessoas",
+    "simulate_early_payoff", "simulate_goal", "preview_merge", "upcoming_birthdays", "sugerir_pessoas",
     "recommend_comfort_class", "suggest_mobility_apps", "forca_da_escrita", "padroes_emocionais",
     "refletir", "resumo_dos_valores", "revisao_da_semana", "compromissos_de_valores",
     "fetch_recent_emails", "pick_backlog_game",

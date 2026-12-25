@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware  # Middleware de ses
 from webapp.backend.routers import auth as auth_router
 from webapp.backend.routers import hooks as hooks_router
 from webapp.backend.routers import finances as finances_router
+from webapp.backend.routers import goals as goals_router
 from webapp.backend.routers import books as books_router
 from webapp.backend.routers import journal as journal_router
 from webapp.backend.routers import tasks as tasks_router
@@ -65,6 +66,8 @@ app.include_router(auth_router.router, prefix="/auth", tags=["auth"])
 # Registra todos os endpoints da Nami sob /api/finances
 # Ex.: GET /api/finances/transactions, POST /api/finances/accounts, etc.
 app.include_router(finances_router.router, prefix="/api/finances", tags=["finances"])
+# Metas da Nami (spec 092, US 5): /api/finances/goals
+app.include_router(goals_router.router, prefix="/api/finances", tags=["finances"])
 
 # --- Router de livros ---
 # Registra todos os endpoints da Frieren sob /api/books

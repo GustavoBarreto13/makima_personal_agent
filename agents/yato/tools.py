@@ -22,6 +22,8 @@ from datetime import date, datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+import psycopg2
+
 from agents.db import get_conn, run_select, run_dml
 
 # ── Re-exporta a camada de lógica do dossiê de mobilidade (o agente registra
@@ -822,7 +824,23 @@ def get_trip_budget(trip_id: str) -> dict:
         total_estimated=total_estimated,
         total_actual=total_actual,
         total_balance=total_estimated - total_actual,
+        meta=_meta_da_viagem(trip_id),
     )
+
+
+def _meta_da_viagem(trip_id: str) -> Optional[dict]:
+    """Ler na Nami quanto já foi juntado para esta viagem (spec 092, FR-036)
+
+    Returns:
+        ``{id, name, valor, guardado, falta, pct}``, ou None sem meta. Uma falha na Nami também dá None: o orçamento
+        da viagem não pode sumir por causa dela.
+    """
+    from agents.nami.tools_goals import trip_goal
+
+    try:
+        return trip_goal(trip_id)
+    except psycopg2.Error:
+        return None
 
 
 def list_trip_expenses(trip_id: str) -> dict:

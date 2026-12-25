@@ -6,6 +6,7 @@ A conta da tela inicial:
           − gasto já realizado (despesas até hoje, inclusive as no cartão)
           − o que já está agendado (parcelas com data futura no mês)
           − contas fixas e assinaturas ainda pendentes
+          − o que foi separado para metas neste mês e o que elas pedem nesta semana (conta em ``tools_goals``)
 
 Transferências e pagamento de fatura ficam de fora: são movimentação de dinheiro, não gasto.
 Compra no cartão conta no dia da compra, então a fatura não é descontada de novo.
@@ -52,6 +53,8 @@ def compute_plan(
     reservado_metas_semana: float = 0.0,
     dividas_plano: float = 0.0,
     desconto_folha: float = 0.0,
+    metas_antes: float = 0.0,
+    metas_semana: float = 0.0,
 ) -> dict:
     """Aritmética do plano do mês — função pura, sem banco.
 
@@ -64,45 +67,52 @@ def compute_plan(
         dias_restantes: dias do mês que faltam, contando hoje (0 fora do mês corrente).
         inbox: gastos que chegaram do banco e ainda não foram conferidos.
         estorno: estornos confirmados no cartão no mês (voltam para o livre sem virar renda).
-        reservado_metas_semana: valor semanal reservado para metas (0.0 enquanto metas não entram).
+        reservado_metas_semana: o que as metas ainda pedem nesta semana; baixa o livre do mês e o da semana.
         dividas_plano: parte do mês reservada pelo plano de dívidas (cartão congelado e extras).
         desconto_folha: parcelas de empréstimo descontadas direto em folha (reduzem a renda).
+        metas_antes: separado para metas neste mês, antes desta semana (negativo se saiu mais do que entrou).
+        metas_semana: separado para metas nesta semana, neste mês.
 
     Returns:
         Dicionário com ``renda_total``, ``a_sair``, ``livre`` (pode ser negativo),
         ``livre_por_dia`` (None fora do mês corrente), ``estourou``, ``barra`` (gasto / a_sair / livre),
         e os campos semanais da spec 092 (todos None fora do mês corrente): ``semanas_restantes``,
-        ``reservado_metas_semana`` e ``livre_semana`` (no azul, ``max(livre * min(7, dias) / dias -
-        reservado_metas_semana, 0)``, fechando com ``livre_por_dia``; no mês estourado, ``livre < 0``,
+        ``reservado_metas_semana`` e ``livre_semana`` (no azul, ``max((base - metas_antes) * min(7, dias) / dias -
+        metas_semana - reservado_metas_semana, 0)``, com ``base`` = livre sem as metas, fechando com ``livre_por_dia``; no mês estourado, ``livre < 0``,
         devolve o próprio ``livre`` inteiro do mês sem dividir).
     """
     # Renda total líquida do mês = recebida + pendente − desconto em folha (estorno nunca entra aqui).
     renda_total = round(max(renda_recebida + renda_pendente - desconto_folha, 0.0), 2) + 0.0
-    # "A sair" = agendado (parcelas) + pendente (contas + empréstimos) + pendências + parte do plano de dívidas.
-    a_sair = round(agendado + pendente + inbox + dividas_plano, 2) + 0.0
+    # Fora do mês corrente não existe "esta semana": só conta o que foi mesmo separado.
+    reserva = max(reservado_metas_semana, 0.0) if dias_restantes > 0 else 0.0
+    metas = metas_antes + metas_semana + reserva
+    # "A sair" = agendado (parcelas) + pendente (contas + empréstimos) + pendências + plano de dívidas + metas.
+    a_sair = round(max(agendado + pendente + inbox + dividas_plano + metas, 0.0), 2) + 0.0
     # Estorno devolve dinheiro ao "livre" integralmente, mesmo se a compra veio de outro mês;
     # na barra, o gasto exibido não fica negativo.
     gasto_liquido = round(max(gasto - estorno, 0.0), 2) + 0.0
     # Arredonda e soma 0.0 antes de comparar: evita -0.0 de float virar `estourou = True` quando a sobra é zero.
-    livre = round(
+    base = round(
         renda_recebida + renda_pendente - desconto_folha - gasto + estorno - agendado - pendente - inbox - dividas_plano,
         2,
     ) + 0.0
+    livre = round(base - metas, 2) + 0.0
 
     if dias_restantes > 0:
         # Semanas inteiras (teto) mantidas no contrato; o valor da semana usa dias reais
         # (`min(7, dias_restantes) / dias_restantes`) para fechar com `livre_por_dia` sem saltos.
         semanas_restantes: int | None = max(math.ceil(dias_restantes / 7), 1)
-        reservado_metas: float | None = round(max(reservado_metas_semana, 0.0), 2) + 0.0
+        reservado_metas: float | None = round(reserva, 2) + 0.0
         dias_na_semana = min(7, dias_restantes)
         if livre < 0:
             # Mês já estourado: devolve o excesso do mês inteiro, sem dividir pelas semanas.
             livre_semana: float | None = livre
             livre_por_dia: float | None = 0.0
         else:
-            # Fração de 7 dias (ou os dias que faltam se < 7), já descontando a reserva de metas.
+            # Fração de 7 dias (ou os dias que faltam se < 7). O que é desta semana (separado e reserva) sai inteiro dela,
+            # sem ser dividido: por isso tocar em "Separei" no valor sugerido não muda nada.
             # Piso 0 mantém coerência com `estourou = False` quando a reserva de metas passa do semanal.
-            disponivel_semana = max(livre * dias_na_semana / dias_restantes - reservado_metas, 0.0)
+            disponivel_semana = max((base - metas_antes) * dias_na_semana / dias_restantes - metas_semana - reservado_metas, 0.0)
             livre_semana = round(disponivel_semana, 2) + 0.0
             livre_por_dia = round(disponivel_semana / dias_na_semana, 2) + 0.0
     else:
@@ -265,7 +275,7 @@ def get_month_plan(month: str = "") -> dict:
         sem dividir pelas semanas restantes.
         Spec 092: inbox_pendente (já descontado), inbox_count, base ("mes" ou "estimativa"),
         tracking_since, needs_setup e loans_fora_do_livre (as parcelas de empréstimo ainda não
-        entram na conta: avise).
+        entram na conta: avise), metas_separado_mes e metas_semana [{id, name, icon, valor}] (já descontados do livre).
     """
     # "Hoje" no fuso de São Paulo (helper da Nami), nunca date.today() do servidor.
     today = _today_date()
@@ -390,20 +400,25 @@ def get_month_plan(month: str = "") -> dict:
             emprestimos_pendentes = max(emprestimos_pendentes - efeito.get("loan_pendente", 0.0), 0.0)
             renda_pendente += efeito["renda"]
         pendente = round(pendente + emprestimos_pendentes, 2)
-        # Metas entram em outro bloco da spec 092; por enquanto a reserva semanal é 0.
-        reservado_metas_semana = 0.0
+        conta = {
+            "renda_recebida": renda_recebida, "renda_pendente": renda_pendente, "gasto": gasto, "agendado": agendado,
+            "pendente": pendente, "dias_restantes": dias_restantes, "inbox": inbox, "estorno": estorno,
+            "dividas_plano": dividas_plano_mes, "desconto_folha": desconto_folha,
+        }
+        # Metas (US 5): primeiro o livre sem elas, depois quanto dele a semana pode reservar.
+        from agents.nami.goal_math import dinheiro, repartir_reserva
+        from agents.nami.tools_goals import goals_month_effect
+
+        efeito_metas = goals_month_effect(year, m, today, since if estimativa else None)
+        reservas = repartir_reserva(
+            dinheiro(compute_plan(**conta)["livre"]), efeito_metas["antes"], efeito_metas["semana"], dias_restantes,
+            efeito_metas["pedidos"],
+        )
         plan = compute_plan(
-            renda_recebida,
-            renda_pendente,
-            gasto,
-            agendado,
-            pendente,
-            dias_restantes,
-            inbox,
-            estorno,
-            reservado_metas_semana=reservado_metas_semana,
-            dividas_plano=dividas_plano_mes,
-            desconto_folha=desconto_folha,
+            **conta,
+            reservado_metas_semana=float(sum(reservas.values())),
+            metas_antes=float(efeito_metas["antes"]),
+            metas_semana=float(efeito_metas["semana"]),
         )
 
         # Top 5 categorias de gasto já realizado, com a participação de cada uma (%).
@@ -457,6 +472,12 @@ def get_month_plan(month: str = "") -> dict:
             "dividas_plano_mes": round(dividas_plano_mes, 2),
             "tem_divida_atrasada": tem_divida_atrasada,
             "tem_parcela_divida_mes": tem_parcela_divida_mes,
+            # Já descontados do livre: o que foi separado no mês e, em ordem, o que cada meta pede nesta semana.
+            "metas_separado_mes": float(efeito_metas["antes"] + efeito_metas["semana"]),
+            "metas_semana": [
+                {"id": i, "name": efeito_metas["metas"][i]["name"], "icon": efeito_metas["metas"][i]["icon"], "valor": float(v)}
+                for i, v in reservas.items()
+            ],
         }
     except psycopg2.Error as exc:
         return sem_banco("get_month_plan", exc)

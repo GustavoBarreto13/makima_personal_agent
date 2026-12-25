@@ -76,6 +76,17 @@ from agents.nami.tools_debts import (
     create_invoice_installment_plan,
     undo_debt_action,
 )
+from agents.nami.tools_goals import (
+    add_to_goal,
+    archive_goal,
+    create_goal,
+    get_goal,
+    list_goals,
+    simulate_goal,
+    take_from_goal,
+    undo_goal_action,
+    update_goal,
+)
 from agents.nami.tools_budgets import (
     set_budget,
     get_budget_status,
@@ -213,4 +224,14 @@ TOOLS = [
     remove_shopping_item,
     get_frequent_items,
     finish_shopping,
+    # Metas de dinheiro (spec 092, US 5)
+    list_goals,
+    get_goal,
+    simulate_goal,
+    create_goal,
+    add_to_goal,
+    take_from_goal,
+    update_goal,
+    archive_goal,
+    undo_goal_action,
 ]

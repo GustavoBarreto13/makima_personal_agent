@@ -355,3 +355,46 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
     pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo: 'pessoa', debt_id, valor, valor_previsto, transaction_id, data, ativo}]
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+
+-- ─── Metas: juntar, comprar e quitar dívida (spec 092, US 5) ─────────────────────────────────
+-- Uma linha por meta. Quanto já foi guardado nunca fica aqui: sai sempre da soma de `nami_goal_entries`. Na meta de
+-- dívida, o progresso sai da dívida de verdade; aqui fica só de onde ela partiu.
+CREATE TABLE IF NOT EXISTS nami_goals (
+    id             TEXT PRIMARY KEY,
+    seq            BIGSERIAL,                      -- ordem de criação (desempata metas com a mesma data)
+    tipo           TEXT NOT NULL CHECK (tipo IN ('juntar', 'comprar', 'divida')),
+    name           TEXT NOT NULL,
+    icon           TEXT NOT NULL DEFAULT 'goal',
+    valor          NUMERIC(12, 2) NOT NULL CHECK (valor > 0),  -- na dívida: quanto se devia ao criar a meta
+    data_alvo      DATE,                           -- com data, ela manda no valor da semana
+    valor_semanal  NUMERIC(12, 2),                 -- só vale sem data; NULL = separa quando der
+    parcelas       INTEGER,                        -- compra: em quantas vezes a loja divide (para comparar)
+    valor_parcela  NUMERIC(12, 2),
+    divida_tipo    TEXT CHECK (divida_tipo IN ('cartao', 'emprestimo', 'pessoa')),
+    divida_id      TEXT,
+    divida_corte   JSONB,                          -- cartão: dia e momento do corte, no formato de `cartoes_congelados`
+    trip_id        TEXT,                           -- viagem da Yato que deu origem à meta
+    archived_at    TIMESTAMPTZ,
+    celebrated_at  TIMESTAMPTZ,                    -- a comemoração aparece uma vez só
+    deleted        BOOLEAN NOT NULL DEFAULT FALSE, -- criação desfeita
+    request_id     TEXT UNIQUE,                    -- toque duplo ou reenvio não cria duas
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+-- Uma meta aberta por viagem e por dívida, mesmo com dois pedidos ao mesmo tempo.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_goals_trip   ON nami_goals(trip_id)
+    WHERE trip_id IS NOT NULL AND archived_at IS NULL AND NOT deleted;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_goals_divida ON nami_goals(divida_tipo, divida_id)
+    WHERE divida_id IS NOT NULL AND archived_at IS NULL AND NOT deleted;
+
+-- Dinheiro separado (positivo) ou tirado (negativo). Não é gasto: não existe em `transactions`.
+CREATE TABLE IF NOT EXISTS nami_goal_entries (
+    id           TEXT PRIMARY KEY,
+    goal_id      TEXT NOT NULL REFERENCES nami_goals(id),
+    valor        NUMERIC(12, 2) NOT NULL CHECK (valor <> 0),
+    data         DATE NOT NULL,
+    fecha_semana BOOLEAN NOT NULL DEFAULT FALSE,   -- separou o valor sugerido: esta semana está resolvida
+    deleted      BOOLEAN NOT NULL DEFAULT FALSE,
+    request_id   TEXT UNIQUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS idx_nami_goal_entries_goal ON nami_goal_entries(goal_id, data);

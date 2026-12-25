@@ -181,7 +181,9 @@ def repartir_reserva(
     disponivel = base - antes
     if dias_restantes <= 0 or disponivel <= 0:
         return {}
-    resta = _piso(disponivel * min(7, dias_restantes) / dias_restantes - semana)
+    # Centavo mais perto, como o livre é mostrado: arredondar para baixo deixaria "R$ 0,01" livre na semana toda reservada.
+    # Nunca passa do disponível, que já tem centavos exatos.
+    resta = dinheiro(disponivel * min(7, dias_restantes) / dias_restantes) - semana
     reservas: dict[str, Decimal] = {}
     for meta_id, pedido in pedidos:
         parte = min(pedido, resta)
