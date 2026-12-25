@@ -32,6 +32,7 @@ from scheduler.jobs import (
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed, run_akane_em_cartaz, run_digest_outcomes,
     run_futaba_steam_sync, run_futaba_xbox_sync, run_maomao_supplement_reminders, run_violet_future_letters,
+    run_nami_weekly_review,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -331,6 +332,15 @@ JOBS: list[ScheduledJob] = [
         func=run_maomao_supplement_reminders,
         trigger=every(minutes=1),
         description="Maomao: lembrete leve de suplementos no horário configurado, sem cobrança (spec 084)",
+        quiet_success=True,
+    ),
+    # Aviso semanal da Nami (spec 092, US 7). O dia e a hora são do dono e ficam no banco, por isso o job só "olha o
+    # relógio" de 5 em 5 minutos: mudar a hora na tela não exige reiniciar nada.
+    ScheduledJob(
+        name="nami_weekly_review",
+        func=run_nami_weekly_review,
+        trigger=CronTrigger(minute="*/5", timezone=TZ),
+        description="Aviso semanal da Nami no dia e hora escolhidos (padrão domingo 19h), só com algo a conferir ou a pagar",
         quiet_success=True,
     ),
     # kaguya_due_reminders (lembrete pontual de tarefas via WhatsApp) — DESATIVADO a

@@ -85,6 +85,7 @@ from agents.nami.tools_budgets import (
 from agents.nami.tools_health import get_financial_health_score
 from agents.nami.tools_inbox import accept_inbox, edit_inbox_item, ignore_inbox, list_inbox, restore_inbox
 from agents.nami.tools_plan import get_month_plan
+from agents.nami.tools_ritual import get_weekly_review, set_weekly_review
 from agents.nami.tools_setup import restart_tracking, undo_setup
 from agents.nami.tools_personal_loans import (
     list_personal_loans,
@@ -192,6 +193,9 @@ TOOLS = [
     restore_inbox,
     restart_tracking,
     undo_setup,
+    # Dia e hora do aviso semanal; desfaz com undo_setup (spec 092, US 7)
+    get_weekly_review,
+    set_weekly_review,
     # Score de saúde financeira
     get_financial_health_score,
     # Empréstimos pessoa-a-pessoa (spec 046 / 092)

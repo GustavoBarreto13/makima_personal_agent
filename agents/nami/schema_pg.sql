@@ -355,3 +355,30 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
     pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo: 'pessoa', debt_id, valor, valor_previsto, transaction_id, data, ativo}]
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+
+-- ─── Ritual da semana, aviso de vencimento e leitor do celular (spec 092, US 7 e US 1) ─────────
+-- Dia e hora do aviso semanal. O dia segue o Python: 0 = segunda … 6 = domingo.
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_on   BOOLEAN  NOT NULL DEFAULT TRUE;
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_dow  SMALLINT NOT NULL DEFAULT 6 CHECK (review_dow BETWEEN 0 AND 6);
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_time TIME     NOT NULL DEFAULT '19:00';
+-- Só vale horário marcado depois da última mudança: trocar o dia nunca dispara um aviso "atrasado" na hora.
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
+
+-- Reserva de cada aviso: quem grava a chave primeiro manda, mesmo com dois agendadores ligados.
+CREATE TABLE IF NOT EXISTS nami_notice_log (
+    key        TEXT PRIMARY KEY,               -- 'semana:AAAA-MM-DD' ou 'vence:emprestimo:<id>:<dia>'
+    status     TEXT NOT NULL DEFAULT 'sending' CHECK (status IN ('sending', 'sent', 'none', 'failed')),
+    attempts   INTEGER NOT NULL DEFAULT 1,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Por onde cada pendência do banco chegou (webhook do MacroDroid ou leitor do app). É o que impede a mesma compra de
+-- entrar duas vezes com os dois ligados, sem juntar duas compras iguais de verdade.
+CREATE TABLE IF NOT EXISTS nami_bank_arrivals (
+    inbox_id   TEXT NOT NULL,
+    canal      TEXT NOT NULL CHECK (canal IN ('hook', 'app')),
+    event_id   TEXT,                           -- número próprio que o app dá a cada notificação
+    arrived_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (inbox_id, canal)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_bank_arrivals_event ON nami_bank_arrivals(event_id) WHERE event_id IS NOT NULL;

@@ -187,13 +187,14 @@ def test_recurring_charges_tom_calmo_com_passo_simples():
          patch.object(process_recurring_charges, "ensure_schema"), \
          patch.object(process_recurring_charges, "run_select", return_value=subs), \
          patch.object(process_recurring_charges, "run_dml"), \
+         patch.object(process_recurring_charges, "itens_a_pagar", return_value={}), \
          patch.object(process_recurring_charges, "mark_subscription_paid", return_value={"status": "ok"}):
         resumo = process_recurring_charges.process()
 
     html = resumo["html"]
     assert "Já lançadas no seu mapa" in html
     assert "Vencem em 3 dias" in html
-    assert "Contas para confirmar quando pagar" in html
-    assert "toque em Paguei" in html
+    # A conta que o dono paga à mão virou a pergunta "Pagou a luz?", num aviso próprio com botões (FR-040).
+    assert [p["name"] for p in resumo["perguntas"]] == ["Luz"] and "Luz" not in html
     assert "⚠️" not in html
     assert "Cobrando em 3 dias" not in html

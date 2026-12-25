@@ -30,10 +30,13 @@ ACTIONS_BY_KIND: dict[str, tuple[str, ...]] = {
     "task": ("complete", "snooze_1h", "tomorrow"),
     "nami_inbox": ("nami_accept", "nami_ignore"),
     "nami_undo": ("nami_undo",),
+    # "Pagou a luz?": o id junta conta, vencimento e valor mostrado. "Ainda não" só fecha o aviso, dentro do app.
+    "nami_due": ("nami_paid",),
+    "nami_due_undo": ("nami_undo",),
 }
 
 # Todas as ações aceitas pelo endpoint (as mesmas que o app desenha como botões).
-VALID_ACTIONS = tuple(acao for acoes in ACTIONS_BY_KIND.values() for acao in acoes)
+VALID_ACTIONS = tuple(dict.fromkeys(acao for acoes in ACTIONS_BY_KIND.values() for acao in acoes))
 
 
 class ActionTarget(NamedTuple):

@@ -1648,6 +1648,24 @@ def mark_subscription_paid(
     Returns:
         {"status": "ok", "transaction_id": ...} ou {"status": "error", "message": ...}.
     """
+    return pay_subscription(id, valor, data, conta)
+
+
+def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, vencimento: date | None = None,
+                     source: str = "webapp") -> dict:
+    """Pagar uma recorrência; é o motor de `mark_subscription_paid` e do botão "Paguei" do aviso.
+
+    Args:
+        id: ID da recorrência.
+        valor: Valor pago em reais.
+        data: Data do pagamento AAAA-MM-DD (vazio = hoje).
+        conta: Conta de pagamento (vazio = a cadastrada na recorrência).
+        vencimento: Quando informado, paga SÓ esse vencimento: se ele já foi pago, não lança de novo.
+        source: Origem gravada no lançamento.
+
+    Returns:
+        O mesmo de `mark_subscription_paid`. Com `vencimento` já pago, traz ``"already": True`` e o pagamento que existe.
+    """
     if valor <= 0:
         return {"status": "error", "message": "Valor pago deve ser positivo"}
 
@@ -1679,6 +1697,15 @@ def mark_subscription_paid(
                     if travada is None:
                         raise ValueError(f"Recorrência não encontrada: {id}")
                     sub["next_billing"] = travada[0]
+                    if vencimento:
+                        # A pergunta "já foi pago?" é feita com a recorrência travada: dois toques juntos, ou o aviso
+                        # e o app ao mesmo tempo, enxergam o pagamento um do outro.
+                        cur.execute(
+                            "SELECT id, source FROM transactions WHERE subscription_id = %s AND deleted = FALSE AND "
+                            "DATE_TRUNC('month', COALESCE(subscription_due, data)) = DATE_TRUNC('month', %s::date) "
+                            "ORDER BY created_at DESC LIMIT 1", (id, vencimento))
+                        if pago := cur.fetchone():
+                            return {"status": "ok", "already": True, "transaction_id": pago[0], "source": pago[1]}
                 # Pagador: usa o `conta` explícito se informado (resolve como conta
                 # bancária); senão, reaproveita o pagador já cadastrado na recorrência —
                 # que pode ser conta OU cartão (account_id/card_id mutuamente exclusivos,
@@ -1701,12 +1728,17 @@ def mark_subscription_paid(
                     card_id=card_id,
                     data=tx_date,
                     subscription_id=id,
-                    source="webapp",
+                    source=source,
                 )
                 if tx.get("status") != "ok":
                     raise ValueError(tx.get("message", "Erro ao lançar despesa"))
 
                 advance_billing_on_cursor(cur, sub, tx["id"], date.fromisoformat(tx_date), guarda_desfazer)
+                if vencimento:
+                    cur.execute("SELECT subscription_due FROM transactions WHERE id = %s", (tx["id"],))
+                    quitado = cur.fetchone()[0]
+                    if quitado is None or quitado.replace(day=1) != vencimento.replace(day=1):
+                        raise ValueError("Essa conta mudou. Confira no app.")      # sai do bloco sem gravar nada
         _touch_calendar()
         return {
             "status": "ok", "transaction_id": tx["id"],

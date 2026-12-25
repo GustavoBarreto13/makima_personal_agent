@@ -10,6 +10,7 @@ Como rodar:
 """
 
 import json
+import contextlib
 from datetime import date
 from unittest.mock import MagicMock, patch
 
@@ -188,6 +189,7 @@ def _processar(assinaturas, pago=None):
     pago = pago or {"status": "ok"}
     with patch.object(process_recurring_charges, "_today_date", return_value=HOJE), \
          patch.object(process_recurring_charges, "run_select", return_value=assinaturas), \
+         patch.object(process_recurring_charges, "itens_a_pagar", return_value={}), \
          patch.object(process_recurring_charges, "run_dml") as dml, \
          patch.object(process_recurring_charges, "mark_subscription_paid", return_value=pago) as lancar:
         return process_recurring_charges.process(), dml, lancar
@@ -200,16 +202,18 @@ def test_cobranca_que_vence_hoje_e_lancada_com_a_data_devida():
     assert lancar.call_args.kwargs["data"] == "2026-11-28"
 
 
-def test_cobranca_sem_lancamento_automatico_pede_confirmacao_e_grava_a_trava():
+def test_cobranca_sem_lancamento_automatico_vira_pergunta_e_grava_a_trava():
     resumo, dml, lancar = _processar([_assinatura(auto=False)])
-    assert resumo["pending_confirmation"] == 1 and resumo["launched"] == 0
+    # Spec 092 (FR-040): a pergunta com "Paguei" entra no lugar da linha do resumo, sem aviso a mais.
+    assert [p["name"] for p in resumo["perguntas"]] == ["Netflix"]
+    assert resumo["pending_confirmation"] == 0 and resumo["launched"] == 0 and resumo["html"] == ""
     lancar.assert_not_called()
     dml.assert_called_once()                       # gravou last_notice_date
 
 
 def test_cobranca_pendente_nao_avisa_duas_vezes_no_mesmo_dia():
     resumo, dml, _ = _processar([_assinatura(auto=False, aviso=HOJE.isoformat())])
-    assert resumo["pending_confirmation"] == 0 and resumo["html"] == ""
+    assert resumo["pending_confirmation"] == 0 and resumo["perguntas"] == [] and resumo["html"] == ""
     dml.assert_not_called()
 
 
@@ -230,7 +234,9 @@ def test_erro_ao_lancar_aparece_na_mensagem_e_conta_como_erro():
     assert resumo["errors"] == 1 and "sem conta" in resumo["html"]
 
 
-def test_cobrancas_main_codigos_de_saida():
+def test_cobrancas_main_codigos_de_saida(monkeypatch):
+    # A trava "um processo por vez" precisa de banco; ela é provada em tests/agents/nami/test_ritual_pg.py.
+    monkeypatch.setattr(process_recurring_charges, "_um_por_vez", contextlib.nullcontext)
     vazio = {"html": "", "launched": 0, "warned_d3": 0, "pending_confirmation": 0, "errors": 0}
     with patch.object(process_recurring_charges, "process", return_value=vazio), \
          patch.object(process_recurring_charges, "send_notification") as enviar:
