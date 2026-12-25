@@ -86,6 +86,7 @@ from agents.nami.tools_goals import (
     take_from_goal,
     undo_goal_action,
     update_goal,
+    use_goal_money,
 )
 from agents.nami.tools_budgets import (
     set_budget,
@@ -230,6 +231,7 @@ TOOLS = [
     simulate_goal,
     create_goal,
     add_to_goal,
+    use_goal_money,
     take_from_goal,
     update_goal,
     archive_goal,

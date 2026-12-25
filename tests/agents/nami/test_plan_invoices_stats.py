@@ -35,7 +35,7 @@ def _sem_novidades_da_spec_092(monkeypatch):
     monkeypatch.setattr("agents.nami.tools_setup.plan_state", lambda: neutro)
     monkeypatch.setattr(t, "ensure_schema", lambda: False)
     # Sem metas também: a conta delas com banco de verdade está em test_goals_pg.py.
-    sem_metas = {"antes": Decimal(0), "semana": Decimal(0), "pedidos": [], "metas": {}}
+    sem_metas = {"antes": Decimal(0), "semana": Decimal(0), "saiu": Decimal(0), "devolvido": Decimal(0), "pedidos": [], "metas": {}}
     monkeypatch.setattr("agents.nami.tools_goals.goals_month_effect", lambda *a, **k: sem_metas)
 
 

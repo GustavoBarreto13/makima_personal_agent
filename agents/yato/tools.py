@@ -832,7 +832,7 @@ def _meta_da_viagem(trip_id: str) -> Optional[dict]:
     """Ler na Nami quanto já foi juntado para esta viagem (spec 092, FR-036)
 
     Returns:
-        ``{id, name, valor, guardado, falta, pct}``, ou None sem meta. Uma falha na Nami também dá None: o orçamento
+        ``{id, name, valor, juntado, falta, pct}``, ou None sem meta. Uma falha na Nami também dá None: o orçamento
         da viagem não pode sumir por causa dela.
     """
     from agents.nami.tools_goals import trip_goal

@@ -386,15 +386,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_goals_trip   ON nami_goals(trip_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_nami_goals_divida ON nami_goals(divida_tipo, divida_id)
     WHERE divida_id IS NOT NULL AND archived_at IS NULL AND NOT deleted;
 
--- Dinheiro separado (positivo) ou tirado (negativo). Não é gasto: não existe em `transactions`.
+-- Dinheiro separado (positivo), devolvido ao livre ou usado na compra (os dois negativos). Separar e devolver não são
+-- gasto e não existem em `transactions`. "Usar" aponta para o gasto lançado junto e só vale enquanto ele não for apagado.
 CREATE TABLE IF NOT EXISTS nami_goal_entries (
     id           TEXT PRIMARY KEY,
     goal_id      TEXT NOT NULL REFERENCES nami_goals(id),
-    valor        NUMERIC(12, 2) NOT NULL CHECK (valor <> 0),
+    tipo         TEXT NOT NULL CHECK (tipo IN ('separar', 'devolver', 'usar')),
+    valor        NUMERIC(12, 2) NOT NULL,
     data         DATE NOT NULL,
-    fecha_semana BOOLEAN NOT NULL DEFAULT FALSE,   -- separou o valor sugerido: esta semana está resolvida
+    transaction_id TEXT,                           -- o gasto do "Usei o dinheiro da meta"
     deleted      BOOLEAN NOT NULL DEFAULT FALSE,
     request_id   TEXT UNIQUE,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK ((tipo = 'separar') = (valor > 0) AND valor <> 0 AND (tipo = 'usar') = (transaction_id IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_nami_goal_entries_goal ON nami_goal_entries(goal_id, data);

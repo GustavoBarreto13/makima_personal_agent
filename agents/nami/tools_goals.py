@@ -1,18 +1,14 @@
 """Metas da Nami: juntar, comprar e quitar uma dívida, com Desfazer (spec 092, US 5, FR-029 a FR-037).
 
-A CONTA DO LIVRE (escrita aqui, feita em ``goal_math.repartir_reserva`` e ``tools_plan.compute_plan``):
-
-    livre do mês  = base − separado antes desta semana − separado nesta semana − reserva
-    livre semana  = (base − separado antes) × dias da semana ÷ dias que faltam − separado na semana − reserva
-
-``base`` é o livre sem olhar para as metas. ``reserva`` é o que as metas ainda pedem nesta semana (segunda a domingo),
-até o limite do que está livre. "Separei" passa dinheiro da reserva para o separado, então o valor sugerido não muda
-nenhum dos dois livres; o que passar dele baixa os dois por igual. Virou a semana sem separar: a reserva antiga some e a
-meta pede de novo, contando do que falta. Início, Hub e Metas leem os mesmos números de ``get_month_plan``.
+A CONTA DO LIVRE e o que é sempre verdade nela estão no topo de ``goal_math`` (feita ali e em
+``tools_plan.compute_plan``). Em resumo: "Separei" no valor sugerido não muda o livre; além dele, baixa mês e semana por
+igual; tirar da meta e gastar o mesmo valor, em qualquer ordem, não muda nada.
 
 Outras regras de dinheiro:
-  * Separar não é gasto e não cria lançamento em ``transactions``. Tirar da meta é um valor negativo e volta para o
-    livre: quem compra lança o gasto e tira da meta, e o livre não sente a compra duas vezes.
+  * Cada entrada tem um tipo. "separar" guarda. "devolver" volta para o livre e a meta torna a precisar dele. "usar" é a
+    compra: lança o gasto junto, conta como caminho andado (a meta não pede esse dinheiro de novo) e só vale enquanto o
+    gasto existir. Apagar o gasto no extrato devolve o dinheiro à meta.
+  * O guardado nunca fica negativo, nem ao desfazer: dinheiro que já saiu precisa voltar antes.
   * "O que costuma sobrar" desconta antes as parcelas e o plano de dívidas de hoje e as outras metas: o mesmo dinheiro
     nunca é prometido duas vezes.
   * Meta de dívida não guarda dinheiro nem reserva nada: a parte do mês já sai do livre pelo plano de dívidas. O
@@ -36,8 +32,9 @@ import psycopg2.extras
 
 from agents.nami import goal_math as gm
 from agents.nami.debt_math import ORDEM_PADRAO, simular_quitacao
+from agents.nami.komi_provider import _brl
 from agents.nami.schema import com_banco, erro
-from agents.nami.tools import _norm, _today_date
+from agents.nami.tools import _norm, _today_date, _touch_calendar, create_transaction_on_cursor
 from agents.nami.tools_credit_cards import _add_months, razao_do_cartao
 from agents.nami.tools_inbox import _texto_limpo, cursor_dict
 
@@ -55,6 +52,10 @@ _ACOES = ("goal_create", "goal_entry", "goal_update")
 
 class _Invalido(ValueError):
     """Dado que a pessoa pode corrigir; o texto vai direto para a tela ou para o chat."""
+
+
+class _JaSaiu(Exception):
+    """O dinheiro que voltaria já saiu da meta; levantar isto cancela tudo que a gravação fez até aqui."""
 
 
 # ─── Pequenos ajudantes ──────────────────────────────────────────────────────
@@ -138,14 +139,24 @@ def _pedido_repetido(cur: Any, tabela: str, chave: str, request_id: str) -> str 
 
 # ─── Leitura das metas ───────────────────────────────────────────────────────
 
-_SOMAS = """
+# Entradas que valem hoje. "Usar" vive junto com o gasto: some se ele for apagado e segue a data dele se for corrigida.
+_VIVAS = """
+    SELECT e.id, e.goal_id, e.tipo, e.valor, COALESCE(t.data, e.data) AS data, e.created_at
+      FROM nami_goal_entries e
+      LEFT JOIN transactions t ON t.id = e.transaction_id
+     WHERE NOT e.deleted AND (e.transaction_id IS NULL OR NOT t.deleted)
+"""
+
+# `progresso` é o caminho andado: guardado mais o que já virou compra.
+_SOMAS = f"""
     SELECT g.*,
            COALESCE(SUM(e.valor), 0) AS guardado,
-           COALESCE(SUM(e.valor) FILTER (WHERE e.data >= %(segunda)s), 0) AS da_semana,
-           COALESCE(SUM(e.valor) FILTER (WHERE e.data >= %(segunda)s AND e.valor > 0), 0) AS separado_semana,
-           COALESCE(BOOL_OR(e.fecha_semana) FILTER (WHERE e.data >= %(segunda)s), FALSE) AS semana_fechada
+           COALESCE(-SUM(e.valor) FILTER (WHERE e.tipo = 'usar'), 0) AS usado,
+           COALESCE(SUM(e.valor) FILTER (WHERE e.tipo <> 'usar'), 0) AS progresso,
+           COALESCE(SUM(e.valor) FILTER (WHERE e.tipo <> 'usar' AND e.data >= %(segunda)s), 0) AS da_semana,
+           COALESCE(SUM(e.valor) FILTER (WHERE e.tipo = 'separar' AND e.data >= %(segunda)s), 0) AS separado_semana
       FROM nami_goals g
-      LEFT JOIN nami_goal_entries e ON e.goal_id = g.id AND NOT e.deleted
+      LEFT JOIN ({_VIVAS}) e ON e.goal_id = g.id
      WHERE NOT g.deleted
 """
 
@@ -160,12 +171,12 @@ def _ler_metas(cur: Any, hoje: date, arquivadas: bool = False) -> list[dict]:
 
 def _falta_na_segunda(meta: dict) -> Decimal:
     """Quanto faltava quando a semana começou: a base do valor da semana, que por isso não muda até domingo"""
-    return max(meta["valor"] - (meta["guardado"] - meta["da_semana"]), gm.ZERO)
+    return max(meta["valor"] - (meta["progresso"] - meta["da_semana"]), gm.ZERO)
 
 
 def _valor_da_semana(meta: dict, hoje: date) -> Decimal:
     """Quanto a meta pede por semana (zero na de dívida, na arquivada e na que já chegou lá)"""
-    if meta["tipo"] == "divida" or meta["archived_at"] or meta["guardado"] >= meta["valor"]:
+    if meta["tipo"] == "divida" or meta["archived_at"] or meta["progresso"] >= meta["valor"]:
         return gm.ZERO
     return gm.por_semana(_falta_na_segunda(meta), hoje, meta["data_alvo"], meta["valor_semanal"])
 
@@ -180,7 +191,8 @@ def goals_month_effect(year: int, month: int, today: date, since: date | None = 
         since: Dia do "Recomeçar de hoje", só quando ele caiu neste mês. O que foi separado antes dele não conta.
 
     Returns:
-        ``{antes, semana, pedidos: [(id, valor)], metas: {id: linha}}``, com dinheiro em ``Decimal``.
+        ``{antes, semana, saiu, devolvido, pedidos: [(id, valor)], metas: {id: linha}}``, com dinheiro em ``Decimal`` e
+        sempre positivo. ``saiu`` é o devolvido mais o usado em compra.
     """
     inicio = since or date(year, month, 1)
     fim = date(year, month, monthrange(year, month)[1])
@@ -190,21 +202,22 @@ def goals_month_effect(year: int, month: int, today: date, since: date | None = 
     with cursor_dict() as cur:
         # Meta arquivada continua contando: o dinheiro separado neste mês saiu do livre de verdade.
         cur.execute(
-            """SELECT COALESCE(SUM(e.valor) FILTER (WHERE e.data < %(segunda)s), 0) AS antes,
-                      COALESCE(SUM(e.valor) FILTER (WHERE e.data >= %(segunda)s), 0) AS semana
-                 FROM nami_goal_entries e JOIN nami_goals g ON g.id = e.goal_id
-                WHERE NOT e.deleted AND NOT g.deleted AND e.data BETWEEN %(inicio)s AND %(fim)s""",
+            f"""SELECT COALESCE(SUM(e.valor) FILTER (WHERE e.tipo = 'separar' AND e.data < %(segunda)s), 0) AS antes,
+                      COALESCE(SUM(e.valor) FILTER (WHERE e.tipo = 'separar' AND e.data >= %(segunda)s), 0) AS semana,
+                      COALESCE(-SUM(e.valor) FILTER (WHERE e.tipo <> 'separar'), 0) AS saiu,
+                      COALESCE(-SUM(e.valor) FILTER (WHERE e.tipo = 'devolver'), 0) AS devolvido
+                 FROM ({_VIVAS}) e JOIN nami_goals g ON g.id = e.goal_id
+                WHERE NOT g.deleted AND e.data BETWEEN %(inicio)s AND %(fim)s""",
             {"segunda": segunda, "inicio": inicio, "fim": fim})
         somas = cur.fetchone()
         metas = _ler_metas(cur, today) if corrente else []
     pedidos = []
     for m in metas:
-        if m["semana_fechada"]:
-            continue
-        pede = min(_valor_da_semana(m, today) - m["separado_semana"], m["valor"] - m["guardado"])
+        # Só o que está separado de verdade resolve a semana: desfazer uma parte faz a meta pedir essa parte de novo.
+        pede = min(_valor_da_semana(m, today) - m["separado_semana"], m["valor"] - m["progresso"])
         if pede > 0:
             pedidos.append((m["id"], pede))
-    return {"antes": somas["antes"], "semana": somas["semana"], "pedidos": pedidos, "metas": {m["id"]: m for m in metas}}
+    return {**somas, "pedidos": pedidos, "metas": {m["id"]: m for m in metas}}
 
 
 # ─── O que costuma sobrar ────────────────────────────────────────────────────
@@ -251,6 +264,7 @@ def _sobra_mensal(hoje: date) -> dict:
             break
         plano_mes = get_month_plan(f"{ano}-{mes:02d}")
         if plano_mes.get("status") == "ok" and plano_mes["renda_recebida"] > 0 and plano_mes["gasto"] > 0:
+            # Compra paga com dinheiro de meta não pesa: `metas_separado_mes` não desconta o usado, e o livre já o somou.
             sobras.append((ano, mes, gm.dinheiro(plano_mes["livre"]) + gm.dinheiro(plano_mes["metas_separado_mes"])))
 
     with cursor_dict() as cur:
@@ -293,12 +307,14 @@ def _divida_real(cur: Any, tipo: str, divida_id: str, corte: dict | None, coleta
 
     Returns:
         ``{existe, name, saldo, norm, pagando_hoje}``; ``norm`` é a dívida no formato do ``debt_math`` (None se zerou).
+        ``existe`` segue Minhas dívidas: cartão encerrado sai de lá, mas o ``saldo`` continua sendo o que se deve.
     """
     tabela, campo = {"cartao": ("credit_cards", "name"), "emprestimo": ("loans", "name"), "pessoa": ("personal_loans", "person_name")}[tipo]
-    apagada = "FALSE" if tipo == "cartao" else "COALESCE(deleted, FALSE)"
+    apagada = "status <> 'ativo'" if tipo == "cartao" else "COALESCE(deleted, FALSE)"
     cur.execute(f"SELECT {campo} AS name, {apagada} AS apagada FROM {tabela} WHERE id = %s", (divida_id,))
     linha = cur.fetchone()
-    if linha is None or linha["apagada"]:
+    existe = linha is not None and not linha["apagada"]
+    if linha is None or (not existe and tipo != "cartao"):
         # Cadastro apagado não é dívida paga: não conclui nem comemora.
         return {"existe": False, "name": linha["name"] if linha else "", "saldo": gm.ZERO, "norm": None, "pagando_hoje": gm.ZERO}
     norm = next((d for d in coletado["normalizadas"] if d["tipo"] == tipo and d["id"] == divida_id), None)
@@ -313,13 +329,19 @@ def _divida_real(cur: Any, tipo: str, divida_id: str, corte: dict | None, coleta
         if visao:
             # Fatura que o banco parcelou continua sendo dívida, só mudou de forma.
             saldo += gm.dinheiro(visao["saldo_parcelamentos_futuros"])
+        elif not existe:
+            # Encerrado não aparece em Minhas dívidas, mas as parcelas da fatura continuam vencendo.
+            cur.execute("""SELECT COALESCE(SUM(t.valor), 0) AS total FROM card_invoice_plans p
+                             JOIN transactions t ON t.installment_group_id = p.installment_group_id
+                            WHERE p.card_id = %s AND p.status = 'ativo' AND NOT t.deleted AND t.data > %s""", (divida_id, hoje))
+            saldo += gm.dinheiro(cur.fetchone()["total"])
         taxa = visao["taxa_juros_mensal"] if visao else float((corte or {}).get("taxa_juros_mensal") or 0)
         norm = {"id": divida_id, "tipo": "cartao", "name": linha["name"], "saldo": float(saldo),
                 "taxa_juros_mensal": taxa, "parcela_minima": 0.0}
     else:
         saldo = gm.dinheiro(norm["saldo"]) if norm else gm.ZERO
-    if saldo <= gm.CENTAVO:
-        return {"existe": True, "name": linha["name"], "saldo": gm.ZERO, "norm": None, "pagando_hoje": gm.ZERO}
+    if saldo <= gm.CENTAVO or not existe:
+        return {"existe": existe, "name": linha["name"], "saldo": saldo if saldo > gm.CENTAVO else gm.ZERO, "norm": None, "pagando_hoje": gm.ZERO}
     pagando = float(norm["parcela_minima"])
     if plano.get("ativo"):
         sim = simular_quitacao(coletado["do_plano"], float(plano["extra_mensal"] or 0), plano.get("ordem") or ORDEM_PADRAO, hoje)
@@ -396,11 +418,14 @@ def _ver_divida(meta: dict, real: dict, hoje: date, valores: list[float] | None 
 def _ver_meta(meta: dict, hoje: date, metas: list[dict], sobra: Decimal, reservas: dict, real: dict | None) -> dict:
     """Montar uma meta como a tela e o chat mostram"""
     comum = {k: meta[k] for k in ("id", "tipo", "name", "icon", "valor", "data_alvo", "valor_semanal", "trip_id")}
-    guardado, falta = meta["guardado"], max(meta["valor"] - meta["guardado"], gm.ZERO)
+    guardado, progresso, falta = meta["guardado"], meta["progresso"], max(meta["valor"] - meta["progresso"], gm.ZERO)
     pronta = falta == 0
     if real is not None:
-        guardado, falta = max(meta["valor"] - real["saldo"], gm.ZERO) if real["existe"] else gm.ZERO, real["saldo"]
-        pronta = real["existe"] and real["saldo"] == 0
+        conhecida = real["existe"] or real["saldo"] > 0
+        guardado = progresso = max(meta["valor"] - real["saldo"], gm.ZERO) if conhecida else gm.ZERO
+        falta = real["saldo"]
+        # Encerrar o cartão depois de quitar (e comemorar) não apaga a conquista; encerrar sem isso nunca conclui.
+        pronta = real["saldo"] == 0 and (real["existe"] or meta["celebrated_at"] is not None)
     cabe = gm.conferir_se_cabe(
         gm.ZERO if pronta or real is not None else _falta_na_segunda(meta), hoje, meta["data_alvo"], meta["valor_semanal"],
         _sobra_para(meta["id"], metas, sobra, hoje))
@@ -419,9 +444,9 @@ def _ver_meta(meta: dict, hoje: date, metas: list[dict], sobra: Decimal, reserva
     if meta["tipo"] == "comprar" and meta["parcelas"]:
         compra = gm.comparar_compra(meta["valor"], meta["parcelas"], meta["valor_parcela"], _sobra_para(meta["id"], metas, sobra, hoje))
     return {
-        **comum, **cabe, "guardado": guardado, "falta": falta, "situacao": situacao,
+        **comum, **cabe, "guardado": guardado, "usado": meta["usado"], "falta": falta, "situacao": situacao,
         # Para baixo: 99,9% não pode aparecer como 100% antes da hora.
-        "pct": 100 if pronta else min(int(guardado * 100 / meta["valor"]), 99),
+        "pct": 100 if pronta else min(int(progresso * 100 / meta["valor"]), 99),
         "comemorar": pronta and meta["celebrated_at"] is None and meta["archived_at"] is None,
         "arquivada": meta["archived_at"] is not None,
         "sugestao_semana": reservas.get(meta["id"], 0),
@@ -494,14 +519,14 @@ def get_goal(goal: str) -> dict:
         goal: Id ou nome da meta.
 
     Returns:
-        {"status": "ok", "meta": {...}, "movimentos": [{id, valor, data}], "orcamento_viagem"}. Com dois nomes parecidos,
+        {"status": "ok", "meta": {...}, "movimentos": [{id, tipo, valor, data}], "orcamento_viagem"}. Com dois nomes parecidos,
         volta `status="needs_choice"` e `options`: pergunte qual é.
     """
     with cursor_dict() as cur:
         meta = _achar_meta(cur, goal, arquivadas=True)
         if "status" in meta:
             return meta
-        cur.execute("SELECT id, valor, data FROM nami_goal_entries WHERE goal_id = %s AND NOT deleted "
+        cur.execute(f"SELECT id, tipo, valor, data FROM ({_VIVAS}) e WHERE goal_id = %s "
                     "ORDER BY data DESC, created_at DESC LIMIT 20", (meta["id"],))
         movimentos = [dict(r) for r in cur.fetchall()]
     vista = _montar([meta["id"]])
@@ -562,7 +587,7 @@ def simulate_goal(
             ativas = _ler_metas(cur, hoje)
         total = _reais(valor if valor or not atual else atual["valor"])
         linha = next((m for m in ativas if atual and m["id"] == atual["id"]), None)
-        falta = max(total - (linha["guardado"] - linha["da_semana"]), gm.ZERO) if linha else total
+        falta = max(total - (linha["progresso"] - linha["da_semana"]), gm.ZERO) if linha else total
         if alvo and alvo < hoje:
             raise _Invalido("Escolha uma data de hoje em diante.")
     except _Invalido as exc:
@@ -673,14 +698,29 @@ def create_goal(
     return _resposta(meta_id, "Meta criada.", token)
 
 
-def _movimentar(goal: str, valor: float, data: str, request_id: str, tirar: bool, encerrar: bool = False) -> dict:
-    """Gravar dinheiro que entrou na meta ou saiu dela, uma vez só por pedido"""
-    from agents.nami.tools_plan import get_month_plan
+def _guardado_vivo(cur: Any, meta_id: str) -> Decimal:
+    """Somar quanto há guardado na meta agora"""
+    cur.execute(f"SELECT COALESCE(SUM(valor), 0) AS total FROM ({_VIVAS}) e WHERE goal_id = %s", (meta_id,))
+    return cur.fetchone()["total"]
 
-    hoje = _today_date()
+
+def _movimentar(tipo: str, goal: str, valor: float, data: str, request_id: str, encerrar: bool = False, gasto: dict | None = None) -> dict:
+    """Gravar dinheiro que entrou na meta ou saiu dela, uma vez só por pedido
+
+    Args:
+        tipo: "separar", "devolver" ou "usar" (este lança também o gasto, na mesma gravação).
+        goal: Id ou nome da meta.
+        valor: Quanto; ao tirar, zero quer dizer tudo que está guardado.
+        data: Dia "AAAA-MM-DD"; vazio = hoje.
+        request_id: Identificador do pedido.
+        encerrar: Arquiva a meta junto.
+        gasto: No "usar", ``{name, categoria, conta, card_id}`` do lançamento.
+
+    Returns:
+        A resposta padrão das ações de meta.
+    """
+    hoje, tirar = _today_date(), tipo != "separar"
     request_id = _texto_limpo(request_id)[:100]
-    # Lido antes de travar a meta: diz se o valor cobre o que a Nami sugeriu para esta semana.
-    reservas = {} if tirar else {m["id"]: m["valor"] for m in get_month_plan("").get("metas_semana") or []}
     try:
         dia = _dia(data) or hoje
         if dia > hoje:
@@ -699,21 +739,46 @@ def _movimentar(goal: str, valor: float, data: str, request_id: str, tirar: bool
                 if meta["archived_at"]:
                     raise _Invalido("Essa meta está arquivada. Traga ela de volta primeiro.")
                 if tirar:
-                    cur.execute("SELECT COALESCE(SUM(valor), 0) AS total FROM nami_goal_entries WHERE goal_id = %s AND NOT deleted", (meta["id"],))
-                    guardado = cur.fetchone()["total"]
+                    guardado = _guardado_vivo(cur, meta["id"])
                     quanto = quanto or guardado
                     if guardado <= 0 or quanto > guardado:
                         raise _Invalido("Não há esse valor guardado nesta meta.")
-                sugerido = gm.dinheiro(reservas.get(meta["id"], 0))
-                fecha = not tirar and dia >= gm.inicio_da_semana(hoje) and 0 < sugerido <= quanto
+                transacao = _lancar_gasto(cur, meta, quanto, dia, gasto or {}) if tipo == "usar" else None
                 entrada = str(uuid.uuid4())
-                cur.execute("INSERT INTO nami_goal_entries (id, goal_id, valor, data, fecha_semana, request_id) VALUES (%s, %s, %s, %s, %s, %s)",
-                            (entrada, meta["id"], -quanto if tirar else quanto, dia, fecha, request_id or None))
+                cur.execute("INSERT INTO nami_goal_entries (id, goal_id, tipo, valor, data, transaction_id, request_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                            (entrada, meta["id"], tipo, -quanto if tirar else quanto, dia, transacao, request_id or None))
                 mudancas = _mudar(cur, meta, {"archived_at": datetime.now().astimezone()}) if encerrar else {}
-                token = _guardar_desfazer(cur, "goal_entry", {"goal_id": meta["id"], "entry_id": entrada, "mudancas": mudancas})
+                token = _guardar_desfazer(cur, "goal_entry", {"goal_id": meta["id"], "entry_id": entrada, "transaction_id": transacao, "mudancas": mudancas})
     except _Invalido as exc:
         return erro("invalid", str(exc))
-    return _resposta(meta["id"], f"{'Tirado de' if tirar else 'Separado para'} {meta['name']}.", token)
+    if tipo == "usar":
+        _touch_calendar()
+    feito = {"separar": "Separado para", "devolver": "Tirado de", "usar": "Compra lançada com o dinheiro de"}[tipo]
+    return _resposta(meta["id"], f"{feito} {meta['name']}.", token)
+
+
+def _lancar_gasto(cur: Any, meta: dict, valor: Decimal, dia: date, gasto: dict) -> str:
+    """Lançar o gasto do "Usei" no mesmo cursor e devolver o id dele
+
+    Raises:
+        _Invalido: Se faltar de onde o dinheiro saiu, ou se a conta, o cartão ou a categoria não existirem.
+    """
+    conta, card_id = _texto_limpo(gasto.get("conta")).strip(), _texto_limpo(gasto.get("card_id")).strip()
+    if card_id:
+        cur.execute("SELECT name FROM credit_cards WHERE id = %s AND status = 'ativo'", (card_id,))
+        cartao = cur.fetchone()
+        if cartao is None:
+            raise _Invalido("Não achei esse cartão.")
+        conta = cartao["name"]
+    elif not conta:
+        raise _Invalido("Diga de onde o dinheiro saiu: qual conta ou cartão.")
+    r = create_transaction_on_cursor(
+        cur, name=_nome(gasto.get("name") or meta["name"]), valor=float(valor), tipo="Despesa",
+        categoria=gasto.get("categoria") or ("Viagem" if meta["trip_id"] else "Inbox"), conta=conta, card_id=card_id,
+        data=dia.isoformat(), source="meta")
+    if r["status"] != "ok":
+        raise _Invalido(r["message"])
+    return r["id"]
 
 
 @com_banco
@@ -730,26 +795,53 @@ def add_to_goal(goal: str, valor: float, data: str = "", request_id: str = "") -
         {"status": "ok", "meta", "message", "undo_token", "livre_semana", "livre_mes"}. Com dois nomes parecidos, volta
         `status="needs_choice"` e nada é gravado: pergunte qual e chame de novo com o `id`.
     """
-    return _movimentar(goal, valor, data, request_id, tirar=False)
+    return _movimentar("separar", goal, valor, data, request_id)
+
+
+@com_banco
+def use_goal_money(
+    goal: str, valor: float = 0, conta: str = "", card_id: str = "", name: str = "", categoria: str = "", encerrar: bool = False,
+    data: str = "", request_id: str = "",
+) -> dict:
+    """Registra "usei o dinheiro da meta": lança o gasto e tira da meta de uma vez só. O livre não muda.
+
+    Use quando a pessoa comprou o que queria com o dinheiro guardado ("comprei o notebook com o que juntei"). NÃO chame
+    create_transaction junto: o gasto já é lançado aqui.
+
+    Args:
+        goal: Id ou nome da meta.
+        valor: Quanto usou; 0 = tudo que está guardado.
+        conta: Conta de onde o dinheiro saiu.
+        card_id: Id do cartão, se foi no crédito (no lugar de `conta`).
+        name: Nome do gasto; vazio = nome da meta.
+        categoria: Categoria do gasto; vazio = Viagem na meta de viagem, Inbox nas outras.
+        encerrar: True quando a meta foi cumprida e pode ser arquivada.
+        data: Dia da compra "AAAA-MM-DD"; vazio = hoje.
+        request_id: Identificador do pedido; repetir o mesmo não lança duas vezes.
+
+    Returns:
+        O mesmo formato de add_to_goal. Um undo_goal_action só desfaz o gasto e a retirada.
+    """
+    return _movimentar("usar", goal, valor, data, request_id, encerrar, {"name": name, "categoria": categoria, "conta": conta, "card_id": card_id})
 
 
 @com_banco
 def take_from_goal(goal: str, valor: float = 0, encerrar: bool = False, data: str = "", request_id: str = "") -> dict:
-    """Tira dinheiro de uma meta: usou na compra ou precisou dele. O valor volta para o livre.
+    """Tira dinheiro de uma meta e devolve para o livre, sem compra ("precisei de 100 da viagem", "desisti da moto").
 
-    Se a pessoa comprou, o gasto é lançado à parte com create_transaction; tirar da meta evita contar a compra duas vezes.
+    Se a pessoa comprou o que queria, use use_goal_money.
 
     Args:
         goal: Id ou nome da meta.
         valor: Quanto tirar; 0 = tudo que está guardado.
-        encerrar: True quando a meta foi cumprida e pode ser arquivada.
+        encerrar: True quando a pessoa não quer mais a meta e ela pode ser arquivada.
         data: Dia "AAAA-MM-DD"; vazio = hoje.
         request_id: Identificador do pedido; repetir o mesmo não tira duas vezes.
 
     Returns:
         O mesmo formato de add_to_goal, com `undo_token`.
     """
-    return _movimentar(goal, valor, data, request_id, tirar=True, encerrar=encerrar)
+    return _movimentar("devolver", goal, valor, data, request_id, encerrar)
 
 
 def _mudar(cur: Any, meta: dict, novos: dict) -> dict:
@@ -801,6 +893,9 @@ def update_goal(
             novos["data_alvo"] = None if data_alvo == "sem_data" else _dia(data_alvo)
             if novos["data_alvo"] and novos["data_alvo"] < hoje:
                 raise _Invalido("Escolha uma data de hoje em diante.")
+            if novos["data_alvo"]:
+                # A data manda no valor da semana: o valor antigo não pode voltar sozinho se a data sair depois.
+                novos["valor_semanal"] = None
         if parcelas is not None or valor_parcela is not None:
             novos["parcelas"], novos["valor_parcela"] = _parcelado(parcelas, valor_parcela)
         with cursor_dict() as cur:
@@ -849,7 +944,10 @@ def archive_goal(goal: str, arquivar: bool = True) -> dict:
 
 @com_banco
 def undo_goal_action(undo_token: str) -> dict:
-    """Desfaz qualquer ação de metas (criar, separar, tirar, editar, arquivar), em qualquer ordem e sem repetir.
+    """Desfaz qualquer ação de metas (criar, separar, usar, tirar, editar, arquivar), sem repetir.
+
+    Só recusa quando o dinheiro que voltaria já saiu da meta: a mensagem diz o que desfazer antes, e o mesmo
+    `undo_token` continua valendo depois.
 
     Args:
         undo_token: Recibo devolvido pela ação.
@@ -857,7 +955,18 @@ def undo_goal_action(undo_token: str) -> dict:
     Returns:
         {"status": "ok", "changed"}: `changed=false` quando já estava desfeita.
     """
-    token = _texto_limpo(undo_token).strip()
+    try:
+        return _desfazer(_texto_limpo(undo_token).strip())
+    except _JaSaiu as exc:
+        return erro("conflict", str(exc))
+
+
+def _desfazer(token: str) -> dict:
+    """Desfazer uma ação numa gravação só
+
+    Raises:
+        _JaSaiu: Se a meta ficaria devendo. Nada é gravado, nem o recibo é gasto.
+    """
     with cursor_dict() as cur:
         cur.execute("SELECT payload->>'goal_id' AS goal_id FROM nami_undo WHERE token = %s AND action = ANY(%s)", (token, list(_ACOES)))
         achada = cur.fetchone()
@@ -871,10 +980,16 @@ def undo_goal_action(undo_token: str) -> dict:
             return {"status": "ok", "changed": False, "message": "Isso já estava desfeito."}
         dados = acao["payload"]
         if acao["action"] == "goal_create":
+            cur.execute(f"SELECT valor, data FROM ({_VIVAS}) e WHERE goal_id = %s AND tipo = 'usar' ORDER BY created_at DESC LIMIT 1", (dados["goal_id"],))
+            if compra := cur.fetchone():
+                raise _JaSaiu(f"Essa meta já pagou uma compra. Desfaça antes a compra de {_brl(-compra['valor'])} do dia {compra['data']:%d/%m}.")
             # O que foi separado sai junto do livre: sem a meta, esse dinheiro não teria explicação.
             cur.execute("UPDATE nami_goals SET deleted = TRUE WHERE id = %s", (dados["goal_id"],))
         if dados.get("entry_id"):
             cur.execute("UPDATE nami_goal_entries SET deleted = TRUE WHERE id = %s", (dados["entry_id"],))
+            if dados.get("transaction_id"):
+                cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s", (dados["transaction_id"],))
+            _conferir_saldo(cur, dados["goal_id"])
         try:
             for campo, m in (dados.get("mudancas") or {}).items():
                 _voltar_campo(cur, acao["seq"], dados["goal_id"], campo, m["antes"])
@@ -883,6 +998,21 @@ def undo_goal_action(undo_token: str) -> dict:
             return erro("conflict", "Já existe outra meta aberta para a mesma viagem ou dívida. Arquive ela primeiro.")
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
     return {"status": "ok", "changed": True, "message": "Desfeito."}
+
+
+def _conferir_saldo(cur: Any, meta_id: str) -> None:
+    """Impedir que a meta fique com menos de zero guardado
+
+    Raises:
+        _JaSaiu: Com o que precisa ser desfeito antes.
+    """
+    if _guardado_vivo(cur, meta_id) >= 0:
+        return
+    cur.execute(f"SELECT e.tipo, e.valor, e.data FROM ({_VIVAS}) e JOIN nami_goals g ON g.id = e.goal_id "
+                "WHERE goal_id = %s AND NOT g.deleted AND e.tipo <> 'separar' ORDER BY e.created_at DESC LIMIT 1", (meta_id,))
+    if saida := cur.fetchone():
+        que = "a compra" if saida["tipo"] == "usar" else "a retirada"
+        raise _JaSaiu(f"Esse dinheiro já saiu da meta. Desfaça antes {que} de {_brl(-saida['valor'])} do dia {saida['data']:%d/%m}.")
 
 
 def _voltar_campo(cur: Any, seq: int, meta_id: str, campo: str, antes: str | None) -> None:
@@ -899,6 +1029,32 @@ def _voltar_campo(cur: Any, seq: int, meta_id: str, campo: str, antes: str | Non
 
 
 # ─── Só para o app e para a Yato ─────────────────────────────────────────────
+
+@com_banco
+def restore_goal_purchase(transaction_id: str) -> dict:
+    """Trazer de volta a compra de uma meta que foi apagada no extrato (o Desfazer do "Excluir")
+
+    Recriar o gasto daria um id novo, sem ligação com a meta, e o livre pagaria a compra outra vez.
+
+    Returns:
+        ``{"status": "ok", "changed"}``, ou erro ``conflict`` se o dinheiro já saiu da meta por outro caminho.
+    """
+    transaction_id = _texto_limpo(transaction_id)
+    try:
+        with cursor_dict() as cur:
+            cur.execute("SELECT goal_id FROM nami_goal_entries WHERE transaction_id = %s AND NOT deleted", (transaction_id,))
+            ligada = cur.fetchone()
+            if ligada is None:
+                return erro("not_found", "Não achei essa compra.")
+            cur.execute("SELECT id FROM nami_goals WHERE id = %s FOR UPDATE", (ligada["goal_id"],))
+            cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = %s AND deleted", (transaction_id,))
+            mudou = cur.rowcount > 0
+            _conferir_saldo(cur, ligada["goal_id"])
+    except _JaSaiu as exc:
+        return erro("conflict", str(exc))
+    _touch_calendar()
+    return {"status": "ok", "changed": mudou}
+
 
 @com_banco
 def mark_goal_celebrated(goal_id: str = "", divida_id: str = "") -> dict:
@@ -918,13 +1074,13 @@ def trip_goal(trip_id: str) -> dict | None:
     """Resumir a meta aberta de uma viagem, para a Yato mostrar quanto já foi juntado
 
     Returns:
-        ``{id, name, valor, guardado, falta, pct}`` ou None se não há meta.
+        ``{id, name, valor, juntado, falta, pct}`` ou None se não há meta. ``juntado`` inclui o que já virou compra.
     """
     with cursor_dict() as cur:
         metas = [m for m in _ler_metas(cur, _today_date()) if m["trip_id"] == trip_id]
     if not metas:
         return None
     m = metas[0]
-    falta = max(m["valor"] - m["guardado"], gm.ZERO)
-    return _json({"id": m["id"], "name": m["name"], "valor": m["valor"], "guardado": m["guardado"], "falta": falta,
-                  "pct": 100 if falta == 0 else max(min(int(m["guardado"] * 100 / m["valor"]), 99), 0)})
+    falta = max(m["valor"] - m["progresso"], gm.ZERO)
+    return _json({"id": m["id"], "name": m["name"], "valor": m["valor"], "juntado": m["progresso"], "falta": falta,
+                  "pct": 100 if falta == 0 else min(int(m["progresso"] * 100 / m["valor"]), 99)})

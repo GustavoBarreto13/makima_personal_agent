@@ -10,15 +10,23 @@ seguinte a conta recomeça do que falta até a data, sem falar em atraso (FR-032
 A CONTA DO LIVRE (Início, Hub e Metas usam só esta, por ``get_month_plan``):
 
     base          = livre do mês antes de olhar para as metas
-    antes         = separado neste mês, em semanas que já passaram
+    fora          = separado neste mês, antes desta semana, menos tudo que saiu das metas neste mês (devolvido ou usado)
     semana        = separado nesta semana (só os dias deste mês)
     reserva       = o que as metas pedem nesta semana e ainda não foi separado, até o limite do que está livre
-    livre do mês  = base − antes − semana − reserva
-    livre semana  = (base − antes) × dias da semana ÷ dias que faltam − semana − reserva   (nunca abaixo de zero)
+    livre do mês  = (base − fora) − semana − reserva
+    livre semana  = (base − fora) × dias da semana ÷ dias que faltam − semana − reserva   (nunca abaixo de zero)
 
-Separar o valor sugerido passa o dinheiro de ``reserva`` para ``semana``: os dois livres ficam iguais. Separar além do
-sugerido baixa os dois no excedente. Quem não separa ganha a reserva de volta quando a semana vira. A reserva nunca
-deixa o mês no vermelho: ela só usa o que está livre.
+O que é SEMPRE verdade (provado por sorteio em ``test_goals_pg.py``):
+  a) o livre da semana nunca passa do livre do mês: os dois tiram a mesma ``semana`` e a mesma ``reserva``, e a semana
+     parte de uma fração do mês;
+  b) separar o valor sugerido não muda nenhum dos dois: o dinheiro só passa de ``reserva`` para ``semana``. Separar além
+     dele baixa os dois no excedente;
+  c) tirar X da meta e gastar X, em qualquer ordem, não muda nada, nem a reserva das outras metas: o gasto baixa ``base``
+     em X e a retirada baixa ``fora`` em X. Por isso o que SAI da meta fica junto da ``base`` e nunca entra em ``semana``;
+  d) tirar sem gastar devolve X ao mês e, à semana, só a fração que qualquer sobra do mês entraria;
+  e) renda + o que saiu das metas = gasto + a sair + (separado + reserva) + livre.
+
+Quem não separa ganha a reserva de volta quando a semana vira. A reserva nunca deixa o mês no vermelho.
 
 Usage:
     from agents.nami.goal_math import por_semana, repartir_reserva
@@ -168,13 +176,13 @@ def conferir_se_cabe(
 
 
 def repartir_reserva(
-    base: Decimal, antes: Decimal, semana: Decimal, dias_restantes: int, pedidos: list[tuple[str, Decimal]],
+    base: Decimal, fora: Decimal, semana: Decimal, dias_restantes: int, pedidos: list[tuple[str, Decimal]],
 ) -> dict[str, Decimal]:
     """Dividir o que está livre na semana entre as metas, na ordem recebida
 
     Args:
         base: Livre do mês sem olhar para as metas.
-        antes: Separado neste mês, antes desta semana.
+        fora: Separado neste mês antes desta semana, menos tudo que saiu das metas no mês (pode ser negativo).
         semana: Separado nesta semana, neste mês.
         dias_restantes: Dias que faltam no mês, contando hoje.
         pedidos: ``(id da meta, quanto ela ainda pede nesta semana)``, a mais urgente primeiro.
@@ -182,7 +190,7 @@ def repartir_reserva(
     Returns:
         ID da meta → reserva. Só entram as metas que receberam algo.
     """
-    disponivel = base - antes
+    disponivel = base - fora
     if dias_restantes <= 0 or disponivel <= 0:
         return {}
     # Centavo mais perto, como o livre é mostrado: arredondar para baixo deixaria "R$ 0,01" livre na semana toda reservada.
