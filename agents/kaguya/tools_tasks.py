@@ -479,6 +479,20 @@ def _set_recurrence_on_cursor(cur, task_id: int, rrule: str, mode: str) -> dict:
     return {"status": "ok"}
 
 
+def _herdar_privacidade(cur, nova_id: int, origem_id: int) -> None:
+    """Marcar a cópia como privada se a original for (dado de saúde não vai ao Google Agenda)
+
+    Args:
+        cur: Cursor comum da transação.
+        nova_id: Tarefa recém-criada.
+        origem_id: Tarefa de que ela é cópia ou próxima ocorrência.
+    """
+    cur.execute("SELECT (to_jsonb(t)->>'privada')::boolean FROM tasks t WHERE id = %s", (origem_id,))
+    linha = cur.fetchone()
+    if linha and linha[0]:
+        cur.execute("UPDATE tasks SET privada = TRUE WHERE id = %s", (nova_id,))
+
+
 def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = None) -> Optional[dict]:
     """Gera a próxima ocorrência de uma tarefa recorrente (modelo "completar-e-gerar").
 
@@ -569,6 +583,7 @@ def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = 
     )
     new_id = cur.fetchone()[0]
 
+    _herdar_privacidade(cur, new_id, task_id)
     # Tags e pessoas vinculadas são da série, não de uma ocorrência: a próxima herda ambas.
     cur.execute(
         "INSERT INTO task_tag_links (task_id, tag_id) "
@@ -615,6 +630,7 @@ def _generate_next_occurrence(cur, task_id: int, completed_on: Optional[date] = 
                  s_due_time if s_new_due else None, s_lead, s_leads, s_effort, s_executor),
             )
             new_child_id = cur.fetchone()[0]
+            _herdar_privacidade(cur, new_child_id, old_id)
             cur.execute(
                 "INSERT INTO task_tag_links (task_id, tag_id) "
                 "SELECT %s, tag_id FROM task_tag_links WHERE task_id = %s ON CONFLICT DO NOTHING",
@@ -1211,6 +1227,7 @@ def create_task(
     executor: str = "me",
     deadline_time: Optional[str] = None,
     reminder_leads_min: Optional[list[int]] = None,
+    privada: bool = False,
 ) -> dict:
     """Cria uma tarefa (ou subtarefa) e a posiciona no fim da sua lista/escopo.
 
@@ -1257,6 +1274,7 @@ def create_task(
         reminder_lead_min: Quantos minutos ANTES do horário o app avisa por push (``due_time`` ou
             bloco de tempo). Omitido = padrão de 10 min; ``0`` = na hora; ``-1`` = não avisar. Tarefa
             só com data não tem aviso próprio (entra no resumo das 07:30).
+        privada: Dado de saúde: a tarefa nunca é espelhada no Google Agenda.
 
     Returns:
         ``{"status": "ok", "id": <int>, "project_id": <int>}`` ou erro em português.
@@ -1399,6 +1417,11 @@ def create_task(
             )
             new_id = cur.fetchone()[0]
             _log_activity(cur, new_id, "created", to_value=resolved_project)
+            if privada:
+                # Antes do commit: o espelho do Google só enxerga a tarefa já marcada.
+                cur.execute("UPDATE tasks SET privada = TRUE WHERE id = %s", (new_id,))
+            elif parent_id is not None:
+                _herdar_privacidade(cur, new_id, parent_id)      # continua privada mesmo se sair de baixo da mãe
 
             # Recorrência: a tarefa já existe e a regra foi validada acima → anexa na mesma transação.
             if rec is not None:

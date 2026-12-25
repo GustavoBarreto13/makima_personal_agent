@@ -987,8 +987,6 @@ def restore_inbox(ids: list[str]) -> dict:
     todos = _ids(ids)
     if len(todos) > MAX_IDS:
         return erro("invalid", f"No máximo {MAX_IDS} por vez.")
-    from agents.nami.tools_boletos import soltar_boleto
-
     restored, lembretes = [], []
     for pedido in todos:
         id, tem_recibo, seq = pedido.partition("~")
@@ -996,61 +994,84 @@ def restore_inbox(ids: list[str]) -> dict:
             row = _travar(cur, id)
             if row is None or (tem_recibo and seq != str(row["action_seq"])):
                 continue
-            if row["status"] != "pending":
-                lembretes += soltar_boleto(cur, id)
-                if row["transaction_id"]:
-                    cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
-                    ligado = cur.fetchone()
-                    if ligado and ligado["subscription_id"]:
-                        # Foi "É esse": devolve também o vencimento, com a mesma regra de desfazer o "Paguei".
-                        with cur.connection.cursor() as comum:
-                            undo_payment_on_cursor(comum, ligado["subscription_id"], row["transaction_id"])
-                    if ligado and ligado["loan_id"]:
-                        # Foi parcela de empréstimo (FR-051): devolve parcelas_pagas e status antes de apagar a transação.
-                        from agents.nami.tools_loans import undo_loan_payment_on_cursor
-
-                        undo_loan_payment_on_cursor(cur, ligado["loan_id"], row["transaction_id"])
-                # Se foi estorno de compra parcelada, devolve as parcelas futuras que esta ação cancelou.
-                recibo_atual = _recibo(id, row["action_seq"])
-                cur.execute(
-                    "SELECT payload FROM nami_undo WHERE token = %s AND action = 'installment_refund' AND undone_at IS NULL FOR UPDATE",
-                    (recibo_atual,),
-                )
-                if estorno_undo := cur.fetchone():
-                    dados = estorno_undo["payload"]
-                    gid_est = dados["group_id"]
-                    canceladas = dados.get("cancelled_tx_ids") or []
-                    cobradas = dados.get("charged_tx_ids") or []
-                    cur.execute("SELECT id FROM installment_groups WHERE id = %s FOR UPDATE", (gid_est,))
-                    # Se a compra inteira já foi desfeita/apagada depois (nenhuma parcela cobrada viva), não ressuscita o grupo.
-                    compra_apagada = False
-                    if cobradas:
-                        cur.execute("SELECT 1 FROM transactions WHERE id = ANY(%s) AND deleted = FALSE LIMIT 1", (cobradas,))
-                        compra_apagada = cur.fetchone() is None
-                    if not compra_apagada:
-                        cur.execute("UPDATE installment_groups SET deleted = FALSE WHERE id = %s", (gid_est,))
-                        if canceladas:
-                            cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = ANY(%s)", (canceladas,))
-                    cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo_atual,))
-                # Apaga (exclusão lógica) só o que esta pendência criou.
-                if row["installment_group_id"]:
-                    cur.execute("UPDATE installment_groups SET deleted = TRUE WHERE id = %s", (row["installment_group_id"],))
-                cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE deleted = FALSE "
-                            "AND (id = %s OR installment_group_id = %s)", (row["transaction_id"], row["installment_group_id"]))
-                cur.execute("UPDATE nami_inbox SET status = 'pending', transaction_id = NULL, installment_group_id = NULL, "
-                            "resolved_at = NULL WHERE id = %s", (id,))
-                if row["status"] == "accepted":
-                    _atualizar_regra(cur, row["merchant_norm"])
-                row = _completa(cur, id)
+            row, abertos = devolver_on_cursor(cur, row)
+            lembretes += abertos
             restored.append(_item(row))
-    if lembretes:
-        from agents.kaguya.tools_tasks import reopen_task
-
-        for tarefa in lembretes:
-            reopen_task(tarefa)      # o boleto voltou a estar por pagar
+    reabrir_lembretes(lembretes)
     if restored:
         _touch_calendar()
     return {"status": "ok", "restored": restored}
+
+
+def reabrir_lembretes(tarefas: list[int]) -> None:
+    """Reabrir na Kaguya os lembretes de boletos que voltaram a estar por pagar (depois do commit)"""
+    if tarefas:
+        from agents.kaguya.tools_tasks import reopen_task
+
+        for tarefa in tarefas:
+            reopen_task(tarefa)
+
+
+def devolver_on_cursor(cur: Any, row: dict) -> tuple[dict, list[int]]:
+    """Desfazer "Tá certo" ou "Ignorar" de uma pendência já travada, na transação de quem chama
+
+    Args:
+        cur: Cursor da transação.
+        row: Pendência travada (`_travar`).
+
+    Returns:
+        ``(pendência como ficou, lembretes para passar a reabrir_lembretes depois do commit)``.
+    """
+    from agents.nami.tools_boletos import soltar_boleto
+
+    id, lembretes = row["id"], []
+    if row["status"] != "pending":
+        lembretes += soltar_boleto(cur, row["id"])
+        if row["transaction_id"]:
+            cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
+            ligado = cur.fetchone()
+            if ligado and ligado["subscription_id"]:
+                # Foi "É esse": devolve também o vencimento, com a mesma regra de desfazer o "Paguei".
+                with cur.connection.cursor() as comum:
+                    undo_payment_on_cursor(comum, ligado["subscription_id"], row["transaction_id"])
+            if ligado and ligado["loan_id"]:
+                # Foi parcela de empréstimo (FR-051): devolve parcelas_pagas e status antes de apagar a transação.
+                from agents.nami.tools_loans import undo_loan_payment_on_cursor
+
+                undo_loan_payment_on_cursor(cur, ligado["loan_id"], row["transaction_id"])
+        # Se foi estorno de compra parcelada, devolve as parcelas futuras que esta ação cancelou.
+        recibo_atual = _recibo(id, row["action_seq"])
+        cur.execute(
+            "SELECT payload FROM nami_undo WHERE token = %s AND action = 'installment_refund' AND undone_at IS NULL FOR UPDATE",
+            (recibo_atual,),
+        )
+        if estorno_undo := cur.fetchone():
+            dados = estorno_undo["payload"]
+            gid_est = dados["group_id"]
+            canceladas = dados.get("cancelled_tx_ids") or []
+            cobradas = dados.get("charged_tx_ids") or []
+            cur.execute("SELECT id FROM installment_groups WHERE id = %s FOR UPDATE", (gid_est,))
+            # Se a compra inteira já foi desfeita/apagada depois (nenhuma parcela cobrada viva), não ressuscita o grupo.
+            compra_apagada = False
+            if cobradas:
+                cur.execute("SELECT 1 FROM transactions WHERE id = ANY(%s) AND deleted = FALSE LIMIT 1", (cobradas,))
+                compra_apagada = cur.fetchone() is None
+            if not compra_apagada:
+                cur.execute("UPDATE installment_groups SET deleted = FALSE WHERE id = %s", (gid_est,))
+                if canceladas:
+                    cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = ANY(%s)", (canceladas,))
+            cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo_atual,))
+        # Apaga (exclusão lógica) só o que esta pendência criou.
+        if row["installment_group_id"]:
+            cur.execute("UPDATE installment_groups SET deleted = TRUE WHERE id = %s", (row["installment_group_id"],))
+        cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE deleted = FALSE "
+                    "AND (id = %s OR installment_group_id = %s)", (row["transaction_id"], row["installment_group_id"]))
+        cur.execute("UPDATE nami_inbox SET status = 'pending', transaction_id = NULL, installment_group_id = NULL, "
+                    "resolved_at = NULL WHERE id = %s", (id,))
+        if row["status"] == "accepted":
+            _atualizar_regra(cur, row["merchant_norm"])
+        row = _completa(cur, id)
+    return row, lembretes
 
 
 # ─── Editar ──────────────────────────────────────────────────────────────────

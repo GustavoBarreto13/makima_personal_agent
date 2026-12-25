@@ -56,6 +56,7 @@ def _copy_tree(cur, root_id: int, *, dest_project: int, dest_parent: Optional[in
          due, due_time, position),
     )
     new_root = cur.fetchone()[0]
+    T._herdar_privacidade(cur, new_root, root_id)      # cópia de tarefa de saúde também não vai ao Google
     # Copia as etiquetas num só comando; ON CONFLICT evita erro se o vínculo já existir.
     cur.execute(
         "INSERT INTO task_tag_links (task_id, tag_id) SELECT %s, tag_id FROM task_tag_links WHERE task_id = %s "

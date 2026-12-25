@@ -46,7 +46,7 @@ def http(monkeypatch):
 
 def boleto(pdf=b"%PDF-1 x"):
     with inbox.cursor_dict() as cur:
-        bol.chegou_boleto(cur, "e1", {"linha": None, "valor": Decimal("99.90"), "vencimento": date.today(), "cobrador": "Enel", "saude": "nao"}, pdf, "b.pdf", "", date.today())
+        bol.chegou_boleto(cur, "e1", {"linha": None, "valor": Decimal("99.90"), "vencimento": date.today(), "cobrador": "Enel", "saude": "nao", "suspeita": False}, pdf, "b.pdf", "", date.today())
     return bol.list_boletos()["items"][0]["id"]
 
 

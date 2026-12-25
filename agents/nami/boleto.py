@@ -29,9 +29,25 @@ EMPRESAS: dict[str, str] = {
 # Palavras que o dono usa para a mesma conta.
 SINONIMOS = {"energia": "luz", "eletricidade": "luz", "telefone": "internet", "celular": "internet", "wifi": "internet", "banda": "internet",
              "faculdade": "escola", "colegio": "escola", "iptu": "imposto", "ipva": "imposto"}
+# Empresas que com certeza não são de saúde. É uma lista de PERMISSÃO: só entra quem tem o nome inteiro reconhecido.
+_NAO_SAO_SAUDE = {
+    "enel", "eletropaulo", "cpfl", "cpfl paulista", "cpfl piratininga", "cemig", "light", "copel", "celesc", "neoenergia", "neoenergia coelba", "coelba",
+    "equatorial", "energisa", "edp", "elektro", "neoenergia elektro", "sabesp", "copasa", "cedae", "sanepar", "embasa", "caesb", "corsan", "compesa",
+    "comgas", "naturgy", "ultragaz", "liquigas", "vivo", "telefonica", "telefonica vivo", "claro", "net", "claro net", "tim", "oi", "algar", "algar telecom",
+    "brisanet", "netflix", "spotify", "quintoandar", "quinto andar", "detran", "receita federal", "nubank", "nu pagamentos", "itau", "itau unibanco", "itaucard",
+}
+# Quem emite cartão de crédito: a fatura deles a Nami já acompanha em Cartões.
+_EMISSORES = {"nubank", "nu pagamentos", "nu financeira", "itau", "itau unibanco", "itaucard", "banco itaucard"}
+# Palavras de razão social que não dizem o que a empresa faz.
+_DE_EMPRESA = {"sa", "s", "a", "ltda", "me", "eireli", "epp", "cia", "companhia", "do", "da", "de", "e", "brasil", "br", "sp", "rj", "mg", "pr", "sc", "ba", "rs",
+               "sao", "paulo", "distribuicao", "distribuidora", "energia", "eletrica", "eletricidade", "com", "www", "instituicao", "pagamento", "ip"}
+# Começos de palavra que sugerem saúde, em qualquer lugar do boleto (vale para plural e para nome de rede).
 _SAUDE = re.compile(
-    r"\b(?:hospital|clinica|medic\w*|saude|unimed|amil|sulamerica|hapvida|notre ?dame|prevent senior|odonto\w*|dent\w*|laborator\w*|"
-    r"exames?|fleury|dasa|farmacia|drogaria|psic\w*|terap\w*|fisio\w*|consulta|nutri\w*|gastro\w*|infus\w*)\b")
+    r"\b(?:hospit|clinic|medic|saude|unimed|amil\b|sulamerica|hapvida|notre ?dame|prevent senior|odonto|dentist|dental|laborat|diagnos|exame|fleury|dasa\b|"
+    r"farmac|drog|psic|terap|fisio|consulta med|consultorio|paciente|convenio|cirurg|enferm|ambulat|nutri|gastro|infus|vacin|radiolog|ultrassom|oncolog|"
+    r"cardiolog|ortoped|dermato|pediatr|ginecolog|oftalmo|optica|crm\b|cro\b)")
+# Abreviações: só contam no nome de quem cobra e no assunto (num endereço, "Dr." é nome de rua).
+_SAUDE_CURTA = re.compile(r"\b(?:lab|med|dr|dra|hosp|clin|odont)\b")
 
 _L47 = re.compile(r"(?<!\d)(?:\d{5}\.?\d{5}\s+\d{5}\.?\d{6}\s+\d{5}\.?\d{6}\s+\d\s+\d{14}|\d{47})(?!\d)")
 _L48 = re.compile(r"(?<!\d)(?:\d{11}[\s-]*\d(?:\s+\d{11}[\s-]*\d){3}|\d{48})(?!\d)")
@@ -123,18 +139,41 @@ def tipo_de_conta(nome: str | None) -> str | None:
     return next((tipo for tipo, empresas in EMPRESAS.items() if re.search(rf"\b(?:{empresas})\b", texto)), None)
 
 
+def _nome_inteiro(nome: str | None, lista: set[str]) -> bool:
+    """Dizer se o nome, sem as palavras de razão social, é exatamente um dos nomes da lista"""
+    limpo = [p for p in re.findall(r"[a-z0-9]+", _norm(nome or "")) if p not in _DE_EMPRESA]
+    return bool(limpo) and any(limpo == [p for p in n.split() if p not in _DE_EMPRESA] for n in lista)
+
+
+def sugere_saude(texto: str | None) -> bool:
+    """Dizer se um texto tem algum sinal de saúde
+
+    Example:
+        >>> sugere_saude("Taxa hospitalar"), sugere_saude("Conta de luz")
+        (True, False)
+    """
+    return bool(_SAUDE.search(_norm(texto or "")))
+
+
 def e_de_saude(cobrador: str | None, assunto: str = "", texto: str = "") -> str:
     """Dizer se o boleto é de saúde: "sim", "nao" ou "duvida" (que é tratada como saúde)
 
-    Só é "nao" quando se sabe quem cobra e nada no boleto lembra saúde.
+    É uma permissão, não uma proibição: só é "nao" quando quem cobra é uma empresa conhecida, pelo nome INTEIRO, e nada no
+    boleto sugere saúde. Nome desconhecido, abreviado ou com qualquer palavra a mais é dúvida.
 
     Example:
-        >>> e_de_saude("Unimed SP"), e_de_saude("Enel"), e_de_saude("Zé Cobranças"), e_de_saude("Enel", texto="consulta medica")
-        ('sim', 'nao', 'duvida', 'duvida')
+        >>> e_de_saude("Unimed SP"), e_de_saude("ENEL DISTRIBUICAO SAO PAULO S.A."), e_de_saude("Light Lab"), e_de_saude("Enel", texto="exames")
+        ('sim', 'nao', 'sim', 'duvida')
     """
-    if _SAUDE.search(_norm(f"{cobrador or ''} {assunto}")):
+    quem = f"{cobrador or ''} {assunto}"
+    if sugere_saude(quem) or _SAUDE_CURTA.search(_norm(quem)):
         return "sim"
-    return "nao" if tipo_de_conta(cobrador) and not _SAUDE.search(_norm(texto)) else "duvida"
+    return "nao" if _nome_inteiro(cobrador, _NAO_SAO_SAUDE) and not sugere_saude(texto) else "duvida"
+
+
+def e_emissor_de_cartao(nome: str | None) -> bool:
+    """Dizer se é um banco que emite cartão, pelo nome inteiro"""
+    return _nome_inteiro(nome, _EMISSORES)
 
 
 def ler_boleto(texto: str, assunto: str, remetente: str, hoje: date) -> dict:
@@ -147,7 +186,7 @@ def ler_boleto(texto: str, assunto: str, remetente: str, hoje: date) -> dict:
         hoje: Dia de hoje em São Paulo.
 
     Returns:
-        ``{linha, valor, vencimento, cobrador, saude, fatura_de_cartao}``; o que não deu para ler vem None.
+        ``{linha, valor, vencimento, cobrador, saude, suspeita, fatura_de_cartao}``; o que não deu para ler vem None.
     """
     lida = achar_linha(texto, hoje) or {"linha": None, "valor": None, "vencimento": None}
     vence, valor = lida["vencimento"], lida["valor"]
@@ -163,5 +202,5 @@ def ler_boleto(texto: str, assunto: str, remetente: str, hoje: date) -> dict:
     nome = re.split(r"\s{3,}|\s*(?:-\s*)?(?:CNPJ|CPF|Ag[êe]ncia|\d{2}\.\d{3}\.)", achado[1], flags=re.I)[0].strip(" -:|.") if achado else ""
     cobrador = re.sub(r"\s+", " ", nome or remetente or "").strip()[:80] or None
     tudo = _norm(f"{assunto} {texto[:3000]}")
-    return {**lida, "valor": valor, "vencimento": vence, "cobrador": cobrador, "saude": e_de_saude(cobrador, assunto, texto),
-            "fatura_de_cartao": bool(re.search(r"\bfatura\b", tudo) and re.search(r"\bcartao(?: de credito)?\b|\bmastercard\b|\bvisa\b", tudo))}
+    return {**lida, "valor": valor, "vencimento": vence, "cobrador": cobrador, "saude": e_de_saude(cobrador, assunto, texto), "suspeita": sugere_saude(f"{assunto} {texto}"),
+            "fatura_de_cartao": bool(e_emissor_de_cartao(cobrador) and re.search(r"\bfatura\b", tudo) and re.search(r"\bcartao(?: de credito)?\b|\bmastercard\b|\bvisa\b", tudo))}

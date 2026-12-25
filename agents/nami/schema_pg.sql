@@ -368,6 +368,7 @@ CREATE TABLE IF NOT EXISTS nami_comprovantes (
     criou          BOOLEAN NOT NULL DEFAULT FALSE,   -- foi ele que criou a pendência
     batch_id       TEXT,                       -- importação de que faz parte
     outro          TEXT,                       -- quando não é gasto: "conta:<recorrência>" ou "boleto:<id>"
+    parcela        INTEGER,                    -- a linha era "Loja 3/12": qual parcela da compra ela comprova
     data           DATE,
     valor          NUMERIC,
     merchant       TEXT,
@@ -402,6 +403,8 @@ CREATE TABLE IF NOT EXISTS nami_boletos (
     vencimento      DATE,
     linha           TEXT,                      -- linha digitável, só dígitos e já conferida
     saude           TEXT NOT NULL DEFAULT 'duvida' CHECK (saude IN ('sim', 'nao', 'duvida')),   -- dúvida vale como saúde
+    saude_dono      BOOLEAN NOT NULL DEFAULT FALSE,        -- foi o dono quem respondeu; só isso libera um nome desconhecido
+    suspeita        BOOLEAN NOT NULL DEFAULT TRUE,         -- o texto do boleto sugere saúde, ou não deu para ler
     subscription_id TEXT,                      -- conta fixa que ele paga
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'ignored')),
     pdf             BYTEA,
@@ -418,3 +421,13 @@ CREATE TABLE IF NOT EXISTS nami_boletos (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS idx_nami_boletos_status ON nami_boletos(status, vencimento);
+
+-- Lembrete de boleto de saúde é uma tarefa `privada` da Kaguya. A coluna também está em agents/kaguya/schema_tasks_pg.sql;
+-- aqui ela é garantida no primeiro uso, porque sem ela o lembrete não pode ser criado.
+DO $$
+BEGIN
+    IF to_regclass('tasks') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tasks' AND column_name = 'privada') THEN
+        ALTER TABLE tasks ADD COLUMN privada BOOLEAN NOT NULL DEFAULT FALSE;
+    END IF;
+END $$;

@@ -775,6 +775,16 @@ def complete_payment_task(
                 # 0) O aviso do banco já lançou este boleto e concluiu o lembrete? Então não há o que lançar de novo.
                 from agents.nami.tools_boletos import boleto_ja_pago
                 if boleto_ja_pago(cur, task_id):
+                    # O gasto está vivo; falta só garantir que a tarefa também esteja concluída (ela pode ter sido reaberta).
+                    cur.execute("SELECT completed_at IS NOT NULL FROM tasks WHERE id = %s AND deleted_at IS NULL", (task_id,))
+                    estado = cur.fetchone()
+                    if estado is None:
+                        return {"status": "error", "message": "Tarefa não encontrada."}
+                    if not estado[0]:
+                        comp = _complete_task_on_cursor(cur, task_id, cascade=True)
+                        if comp.get("status") != "ok":
+                            conn.rollback()
+                            return {"status": "error", "message": comp.get("message", "Não foi possível completar a tarefa.")}
                     return {"status": "ok", "tx_id": None, "message": "Esse boleto já estava pago e lançado pela Nami. Não lancei de novo."}
 
                 # 1) Completa a tarefa (cascateando subtarefas de um pagamento).
@@ -816,6 +826,7 @@ def create_expense_reminder(
     project_name: str = "Finanças",
     amount: float = 0.0,
     description: str = "",
+    privada: bool = False,
 ) -> dict:
     """Cria uma tarefa de lembrete de pagamento futuro **no banco próprio**.
 
@@ -828,6 +839,7 @@ def create_expense_reminder(
         project_name: Lista onde criar (padrão "Finanças"; cai no Inbox se não existir).
         amount: Valor esperado — incluído nas notas para referência (opcional).
         description: Notas adicionais (opcional).
+        privada: Pagamento de saúde: o lembrete não vai ao Google Agenda.
 
     Returns:
         ``{"status": "ok", "id": <int>}`` ou erro.
@@ -861,6 +873,7 @@ def create_expense_reminder(
         priority=3,                         # lembrete de pagamento nasce com prioridade alta
         due_date=due_date or None,
         description=notes or None,
+        privada=privada,
     )
     if r.get("status") != "ok":
         return r

@@ -157,7 +157,14 @@ def _load_task(task_id: int) -> dict | None:
         SELECT t.id, t.title, t.type, t.due_date, t.due_time, t.start_at, t.end_at, t.completed_at,
                t.skipped, t.google_event_id, t.deleted_at,
                -- Privacidade (spec 084, FR-015): tarefas da lista "Nutrição" são dado de saúde.
-               COALESCE(LOWER(TRIM(p.name)) = 'nutrição', FALSE) AS private_project
+               COALESCE(LOWER(TRIM(p.name)) = 'nutrição', FALSE) AS private_project,
+               -- Marca `privada` (spec 092), da tarefa ou de qualquer tarefa acima dela. Lida por `to_jsonb` para o
+               -- espelho continuar funcionando num banco que ainda não tem a coluna.
+               EXISTS (WITH RECURSIVE acima AS (
+                           SELECT a.id, a.parent_id, to_jsonb(a) AS linha, 0 AS nivel FROM tasks a WHERE a.id = t.id
+                           UNION ALL
+                           SELECT a.id, a.parent_id, to_jsonb(a), c.nivel + 1 FROM tasks a JOIN acima c ON a.id = c.parent_id WHERE c.nivel < 14)
+                       SELECT 1 FROM acima WHERE (linha->>'privada')::boolean) AS privada
         FROM tasks t
         LEFT JOIN task_projects p ON p.id = t.project_id
         WHERE t.id = %(task_id)s
@@ -294,6 +301,10 @@ def _push_task_sync(task_id: int) -> None:
             return   # Tarefa não encontrada (pode ter sido deletada permanentemente)
         if task.get("private_project"):
             return   # Lista "Nutrição": nenhum check-in de saúde sai da Makima (FR-015)
+        if task.get("privada"):
+            if task.get("google_event_id"):
+                _remove_task_event_sync(task_id)     # ficou privada depois de espelhada: sai do Google
+            return
 
         # Monta o payload do evento
         payload = _build_event_payload(task)

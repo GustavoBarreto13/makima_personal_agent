@@ -164,6 +164,23 @@ _HTTP_POR_ERRO = {"not_found": 404, "conflict": 409, "unavailable": 503}
 
 # ─── Helper interno ───────────────────────────────────────────────────────────
 
+def _celula(texto: str | None) -> str:
+    """Impedir que um nome vindo de fora vire fórmula ao abrir o CSV no Excel
+
+    Args:
+        texto: Texto que vai para a planilha.
+
+    Returns:
+        O mesmo texto, com um apóstrofo na frente se começar como fórmula (=, +, -, @, tabulação).
+
+    Example:
+        >>> _celula("=1+1"), _celula("Loja-1")
+        ("'=1+1", 'Loja-1')
+    """
+    limpo = str(texto or "")
+    return f"'{limpo}" if limpo.lstrip(" ")[:1] in ("=", "+", "-", "@", "\t", "\r") else limpo
+
+
 def _check_result(result: dict) -> dict:
     """Verificar o resultado de uma tool da Nami e lançar exceção se houve erro.
 
@@ -782,8 +799,8 @@ def export_transactions(
         # Vírgula decimal (padrão BR) — coerente com o separador `;` de coluna
         valor_str = f"{tx['valor']:.2f}".replace(".", ",")
         writer.writerow([
-            tx["data"], tx["name"], tx["tipo"], tx["categoria"],
-            tx["conta"], valor_str, tx.get("notes") or "",
+            tx["data"], _celula(tx["name"]), tx["tipo"], _celula(tx["categoria"]),
+            _celula(tx["conta"]), valor_str, _celula(tx.get("notes")),
         ])
 
     # BOM UTF-8 na frente do conteúdo — sem ele o Excel abre acentos como lixo

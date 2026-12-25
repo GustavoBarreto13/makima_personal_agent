@@ -29,9 +29,17 @@ MAX_LINHAS = 3000
 _COLUNAS = {"data": {"data", "date", "data lancamento", "data da compra"}, "valor": {"valor", "amount", "valor (r$)", "valor r$", "valor em r$"},
             "nome": {"descricao", "title", "lancamento", "historico", "estabelecimento", "descricao do lancamento"},
             "id": {"identificador"}}
-# Não é gasto: pagar a fatura, mover dinheiro entre as próprias contas, guardar na caixinha e linhas de saldo.
-_FATURA = re.compile(r"\b(?:pagamento|pagto|pgto|pag)\b.{0,20}\b(?:fatura|recebido|efetuado|cartao)\b|\bfatura\b.{0,20}\bpaga\b|\bitaucard\b|\bcred(?:ito)? de pagamento\b")
-_PROPRIA = re.compile(r"\bmesma titularidade\b|\bentre contas\b|\baplicacao\b|\bresgate\b|\brdb\b|\bcaixinha\b|\bcofrinho\b|\bdinheiro guardado\b|\bpoupanca\b")
+# O que fica de fora da caixa, e só quando é certeza. Na dúvida a linha vira pendência, e a pessoa ignora.
+# Pagar a fatura: na conta, precisa falar de fatura do cartão (ou ser a frase exata do banco); "Pagamento de fatura Vivo" é gasto.
+_FATURA_NA_CONTA = re.compile(
+    r"^(?:pagamento|pagto|pgto|pag)\.? (?:de |da )?fatura$|\bitaucard\b"
+    r"|\bfatura\b.{0,12}\b(?:cartao|credito|nubank|itau|mastercard|visa)\b|\b(?:cartao de credito|cartao credito)\b.{0,12}\bfatura\b"
+    r"|^(?:pagamento|pagto|pgto|pag)\.? (?:de |do )?cartao (?:de )?credito\b")
+# Na fatura, o pagamento aparece como crédito.
+_PAGAMENTO_NO_CARTAO = re.compile(r"^(?:pagamento|pagto|pgto|pag)\b|\bcred(?:ito)? de pagamento\b")
+_PROPRIA = re.compile(
+    r"\bmesma titularidade\b|\btransf\w* entre contas\b|\brdb\b|\bdinheiro (?:guardado|resgatado)\b|\b(?:guardar|guardado|retirada|resgate)\b.*\b(?:caixinha|cofrinho)\b"
+    r"|^(?:aplicacao|resgate)(?: (?:cdb|poup\w*|fundo\w*|automatic\w*|invest\w*|tesouro|lci|lca))?$|\b(?:transf|aplic|resg)\w*\b.*\bpoupanca\b")
 _SALDO = re.compile(r"^saldo\b|\bsaldo (?:do dia|anterior|final|em conta|total)\b")
 _PARCELA = re.compile(r"\s*[-–(]?\s*(?:parcela\s+)?\b(\d{1,2})\s*(?:/|de)\s*(\d{1,2})\)?\s*$", re.I)
 
@@ -101,20 +109,32 @@ def _csv(texto: str) -> list[tuple]:
         if None not in (onde["data"], onde["valor"], onde["nome"]):
             pega = lambda linha, i: linha[i] if i is not None and i < len(linha) else ""      # noqa: E731
             return [tuple(pega(resto, onde[c]) for c in ("data", "valor", "nome", "id")) for resto in linhas[n + 1:]]
-    return [(li[0], li[2], li[1], "") for li in linhas if len(li) == 3]
+    # Linha com outro número de colunas segue sem data, para ser contada como "não entendi" em vez de sumir.
+    return [(li[0], li[2], li[1], "") if len(li) == 3 else ("", "", " ".join(li), "") for li in linhas]
 
 
-def _classificar(nome: str, valor: Decimal, cartao: bool) -> str:
-    """Dizer o que a linha é: gasto, entrada, estorno ou "fora" (não entra na caixa)
+def _classificar(nome: str, valor: Decimal, cartao: bool) -> tuple[str, str | None]:
+    """Dizer o que a linha é e, se ela fica de fora, por quê
 
     Args:
         nome: Descrição sem acento, em minúsculas.
         valor: Positivo quando o dinheiro saiu.
         cartao: O arquivo é de um cartão?
+
+    Returns:
+        ``(gasto | entrada | estorno | fora, motivo)``; `motivo` é saldo, fatura ou propria.
     """
-    if _SALDO.search(nome) or _FATURA.search(nome) or (not cartao and _PROPRIA.search(nome)):
-        return "fora"
-    return "gasto" if valor > 0 else "estorno" if cartao else "entrada"
+    if _SALDO.search(nome):
+        return "fora", "saldo"
+    if cartao:
+        if valor < 0 and _PAGAMENTO_NO_CARTAO.search(nome):
+            return "fora", "fatura"
+        return ("gasto" if valor > 0 else "estorno"), None
+    if valor > 0 and _FATURA_NA_CONTA.search(nome):
+        return "fora", "fatura"
+    if _PROPRIA.search(nome):
+        return "fora", "propria"
+    return ("gasto" if valor > 0 else "entrada"), None
 
 
 def ler_arquivo(conteudo: bytes, cartao: bool) -> list[dict]:
@@ -125,8 +145,8 @@ def ler_arquivo(conteudo: bytes, cartao: bool) -> list[dict]:
         cartao: True para fatura de cartão, False para extrato de conta.
 
     Returns:
-        Uma linha por movimentação: ``{ref, kind, data, valor, merchant, parcela, parcelas, forma}``. `kind` "fora" é linha que
-        não vira pendência. `ref` é igual sempre que o mesmo arquivo for lido, mesmo com dois cafés idênticos.
+        Uma linha por movimentação: ``{ref, kind, motivo, data, valor, merchant, parcela, parcelas, forma}``. `kind` "fora" é linha
+        que não vira pendência, e `motivo` diz por quê: fatura, propria, saldo ou ilegivel. `ref` é igual sempre que o mesmo arquivo for lido, mesmo com dois cafés idênticos.
 
     Raises:
         ArquivoInvalido: Quando não é CSV nem OFX conhecido, está vazio ou é grande demais.
@@ -141,11 +161,14 @@ def ler_arquivo(conteudo: bytes, cartao: bool) -> list[dict]:
         dia, valor = _dia(bruto_dia), _dinheiro(bruto_valor)
         nome = " ".join(re.sub(r"[\x00-\x1f]", " ", bruto_nome).split())
         if dia is None or not valor:
-            continue        # cabeçalho repetido, total ou linha vazia
+            # Cabeçalho repetido, total ou linha estranha: não vira gasto, mas a prévia diz que existiu.
+            linhas.append({"ref": None, "kind": "fora", "motivo": "ilegivel", "data": None, "valor": None, "merchant": nome[:MAX_LOJA] or None,
+                           "parcela": 1, "parcelas": 1, "forma": None})
+            continue
         # Na fatura em CSV a compra é positiva; no resto, o que sai é negativo. Aqui, positivo é sempre o que saiu.
         saiu = valor if cartao and not ofx else -valor
         norm = _norm(nome)
-        kind = _classificar(norm, saiu, cartao)
+        kind, motivo = _classificar(norm, saiu, cartao)
         parcela = _PARCELA.search(nome) if cartao and kind == "gasto" else None
         n, total = (int(parcela[1]), int(parcela[2])) if parcela else (1, 1)
         if not 2 <= total <= 48 or not 1 <= n <= total:
@@ -155,9 +178,9 @@ def ler_arquivo(conteudo: bytes, cartao: bool) -> list[dict]:
         vistas[base] += 1
         forma = "credito" if cartao else "pix" if re.search(r"\bpix\b", norm) else "boleto" if re.search(r"\bboleto\b", norm) else "debito"
         linhas.append({
-            "ref": hashlib.sha256(f"{base}|{vistas[base]}".encode()).hexdigest(), "kind": kind, "data": dia, "valor": abs(valor),
+            "ref": hashlib.sha256(f"{base}|{vistas[base]}".encode()).hexdigest(), "kind": kind, "motivo": motivo, "data": dia, "valor": abs(valor),
             "merchant": _limpar_nome(nome[:parcela.start()] if parcela else nome), "parcela": n, "parcelas": total, "forma": forma})
-    if not linhas:
+    if not any(li["data"] for li in linhas):
         raise ArquivoInvalido("Não achei lançamentos neste arquivo. Ele precisa ser a fatura ou o extrato em CSV ou OFX.")
     return linhas
 

@@ -63,12 +63,19 @@ def carregar_candidatos(cur: Any, de: date, ate: date, refs_do_arquivo: set[str]
         ``{valor: [candidatos no formato de conciliar]}``.
     """
     faixa = {"de": de - timedelta(days=JANELA_DIAS), "ate": ate + timedelta(days=JANELA_DIAS)}
-    cur.execute("SELECT source, ref, inbox_id, transaction_id FROM nami_comprovantes")
+    cur.execute("SELECT source, ref, inbox_id, transaction_id, data, parcela FROM nami_comprovantes")
     fontes: dict[str, set[str]] = defaultdict(set)
+    # Dias em que o gasto veio de OUTRO arquivo, e quais parcelas dele já têm comprovante.
+    importado_em: dict[str, set] = defaultdict(set)
+    parcelas: dict[str, set] = defaultdict(set)
     for c in cur.fetchall():
+        dono = c["inbox_id"] or c["transaction_id"] or ""
+        if c["parcela"]:
+            parcelas[dono].add(c["parcela"])
         if c["source"] == "import" and refs_do_arquivo is not None and c["ref"] not in refs_do_arquivo:
+            importado_em[dono].add(c["data"])
             continue
-        fontes[c["inbox_id"] or c["transaction_id"] or ""].add(c["source"])
+        fontes[dono].add(c["source"])
     achados: Candidatos = defaultdict(list)
     cur.execute(_SELECT + " WHERE i.data BETWEEN %(de)s AND %(ate)s AND i.valor IS NOT NULL ORDER BY i.created_at, i.id", faixa)
     for i in cur.fetchall():
@@ -76,27 +83,29 @@ def carregar_candidatos(cur: Any, de: date, ate: date, refs_do_arquivo: set[str]
             continue        # o lançamento foi apagado: não explica mais nada
         # Aviso antigo, de antes dos comprovantes, também conta como visto pelo banco.
         proprias = {i["source"]} if i["source"] not in ("import", "email") else set()
-        achados[centavos(i["valor"])].append({**i, "tipo": "inbox", "valor": centavos(i["valor"]), "fontes": fontes[i["id"]] | proprias})
+        achados[centavos(i["valor"])].append({**i, "tipo": "inbox", "valor": centavos(i["valor"]), "fontes": fontes[i["id"]] | proprias,
+                                                "importado_em": importado_em[i["id"]], "parcelas": parcelas[i["id"]]})
     cur.execute(_LANCAMENTOS, faixa)
     for t in cur.fetchall():
         kind = "gasto" if t["tipo"] == "Despesa" else "estorno" if t["card_id"] else "entrada"
         achados[centavos(t["valor"])].append({
             "tipo": "transaction", "id": t["id"], "kind": kind, "valor": centavos(t["valor"]), "data": t["data"], "merchant": t["name"],
             "installments": t["parcelas"], "account_id": t["account_id"], "card_id": t["card_id"], "status": "lancado",
-            "fontes": fontes[t["id"]]})
+            "fontes": fontes[t["id"]], "importado_em": importado_em[t["id"]], "parcelas": parcelas[t["id"]]})
     return achados
 
 
 def guardar_comprovante(cur: Any, source: str, ref: str, *, inbox_id: str | None = None, transaction_id: str | None = None,
-                        criou: bool = False, batch_id: str | None = None, mov: dict | None = None, outro: str | None = None) -> None:
+                        criou: bool = False, batch_id: str | None = None, mov: dict | None = None, outro: str | None = None,
+                        parcela: int | None = None) -> None:
     """Anotar que este aviso, e-mail ou linha já foi lido, e a que gasto se refere"""
     mov = mov or {}
     cur.execute(
-        """INSERT INTO nami_comprovantes (id, source, ref, inbox_id, transaction_id, criou, batch_id, data, valor, merchant, outro)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source, ref) DO UPDATE
+        """INSERT INTO nami_comprovantes (id, source, ref, inbox_id, transaction_id, criou, batch_id, data, valor, merchant, outro, parcela)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source, ref) DO UPDATE
              SET inbox_id = EXCLUDED.inbox_id, transaction_id = EXCLUDED.transaction_id, criou = EXCLUDED.criou, batch_id = EXCLUDED.batch_id,
-                 outro = EXCLUDED.outro""",
-        (str(uuid.uuid4()), source, ref, inbox_id, transaction_id, criou, batch_id, mov.get("data"), mov.get("valor"), mov.get("merchant"), outro))
+                 outro = EXCLUDED.outro, parcela = EXCLUDED.parcela""",
+        (str(uuid.uuid4()), source, ref, inbox_id, transaction_id, criou, batch_id, mov.get("data"), mov.get("valor"), mov.get("merchant"), outro, parcela))
 
 
 def ja_lido(cur: Any, source: str, ref: str) -> bool:
@@ -124,7 +133,7 @@ def aviso_ja_visto(cur: Any, fingerprint: str, ocorreu: datetime, tem_hora: bool
 def registrar_movimento(cur: Any, lido: dict, *, source: str, ref: str, ocorreu: datetime, app: str | None = None, titulo: str = "",
                         texto: str = "", fingerprint: str = "", tem_hora: bool = False, data: date | None = None,
                         origem: tuple[str | None, str | None] | None = None, batch_id: str | None = None,
-                        candidatos: Candidatos | None = None) -> dict:
+                        ) -> dict:
     """Conciliar uma movimentação e criar a pendência só se ela for nova ou duvidosa
 
     Args:
@@ -141,7 +150,6 @@ def registrar_movimento(cur: Any, lido: dict, *, source: str, ref: str, ocorreu:
         data: Dia da compra; sem ele, o de `ocorreu`.
         origem: ``(account_id, card_id)`` já escolhidos (importação); senão, a Nami sugere.
         batch_id: Importação de que faz parte.
-        candidatos: Lista já carregada, para arquivos grandes.
 
     Returns:
         ``{"veredito": certo | talvez | novo | repetido, "id": pendência criada ou None}``.
@@ -154,31 +162,52 @@ def registrar_movimento(cur: Any, lido: dict, *, source: str, ref: str, ocorreu:
     norm = " ".join(_norm(lido["merchant"] or "").split()) or None
     account_id, card_id = origem or _sugerir_origem(cur, lido["forma"], lido["card_last4"], norm, banco_da({"app_package": app}))
     mov = {**lido, "valor": centavos(lido["valor"]), "data": dia, "account_id": account_id, "card_id": card_id, "source": source}
-    if candidatos is None:
-        candidatos = carregar_candidatos(cur, dia, dia)
-    possiveis = candidatos.get(mov["valor"], []) if mov["valor"] is not None else []
+    possiveis = carregar_candidatos(cur, dia, dia).get(mov["valor"], []) if mov["valor"] is not None else []
     if source == "banco":
         # Aviso contra aviso ou contra gasto digitado continua sendo pergunta (US 1, cenário 7): a caixa já a faz na leitura.
         possiveis = [c for c in possiveis if c["tipo"] == "inbox" and "banco" not in c["fontes"]]
     veredito, qual = conciliar(mov, possiveis)
-    if veredito == "certo":
-        qual["fontes"].add(source)
-        guardar_comprovante(cur, source, ref, batch_id=batch_id, mov=mov, **{"inbox_id" if qual["tipo"] == "inbox" else "transaction_id": qual["id"]})
-        return {"veredito": "certo", "id": None}
-    novo = inserir_pendencia(
-        cur, {**lido, "valor": mov["valor"]}, source=source, app=app, titulo=titulo, texto=texto, fingerprint=fingerprint or ref, ocorreu=ocorreu,
-        tem_hora=tem_hora, data=dia, account_id=account_id, card_id=card_id,
-        talvez={"kind": qual["tipo"], "id": qual["id"]} if qual else None)
-    guardar_comprovante(cur, source, ref, inbox_id=novo, criou=True, batch_id=batch_id, mov=mov)
-    if mov["valor"] is not None:
-        # As próximas linhas do mesmo arquivo já enxergam esta.
-        candidatos.setdefault(mov["valor"], []).append({**mov, "tipo": "inbox", "id": novo, "status": "pending", "fontes": {source}})
+    novo = gravar_veredito(cur, mov, veredito, qual, ref=ref, ocorreu=ocorreu, app=app, titulo=titulo, texto=texto, fingerprint=fingerprint,
+                           tem_hora=tem_hora, batch_id=batch_id)
     return {"veredito": veredito, "id": novo}
+
+
+def gravar_veredito(cur: Any, mov: dict, veredito: str, qual: dict | None, *, ref: str, ocorreu: datetime, app: str | None = None, titulo: str = "",
+                    texto: str = "", fingerprint: str = "", tem_hora: bool = False, batch_id: str | None = None, parcela: int | None = None) -> str | None:
+    """Gravar o que a conciliação decidiu: comprovante se já existia, pendência se é novo ou dúvida
+
+    Args:
+        cur: Cursor da transação.
+        mov: Movimentação, no formato de `conciliar_conjunto`, com `forma` e `card_last4`.
+        veredito: certo, talvez ou novo.
+        qual: O gasto conhecido, quando houver.
+        ref: Chave única dentro da fonte.
+        ocorreu: Hora da movimentação.
+        app: Pacote do banco.
+        titulo: Título original.
+        texto: Texto original.
+        fingerprint: Impressão digital; sem ela, vale o `ref`.
+        tem_hora: A hora veio da fonte?
+        batch_id: Importação de que faz parte.
+        parcela: Qual parcela da compra a linha comprova.
+
+    Returns:
+        Id da pendência criada, ou None.
+    """
+    if veredito == "certo":
+        guardar_comprovante(cur, mov["source"], ref, batch_id=batch_id, mov=mov, parcela=parcela,
+                            **{"inbox_id" if qual["tipo"] == "inbox" else "transaction_id": qual["id"]})
+        return None
+    novo = inserir_pendencia(
+        cur, mov, source=mov["source"], app=app, titulo=titulo, texto=texto, fingerprint=fingerprint or ref, ocorreu=ocorreu, tem_hora=tem_hora,
+        data=mov["data"], account_id=mov["account_id"], card_id=mov["card_id"], talvez={"kind": qual["tipo"], "id": qual["id"]} if qual else None)
+    guardar_comprovante(cur, mov["source"], ref, inbox_id=novo, criou=True, batch_id=batch_id, mov=mov, parcela=parcela)
+    return novo
 
 
 # ─── Conta que chegou: o valor só deste mês ──────────────────────────────────
 
-# A conta varia, mas não tanto: acima disto, é mais provável um e-mail estranho do que uma conta. Aí a Nami não muda nada.
+# A conta varia, mas não tanto: três vezes mais ou menos de um terço, é mais provável um e-mail estranho do que uma conta. Aí a Nami não muda nada.
 MAIOR_VARIACAO = 3
 DIAS_ATE_VENCER = 40
 
@@ -267,7 +296,7 @@ def registrar_conta(cur: Any, ref: str, cobrador: str | None, assunto: str, valo
         return "nova"
     sub, vence = achada
     novo, mes, mov = centavos(valor), vence.replace(day=1), {"data": vence, "valor": centavos(valor), "merchant": sub["name"]}
-    if novo > sub["valor"] * MAIOR_VARIACAO:
+    if novo > sub["valor"] * MAIOR_VARIACAO or novo * MAIOR_VARIACAO < sub["valor"]:
         guardar_comprovante(cur, "email", ref, mov=mov, outro=f"duvida:{sub['id']}")
         return "duvida"
     origem = f"email:{ref}"
@@ -305,9 +334,8 @@ def desfazer_entrada(undo_token: str) -> dict:
     Returns:
         {"status": "ok", "changed": bool, "message"}. Repetir não muda nada.
     """
-    from agents.nami import tools_importar      # registra como se desfaz a importação
+    from agents.nami import tools_importar  # noqa: F401 — registra como se desfaz a importação
 
-    tools_importar.devolver_confirmadas(undo_token)
     with cursor_dict() as cur:
         travar_entradas(cur)
         cur.execute("SELECT action, payload, undone_at FROM nami_undo WHERE token = %s AND action = ANY(%s) FOR UPDATE",
@@ -317,8 +345,11 @@ def desfazer_entrada(undo_token: str) -> dict:
             return erro("not_found", "Não achei o que desfazer.")
         if feito["undone_at"]:
             return {"status": "ok", "changed": False, "message": "Isso já tinha sido desfeito."}
-        mudou, mensagem = _DESFAZER[feito["action"]](cur, feito["payload"])
+        mudou, mensagem, *depois = _DESFAZER[feito["action"]](cur, feito["payload"])
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (_texto_limpo(undo_token),))
+    # O que fala com outro domínio (reabrir um lembrete na Kaguya) só depois do commit.
+    for acao in depois:
+        acao()
     _touch_calendar()
     return {"status": "ok", "changed": mudou, "message": mensagem}
 

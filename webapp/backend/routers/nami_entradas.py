@@ -93,7 +93,11 @@ def boletos_endpoint(status: Literal["pending", "accepted", "ignored"] = "accept
 @router.patch("/boletos/{boleto_id}")
 def boleto_patch_endpoint(boleto_id: str, body: BoletoPatch, user: dict = Depends(require_user)) -> dict:
     """Completar ou corrigir um boleto antes de aceitar"""
-    campos = body.model_dump(exclude_none=True)
+    enviados = body.model_dump(exclude_unset=True)
+    campos = {c: v for c, v in enviados.items() if v is not None}
+    # Vazio de propósito (null) limpa o campo: é assim que o Desfazer devolve o que estava em branco.
+    if limpar := [c for c, v in enviados.items() if v is None and c != "saude"]:
+        campos["limpar"] = limpar
     if "vencimento" in campos:
         campos["vencimento"] = campos["vencimento"].isoformat()
     return _check_result(edit_boleto(boleto_id, **campos))

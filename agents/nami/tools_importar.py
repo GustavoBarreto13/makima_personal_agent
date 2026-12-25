@@ -18,14 +18,18 @@ from decimal import Decimal
 from typing import Any
 
 from agents.nami.extrato import ArquivoInvalido, ler_arquivo
-from agents.nami.pareamento import JANELA_DIAS, _mesma_loja, _mesma_origem
+from agents.nami.pareamento import JANELA_DIAS, _mesma_loja, _mesma_origem, casar_um_a_um, conciliar_conjunto
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _TZ, _touch_calendar
 from agents.nami.tools_entradas import (
-    _DESFAZER, Candidatos, carregar_candidatos, guardar_comprovante, guardar_undo, ja_lido, registrar_movimento, travar_entradas,
+    _DESFAZER, Candidatos, carregar_candidatos, gravar_veredito, guardar_undo, travar_entradas,
 )
-from agents.nami.tools_inbox import _agora, _origem_ativa, _recibo, _texto_limpo, cursor_dict, restore_inbox
+from agents.nami.tools_inbox import (
+    _agora, _origem_ativa, _texto_limpo, _travar, cursor_dict, devolver_on_cursor, reabrir_lembretes,
+)
+from agents.nami.tools_installments import parcela_date
 
+FOLGA_DA_PARCELA = 5      # dias de diferença aceitos entre a data prevista da parcela e a da fatura
 AMOSTRA = 3       # quantas linhas novas a prévia mostra
 
 
@@ -33,73 +37,119 @@ class _SoOlhar(Exception):
     """Interrompe a transação da prévia, para nada ficar gravado"""
 
 
-def _compra_parcelada(linha: dict, origem: tuple, candidatos: Candidatos) -> dict | None:
-    """Achar a compra parcelada de que esta linha ("Loja 3/12") é uma parcela
+def _casar_parcelas(linhas: list[dict], n: int, origem: tuple, candidatos: Candidatos) -> dict[int, dict]:
+    """Achar, para as linhas "Loja n/N", a compra parcelada de que cada uma é a parcela `n`
 
-    O aviso do banco guarda o total; a fatura traz a parcela, com diferença de centavos no arredondamento.
+    O aviso do banco guarda o total; a fatura traz a parcela, com diferença de centavos no arredondamento. Cada compra tem
+    uma parcela `n` só: duas compras iguais no mesmo dia, ou a mesma compra feita de novo no mês seguinte, são duas.
+
+    Args:
+        linhas: Só as linhas da parcela `n`, em ordem fixa.
+        n: Número da parcela.
+        origem: ``(account_id, card_id)`` do arquivo.
+        candidatos: Compras conhecidas, inclusive as que este arquivo acabou de criar.
+
+    Returns:
+        ``{posição em linhas: compra}``.
     """
-    total, folga = linha["valor"] * linha["parcelas"], Decimal("0.01") * linha["parcelas"]
     alvo = {"account_id": origem[0], "card_id": origem[1]}
-    for valor, lista in candidatos.items():
-        if valor is None or abs(valor - total) > folga:
-            continue
-        for c in lista:
-            # Alguns bancos repetem a data da compra em todas as parcelas; outros usam a do mês de cada uma.
-            dias = (linha["data"] - c["data"]).days
-            if (c["installments"] == linha["parcelas"] and c["kind"] == "gasto" and _mesma_origem(c, alvo) is not False
-                    and _mesma_loja(c["merchant"], linha["merchant"]) and -JANELA_DIAS <= dias <= 31 * linha["parcelas"]):
-                return c
-    return None
+    compras = [c for valor, lista in candidatos.items() if valor is not None for c in lista
+               if c["kind"] == "gasto" and c["installments"] > 1 and n not in c["parcelas"] and _mesma_origem(c, alvo) is not False]
+    por_id = {c["id"]: c for c in compras}
+    opcoes: dict[int, list[tuple]] = {}
+    for pos, li in enumerate(linhas):
+        total, folga = li["valor"] * li["parcelas"], Decimal("0.01") * li["parcelas"]
+        for c in compras:
+            if c["installments"] != li["parcelas"] or abs(c["valor"] - total) > folga or not _mesma_loja(c["merchant"], li["merchant"]):
+                continue
+            # Alguns bancos repetem a data da compra em todas as parcelas; outros usam o mês de cada uma.
+            dias = min(abs((li["data"] - c["data"]).days) - JANELA_DIAS, abs((li["data"] - parcela_date(c["data"], n - 1)).days) - FOLGA_DA_PARCELA)
+            if dias <= 0 or (n == 1 and abs((li["data"] - c["data"]).days) <= JANELA_DIAS):
+                opcoes.setdefault(pos, []).append((c["status"] == "ignored", abs(dias), str(c["data"]), str(c.get("occurred_at")), str(c["id"])))
+    return {pos: por_id[o[-1]] for pos, o in casar_um_a_um(opcoes).items()}
 
 
-def _transferencias(cur: Any, origem: tuple, de: date, ate: date) -> list[tuple[Decimal, date]]:
-    """Transferências já registradas nesta conta ou neste cartão: a linha delas no extrato não é gasto novo"""
-    cur.execute("SELECT valor, data FROM transactions WHERE deleted = FALSE AND tipo = 'Transferencia' AND (account_id = %s OR card_id = %s) "
-                "AND data BETWEEN %s AND %s", (origem[0], origem[1], de - timedelta(days=JANELA_DIAS), ate + timedelta(days=JANELA_DIAS)))
-    return [(t["valor"], t["data"]) for t in cur.fetchall()]
-
-
-def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tuple[Counter, list[dict]]:
-    """Conciliar cada linha; devolve a contagem e uma amostra das novas"""
-    travar_entradas(cur)
+def _transferencias(cur: Any, origem: tuple, linhas: list[dict]) -> set[int]:
+    """Achar as linhas que são transferências já registradas nesta conta ou neste cartão; cada uma explica uma linha só"""
     dias = [li["data"] for li in linhas]
-    refs = {f"{origem[0] or origem[1]}:{li['ref']}" for li in linhas}
-    # Compra parcelada pode ter começado até 4 anos antes da parcela que está no arquivo.
-    parcelada = any(li["parcelas"] > 1 for li in linhas)
-    candidatos = carregar_candidatos(cur, min(dias) - timedelta(days=1500 if parcelada else 0), max(dias), refs)
-    transferencias = _transferencias(cur, origem, min(dias), max(dias))
-    conta, amostra = Counter(), []
-    for li in linhas:
-        ref = f"{origem[0] or origem[1]}:{li['ref']}"
-        if li["kind"] == "fora":
-            conta["fora"] += 1
-            continue
+    cur.execute("SELECT id, valor, data FROM transactions WHERE deleted = FALSE AND tipo = 'Transferencia' AND (account_id = %s OR card_id = %s) "
+                "AND data BETWEEN %s AND %s", (origem[0], origem[1], min(dias) - timedelta(days=JANELA_DIAS), max(dias) + timedelta(days=JANELA_DIAS)))
+    por_valor: dict[Decimal, list[dict]] = {}
+    for t in cur.fetchall():
+        por_valor.setdefault(t["valor"], []).append(t)
+    opcoes = {}
+    for pos, li in enumerate(linhas):
         sinal = li["valor"] if li["kind"] != "gasto" else -li["valor"]
-        ja = next((t for t in transferencias if t[0] == sinal and abs((t[1] - li["data"]).days) <= JANELA_DIAS), None)
-        if ja:
-            transferencias.remove(ja)      # uma transferência explica uma linha só
-            conta["fora"] += 1
-            continue
-        lido = {"kind": li["kind"], "valor": li["valor"], "merchant": li["merchant"], "forma": li["forma"], "installments": 1, "card_last4": None}
-        if li["parcelas"] > 1:
-            if ja_lido(cur, "import", ref):
-                conta["ja_estavam"] += 1
-                continue
-            if dona := _compra_parcelada(li, origem, candidatos):
-                guardar_comprovante(cur, "import", ref, batch_id=lote, mov=li, **{"inbox_id" if dona["tipo"] == "inbox" else "transaction_id": dona["id"]})
-                conta["ja_estavam"] += 1
-                continue
-            if li["parcela"] == 1:
-                lido.update(valor=li["valor"] * li["parcelas"], installments=li["parcelas"])
+        perto = [(abs((t["data"] - li["data"]).days), str(t["data"]), t["id"]) for t in por_valor.get(sinal, [])]
+        if perto := [p for p in perto if p[0] <= JANELA_DIAS]:
+            opcoes[pos] = perto
+    return set(casar_um_a_um(opcoes))
+
+
+def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tuple[Counter, Counter, list[dict]]:
+    """Conciliar o arquivo inteiro de uma vez
+
+    Returns:
+        ``(contagem, motivos das que ficaram de fora, amostra das novas)``.
+    """
+    travar_entradas(cur)
+    conta, motivos, amostra = Counter(), Counter(li["motivo"] for li in linhas if li["kind"] == "fora"), []
+    # Ordem fixa pelo conteúdo: embaralhar o arquivo não pode mudar nada.
+    uteis = sorted((li for li in linhas if li["kind"] != "fora"), key=lambda li: (li["data"], li["valor"], li["merchant"] or "", li["kind"], li["parcela"], li["ref"]))
+    if not uteis:
+        return conta, motivos, amostra
+    chave = origem[0] or origem[1]
+    refs = {f"{chave}:{li['ref']}" for li in uteis}
+    # Compra parcelada pode ter começado até 4 anos antes da parcela que está no arquivo.
+    antes = timedelta(days=1500 if any(li["parcelas"] > 1 for li in uteis) else 0)
+    candidatos = carregar_candidatos(cur, uteis[0]["data"] - antes, uteis[-1]["data"], refs)
+
+    transferidas = _transferencias(cur, origem, uteis)
+    motivos["registrada"] += len(transferidas)
+    cur.execute("SELECT c.ref FROM nami_comprovantes c WHERE c.source = 'import' AND c.ref = ANY(%s) AND (EXISTS (SELECT 1 FROM nami_inbox i WHERE i.id = c.inbox_id) "
+                "OR EXISTS (SELECT 1 FROM transactions t WHERE t.id = c.transaction_id))", (list(refs),))
+    lidas = {r["ref"] for r in cur.fetchall()}
+    restam = [li for pos, li in enumerate(uteis) if pos not in transferidas]
+    conta["ja_estavam"] = sum(f"{chave}:{li['ref']}" in lidas for li in restam)
+    restam = [li for li in restam if f"{chave}:{li['ref']}" not in lidas]
+
+    def gravar(li: dict, mov: dict, veredito: str, qual: dict | None, parcela: int | None = None) -> None:
+        """Gravar uma linha e contar o que aconteceu; o que nasce aqui já vale para as próximas parcelas."""
+        id = gravar_veredito(cur, mov, veredito, qual, ref=f"{chave}:{li['ref']}", ocorreu=datetime.combine(li["data"], time(12), _TZ), titulo="Importação",
+                             batch_id=lote, parcela=parcela)
+        conta[{"novo": "novas", "talvez": "talvez"}.get(veredito, "ja_estavam")] += 1
+        if qual is not None and veredito == "certo" and parcela:
+            qual["parcelas"].add(parcela)
+        if id:
+            amostra.append({"nome": mov["merchant"], "valor": float(mov["valor"]), "data": li["data"].isoformat(), "kind": li["kind"]})
+            if mov["installments"] > 1:
+                candidatos.setdefault(mov["valor"], []).append(
+                    {**mov, "tipo": "inbox", "id": id, "status": "pending", "fontes": {"import"}, "importado_em": set(), "parcelas": {parcela}})
+
+    def movimento(li: dict, **mais: Any) -> dict:
+        """Montar a linha no formato da conciliação."""
+        return {"kind": li["kind"], "valor": li["valor"], "data": li["data"], "merchant": li["merchant"], "forma": li["forma"], "installments": 1,
+                "card_last4": None, "account_id": origem[0], "card_id": origem[1], "source": "import", **mais}
+
+    # 1) Compras à vista, entradas e estornos: todas juntas.
+    simples = [li for li in restam if li["parcelas"] == 1]
+    movs = [movimento(li) for li in simples]
+    todos = [c for v in {m["valor"] for m in movs} for c in candidatos.get(v, [])]
+    for li, mov, (veredito, qual) in zip(simples, movs, conciliar_conjunto(movs, todos)):
+        gravar(li, mov, veredito, qual)
+    # 2) Parceladas, da primeira parcela em diante: a 2/3 pode ser da compra que a 1/3 acabou de trazer.
+    for n in sorted({li["parcela"] for li in restam if li["parcelas"] > 1}):
+        desta = [li for li in restam if li["parcelas"] > 1 and li["parcela"] == n]
+        donas = _casar_parcelas(desta, n, origem, candidatos)
+        for pos, li in enumerate(desta):
+            if pos in donas:
+                gravar(li, movimento(li), "certo", donas[pos], parcela=n)
+            elif n == 1:
+                gravar(li, movimento(li, valor=li["valor"] * li["parcelas"], installments=li["parcelas"]), "novo", None, parcela=1)
             else:
                 # Não conheço a compra: entra só a parcela que foi cobrada, sem inventar as outras.
-                lido["merchant"] = f"{li['merchant'] or 'Compra'} ({li['parcela']} de {li['parcelas']})"
-        r = registrar_movimento(cur, lido, source="import", ref=ref, ocorreu=datetime.combine(li["data"], time(12), _TZ), data=li["data"],
-                                titulo="Importação", origem=origem, batch_id=lote, candidatos=candidatos)
-        conta[{"novo": "novas", "talvez": "talvez"}.get(r["veredito"], "ja_estavam")] += 1
-        if r["id"] and len(amostra) < AMOSTRA:
-            amostra.append({"nome": lido["merchant"], "valor": float(lido["valor"]), "data": li["data"].isoformat(), "kind": li["kind"]})
-    return conta, amostra
+                gravar(li, movimento(li, merchant=f"{li['merchant'] or 'Compra'} ({n} de {li['parcelas']})"), "novo", None)
+    return conta, motivos, amostra
 
 
 @com_banco
@@ -114,7 +164,8 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
         gravar: False só mostra o que aconteceria.
 
     Returns:
-        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "amostra", "undo_token"}``. `undo_token` só vem quando algo mudou.
+        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "amostra", "undo_token"}``.
+        `fora_motivos` diz quantas ficaram de fora por fatura, propria, saldo, registrada ou ilegivel; `undo_token` só vem quando algo mudou.
     """
     if bool(account_id) == bool(card_id):
         return erro("invalid", "Diga de qual conta ou de qual cartão é o arquivo.")
@@ -123,15 +174,15 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
     except ArquivoInvalido as exc:
         return erro("invalid", str(exc))
     amanha = _agora().date() + timedelta(days=1)
-    if any(li["data"] > amanha + timedelta(days=366) or li["data"].year < 2000 for li in linhas):
+    if any(li["data"] and (li["data"] > amanha + timedelta(days=366) or li["data"].year < 2000) for li in linhas):
         return erro("invalid", "Há datas estranhas neste arquivo. Confira se ele é a fatura ou o extrato.")
     origem, lote, token = (_texto_limpo(account_id) or None, _texto_limpo(card_id) or None), str(uuid.uuid4()), None
-    conta, amostra = Counter(), []
+    conta, motivos, amostra = Counter(), Counter(), []
     try:
         with cursor_dict() as cur:
             if _origem_ativa(cur, *origem) is None:
                 return erro("invalid", "Não achei essa conta ou esse cartão.")
-            conta, amostra = _passar_linhas(cur, linhas, origem, lote)
+            conta, motivos, amostra = _passar_linhas(cur, linhas, origem, lote)
             if not gravar:
                 raise _SoOlhar
             cur.execute("SELECT 1 FROM nami_comprovantes WHERE batch_id = %s LIMIT 1", (lote,))
@@ -139,37 +190,34 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
                 token = guardar_undo(cur, "importacao", {"lote": lote, "nome": _texto_limpo(nome)[:80]})
     except _SoOlhar:
         pass
-    return {"status": "ok", **{c: conta[c] for c in ("novas", "talvez", "ja_estavam", "fora")}, "amostra": amostra, "undo_token": token}
+    return {"status": "ok", **{c: conta[c] for c in ("novas", "talvez", "ja_estavam")}, "fora": sum(motivos.values()),
+            "fora_motivos": {m: n for m, n in motivos.items() if n}, "amostra": amostra[:AMOSTRA], "undo_token": token}
 
 
-def _desfazer_importacao(cur: Any, p: dict) -> tuple[bool, str]:
-    """Tirar tudo o que o arquivo trouxe: pendências, lançamentos já confirmados e comprovantes"""
-    cur.execute("SELECT i.id, i.status, i.action_seq FROM nami_inbox i JOIN nami_comprovantes c ON c.inbox_id = i.id "
-                "WHERE c.batch_id = %s AND c.criou ORDER BY i.id FOR UPDATE OF i", (p["lote"],))
-    itens = cur.fetchall()
-    cur.execute("SELECT DISTINCT inbox_id FROM nami_comprovantes WHERE batch_id IS DISTINCT FROM %s AND inbox_id = ANY(%s)", (p["lote"], [i["id"] for i in itens]))
+def _desfazer_importacao(cur: Any, p: dict) -> tuple:
+    """Tirar tudo o que o arquivo trouxe, numa transação só: pendências, lançamentos já confirmados e comprovantes
+
+    Trava as mesmas linhas que o "Tá certo" trava. Se um aceite está no meio, espera ele terminar e o desfaz junto; se
+    chega depois, ele não acha mais a pendência. Nunca sobra um gasto sem dono.
+    """
+    cur.execute("SELECT i.id FROM nami_inbox i WHERE i.id IN (SELECT inbox_id FROM nami_comprovantes WHERE batch_id = %s AND criou) "
+                "ORDER BY i.id FOR UPDATE", (p["lote"],))
+    ids = [r["id"] for r in cur.fetchall()]
+    # Lê de novo já com a trava: a situação é a de agora, e não a de quando a consulta começou.
+    cur.execute("SELECT DISTINCT inbox_id FROM nami_comprovantes WHERE batch_id IS DISTINCT FROM %s AND inbox_id = ANY(%s)", (p["lote"], ids))
     # Aviso ou e-mail que chegou depois confirma o gasto por conta própria: ele fica.
     ficam = {r["inbox_id"] for r in cur.fetchall()}
-    saem = [i["id"] for i in itens if i["id"] not in ficam]
+    saem = [id for id in ids if id not in ficam]
+    cur.execute("SELECT id FROM nami_inbox WHERE id = ANY(%s) AND status = 'accepted' ORDER BY id", (saem,))
+    lembretes: list[int] = []
+    for r in cur.fetchall():
+        # A mesma regra do Desfazer comum: devolve parcela, conta fixa, empréstimo e a regra da loja.
+        lembretes += devolver_on_cursor(cur, _travar(cur, r["id"]))[1]
     cur.execute("DELETE FROM nami_comprovantes WHERE batch_id = %s", (p["lote"],))
     cur.execute("UPDATE nami_inbox SET talvez_de = NULL WHERE talvez_de->>'id' = ANY(%s)", (saem,))
     cur.execute("DELETE FROM nami_inbox WHERE id = ANY(%s)", (saem,))
     mensagem = "Importação desfeita." + (f" Mantive {len(ficam)} que também chegaram por outro caminho." if ficam else "")
-    return True, mensagem
-
-
-def devolver_confirmadas(token: str) -> None:
-    """Desfazer antes os "Tá certo" dados nas linhas do arquivo, com a regra de sempre (parcela, conta fixa, empréstimo)"""
-    with cursor_dict() as cur:
-        cur.execute("SELECT payload->>'lote' AS lote FROM nami_undo WHERE token = %s AND action = 'importacao' AND undone_at IS NULL", (_texto_limpo(token),))
-        if not (u := cur.fetchone()):
-            return
-        cur.execute("SELECT i.id, i.action_seq FROM nami_inbox i JOIN nami_comprovantes c ON c.inbox_id = i.id WHERE c.batch_id = %s AND c.criou "
-                    "AND i.status = 'accepted' AND NOT EXISTS (SELECT 1 FROM nami_comprovantes o WHERE o.inbox_id = i.id AND o.batch_id IS DISTINCT FROM %s)",
-                    (u["lote"], u["lote"]))
-        recibos = [_recibo(i["id"], i["action_seq"]) for i in cur.fetchall()]
-    for n in range(0, len(recibos), 50):
-        restore_inbox(recibos[n:n + 50])
+    return True, mensagem, lambda: reabrir_lembretes(lembretes)
 
 
 @com_banco

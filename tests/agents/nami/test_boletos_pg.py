@@ -76,6 +76,9 @@ def chega(cobrador="Condominio Sol", saude="nao", valor="287.45", vence=VENCE, r
     lido = {"linha": linha or linha47(valor, vence or VENCE), "valor": Decimal(valor), "vencimento": vence, "cobrador": cobrador, "saude": saude}
     with inbox.cursor_dict() as cur:
         r = bol.chegou_boleto(cur, ref, lido, conteudo, "boleto.pdf", "Seu boleto", AGORA.date())
+    if r == "boleto" and saude == "nao":
+        # Um condomínio não é empresa conhecida: quem diz que não é de saúde é a pessoa, com um toque.
+        bol.edit_boleto(run_select("SELECT id FROM nami_boletos WHERE email_ref = %(r)s", {"r": ref})[0]["id"], saude="nao")
     return r, bol.list_boletos()["items"]
 
 
@@ -272,15 +275,15 @@ def test_digest_duas_vezes_da_a_mesma_frase_e_um_anexo_ruim_nao_derruba():
     frases = []
     for _ in range(2):
         boletos = tools_email.separar_boletos(emails)
-        assert list(boletos) == ["3"]
+        assert list(boletos) == ["3", "5"] and boletos["5"]["tipo"] == "pago"      # o comprovante também não vai à IA
         tools_email.processar_emails(emails, boletos)
         frases.append(tools_email.linha_da_nami("2026-12-22"))
-    assert frases == ["Nami: 1 novo pra conferir, Luz veio R$ 287,45, 1 boleto esperando você."] * 2
-    assert inbox.list_inbox()["total"] == 1 and bol.list_boletos()["items"][0]["valor"] is None
+    assert frases == ["Nami: 2 novos pra conferir, Luz veio R$ 287,45, 1 boleto esperando você."] * 2
+    assert inbox.list_inbox()["total"] == 2 and bol.list_boletos()["items"][0]["valor"] is None
 
 
 def test_boleto_em_pdf_de_verdade_e_lido_inteiro():
     pytest.importorskip("pypdf")
     e = carta("9", "Cobranca", nome="Enel", pdfs=[pdf(f"Beneficiario: ENEL SP\n{linha47()}")])
-    [b] = tools_email.separar_boletos([e])["9"]
+    [b] = tools_email.separar_boletos([e])["9"]["itens"]
     assert (b["lido"]["valor"], b["lido"]["vencimento"], b["lido"]["cobrador"], b["lido"]["saude"]) == (Decimal("287.45"), VENCE, "ENEL SP", "nao")

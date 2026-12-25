@@ -1048,6 +1048,8 @@ ALTER TABLE task_activity ADD CONSTRAINT task_activity_kind_check CHECK (kind IN
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS effort SMALLINT;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS executor TEXT NOT NULL DEFAULT 'me';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deadline_time TIME;
+-- Dado de saúde (spec 092, US 11): esta tarefa e as subtarefas dela nunca são espelhadas no Google Agenda.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS privada BOOLEAN NOT NULL DEFAULT FALSE;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'tasks_effort_check') THEN

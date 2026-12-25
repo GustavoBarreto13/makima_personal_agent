@@ -30,7 +30,7 @@ import psycopg2.extras
 
 from agents.nami import drive_boletos
 from agents.nami.bank_parse import VALOR_MAXIMO
-from agents.nami.boleto import e_de_saude
+from agents.nami.boleto import e_de_saude, sugere_saude
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _touch_calendar
 from agents.nami.tools_entradas import (
@@ -40,8 +40,9 @@ from agents.nami.tools_inbox import _agora, _texto_limpo, cursor_dict
 
 logger = logging.getLogger(__name__)
 
+COMPENSA_ATE = 5         # dias que o banco pode levar para avisar um pagamento já feito
 DIAS_GUARDADO = 30       # o PDF de um boleto ignorado sai da Makima depois disto
-_CAMPOS = ("b.id, b.cobrador, b.valor, b.vencimento, b.saude, b.status, b.subscription_id, b.drive_status, b.drive_link, b.drive_file_id, "
+_CAMPOS = ("b.id, b.cobrador, b.valor, b.vencimento, b.saude, b.saude_dono, b.suspeita, b.status, b.subscription_id, b.drive_status, b.drive_link, b.drive_file_id, "
            "b.linha, b.task_id, b.task_nossa, b.pago_por, b.valor_antes, b.action_seq, b.pdf_nome, (b.pdf IS NOT NULL) AS tem_pdf, s.name AS conta_nome")
 _SELECT = f"SELECT {_CAMPOS} FROM nami_boletos b LEFT JOIN subscriptions s ON s.id = b.subscription_id "
 
@@ -51,16 +52,27 @@ def _recibo(b: dict, seq: int) -> str:
     return f"{b['id']}~{seq}"
 
 
+def _saude_agora(b: dict) -> str:
+    """Decidir de novo se é de saúde, na hora de usar
+
+    A mesma regra vale na chegada, na edição e no aceite. Só a resposta do dono libera um nome que a Nami não conhece.
+    """
+    if b["saude"] != "nao" or b["saude_dono"]:
+        return b["saude"]
+    return "nao" if not b["suspeita"] and e_de_saude(b["cobrador"]) == "nao" else "duvida"
+
+
 def _aviso_do_drive(b: dict) -> str | None:
     """Dizer em uma linha onde o PDF está"""
     if not b["tem_pdf"]:
         return "O e-mail não trouxe um PDF que eu consiga guardar."
     if b["status"] != "accepted":
-        return None if b["saude"] == "nao" else "Pode ser de saúde, então o PDF fica só na Makima."
+        return {"nao": None, "sim": "É de saúde: o PDF fica só na Makima."}.get(b["saude"], "Pode ser de saúde, então o PDF fica só na Makima.")
+    if b["drive_status"] == "saude":
+        return "Este PDF é de saúde, então ficou só na Makima." if b["saude"] == "sim" else "Pode ser de saúde, então o PDF ficou só na Makima."
     return {"enviado": "PDF guardado na sua pasta do Drive.",
             "desligado": "O Drive ainda não está ligado, então o PDF ficou guardado na Makima.",
-            "falhou": "Não consegui falar com o Drive, então o PDF ficou guardado na Makima.",
-            "saude": "Pode ser de saúde, então o PDF ficou só na Makima."}.get(b["drive_status"])
+            "falhou": "Não consegui falar com o Drive, então o PDF ficou guardado na Makima."}.get(b["drive_status"])
 
 
 def _item(b: dict) -> dict:
@@ -103,10 +115,10 @@ def chegou_boleto(cur: Any, ref: str, lido: dict, pdf: bytes | None, nome: str |
     conta = achar_conta_fixa(cur, [lido["cobrador"], assunto], lido["vencimento"], chegou)
     id = str(uuid.uuid4())
     cur.execute(
-        """INSERT INTO nami_boletos (id, chave, email_ref, cobrador, valor, vencimento, linha, saude, subscription_id, pdf, pdf_nome)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (chave) DO NOTHING RETURNING id""",
+        """INSERT INTO nami_boletos (id, chave, email_ref, cobrador, valor, vencimento, linha, saude, suspeita, subscription_id, pdf, pdf_nome)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (chave) DO NOTHING RETURNING id""",
         (id, base, ref, _texto_limpo(lido["cobrador"]) or None, lido["valor"], lido["vencimento"] or (conta[1] if conta else None), lido["linha"],
-         lido["saude"], conta[0]["id"] if conta else None, psycopg2.Binary(pdf) if pdf else None, re.sub(r"[^\w .()-]", "", _texto_limpo(nome))[-80:] or None))
+         lido["saude"], lido.get("suspeita", True) or sugere_saude(assunto), conta[0]["id"] if conta else None, psycopg2.Binary(pdf) if pdf else None, re.sub(r"[^\w .()-]", "", _texto_limpo(nome))[-80:] or None))
     novo = cur.fetchone()
     if not novo:
         cur.execute("SELECT id FROM nami_boletos WHERE chave = %s", (base,))
@@ -145,7 +157,7 @@ def list_boletos(status: str = "pending", limit: int = 3) -> dict:
 
 @com_banco
 def edit_boleto(id: str, cobrador: str | None = None, valor: float | None = None, vencimento: str | None = None,
-                saude: str | None = None) -> dict:
+                saude: str | None = None, limpar: list[str] | None = None) -> dict:
     """Completa ou corrige um boleto antes de aceitar. Preencha só o que o usuário disse.
 
     Args:
@@ -153,10 +165,12 @@ def edit_boleto(id: str, cobrador: str | None = None, valor: float | None = None
         cobrador: Quem cobra.
         valor: Valor em reais.
         vencimento: Data AAAA-MM-DD.
-        saude: "sim" ou "nao": se é um boleto de saúde (os de saúde nunca vão ao Drive).
+        saude: "sim" ou "nao": se é um boleto de saúde (os de saúde nunca vão ao Drive). Só preencha depois de o usuário dizer.
+        limpar: Campos para deixar em branco: "cobrador", "valor" ou "vencimento".
 
     Returns:
-        {"status": "ok", "item", "antes": {campo: valor antigo}}: mandar `antes` de volta desfaz a edição.
+        {"status": "ok", "item", "antes": {campo: valor antigo}}. Para desfazer, mande `antes` de volta; o que vier None em
+        `antes` vai em `limpar`.
     """
     novo: dict[str, Any] = {}
     try:
@@ -172,10 +186,13 @@ def edit_boleto(id: str, cobrador: str | None = None, valor: float | None = None
                 raise ValueError
     except (ValueError, ArithmeticError):
         return erro("invalid", "Confira o valor e a data: a data é AAAA-MM-DD, até um ano de hoje.")
+    if set(limpar or []) - {"cobrador", "valor", "vencimento"}:
+        return erro("invalid", "Só dá para limpar quem cobra, valor ou vencimento.")
+    novo.update({c: None for c in limpar or []})
     if saude is not None:
         if saude not in ("sim", "nao", "duvida"):
             return erro("invalid", "Diga se é de saúde: sim ou nao.")
-        novo["saude"] = saude
+        novo.update(saude=saude, saude_dono=saude == "nao")
     if not novo:
         return erro("invalid", "Nada para mudar.")
     with cursor_dict() as cur:
@@ -184,19 +201,20 @@ def edit_boleto(id: str, cobrador: str | None = None, valor: float | None = None
             return erro("not_found", "Não achei esse boleto.")
         if b["status"] != "pending":
             return erro("conflict", "Esse já foi resolvido.")
-        # Só o dono libera o Drive: trocar o nome nunca faz isso sozinho, mas pode mostrar que é de saúde.
-        if "saude" not in novo and b["saude"] != "sim" and e_de_saude(novo.get("cobrador")) == "sim":
-            novo["saude"] = "sim"
+        if "cobrador" in novo and "saude" not in novo and novo["cobrador"] != b["cobrador"]:
+            # Outro nome, outra decisão: a resposta que o dono deu era sobre o nome antigo. Trocar o nome nunca libera nada.
+            nova = e_de_saude(novo["cobrador"])
+            novo.update(saude=nova if nova == "sim" or b["saude"] == "nao" else b["saude"], saude_dono=False)
         cur.execute(f"UPDATE nami_boletos SET {', '.join(f'{c} = %({c})s' for c in novo)} WHERE id = %(id)s", {**novo, "id": b["id"]})
         velho, item = _item(b), _item(_ler(cur, id))
-    return {"status": "ok", "item": item, "antes": {c: velho[c] for c in novo if velho[c] != item[c]}}
+    return {"status": "ok", "item": item, "antes": {c: velho[c] for c in novo if c in velho and velho[c] != item[c]}}
 
 
 def _mandar_ao_drive(cur: Any, b: dict) -> tuple[str, dict]:
     """Enviar o PDF, se puder; devolve a situação e o arquivo. Uma falha aqui nunca impede o lembrete"""
     if not b["tem_pdf"]:
         return "sem_pdf", {}
-    if b["saude"] != "nao":
+    if _saude_agora(b) != "nao":       # última porta antes de o PDF sair da Makima
         return "saude", {}
     try:
         drive = drive_boletos.cliente()
@@ -216,7 +234,7 @@ def _criar_lembrete(b: dict, link: str | None) -> dict:
     from agents.kaguya.tools import create_expense_reminder
 
     marca = f"Boleto {b['id'][:8]}"      # reconhece o nosso lembrete se a primeira tentativa caiu no meio
-    publico = b["saude"] == "nao"
+    publico = _saude_agora(b) == "nao"
     # Sem Drive, o link é o da própria Makima, que pede login. Com ele a pessoa abre o PDF na hora de pagar.
     site = os.environ.get("WEBAPP_PUBLIC_URL", "").rstrip("/")
     if not link and b["tem_pdf"] and site.startswith("https://"):
@@ -226,7 +244,8 @@ def _criar_lembrete(b: dict, link: str | None) -> dict:
         onde = f"Linha digitável: {b['linha']}\n{onde}".strip()
     r = create_expense_reminder(
         title=f"Pagar {b['cobrador'] or 'boleto'}" if publico else f"Pagar boleto guardado na Nami ({b['id'][:4]})", due_date=b["vencimento"].isoformat(),
-        amount=float(b["valor"]) if b["valor"] and publico else 0.0, description=f"{marca}. {onde}".strip())
+        amount=float(b["valor"]) if b["valor"] and publico else 0.0, description=f"{marca}. {onde}".strip(),
+        privada=not publico)      # privada = nunca vai ao Google Agenda
     return {**r, "marca": marca}
 
 
@@ -254,6 +273,9 @@ def accept_boleto(id: str) -> dict:
         if b["vencimento"] is None:
             return erro("invalid", "Falta dizer quando vence.")
         conta = b["subscription_id"] if b["conta_nome"] else None
+        if _saude_agora(b) != b["saude"]:
+            b["saude"] = _saude_agora(b)
+            cur.execute("UPDATE nami_boletos SET saude = %s WHERE id = %s", (b["saude"], b["id"]))
         situacao, arquivo = _mandar_ao_drive(cur, b)
         antes, tarefa, nossa = None, None, False
         if conta:
@@ -345,7 +367,7 @@ def undo_boleto(undo_id: str) -> dict:
             return erro("not_found", "Não achei esse boleto.")
         if b["status"] == "pending" or seq != str(b["action_seq"]):
             return {"status": "ok", "changed": False, "item": _item(b), "message": "Isso já tinha sido desfeito."}
-        if b["pago_por"]:
+        if b["pago_por"] and _pagamento_vivo(cur, b["pago_por"]):
             return erro("conflict", "Esse boleto já foi pago. Desfaça o pagamento antes.")
         mensagem = "Pronto, o boleto voltou para conferir."
         if b["task_id"] and b["task_nossa"]:
@@ -363,7 +385,7 @@ def undo_boleto(undo_id: str) -> dict:
         # Se o Drive falhar, guarda o id: aceitar de novo reaproveita o mesmo arquivo em vez de criar outro.
         if b["drive_file_id"] and not _tirar_do_drive(b["drive_file_id"]):
             mensagem += " O PDF continua no Drive: não consegui mandar para a lixeira."
-        cur.execute("UPDATE nami_boletos SET status = 'pending', drive_status = 'nao_enviado', drive_file_id = NULL, drive_link = NULL, task_id = NULL, "
+        cur.execute("UPDATE nami_boletos SET status = 'pending', pago_por = NULL, drive_status = 'nao_enviado', drive_file_id = NULL, drive_link = NULL, task_id = NULL, "
                     "task_nossa = FALSE, valor_antes = NULL, resolved_at = NULL WHERE id = %s", (b["id"],))
         item = _item(_ler(cur, id))
     _touch_calendar()
@@ -395,7 +417,7 @@ def fechar_boleto_pago(cur: Any, pendencia: dict) -> None:
     """
     if pendencia["kind"] != "gasto" or pendencia["forma"] == "credito" or pendencia["valor"] is None:
         return
-    cur.execute("SELECT id, task_id, vencimento FROM nami_boletos WHERE status = 'accepted' AND pago_por IS NULL AND task_id IS NOT NULL AND task_nossa "
+    cur.execute("SELECT id, task_id, vencimento FROM nami_boletos WHERE status = 'accepted' AND pago_por IS NULL AND task_id IS NOT NULL "
                 "AND valor = %s AND %s BETWEEN (created_at AT TIME ZONE 'America/Sao_Paulo')::date - 2 AND vencimento + 30 FOR UPDATE",
                 (centavos(pendencia["valor"]), pendencia["data"]))
     achados = cur.fetchall()
@@ -417,8 +439,18 @@ def soltar_boleto(cur: Any, pendencia_id: str) -> list[int]:
     return [b["task_id"] for b in cur.fetchall()]
 
 
+def _pagamento_vivo(cur: Any, pendencia_id: str) -> bool:
+    """Dizer se o gasto desta pendência ainda existe; aceita cursor comum ou de dicionário"""
+    cur.execute("SELECT COUNT(*) AS n FROM nami_inbox i JOIN transactions t ON t.id = i.transaction_id "
+                "WHERE i.id = %s AND i.status = 'accepted' AND NOT t.deleted", (pendencia_id,))
+    linha = cur.fetchone()
+    return bool(linha["n"] if isinstance(linha, dict) else linha[0])
+
+
 def boleto_ja_pago(cur: Any, task_id: int) -> bool:
-    """Dizer se o lembrete é de um boleto cujo pagamento já entrou pelo aviso do banco (usado pela Kaguya)
+    """Dizer se o gasto deste lembrete já entrou pelo aviso do banco e continua lá (usado pela Kaguya)
+
+    Se a despesa foi apagada depois, solta o boleto: pagar de novo precisa lançar de verdade.
 
     Args:
         cur: Cursor comum (linhas em tupla).
@@ -427,14 +459,20 @@ def boleto_ja_pago(cur: Any, task_id: int) -> bool:
     cur.execute("SELECT to_regclass('nami_boletos') IS NOT NULL")
     if not cur.fetchone()[0]:
         return False       # banco ainda sem as tabelas desta entrega
-    cur.execute("SELECT 1 FROM nami_boletos WHERE task_id = %s AND pago_por IS NOT NULL", (task_id,))
-    return cur.fetchone() is not None
+    cur.execute("SELECT id, pago_por FROM nami_boletos WHERE task_id = %s AND pago_por IS NOT NULL FOR UPDATE", (task_id,))
+    b = cur.fetchone()
+    if b is None:
+        return False
+    if _pagamento_vivo(cur, b[1]):
+        return True
+    cur.execute("UPDATE nami_boletos SET pago_por = NULL WHERE id = %s", (b[0],))
+    return False
 
 
 def parear_boletos_pagos(cur: Any, abertas: list[dict], lancamentos: list[dict], pares: dict[str, dict]) -> None:
     """Perguntar quando o aviso do banco parece o boleto que o dono já pagou pelo lembrete da Kaguya
 
-    O aviso é do dia do pagamento e o lembrete pode ser concluído dias depois, além dos 2 dias da regra comum.
+    O lembrete pode ser concluído dias depois do aviso, e o banco pode compensar dias depois do lembrete (fim de semana).
     """
     cur.execute("SELECT valor, task_id FROM nami_boletos WHERE status = 'accepted' AND pago_por IS NULL AND valor IS NOT NULL AND task_id IS NOT NULL")
     if not (boletos := cur.fetchall()):
@@ -446,7 +484,7 @@ def parear_boletos_pagos(cur: Any, abertas: list[dict], lancamentos: list[dict],
     for b in ({**b, "concluido": concluidos[b["task_id"]]} for b in boletos if b["task_id"] in concluidos):
         la = next((x for x in lancamentos if x["source"] == "kaguya" and x["valor"] == b["valor"] and x["data"] == b["concluido"] and x["id"] not in usados), None)
         item = la and next((i for i in abertas if i["id"] not in pares and i["kind"] == "gasto" and i["forma"] != "credito" and i["valor"] == b["valor"]
-                            and 0 <= (b["concluido"] - i["data"]).days <= 31), None)
+                            and -COMPENSA_ATE <= (b["concluido"] - i["data"]).days <= 31), None)
         if item:
             usados.add(la["id"])
             pares[item["id"]] = {"kind": "transaction", "id": la["id"], "name": la["name"], "data": la["data"], "ja_pesa": True}

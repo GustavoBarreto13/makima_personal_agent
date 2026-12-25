@@ -17,7 +17,7 @@ import logging
 import re
 from datetime import date
 
-from agents.nami.boleto import achar_linha, ler_boleto
+from agents.nami.boleto import achar_linha, ler_boleto, sugere_saude
 from agents.nami.email_parse import ler_email, quando_chegou
 from agents.nami.pdf_texto import extrair_texto
 from agents.nami.schema import ensure_schema
@@ -33,48 +33,81 @@ _PARECE_BOLETO = re.compile(r"\bboletos?\b|\b(?:segunda|2a?) via\b|\blinha digit
 _JA_PAGO = re.compile(r"\bcomprovante\b|\brecibo\b|\bpagamento\s+(?:\w+\s+){0,3}(?:confirmado|realizado|efetuado|recebido|aprovado)\b|\bfoi pago\b")
 
 
-def separar_boletos(emails: list[dict]) -> dict[str, list[dict]]:
-    """Achar os e-mails que trazem boleto a pagar, lendo tudo aqui dentro
+def _ler_local(e: dict, hoje: date) -> dict | None:
+    """Ver se um e-mail precisa ficar só na Makima; ver `separar_boletos`"""
+    assunto, corpo, quem = e.get("subject") or "", e.get("texto") or "", e.get("from_name") or ""
+    pdfs = [{**p, "texto": extrair_texto(p["conteudo"]) if p["conteudo"] else None} for p in e.get("pdfs") or []]
+    pago = bool(_JA_PAGO.search(_norm(assunto)))
+    fala_de_boleto = bool(_PARECE_BOLETO.search(_norm(f"{assunto} {corpo[:1500]}")))
+    itens, fatura = [], False
+    for p in pdfs:
+        ilegivel = not (p["texto"] or "").strip()
+        if not (ilegivel or fala_de_boleto or achar_linha(p["texto"], hoje)):
+            continue
+        lido = ler_boleto("" if ilegivel else f"{p['texto']}\n{corpo}", assunto, quem, hoje)
+        if ilegivel:
+            # Sem ler o PDF não dá para garantir que não é de saúde.
+            lido.update(suspeita=True, saude="sim" if lido["saude"] == "sim" else "duvida")
+        fatura = fatura or lido["fatura_de_cartao"]
+        itens.append({"lido": lido, "pdf": p["conteudo"], "nome": p["nome"]})
+    if not itens and achar_linha(corpo, hoje):
+        lido = ler_boleto(corpo, assunto, quem, hoje)
+        # O banco que emite o cartão assina o e-mail: o nome dele vale mesmo sem "Beneficiário" no texto.
+        fatura = lido["fatura_de_cartao"]
+        itens = [{"lido": lido, "pdf": None, "nome": None}]
+    if itens:
+        return {"tipo": "fatura" if fatura else "pago" if pago else "boleto", "itens": [b for b in itens if not b["lido"]["fatura_de_cartao"]] or itens}
+    if pdfs and sugere_saude(f"{assunto} {quem} {corpo} {' '.join(p['texto'] or '' for p in pdfs)}"):
+        return {"tipo": "saude", "itens": []}       # exame ou laudo em PDF: não é boleto, mas também não vai à IA
+    return None
+
+
+def separar_boletos(emails: list[dict]) -> dict[str, dict]:
+    """Achar os e-mails que NÃO podem ir para a classificação por IA, lendo tudo aqui dentro
+
+    Fica na Makima todo e-mail com boleto, com PDF que não deu para ler ou com PDF que fala de saúde.
 
     Args:
         emails: Formato de `gmail_imap.fetch_emails`.
 
     Returns:
-        ``{imap_uid: [{lido, pdf, nome}]}``. PDF ilegível só conta se o e-mail disser que é boleto; aí os campos vêm em branco.
+        ``{imap_uid: {"tipo", "itens": [{lido, pdf, nome}]}}``. `tipo` é "boleto" (a pagar), "pago" (comprovante), "fatura"
+        (do cartão, que a Nami já acompanha) ou "saude". Do que não deu para ler, os campos vêm em branco.
     """
     hoje, achados = _agora().date(), {}
     for e in emails:
         try:
-            assunto, corpo = e.get("subject") or "", e.get("texto") or ""
-            if _JA_PAGO.search(_norm(assunto)):
-                continue
-            fala_de_boleto = bool(_PARECE_BOLETO.search(_norm(f"{assunto} {corpo[:1500]}")))
-            lidos = []
-            for pdf in e.get("pdfs") or []:
-                texto = extrair_texto(pdf["conteudo"]) or ""
-                if achar_linha(texto, hoje) or fala_de_boleto:
-                    lidos.append({"lido": ler_boleto(f"{texto}\n{corpo}", assunto, e.get("from_name") or "", hoje),
-                                  "pdf": pdf["conteudo"], "nome": pdf["nome"]})
-            if not lidos and achar_linha(corpo, hoje):
-                lidos = [{"lido": ler_boleto(corpo, assunto, e.get("from_name") or "", hoje), "pdf": None, "nome": None}]
-            # A fatura do cartão a Nami já acompanha em Cartões: não vira outro lembrete.
-            if lidos := [b for b in lidos if not b["lido"]["fatura_de_cartao"]]:
-                achados[e["imap_uid"]] = lidos
+            local = _ler_local(e, hoje)
         except Exception as exc:  # noqa: BLE001 — um anexo ruim não derruba o digest
-            logger.warning("Nami: pulei um e-mail ao procurar boletos (%s)", type(exc).__name__)
+            logger.warning("Nami: um e-mail não pôde ser lido (%s)", type(exc).__name__)
+            # Na falha, tranca: se havia PDF ou cara de boleto, o e-mail fica aqui, com tudo em branco.
+            if not e.get("pdfs") and not _PARECE_BOLETO.search(_norm(f"{e.get('subject') or ''} {e.get('texto') or ''}")):
+                continue
+            vazio = {"linha": None, "valor": None, "vencimento": None, "cobrador": e.get("from_name") or None, "saude": "duvida", "suspeita": True}
+            primeiro = (e.get("pdfs") or [{"conteudo": None, "nome": None}])[0]
+            local = {"tipo": "boleto", "itens": [{"lido": vazio, "pdf": primeiro["conteudo"], "nome": primeiro["nome"]}]}
+        if local:
+            achados[e["imap_uid"]] = local
     return achados
 
 
-def classificar_boleto(uid: str, lidos: list[dict]) -> dict:
-    """Classificar o e-mail de um boleto sem IA, no formato da Lucy; o resumo não diz quem cobra se puder ser de saúde"""
-    lido = lidos[0]["lido"]
+def classificar_boleto(uid: str, local: dict) -> dict:
+    """Classificar sem IA um e-mail que ficou na Makima, no formato da Lucy; não diz quem cobra se puder ser de saúde"""
+    base = {"uid": uid, "category": "Finance", "priority": "medium", "action": "ler"}
+    if local["tipo"] == "saude":
+        return {**base, "category": "Health", "summary": "E-mail com um PDF de saúde. Não li o conteúdo aqui."}
+    if local["tipo"] == "fatura":
+        return {**base, "summary": "Fatura do cartão. Ela aparece em Cartões, na Nami."}
+    lido = local["itens"][0]["lido"]
+    categoria = "Health" if lido["saude"] == "sim" else "Finance"
+    if local["tipo"] == "pago":
+        return {**base, "category": categoria, "summary": "Comprovante de pagamento. Está na Nami, pra conferir."}
     quem = f" de {lido['cobrador']}" if lido["saude"] == "nao" and lido["cobrador"] else ""
     vence = f", vence em {lido['vencimento']:%d/%m}" if lido["vencimento"] else ""
-    return {"uid": uid, "category": "Health" if lido["saude"] == "sim" else "Finance", "priority": "medium", "action": "agir",
-            "summary": f"Boleto{quem}{vence}. Está na Nami, esperando você."}
+    return {**base, "category": categoria, "action": "agir", "summary": f"Boleto{quem}{vence}. Está na Nami, esperando você."}
 
 
-def processar_emails(emails: list[dict], boletos: dict[str, list[dict]]) -> None:
+def processar_emails(emails: list[dict], boletos: dict[str, dict]) -> None:
     """Passar os e-mails de dinheiro pela conciliação
 
     Args:
@@ -92,9 +125,19 @@ def processar_emails(emails: list[dict], boletos: dict[str, list[dict]]) -> None
         assunto, chegou = e.get("subject") or "", quando_chegou(e.get("date"), agora).date()
         try:
             with cursor_dict() as cur:
-                if e["imap_uid"] in boletos:
-                    for i, b in enumerate(boletos[e["imap_uid"]]):
-                        chegou_boleto(cur, f"{ref}#{i}" if i else ref, b["lido"], b["pdf"], b["nome"], assunto, chegou)
+                if local := boletos.get(e["imap_uid"]):
+                    for i, b in enumerate(local["itens"] if local["tipo"] in ("boleto", "pago") else []):
+                        parte = f"{ref}#{i}" if i else ref
+                        if local["tipo"] == "boleto":
+                            chegou_boleto(cur, parte, b["lido"], b["pdf"], b["nome"], assunto, chegou)
+                            continue
+                        # Comprovante de um boleto já pago: é um gasto para conferir, e passa pela conciliação de sempre.
+                        valor = b["lido"]["valor"]
+                        registrar_movimento(
+                            cur, {"kind": "gasto" if valor else "nao_entendi", "valor": valor, "merchant": b["lido"]["cobrador"], "forma": "boleto",
+                                  "installments": 1, "card_last4": None},
+                            source="email", ref=parte, ocorreu=quando_chegou(e.get("date"), agora), titulo=assunto,
+                            texto="Chegou um comprovante em PDF que não consegui ler.")
                     continue
                 lido = ler_email(e, e, agora)
                 if lido is None:

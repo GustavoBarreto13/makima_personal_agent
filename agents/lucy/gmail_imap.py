@@ -183,8 +183,8 @@ def _extract_pdfs(msg: email.message.Message) -> list[dict]:
     """Extrair os anexos em PDF, sem gravar nem marcar nada na caixa (a leitura já é feita pelo FETCH).
 
     Returns:
-        ``[{"nome", "conteudo"}]``, no máximo `MAX_PDFS`, cada um até `MAX_PDF_BYTES`. O começo do arquivo precisa ser de
-        PDF: a extensão e o tipo declarados pelo e-mail podem mentir.
+        ``[{"nome", "conteudo"}]``, no máximo `MAX_PDFS`, cada um até `MAX_PDF_BYTES`. `conteudo` é None quando o anexo é
+        grande demais ou não é um PDF de verdade: a extensão e o tipo declarados pelo e-mail podem mentir.
     """
     achados: list[dict] = []
     for parte in msg.walk():
@@ -195,11 +195,11 @@ def _extract_pdfs(msg: email.message.Message) -> list[dict]:
             continue
         bruto = parte.get_payload()
         # Em base64 o texto é 1/3 maior: descarta o gigante antes de decodificar.
-        if not isinstance(bruto, str) or len(bruto) > MAX_PDF_BYTES * 1.5:
-            continue
-        conteudo = parte.get_payload(decode=True) or b""
-        if len(conteudo) <= MAX_PDF_BYTES and b"%PDF-" in conteudo[:1024]:
-            achados.append({"nome": nome or "boleto.pdf", "conteudo": conteudo})
+        cabe = isinstance(bruto, str) and len(bruto) <= MAX_PDF_BYTES * 1.5
+        conteudo = (parte.get_payload(decode=True) or b"") if cabe else b""
+        serve = 0 < len(conteudo) <= MAX_PDF_BYTES and b"%PDF-" in conteudo[:1024]
+        # O que não serve entra sem conteúdo: a Nami precisa saber que havia um PDF, para não mandar o e-mail à IA.
+        achados.append({"nome": nome or "boleto.pdf", "conteudo": conteudo if serve else None})
     return achados
 
 

@@ -109,7 +109,7 @@ def main() -> int:
         print("[lucy-digest] 0 emails, nada a processar")
         return 0
 
-    # Boletos são lidos aqui mesmo, sem IA: o conteúdo deles não sai da Makima (podem ser de saúde).
+    # Boleto, PDF que não deu para ler e PDF de saúde ficam aqui mesmo: nada deles vai para a IA.
     from agents.nami import tools_email
 
     boletos = tools_email.separar_boletos(emails)
@@ -120,7 +120,7 @@ def main() -> int:
         return 1
 
     classified_by_uid = {c["uid"]: c for c in result["classified"]}
-    classified_by_uid.update({uid: tools_email.classificar_boleto(uid, lidos) for uid, lidos in boletos.items()})
+    classified_by_uid.update({uid: tools_email.classificar_boleto(uid, local) for uid, local in boletos.items()})
 
     # Mescla dados do email (from_name/subject etc.) com a classificação por uid.
     merged = []

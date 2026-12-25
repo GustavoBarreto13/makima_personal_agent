@@ -513,23 +513,124 @@ def _mesma_origem(a: dict, b: dict) -> bool | None:
     return None if (None, None) in (oa, ob) else oa == ob
 
 
-def conciliar(mov: dict, candidatos: list[dict]) -> tuple[str, dict | None]:
-    """Dizer se uma movimentação que chegou de fora já é um gasto conhecido (FR-016 a FR-018)
-
-    É a regra única de e-mail, importação e notificação. Combina: mesmo valor em centavos, mesmo sentido, mesmas
-    parcelas, até 2 dias e mesma origem quando as duas são conhecidas. A loja só desempata.
-
-    Cada gasto aceita um comprovante de cada fonte (`fontes`): por isso dois cafés iguais, com dois avisos e dois
-    e-mails, continuam sendo dois.
+def casar_um_a_um(opcoes: dict[int, list[tuple]]) -> dict[int, tuple]:
+    """Dar a cada linha uma opção, sem repetir nenhuma, deixando o menor número possível de linhas sem par
 
     Args:
-        mov: `kind`, `valor` (Decimal), `data`, `merchant`, `installments`, `account_id`, `card_id` e `source`.
-        candidatos: Pendências e lançamentos, com os mesmos campos, `status` (pending, accepted, ignored ou lancado) e
-            `fontes` (conjunto de fontes que já têm comprovante dele).
+        opcoes: ``{linha: [(preferência..., chave)]}``; a última posição identifica a opção, as outras são a ordem de preferência.
 
     Returns:
-        ``("certo", candidato)``: é o mesmo, não crie nada. ``("talvez", candidato)``: crie a pendência e pergunte.
-        ``("novo", None)``: não conheço.
+        ``{linha: opção escolhida}``. O resultado depende só do conteúdo, nunca da ordem em que as linhas chegaram.
+    """
+    dono: dict = {}
+    escolhida: dict[int, tuple] = {}
+
+    def acomodar(linha: int, vistos: set) -> bool:
+        """Dar uma opção à linha; se estiver ocupada, tenta mudar a ocupante para outra."""
+        for opcao in sorted(opcoes[linha]):
+            if opcao[-1] not in vistos:
+                vistos.add(opcao[-1])
+                if opcao[-1] not in dono or acomodar(dono[opcao[-1]], vistos):
+                    dono[opcao[-1]], escolhida[linha] = linha, opcao
+                    return True
+        return False
+
+    # Quem tem a melhor opção escolhe primeiro.
+    for linha in sorted(opcoes, key=lambda n: (min(opcoes[n], default=(9,)), n)):
+        acomodar(linha, set())
+    return escolhida
+
+
+def _serve(mov: dict, c: dict) -> bool:
+    """Dizer se um candidato pode ser este gasto: centavos, sentido, parcelas, data e origem"""
+    return (c["valor"] == mov["valor"] and _sentido(c["kind"]) == mov["kind"] and c["installments"] == mov["installments"]
+            and abs((c["data"] - mov["data"]).days) <= JANELA_DIAS and _mesma_origem(c, mov) is not False
+            # Já veio de outro arquivo: só é a mesma linha se for do mesmo dia. O café de 30/11 não é o de 01/12.
+            and (mov["source"] != "import" or not c.get("importado_em") or mov["data"] in c["importado_em"]))
+
+
+def _conciliar_em_ordem(movs: list[dict], candidatos: list[dict]) -> list[tuple[str, dict | None]]:
+    """Dizer, para várias movimentações de uma vez, quais já são gastos conhecidos (FR-016 a FR-018)
+
+    É a regra única de e-mail, importação e notificação. Primeiro fecha os pares certos, depois as dúvidas, e cada gasto
+    conhecido responde por no máximo uma movimentação. Por isso a ordem das linhas de um arquivo não muda o resultado, e
+    dois cafés iguais, com dois avisos e dois e-mails, continuam sendo dois.
+
+    Combina: mesmo valor em centavos, mesmo sentido, mesmas parcelas, até 2 dias e mesma origem quando as duas são
+    conhecidas. A loja só desempata.
+
+    Args:
+        movs: Cada uma com `kind`, `valor` (Decimal), `data`, `merchant`, `installments`, `account_id`, `card_id` e `source`.
+        candidatos: Pendências e lançamentos, com os mesmos campos, `id`, `status` (pending, accepted, ignored ou lancado),
+            `fontes` (fontes que já têm comprovante dele) e, opcional, `importado_em` (dias em que veio de outro arquivo).
+
+    Returns:
+        Na ordem de `movs`: ``("certo", candidato)``, é o mesmo; ``("talvez", candidato)``, crie a pendência e pergunte;
+        ou ``("novo", None)``.
+    """
+    por_valor: dict = {}
+    for c in candidatos:
+        por_valor.setdefault(c["valor"], []).append(c)
+    possiveis = {n: [c for c in por_valor.get(m["valor"], []) if _serve(m, c)] for n, m in enumerate(movs)
+                 if m["valor"] is not None and m["kind"] != "nao_entendi"}
+    livres = {n: [c for c in cs if movs[n]["source"] not in c["fontes"]] for n, cs in possiveis.items()}
+    por_id = {c["id"]: c for c in candidatos}
+    resposta: list[tuple[str, dict | None]] = [("novo", None)] * len(movs)
+    usados: set = set()
+
+    def loja(m: dict, c: dict) -> bool | None:
+        """A loja combina? None quando uma das duas não tem nome."""
+        return _mesma_loja(c["merchant"], m["merchant"]) if c["merchant"] and m["merchant"] else None
+
+    def opcao(n: int, c: dict) -> tuple:
+        """Ordem de preferência: vivo e data mais perto. O resto só desempata pelo conteúdo, para dar sempre o mesmo."""
+        return (c["status"] == "ignored", abs((c["data"] - movs[n]["data"]).days), str(c["data"]), str(c["merchant"]), str(c.get("occurred_at")), str(c["id"]))
+
+    def fechar(veredito: str, opcoes: dict[int, list[tuple]]) -> None:
+        """Casar um a um e guardar a resposta."""
+        for n, escolhida in casar_um_a_um({n: o for n, o in opcoes.items() if o}).items():
+            resposta[n] = (veredito, por_id[escolhida[-1]])
+            usados.add(escolhida[-1])
+
+    def abertas() -> list[int]:
+        """Movimentações ainda sem par."""
+        return [n for n in livres if resposta[n][0] == "novo"]
+
+    # 1) Certos pela loja.
+    fechar("certo", {n: [opcao(n, c) for c in cs if loja(movs[n], c)] for n, cs in livres.items()})
+    # 2) Falta o nome de um lado, mas valor, data e cartão combinam, e só um pode ser do outro.
+    sobra = {n: [c for c in livres[n] if c["id"] not in usados and c["status"] != "ignored"] for n in abertas()}
+    querem: dict = {}
+    for n, cs in sobra.items():
+        for c in cs:
+            querem.setdefault(c["id"], []).append(n)
+    fechar("certo", {n: [opcao(n, cs[0])] for n, cs in sobra.items() if len(cs) == 1 and len(querem[cs[0]["id"]]) == 1
+                     and loja(movs[n], cs[0]) is None and _mesma_origem(cs[0], movs[n])})
+    # 3) Dúvidas, só com o que sobrou. Uma ignorada nunca vira pergunta.
+    fechar("talvez", {n: [opcao(n, c) for c in livres[n] if c["id"] not in usados and c["status"] != "ignored"] for n in abertas()})
+    # 4) Dois e-mails podem falar da mesma compra (loja e banco): se o gasto já tem um, pergunta.
+    for n in abertas():
+        if movs[n]["source"] == "email":
+            repetido = next((c for c in sorted(possiveis[n], key=lambda c: opcao(n, c)) if c["status"] != "ignored" and loja(movs[n], c)), None)
+            resposta[n] = ("talvez", repetido) if repetido else resposta[n]
+    return resposta
+
+
+def conciliar_conjunto(movs: list[dict], candidatos: list[dict]) -> list[tuple[str, dict | None]]:
+    """Dizer, para várias movimentações de uma vez, quais já são gastos conhecidos; as regras estão em `_conciliar_em_ordem`
+
+    A ordem em que elas chegam não muda nada: aqui são postas em ordem fixa, pelo conteúdo, e a resposta volta na ordem pedida.
+    """
+    ordem = sorted(range(len(movs)), key=lambda n: (str(movs[n]["data"]), str(movs[n]["valor"]), str(movs[n]["merchant"]), movs[n]["kind"],
+                                                    str(movs[n]["account_id"]), str(movs[n]["card_id"])))
+    resposta: list[tuple[str, dict | None]] = [("novo", None)] * len(movs)
+    for n, r in zip(ordem, _conciliar_em_ordem([movs[n] for n in ordem], candidatos)):
+        resposta[n] = r
+    return resposta
+
+
+def conciliar(mov: dict, candidatos: list[dict]) -> tuple[str, dict | None]:
+    """Conciliar uma movimentação só; ver `conciliar_conjunto`
 
     Example:
         >>> from decimal import Decimal
@@ -538,37 +639,4 @@ def conciliar(mov: dict, candidatos: list[dict]) -> tuple[str, dict | None]:
         >>> conciliar(cafe, [cafe])[0], conciliar({**cafe, "valor": Decimal("9")}, [cafe])[0]
         ('certo', 'novo')
     """
-    if mov["valor"] is None or mov["kind"] == "nao_entendi":
-        return "novo", None
-
-    def serve(c: dict) -> bool:
-        """O candidato pode ser este gasto?"""
-        return (c["valor"] == mov["valor"] and _sentido(c["kind"]) == mov["kind"] and c["installments"] == mov["installments"]
-                and abs((c["data"] - mov["data"]).days) <= JANELA_DIAS and _mesma_origem(c, mov) is not False)
-
-    achados = [c for c in candidatos if serve(c)]
-    # Uma ignorada só explica o gasto quando não há nada vivo: "é o mesmo que X" ignora uma e deixa X.
-    achados = [c for c in achados if c["status"] != "ignored"] or achados
-    livres = [c for c in achados if mov["source"] not in c["fontes"]]
-    if not livres:
-        # Já tem comprovante desta fonte. Dois e-mails podem falar da mesma compra (loja e banco): pergunta.
-        repetido = next((c for c in achados if _mesma_loja(c["merchant"], mov["merchant"])), None)
-        return ("talvez", repetido) if mov["source"] == "email" and repetido else ("novo", None)
-
-    def loja(c: dict) -> bool | None:
-        """A loja combina? None quando uma das duas não tem nome."""
-        return _mesma_loja(c["merchant"], mov["merchant"]) if c["merchant"] and mov["merchant"] else None
-
-    def perto(c: dict) -> tuple:
-        """Ordem de preferência: vivo, data mais perto e, por fim, o id, para o resultado ser sempre igual."""
-        return (c["status"] == "ignored", abs((c["data"] - mov["data"]).days), str(c["id"]))
-
-    iguais = sorted((c for c in livres if loja(c)), key=perto)
-    if iguais:
-        # Vários com a mesma loja são cópias do mesmo gasto: qualquer um serve, e cada um explica só um.
-        return "certo", iguais[0]
-    livres.sort(key=perto)
-    unico = livres[0]
-    if len(livres) == 1 and loja(unico) is None and _mesma_origem(unico, mov):
-        return "certo", unico      # falta o nome de um lado, mas valor, data e cartão combinam
-    return "talvez", unico
+    return conciliar_conjunto([mov], candidatos)[0]
