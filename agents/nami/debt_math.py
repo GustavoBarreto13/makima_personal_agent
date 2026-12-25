@@ -464,10 +464,17 @@ def simular_quitacao(
                 e["saldo"] = 0.0
                 e["mes_quitacao"] = mes
 
-        # Confere no primeiro mês normal se o pagamento supera os juros das dívidas atacáveis.
+        # Confere no primeiro mês normal se o pagamento supera os juros das dívidas atacáveis
+        # E se o valor extra mensal supera os juros das dívidas sem parcela obrigatória (ex.: cartão rotativo),
+        # para não aprovar um ritmo em que o empréstimo cai enquanto o cartão cresce sem saída (FR-068).
         mes_check = 2 if apenas_minimo_mes_atual else 1
         if mes == mes_check and saldo_inicio_elegiveis > 0.01:
+            juros_sem_parcela = sum(
+                juros_do_mes[e["id"]] for e in estado if e["recebe_extra"] and e["parcela_minima"] <= 0.01
+            )
             if juros_mes_elegiveis > 0 and pago_mes_elegiveis <= juros_mes_elegiveis + 0.005:
+                cobre_juros = False
+            elif juros_sem_parcela > 0 and extra_v <= juros_sem_parcela + 0.005:
                 cobre_juros = False
             elif pago_mes_elegiveis <= 0.005:
                 cobre_juros = False
@@ -581,43 +588,59 @@ def montar_ritmos(
     """
     ordem_eff = ordem if ordem in ORDENS_VALIDAS else ORDEM_PADRAO
     pcts = ritmos_pct or RITMOS_PCT
+    cabe_bruto = float(capacidade["cabe_extra"])
     cabe = float(capacidade["cabe_extra_positivo"])
     parcelas_obrig = float(capacidade["parcelas_obrigatorias"])
     folga = float(capacidade["folga"])
+    renda_v = float(capacidade["renda"])
+    fixas_v = float(capacidade["contas_fixas"])
+    dia_v = float(capacidade["gasto_dia_a_dia"])
     minimo_cair = minimo_para_dividas_cairem(dividas)
+    minimo_total_mes = _moeda(parcelas_obrig + minimo_cair)
+    tem_divida_ativa = any(float(d.get("saldo") or 0.0) > 0.01 for d in dividas)
+
+    # FR-070: quando as parcelas obrigatórias já estouram o que cabe (cabe_extra < 0),
+    # a dívida não cabe no orçamento — nunca fabricar 3 ritmos idênticos de extra 0.
+    estoura_orcamento = tem_divida_ativa and cabe_bruto < -0.005
 
     ritmos_validos: list[dict] = []
     ritmos_bloqueados: list[str] = []
 
-    for chave in ("leve", "equilibrado", "rapido"):
-        pct = float(pcts[chave])
-        extra = _moeda(cabe * pct)
-        sim = simular_quitacao(
-            dividas, extra_mensal=extra, ordem=ordem_eff, hoje=hoje,
-            apenas_minimo_mes_atual=apenas_minimo_mes_atual,
-        )
-        # FR-068: nunca oferecer um ritmo que não cubra os juros nem faça a dívida cair.
-        if not sim["cobre_juros"] or not sim["quitavel"]:
-            ritmos_bloqueados.append(chave)
-            continue
-        ritmos_validos.append({
-            "id": chave,
-            "nome": RITMOS_NOMES[chave],
-            "pct_do_que_cabe": int(round(pct * 100)),
-            "marcado": False,
-            "extra_mensal": extra,
-            "valor_por_mes": _moeda(parcelas_obrig + extra),
-            "sobra_no_mes": _moeda(max(cabe - extra, 0.0)),
-            "sobra_com_folga": _moeda(folga + max(cabe - extra, 0.0)),
-            "meses_total": sim["meses_total"],
-            "data_termino": sim["data_termino"],
-            "juros_total": sim["juros_total"],
-            "teto_legal_aplicado": sim["teto_legal_aplicado"],
-            "proxima_divida": sim["proxima_divida"],
-            "proximo_marco": sim["proximo_marco"],
-            "parte_mes_cartoes": sim["parte_mes_cartoes"],
-            "parte_mes_emprestimos_extra": sim["parte_mes_emprestimos_extra"],
-        })
+    if not estoura_orcamento:
+        extras_vistos: set[float] = set()
+        for chave in ("leve", "equilibrado", "rapido"):
+            pct = float(pcts[chave])
+            extra = _moeda(cabe * pct)
+            sim = simular_quitacao(
+                dividas, extra_mensal=extra, ordem=ordem_eff, hoje=hoje,
+                apenas_minimo_mes_atual=apenas_minimo_mes_atual,
+            )
+            # FR-068: nunca oferecer um ritmo que não cubra os juros nem faça a dívida cair.
+            if not sim["cobre_juros"] or not sim["quitavel"]:
+                ritmos_bloqueados.append(chave)
+                continue
+            # Quando não sobra nada de extra (cabe == 0) mas as parcelas já quitam, evita 3 cartões iguais.
+            if cabe <= 0.005 and extra in extras_vistos:
+                continue
+            extras_vistos.add(extra)
+            ritmos_validos.append({
+                "id": chave,
+                "nome": RITMOS_NOMES[chave],
+                "pct_do_que_cabe": int(round(pct * 100)),
+                "marcado": False,
+                "extra_mensal": extra,
+                "valor_por_mes": _moeda(parcelas_obrig + extra),
+                "sobra_no_mes": _moeda(max(cabe - extra, 0.0)),
+                "sobra_com_folga": _moeda(folga + max(cabe - extra, 0.0)),
+                "meses_total": sim["meses_total"],
+                "data_termino": sim["data_termino"],
+                "juros_total": sim["juros_total"],
+                "teto_legal_aplicado": sim["teto_legal_aplicado"],
+                "proxima_divida": sim["proxima_divida"],
+                "proximo_marco": sim["proximo_marco"],
+                "parte_mes_cartoes": sim["parte_mes_cartoes"],
+                "parte_mes_emprestimos_extra": sim["parte_mes_emprestimos_extra"],
+            })
 
     # Marca o ritmo padrão se estiver entre os válidos; senão, marca o primeiro válido.
     ritmo_marcado = None
@@ -661,18 +684,37 @@ def montar_ritmos(
         for d in dividas if float(d.get("saldo") or 0.0) > 0.01
     )
     tem_atrasada = any(bool(d.get("atrasada")) for d in dividas)
-    nao_cabe = len(ritmos_validos) == 0 and any(float(d.get("saldo") or 0.0) > 0.01 for d in dividas)
+    nao_cabe = (estoura_orcamento or len(ritmos_validos) == 0) and tem_divida_ativa
     renegociar = nao_cabe or tem_divida_cara or tem_atrasada
 
-    valor_oferecer = _moeda(
-        cabe * float(pcts.get(ritmo_padrao, 0.60)) if not nao_cabe else cabe
-    )
+    # Quanto cabe oferecer ao banco: se as parcelas obrigatórias estouraram, mostra o espaço total antes delas.
+    espaco_total_dividas = _moeda(max(renda_v - fixas_v - dia_v - folga, 0.0))
+    if estoura_orcamento:
+        valor_oferecer = espaco_total_dividas
+    elif nao_cabe:
+        valor_oferecer = _moeda(cabe)
+    else:
+        valor_oferecer = _moeda(cabe * float(pcts.get(ritmo_padrao, 0.60)))
+
+    aviso_minimo = None
+    if ritmos_bloqueados and minimo_cair > 0:
+        aviso_minimo = (
+            f"Ritmos abaixo de R$ {minimo_cair:.2f}/mês de extra (R$ {minimo_total_mes:.2f}/mês no total) "
+            "não cobrem os juros e foram ocultados."
+        )
+
     motivo = None
-    if nao_cabe:
+    if estoura_orcamento:
+        motivo = (
+            f"As parcelas atuais passam do que cabe no seu mês. "
+            f"Vale renegociar já para baixar o total mensal das dívidas para até R$ {valor_oferecer:.2f}/mês."
+        )
+    elif nao_cabe:
         motivo = (
             f"Com o que cabe hoje no mês, os juros crescem mais rápido do que o pagamento. "
-            f"O mínimo para a dívida começar a cair seria R$ {minimo_cair:.2f}/mês. "
-            f"Vale renegociar já oferecendo até R$ {valor_oferecer:.2f}/mês."
+            f"O mínimo para a dívida começar a cair seria R$ {minimo_cair:.2f}/mês"
+            + (f" (R$ {minimo_total_mes:.2f}/mês contando as parcelas)." if parcelas_obrig > 0 else ".")
+            + f" Vale renegociar já oferecendo até R$ {valor_oferecer:.2f}/mês."
         )
     elif tem_atrasada or tem_divida_cara:
         motivo = (
@@ -686,6 +728,8 @@ def montar_ritmos(
         "ritmos_bloqueados": ritmos_bloqueados,
         "ritmo_marcado": ritmo_marcado,
         "minimo_para_cair": _moeda(minimo_cair),
+        "minimo_total_mes": minimo_total_mes,
+        "aviso_minimo_para_cair": aviso_minimo,
         "renegociar_recomendado": renegociar,
         "nao_cabe_no_orcamento": nao_cabe,
         "valor_possivel_oferecer": valor_oferecer,

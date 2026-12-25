@@ -286,9 +286,13 @@ def register_loan(
     if sistema_amortizacao not in SISTEMAS_VALIDOS:
         return {"status": "error", "message": f"sistema_amortizacao inválido. Opções: {', '.join(SISTEMAS_VALIDOS)}"}
 
-    acc_obj = _resolve_account(conta)
-    if acc_obj is None:
-        return {"status": "error", "message": f"Conta não encontrada: '{conta}'. Use list_accounts() para ver as contas disponíveis."}
+    # Empréstimo com desconto em folha não debita conta bancária: conta pode ficar vazia (FR-050).
+    if desconto_folha and not (conta or "").strip():
+        acc_obj = {"id": None, "name": "Folha de pagamento"}
+    else:
+        acc_obj = _resolve_account(conta)
+        if acc_obj is None:
+            return {"status": "error", "message": f"Conta não encontrada: '{conta}'. Use list_accounts() para ver as contas disponíveis."}
 
     ensure_schema()
     loan_id = str(uuid.uuid4())
@@ -631,6 +635,7 @@ def update_loan(
     notes: str = "",
     status: str = "",
     parcelas_pagas: int = None,
+    desconto_folha: bool | None = None,
 ) -> dict:
     """Atualiza campos editáveis de um empréstimo.
 
@@ -640,6 +645,7 @@ def update_loan(
         notes: Novas observações (opcional).
         status: Novo status — "ativo" ou "quitado" (opcional).
         parcelas_pagas: Corrige o contador de parcelas pagas (opcional).
+        desconto_folha: Muda se a parcela já sai direto do salário (opcional).
 
     Returns:
         Dicionário com "status": "ok" ou "status": "error".
@@ -664,6 +670,10 @@ def update_loan(
     if parcelas_pagas is not None:
         sets.append("parcelas_pagas = %(parcelas_pagas)s")
         params["parcelas_pagas"] = int(parcelas_pagas)
+
+    if desconto_folha is not None:
+        sets.append("desconto_folha = %(desconto_folha)s")
+        params["desconto_folha"] = bool(desconto_folha)
 
     if len(sets) == 1:
         return {"status": "error", "message": "Nenhum campo para atualizar"}
@@ -713,7 +723,11 @@ def delete_loan(loan_id: str) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _escolher_loan_due(cur: Any, loan: dict, pay_date: date, loan_due_override: date | None = None) -> date | None:
-    """Decidir qual vencimento esta parcela está quitando (mês atual se em aberto, senão próximo)."""
+    """Decidir qual vencimento esta parcela está quitando: sempre a parcela mais antiga em aberto primeiro.
+
+    Se há uma parcela atrasada de um mês anterior, pagar quita ela (e não a do mês corrente),
+    mantendo a parcela deste mês visível e devida no plano e em "A pagar" (FR-050).
+    """
     if loan_due_override is not None:
         return loan_due_override
     cur.execute(
@@ -721,11 +735,13 @@ def _escolher_loan_due(cur: Any, loan: dict, pay_date: date, loan_due_override: 
         (loan["id"],),
     )
     pagos = {r["loan_due"] for r in cur.fetchall() if r["loan_due"]}
-    # Se há parcela do mês da data de pagamento ainda não quitada, quita ela (mantém o livre em delta 0).
+    mais_antiga = loan_next_due_date(loan, pagos)
+    if mais_antiga is not None:
+        return mais_antiga
     no_mes = loan_due_for_month(loan, pay_date.year, pay_date.month)
     if no_mes and no_mes[1] not in pagos:
         return no_mes[1]
-    return loan_next_due_date(loan, pagos) or pay_date
+    return pay_date
 
 
 def register_loan_payment_on_cursor(
@@ -847,7 +863,8 @@ def register_loan_payment_on_cursor(
             })),
         )
 
-    celebracao = mensagem_celebracao_quitacao(loan["name"], valor_efetivo) if quitou else None
+    valor_liberado = round(float(loan["valor_parcela"] or valor_efetivo), 2) if (quitou and not loan.get("desconto_folha")) else 0.0
+    celebracao = mensagem_celebracao_quitacao(loan["name"], valor_liberado) if quitou else None
     return {
         "status": "ok",
         "message": (
@@ -861,6 +878,7 @@ def register_loan_payment_on_cursor(
         "loan_due": loan_due.isoformat() if loan_due else None,
         "undo_token": undo_token,
         "quitou": quitou,
+        "valor_liberado_mensal": valor_liberado,
         "celebracao": celebracao,
     }
 

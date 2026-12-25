@@ -439,11 +439,12 @@ def register_personal_loan_payment_on_cursor(
         (novo_paid_inst, novo_paid_amt, novo_status, id),
     )
 
-    # Registra pagamento do mês em nami_debt_plan_months quando for dívida que entra no livre
-    # sem Despesa lançada, para manter o "livre" com variação R$ 0 (SC-016).
+    # Registra todo pagamento de dívida com pessoa (borrowed) em nami_debt_plan_months,
+    # tanto para o /debts saber o que já foi pago no mês quanto para o livre manter delta R$ 0.
     pag_id = str(uuid.uuid4())
     registrou_mes = False
-    if loan["direction"] == "borrowed" and personal_loan_has_schedule(loan):
+    tem_agenda = personal_loan_has_schedule(loan)
+    if loan["direction"] == "borrowed":
         cur.execute(
             """
             INSERT INTO nami_debt_plan_months (month, modo, pagamentos)
@@ -459,7 +460,7 @@ def register_personal_loan_payment_on_cursor(
             "tipo": "pessoa",
             "debt_id": id,
             "valor": valor_pago,
-            "valor_previsto": valor_padrao,
+            "valor_previsto": valor_padrao if tem_agenda else 0.0,
             "transfer_id": None,
             "transaction_id": tx_id,
             "data": pay_date_str,
@@ -471,11 +472,16 @@ def register_personal_loan_payment_on_cursor(
         )
         registrou_mes = True
 
+    # Guarda o delta pago (não só o valor absoluto anterior) para Desfazer fora de ordem nunca apagar outro pagamento.
+    valor_delta = round(novo_paid_amt - paid_amt_antes, 2)
+    inst_delta = max(novo_paid_inst - paid_inst_antes, 0)
     undo_token = str(uuid.uuid4())
     cur.execute(
         "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'personal_loan_pay', %s)",
         (undo_token, psycopg2.extras.Json({
             "personal_loan_id": id,
+            "valor_pago": valor_delta,
+            "installment_delta": inst_delta,
             "paid_installments_antes": paid_inst_antes,
             "paid_amount_antes": paid_amt_antes,
             "status_antes": loan.get("status") or "ativo",
@@ -485,7 +491,8 @@ def register_personal_loan_payment_on_cursor(
         })),
     )
 
-    celebracao = mensagem_celebracao_quitacao(loan["person_name"], valor_padrao) if quitou else None
+    valor_liberado = round(valor_padrao, 2) if (quitou and tem_agenda) else 0.0
+    celebracao = mensagem_celebracao_quitacao(loan["person_name"], valor_liberado or valor_pago) if quitou else None
     return {
         "status": "ok",
         "paid_installments": novo_paid_inst,
@@ -495,6 +502,7 @@ def register_personal_loan_payment_on_cursor(
         "transaction_id": tx_id,
         "undo_token": undo_token,
         "quitou": quitou,
+        "valor_liberado_mensal": valor_liberado,
         "celebracao": celebracao,
         "message": f"Parcela {novo_paid_inst}/{loan['installments']} de {loan['person_name']} registrada",
     }
