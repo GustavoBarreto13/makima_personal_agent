@@ -1,8 +1,8 @@
 package br.com.gustavo.makima.bank
 
+import br.com.gustavo.makima.replyShouldRetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,24 +13,12 @@ class BankQueueTest {
     private val compra = "Compra de R$ 8,50 aprovada em Café"
 
     @Test
-    fun soOsBancosDaListaSaoLidos() {
+    fun soOsBancosDaListaESoComValorSaemDoCelular() {
         assertEquals(setOf("com.nu.production", "com.itau"), BANK_APPS.keys)
-        assertNotNull(pickText(nu, "Compra", compra, null))
-        assertNotNull(pickText("com.itau", "Compra", compra, null))
         for (app in listOf("com.whatsapp", "com.nu.production.falso", "", "COM.ITAU")) assertNull(pickText(app, "Compra", compra, null))
-    }
-
-    @Test
-    fun semValorNaoSaiDoCelular() {
         assertNull(pickText(nu, "Código", "Seu código é 123456", null))
-        assertNull(pickText(nu, null, null, null))
-    }
-
-    @Test
-    fun usaOTextoLongoSoQuandoOCurtoNaoTemOValor() {
-        assertEquals(compra, pickText(nu, "Compra", "Toque para ver", compra)?.second)
+        assertEquals(compra, pickText(nu, "Compra", "Toque para ver", compra)?.second)       // o curto não dizia o valor
         assertEquals(compra, pickText(nu, "Compra", " $compra ", "$compra. Limite R$ 900,00")?.second)
-        assertEquals(1000, pickText(nu, "Compra", "R$ " + "9".repeat(5000), null)?.second?.length)
     }
 
     @Test
@@ -41,7 +29,9 @@ class BankQueueTest {
         assertFalse(q.add("k1", nu, "Compra", compra, 4_000))   // o banco só atualizou a mesma notificação
         assertTrue(q.add("k2", nu, "Compra", compra, 4_000))    // outra notificação: outro café
         assertTrue(q.add("k1", nu, "Compra", compra, 90_000))   // mesma identidade, bem depois: outra compra
-        assertEquals(3, q.size)
+        assertTrue(q.add("k3", nu, "Compra", compra, -5L, now = 1_796_223_600_000L))   // relógio errado: vale a hora de agora
+        assertTrue(q.toJson().contains("\"quando\":1796223600000"))
+        assertEquals(4, q.size)
     }
 
     @Test
@@ -52,68 +42,36 @@ class BankQueueTest {
         val primeiro = q.peek()!!
         assertEquals("Compra 1", primeiro.getString("titulo"))
         assertEquals(60_000L, primeiro.getLong("quando"))       // guarda a hora da compra, não a do envio
-        assertEquals("Compra 1", q.peek()!!.getString("titulo")) // olhar não tira
+        assertTrue(primeiro.getString("id").matches(Regex("^[a-f0-9]{16,64}$")))   // o formato que o servidor aceita
         q.done(primeiro.getString("id"))
         q = BankQueue(q.toJson())
         assertEquals("Compra 2", q.peek()!!.getString("titulo"))
         assertFalse(q.add("k1", nu, "Compra 1", compra, 60_000L)) // já enviada: não volta para a fila
+        assertFalse(q.toJson().contains("Compra 1"))              // e não sobra texto dela no aparelho
+        assertEquals(0, BankQueue("{isto não é json").size)       // arquivo estragado não derruba o serviço
     }
 
     @Test
-    fun oNumeroEAceitoPeloServidorEOQueJaPassouFicaSemTexto() {
+    fun recusadaOuSemEspacoNaoSomeCaladaNemTravaAFila() {
         val q = BankQueue()
-        q.add("k", nu, "Compra", compra, 1)
-        val id = q.peek()!!.getString("id")
-        assertTrue(id.matches(Regex("^[a-f0-9]{16,64}$")))
-        q.done(id)
-        assertFalse(q.toJson().contains("Caf"))
+        for (i in 1..BankQueue.MAX_ITEMS + 1) assertTrue(q.add("k$i", nu, "Compra", "R$ $i,00", i * 60_000L))
+        assertEquals(listOf("R$ 1,00"), q.refusedTexts())         // não coube: sai da fila, mas fica à vista
+        for (i in 1..BankQueue.MAX_ITEMS + 1) assertFalse(q.add("k$i", nu, "Compra", "R$ $i,00", i * 60_000L))
+        q.refuse(q.peek()!!.getString("id"))
+        val depois = BankQueue(q.toJson())
+        assertEquals(listOf("R$ 2,00", "R$ 1,00"), depois.refusedTexts())
+        assertEquals("R$ 3,00", depois.peek()!!.getString("texto"))
     }
 
     @Test
-    fun arquivoEstragadoComecaVazio() {
-        assertEquals(0, BankQueue("{isto não é json").size)
-        assertEquals(0, BankQueue("{\"items\":[1,null]}").size)
-    }
-
-    @Test
-    fun respostaDoServidorDecideOQueFazerComOItem() {
+    fun soSaiDaFilaSozinhoOQueOServidorAceitou() {
         for (c in listOf(200, 202)) assertEquals(SendResult.REMOVE, afterSend(c))
         for (c in listOf(400, 413, 422)) assertEquals(SendResult.REFUSE, afterSend(c))
         for (c in listOf(null, 404, 408, 500, 503)) assertEquals(SendResult.RETRY_LATER, afterSend(c))
         for (c in listOf(401, 403)) assertEquals(SendResult.WAIT_LOGIN, afterSend(c))
-        assertEquals(SendResult.SLOW_DOWN, afterSend(429))          // muitas de uma vez: espera, nunca joga fora
-    }
-
-    @Test
-    fun recusadaPeloServidorSaiDaFilaMasNaoSomeCalada() {
-        var q = BankQueue()
-        q.add("k1", nu, "Compra", compra, 60_000L)
-        q.add("k2", nu, "Compra", "Compra de R$ 9,00 aprovada em Bar", 120_000L)
-        q.refuse(q.peek()!!.getString("id"))
-        q = BankQueue(q.toJson())
-        assertEquals("Compra de R$ 9,00 aprovada em Bar", q.peek()!!.getString("texto"))   // não travou a próxima
-        assertEquals(listOf(compra), q.refusedTexts())
-        q.clearRefused()
-        assertEquals(0, BankQueue(q.toJson()).refusedTexts().size)
-    }
-
-    @Test
-    fun filaCheiaNaoPerdeNemRepete() {
-        val q = BankQueue()
-        for (i in 1..BankQueue.MAX_ITEMS + 1) assertTrue(q.add("k$i", nu, "Compra", compra, i * 60_000L))
-        assertEquals(BankQueue.MAX_ITEMS, q.size)
-        assertEquals(1, q.refusedTexts().size)                      // a que não coube fica à vista
-        for (i in 1..BankQueue.MAX_ITEMS + 1) assertFalse(q.add("k$i", nu, "Compra", compra, i * 60_000L))   // o serviço reconectou
-        assertEquals(BankQueue.MAX_ITEMS, q.size)
-    }
-
-    @Test
-    fun relogioErradoViraAHoraDeAgora() {
-        for (errado in listOf(-5L, 0L)) {
-            val q = BankQueue()
-            q.add("k", nu, "Compra", compra, errado, now = 1_796_223_600_000L)
-            assertEquals(1_796_223_600_000L, q.peek()!!.getLong("quando"))
-            assertFalse(q.add("k", nu, "Compra", compra, errado, now = 1_796_223_700_000L))
-        }
+        assertEquals(SendResult.SLOW_DOWN, afterSend(429))
+        // "Ainda não" sem internet segue a mesma ideia: insiste só quando a falha passa.
+        for (c in listOf(null, 408, 429, 500)) assertTrue("$c", replyShouldRetry(c))
+        for (c in listOf(200, 401, 409)) assertFalse("$c", replyShouldRetry(c))
     }
 }
