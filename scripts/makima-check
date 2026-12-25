@@ -63,6 +63,25 @@ WORKAROUND_COMMENT_RE = re.compile(
 # Padrão de `except: pass` ou `except Exception: pass` sem tratamento em linhas novas
 SILENT_EXCEPT_RE = re.compile(r"^\s*except(?:\s+Exception)?\s*:\s*pass\s*$")
 
+# Pastas cujo arquivo alterado escolhe só os testes que citam o nome dele (ver `affected_backend`).
+SHARED_DIRS = (
+    "scripts/", "scheduler/", "notifications/", "mcp_servers/", "hermes/",
+    "coordinator/", "services/", "claude_ai/", "webapp/backend/",
+)
+
+# Nomes de arquivo genéricos demais para procurar nos testes: nesses casos procura-se o nome da pasta.
+GENERIC_STEMS = {
+    "__init__", "app", "auth", "config", "db", "deps", "jobs", "main", "registry",
+    "schema", "schema_pg", "server", "store", "toolset", "utils",
+}
+
+# Freio contra testes demais: total de testes novos por entrega e casos de um mesmo teste.
+MAX_NEW_TESTS = 40
+MAX_CASES_PER_TEST = 20
+
+# Linha de diff que cria (+) ou remove (-) um teste, em Python ou no Vitest.
+TEST_LINE_RE = re.compile(r"^([+-])\s*(?:(?:async )?def test_|(?:it|test)(?:\.each)?[(`<])")
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -479,6 +498,98 @@ def check_protected_paths_and_diff() -> list[Finding]:
     return findings
 
 
+def _count_cases(func: ast.AST, lists: dict[str, int]) -> int:
+    """Conta em quantos casos um teste se desdobra por causa dos `parametrize` empilhados.
+
+    Args:
+        func: Nó da árvore do código (AST) que representa a função de teste.
+        lists: Tamanho das listas escritas no topo do arquivo, por nome da variável.
+
+    Returns:
+        Produto dos tamanhos das listas (1 quando não há `parametrize` ou a lista é calculada).
+    """
+    total = 1
+    for deco in func.decorator_list:
+        # Só interessa o decorador `...parametrize("nome", lista)`.
+        if not (isinstance(deco, ast.Call) and getattr(deco.func, "attr", "") == "parametrize" and len(deco.args) > 1):
+            continue
+        values = deco.args[1]
+        if isinstance(values, (ast.List, ast.Tuple)):
+            total *= len(values.elts)
+        elif isinstance(values, ast.Name):
+            total *= lists.get(values.id, 1)
+    return total
+
+
+def check_test_bloat() -> list[Finding]:
+    """Barra entregas que criam testes demais ou testes que viram dezenas de casos.
+
+    Compara com o ponto em que a branch saiu da `origin/master`. Com aprovação do dono do
+    projeto, `MAKIMA_TESTES_APROVADOS=1` libera a entrega.
+
+    Returns:
+        Lista de violações (vazia quando está dentro do limite ou liberado).
+    """
+    if os.environ.get("MAKIMA_TESTES_APROVADOS") == "1":
+        return []
+
+    base = _git_output(["merge-base", "HEAD", "origin/master"]).strip() or "HEAD"
+    folders = ["--", "tests", "webapp/frontend/src"]
+    untracked = _git_output(["ls-files", "--others", "--exclude-standard", *folders]).splitlines()
+    changed = _git_output(["diff", "--name-only", base, *folders]).splitlines()
+    findings: list[Finding] = []
+
+    # Saldo de testes (criados menos removidos): mover ou renomear um teste não conta.
+    saldo = 0
+    for line in _git_output(["diff", "--unified=0", base, *folders]).splitlines():
+        match = TEST_LINE_RE.match(line)
+        if match:
+            saldo += 1 if match.group(1) == "+" else -1
+    # Arquivos ainda não registrados no Git não aparecem no diff: contam à parte.
+    for path in untracked:
+        file = ROOT / path
+        if file.is_file() and (".test.ts" in path or pathlib.PurePosixPath(path).name.startswith("test_")):
+            saldo += sum(bool(TEST_LINE_RE.match(f"+{line}")) for line in file.read_text(encoding="utf-8").splitlines())
+
+    for path in sorted(set(changed) | set(untracked)):
+        file = ROOT / path
+        if not (path.startswith("tests/") and path.endswith(".py") and file.is_file()):
+            continue
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        # Testes que já existiam antes ficam de fora: o freio vale só para os novos.
+        old = set(re.findall(r"def (test_\w+)", _git_output(["show", f"{base}:{path}"])))
+        lists = {
+            target.id: len(node.value.elts)
+            for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Tuple))
+            for target in node.targets if isinstance(target, ast.Name)
+        }
+        for func in ast.walk(tree):
+            if not (isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)) and func.name.startswith("test_")):
+                continue
+            cases = _count_cases(func, lists)
+            if func.name not in old and cases > MAX_CASES_PER_TEST:
+                findings.append(Finding(
+                    rule="too-many-cases",
+                    location=f"{path}:{func.lineno}",
+                    message=(
+                        f"`{func.name}` vira {cases} casos (limite {MAX_CASES_PER_TEST}). Teste só as bordas "
+                        "que mudam o resultado, não todas as combinações."
+                    ),
+                ))
+
+    if saldo > MAX_NEW_TESTS:
+        findings.append(Finding(
+            rule="too-many-tests",
+            location="tests/ e webapp/frontend/src",
+            message=(
+                f"Esta entrega cria {saldo} testes (limite {MAX_NEW_TESTS}). Fique com um teste por regra "
+                "importante e apague os repetidos. Se precisar mesmo de mais, pergunte ao Gustavo; "
+                "aprovado, rode com `MAKIMA_TESTES_APROVADOS=1`."
+            ),
+        ))
+    return findings
+
+
 def run_guardrails() -> int:
     """Executa todos os guardrails estáticos e imprime relatório educativo.
 
@@ -491,6 +602,7 @@ def run_guardrails() -> int:
         ("Pin crítico mcp==1.29.0", check_mcp_pin),
         ("Symlinks AGENTS.md", check_agents_symlinks),
         ("Diff protegido e anti-workaround", check_protected_paths_and_diff),
+        ("Tamanho dos testes novos", check_test_bloat),
     ]
 
     all_findings: list[Finding] = []
@@ -604,10 +716,16 @@ def changed_files(since: str | None) -> set[str]:
 
 
 def affected_backend(paths: set[str]) -> list[str]:
-    """Seleciona testes por domínio/rota. Mudanças compartilhadas usam a suíte inteira."""
+    """Seleciona os testes ligados ao que mudou.
+
+    Arquivo de um agente (código ou banco) roda os testes daquele agente; arquivo compartilhado
+    roda os testes que citam o nome dele. Só o que muda o ambiente de todos os testes (dependências,
+    configuração, peças comuns) ou que ninguém cita roda a suíte inteira.
+    """
     tests = ROOT / "tests"
     targets: set[str] = set()
     groups: set[str] = set()
+    terms: set[str] = set()
     domains = {path.name for path in (ROOT / "agents").iterdir() if (path / "__init__.py").is_file()}
     for path in paths:
         parts = pathlib.PurePosixPath(path).parts
@@ -619,7 +737,7 @@ def affected_backend(paths: set[str]) -> list[str]:
                 targets.add(path)
                 continue
             return ["tests"]
-        if path.endswith(".py") and len(parts) > 2 and parts[0] == "agents" and parts[1] in domains:
+        if path.endswith((".py", ".sql")) and len(parts) > 2 and parts[0] == "agents" and parts[1] in domains:
             groups.add(parts[1])
             continue
         if path.startswith("webapp/backend/routers/") and path.endswith(".py") and parts[-1] != "__init__.py":
@@ -627,23 +745,38 @@ def affected_backend(paths: set[str]) -> list[str]:
             prefix = route.split("_", 1)[0]
             groups.add(prefix if prefix in domains else route)
             continue
-        if path.startswith((
-            "agents/", "webapp/backend/", "tests/", "scheduler/", "notifications/", "mcp_servers/",
-            "hermes/", "coordinator/", "services/", "scripts/", "claude_ai/",
-        )) or path.endswith((".py", ".sql")) or pathlib.PurePosixPath(path).match("requirements*.txt"):
+        # Skills dos assistentes (.claude/) não fazem parte do app: nenhum teste depende delas.
+        if path.startswith(".claude/"):
+            continue
+        # O arquivo que liga o app: rotas, login e reenvio são o que ele pode quebrar.
+        if path == "webapp/backend/main.py":
+            targets.update(
+                test.relative_to(ROOT).as_posix()
+                for pattern in ("routers/test_*.py", "test_invariantes*.py", "test_idempotency.py", "test_auth*.py")
+                for test in tests.glob(pattern)
+            )
+            continue
+        if path.startswith(SHARED_DIRS):
+            stem = pathlib.PurePosixPath(path).stem
+            # "makima" aparece em quase todo teste: nesse caso vale a pasta de cima (ex.: mcp_servers).
+            folder = parts[0] if parts[-2] == "makima" else parts[-2]
+            terms.add(folder if stem in GENERIC_STEMS else stem)
+            continue
+        if path.startswith(("agents/", "tests/")) or path.endswith((".py", ".sql")) \
+                or pathlib.PurePosixPath(path).match("requirements*.txt"):
             return ["tests"]
         if path in {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", ".github/workflows/tests.yml"}:
             return ["tests"]
 
-    if groups:
+    if groups or terms:
         # Inclui testes de rotas e integrações que referenciam o domínio pelo nome,
         # mesmo quando seus arquivos não seguem a convenção test_<domínio>_*.
         sources = {
             test.relative_to(ROOT).as_posix(): test.read_text(encoding="utf-8")
             for test in tests.rglob("test_*.py")
         }
-        for group in groups:
-            names = "journal|violet" if group == "journal" else re.escape(group)
+        for term in groups | terms:
+            names = "journal|violet" if term == "journal" else re.escape(term)
             pattern = re.compile(rf"(?<![A-Za-z0-9])(?:{names})(?![A-Za-z0-9])")
             matches = {path for path, source in sources.items() if pattern.search(path) or pattern.search(source)}
             if not matches:
