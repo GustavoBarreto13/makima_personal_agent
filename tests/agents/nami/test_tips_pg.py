@@ -304,3 +304,35 @@ def test_rotas_de_dicas():
     finally:
         app.dependency_overrides.clear()
     assert TestClient(app).get("/api/finances/tips").status_code == 401
+
+
+# ─── Dois toques ao mesmo tempo ──────────────────────────────────────────────
+
+def _juntos(acao, vezes: int = 4) -> list[dict]:
+    """Disparar a mesma ação em várias conexões no mesmo instante"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    largada = Barrier(vezes)
+
+    def corre(_):
+        largada.wait()
+        return acao()
+    with ThreadPoolExecutor(vezes) as ex:
+        return list(ex.map(corre, range(vezes)))
+
+
+def test_pedidos_simultaneos_valem_uma_vez_so():
+    _divida()
+    _sugerir()
+    inicio = _plano()
+    sid = tips.list_tips()["sugestao"]["id"]
+    respostas = _juntos(lambda: tips.answer_tip_suggestion(sid, True))
+    assert [r["status"] for r in respostas] == ["ok"] * 4
+    token = [r["undo_token"] for r in respostas if r["changed"]]
+    assert len(token) == 1
+    assert sum(r["changed"] for r in _juntos(lambda: regras.undo_instruction(token[0]))) == 1
+    assert (_plano()["folga_mensal"], _plano()["extra_mensal"]) == (inicio["folga_mensal"], inicio["extra_mensal"])
+    assert sum(r["changed"] for r in _juntos(lambda: regras.save_instruction("conversa", "Fale curto"))) == 1
+    assert len(regras.list_instructions()["conversa"]) == 1
+    assert sum(r["changed"] for r in _juntos(lambda: regras.save_instruction("folga", valor=640))) == 1

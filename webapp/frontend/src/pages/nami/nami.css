@@ -200,3 +200,7 @@
 .nm-rules-empty { color: var(--ds-ink-2); }
 .nm-rules-history .ds-list { margin-top: var(--ds-space-3); }
 .nm-tip-from { color: var(--ds-ink-2); font-size: var(--ds-text-sm); overflow-wrap: anywhere; }
+@container ds-frame (max-width: 639px) {
+  /* o "+" flutuante cobriria os botões da direita (editar, tirar, Desfazer) */
+  .ds-app:has(#nm-regras) .ds-fab { display: none; }
+}

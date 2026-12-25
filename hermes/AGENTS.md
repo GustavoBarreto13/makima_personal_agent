@@ -116,7 +116,7 @@ versões do aviso, a do Hermes com "(beta)"); o corte para `hermes` é a tarefa 
 gravação da revisão da Violet com Postgres real, a rota `leitura`, e o proxy público (falta `HOOK_TOKENS` no `.env` do `makima-web`). `caca-pendencias` foi
 CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 
-**Jobs do `hermes cron` hoje** (todos criados por `scripts/hermes_crons.sh`, `--deliver local`): `fechamento-sexta` (sex 18h), `auditoria-domingo` (dom 19h),
+**Jobs do `hermes cron` hoje** (todos criados por `scripts/hermes_crons.sh`, `--deliver local`): `dicas-nami` (sex 17h, sem aviso), `fechamento-sexta` (sex 18h), `auditoria-domingo` (dom 19h),
 `digest-lucy` (8h15), `nami-orcamento` (9h), `fechamento-mes` (dia 1, 8h20), `digest-dia` (7h15), `revisao-violet` (dom 20h45). Fuso: `America/Sao_Paulo` (confirmado).
 **Modelo dos crons (fixado):** o Hermes recusa rodar job sem modelo fixo quando o modelo global muda ("Skipped to prevent unintended spend"; foi o que parou `digest-dia`, `digest-lucy` e `nami-orcamento` em 18/dez/2026 depois da troca para Claude). Os 7 crons estão fixados em `--provider custom --model gemini-4-hydrogen` (`hermes cron edit <id> --provider … --model …`; ver o id em `hermes cron list`). Quem quiser que um cron siga o Claude troca o pin de propósito (passa a gastar na API da Anthropic). Ao recriar com `hermes_crons.sh`, fixe de novo.
 **Skill dos crons — `rotinas-makima`**: regras comuns de todo cron "pensante" (`fechamento-sexta`, `auditoria-domingo`, `nami-orcamento`, `fechamento-mes`, `digest-dia`, `revisao-violet`): rodam sem o usuário na conversa, só **leem e propõem** (nunca gravam nos domínios), terminam com `enviar_aviso` (a única saída: Central de Avisos) e **ficam em silêncio** quando não há nada relevante. Um bloco "memória do usuário" pode vir no prompt, só leitura.
@@ -139,7 +139,8 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
   escrita de cards ficar alcançável. Canais sem nome de servidor MCP na lista (chats e `api_server`) enxergam as
   duas entradas.
 - **Toolset do cron** (`platform_toolsets.cron`): mesma técnica; lista todos os servidores um a um, com
-  `kurisu_caderno` no lugar de `kurisu`. **Servidor MCP novo precisa ser acrescentado aqui.** Um job com
+  `kurisu_caderno` no lugar de `kurisu` e `nami_rotina` no lugar de `nami` (só leituras e o par das dicas: texto de fora não
+  muda gasto, plano nem instrução; tool da Nami que um cron precise entra no `include` dela). **Servidor MCP novo precisa ser acrescentado aqui.** Um job com
   `enabled_toolsets` próprio e sem nome de servidor voltaria a enxergar todos: não usar.
 - **Ligar a escrita de flashcards (nesta ordem):** (1) atualizar o Hermes (deploy recriando o `makima-hermes`);
   (2) conferir `hermes config get platform_toolsets.webhook --json` e `...cron --json` (nenhum pode ter `kurisu`);
