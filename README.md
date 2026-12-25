@@ -240,7 +240,7 @@ cd webapp/frontend && npm run audit:design   # conformidade com o Design System
 > Os testes de integração criam e apagam bancos temporários: **nunca** aponte `DATABASE_URL` para o banco de produção.
 > A suíte trava isso: o `.env` não é lido durante o pytest e qualquer banco fora de `127.0.0.1`/`localhost` aborta a execução (`tests/trava_banco.py`).
 > Subir um Postgres descartável: `docker run -d --name makima-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=makima_test -p 127.0.0.1:55433:5432 postgres:16-alpine`.
-> O CI (`.github/workflows/tests.yml`) roda tudo isso a cada push e pull request.
+> O CI (`.github/workflows/tests.yml`) está desligado no GitHub desde 2026-12-25: estes comandos só rodam quando alguém os chama.
 
 ---
 
