@@ -817,7 +817,7 @@ def test_salario_do_dia_5_que_caiu_dia_30_por_pix_pergunta_e_conta_em_janeiro(ho
     def tudo():
         return _renda(), _renda("2027-01"), _vence("r"), _due(), inbox.list_inbox()
     antes = tudo()
-    assert antes[4]["items"][0]["maybe_recurrence"] == {"id": "r", "name": "Salário", "categoria": "", "valor": 3000.0, "due": "2027-01-05"}
+    assert antes[4]["items"][0]["maybe_recurrence"] == {"id": "r", "name": "Salário", "categoria": None, "valor": 3000.0, "due": "2027-01-05"}
     assert inbox.accept_inbox([id])["needs_confirmation"] and antes[1] == (0.0, 3000.0, 3000.0)
     r = inbox.accept_inbox([id], recurrence_ids={id: "r"})
     assert _renda() == antes[0] and _renda("2027-01") == (3000.0, 0.0, 3000.0)
