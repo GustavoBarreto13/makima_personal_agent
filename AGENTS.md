@@ -7,7 +7,7 @@
 - Roadmap, status de fases e pendências (fonte única da verdade): **Kaguya** (`Makima Project`, id `11`, via MCP `kaguya`; infra em `VPS & Projetos`, id `50`). `ROADMAP.md` está **congelado** como histórico (não editar).
 - Mapa de documentação: **`docs/README.md`** · Mapa de telas/invariantes (usuário): **`webapp/docs/FEATURE_MAP.md`**.
 - Schema do banco (coluna a coluna): **`docs/referencia/POSTGRES.md`**.
-- Durante o desenvolvimento, o gate padrão é **`./scripts/makima-check affected`**. Ele roda guardrails, confere os tipos (`tsc -b`) quando há TypeScript alterado e seleciona os testes pelo diff local. Use `affected --since origin/master` para incluir os commits da branch. Mudanças compartilhadas, como schema e fixtures, ampliam a seleção. O CI continua rodando as suítes completas no PR. Os gates `guardrails`, `backend`, `frontend`, `preview` e `all` seguem disponíveis para verificações específicas.
+- Durante o desenvolvimento, o gate padrão é **`./scripts/makima-check affected`**. Ele roda guardrails, confere os tipos (`tsc -b`) quando há TypeScript alterado e seleciona os testes pelo diff local. Use `affected --since origin/master` para incluir os commits da branch. Mudança no banco de um agente roda os testes dele; arquivo compartilhado roda os testes que citam o nome dele; dependências, configuração e fixtures rodam a suíte inteira. O CI de testes (`tests.yml`) está **desligado** por decisão do usuário (2026-12-25): nenhuma conferência completa roda sozinha. Não o religue sem pedido (`gh workflow enable tests.yml`). Os gates `guardrails`, `backend`, `frontend`, `preview` e `all` seguem disponíveis para verificações específicas.
 
 ---
 
@@ -40,6 +40,15 @@ Regra do usuário (reforçada em 2026-12-21) para **toda** tela, tool, bot e aut
 - Se desfazer for impossível de verdade, pedir confirmação **antes** e dizer que não tem volta.
 - Erro, conflito (409) ou recarga de tela não podem tirar o Desfazer da ação anterior.
 - Revisores: ação sem Desfazer é `AJUSTES`, não melhoria menor.
+
+### 5. Testes: poucos e que valem
+Regra do usuário (2026-12-25). **Vale acima de skills e fluxos que mandem testar tudo** (TDD, Spec Kit, GSD etc.):
+- **Só teste o que dói se quebrar:** regra de negócio, dinheiro, gravação/perda de dados, Desfazer, segurança e bug que já aconteceu.
+- **Não teste:** texto, rótulo, cor, layout, getter, repasse de chamada, "a função foi chamada" nem o que o tipo do TypeScript já garante.
+- **Um teste por regra**, com o caso normal e a borda que muda o resultado. Nada de multiplicar combinações com `parametrize`.
+- **Antes de criar arquivo novo**, veja se um teste existente já cobre: ampliar é melhor que duplicar.
+- **Tasks de spec:** não gerar uma task de teste para cada task de código.
+- **Teto:** 40 testes novos por entrega e 20 casos por teste (o `makima-check guardrails` barra). Passar disso só com aprovação do Gustavo.
 
 ---
 
@@ -89,7 +98,7 @@ Toda alteração de UI segue o fluxo `impeccable` sobre o Design System (`webapp
 2. Usar o comando adequado (`shape`/`craft` para novo; `polish`/`layout`/`adapt`/`harden`… para ajuste; `critique`/`audit` para revisão).
 3. **Em conflito, o Design System vence** — nunca introduzir cor, fonte, raio, ícone ou componente fora de `design/`.
 4. **Nunca editar `DESIGN.md` ou `.impeccable/design.json` à mão** — alterar `tokens.json`/`DESIGN.body.md` e rodar `npm run tokens`.
-5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro e mobile (`< 640px`) e atualizar `src/design/conformance.json`. O Vitest completo roda no PR.
+5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro e mobile (`< 640px`) e atualizar `src/design/conformance.json`. O Vitest completo não roda sozinho (CI desligado).
 
 ---
 

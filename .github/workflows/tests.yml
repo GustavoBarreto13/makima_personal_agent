@@ -41,6 +41,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
       TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
+      # Sem estas variáveis os testes com banco dos flashcards e da Futaba são pulados em silêncio.
+      KURISU_CARDS_TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
+      FUTABA_TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/makima_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
