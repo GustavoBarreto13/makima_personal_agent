@@ -504,6 +504,12 @@ def test_hermes_so_sabe_quantos_emails_de_saude_chegaram(monkeypatch):
     for r in respostas:
         assert not [x for x in ("Fleury", "colonoscopia", "Silva", "Unimed", "Alguem") if x.lower() in str(r).lower()], r
     assert digest["reservados"] == 4 and {e["de"] for e in digest["emails"]} == {"Boletim", "Chefe"} and lucy.search_emails("x")["reservados"] == 4
+    # Todo envio automático traz cabeçalho de lista: ele não prova que é divulgação.
+    from agents.nami.sigilo import email_de_saude
+    for de, assunto in (("Fleury", "Seu resultado chegou"), ("Unimed Paulistana", "Aviso sobre sua internação"), ("Drogasil", "Pedido #12345 entregue"),
+                        ("Psicologia Viva", "Sua sessão de amanhã às 15h"), ("Laudos Online", "Seu resultado está pronto")):
+        assert email_de_saude(de, "x@envio.com", assunto, boletim=True), (de, assunto)
+    assert not email_de_saude("Loja Azul", "x@envio.com", "Seu pedido foi entregue", boletim=True)
     # Se a pessoa pedir na conversa, aí pode.
     assert lucy.get_email("1", usuario_pediu_saude=True)["email"]["from_name"] == "Fleury"
 
@@ -519,6 +525,9 @@ def test_saude_sai_sem_nome_no_celular_no_telegram_e_nos_resumos(monkeypatch):
     neutro = "Compra de R$ 189,90 pra conferir"
     lojas = [("Drogasil", "Farmacia"), ("Unimed Paulistana", "Inbox"), ("Instituto Vida", "Inbox"), ("Instituto Vida", "Saude"), ("Padaria Sol", "Comer Fora")]
     assert [inbox_push.montar_texto(item(*x))[1] for x in lojas] == [neutro] * 4 + ["R$ 189,90 · Padaria Sol · Comer Fora"]
+    # A conta cadastrada é de saúde, mesmo que a compra tenha recebido outra categoria.
+    parece = {**item("Padaria Sol", "Lazer"), "maybe_recurrence": {"name": "Zenklub", "categoria": "Saude"}}
+    assert "Zenklub" not in inbox_push.montar_texto(parece)[1] and "uma conta sua" in inbox_push.montar_texto(parece)[1]
 
     saiu = []
     monkeypatch.setattr(notify_channels, "send_notification", lambda texto, **k: saiu.append(f"{texto} {k}") or True)

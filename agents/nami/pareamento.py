@@ -324,7 +324,7 @@ def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[
     for _, fraco, dias, *_, item_id, sub_id, vence, sub in sorted(candidatas, key=lambda c: c[:8]):
         if item_id not in ligacoes and sub_id not in usadas:
             usadas.add(sub_id)
-            ligacoes[item_id] = {"id": sub_id, "name": sub["name"], "valor": float(sub["valor"]), "due": vence,
+            ligacoes[item_id] = {"id": sub_id, "name": sub["name"], "categoria": sub.get("categoria"), "valor": float(sub["valor"]), "due": vence,
                                  "ciclo": sub["ciclo"] or "mensal", "forte": not fraco, "dias": dias}
     return ligacoes
 

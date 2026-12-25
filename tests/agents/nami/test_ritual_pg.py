@@ -342,6 +342,10 @@ def _mundo_do_recomeco(monkeypatch, r: random.Random):
     carro = tools_loans.register_loan(name="Carro", tipo="veiculo", sistema_amortizacao="PRICE", valor_original=12000, taxa_juros_mensal=0.01,
                                       num_parcelas=24, parcelas_pagas=8, valor_parcela=500, primeiro_vencimento=f"2026-02-{dia():02d}", conta="NuConta")
     assert carro["status"] == "ok", carro
+    # SAC: cada parcela tem um valor, e a cobrada depois do recomeço não é a primeira em aberto.
+    moto = tools_loans.register_loan(name="Moto", tipo="veiculo", sistema_amortizacao="SAC", valor_original=12000, taxa_juros_mensal=0.01,
+                                     num_parcelas=12, parcelas_pagas=0, valor_parcela=1120, primeiro_vencimento=f"2026-10-{dia():02d}", conta="NuConta")
+    assert moto["status"] == "ok", moto
     ana = tools_personal_loans.create_personal_loan(direction="borrowed", person_name="Ana", total_amount=2000, installments=10, next_due_day=dia())
     assert ana["status"] == "ok", ana
     roxo = tools_credit_cards.register_credit_card(name="Roxo", account_name="NuConta", limite=9000, taxa_juros_mensal=0.03, closing_day=6, due_day=13,
@@ -363,6 +367,11 @@ def _pagar_item(a: dict, caminho: str) -> dict:
         return ritual.pay_due(f"{tipo}|{a['id']}|{a['due']}|{round(a['valor'] * 100)}")
     if a["kind"] == "fatura":
         return tools_debts.pay_debt_plan_part("cartao", a["id"], a["valor"])
+    if a["kind"] == "emprestimo":   # pela tela Empréstimos: o valor sai da lista ou fica por conta do servidor
+        [e] = [x for x in tools_loans.list_loans()["loans"] if x["id"] == a["id"]]
+        if e["proximo_vencimento"] == a["due"]:
+            assert e["proxima_parcela"] == a["valor"], (e, a)
+            return tools_loans.register_loan_payment(a["id"])
     return tools_debts.pay_debt_plan_part(a["kind"], a["id"], a["valor"], vencimento=a["due"])
 
 

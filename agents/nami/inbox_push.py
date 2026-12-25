@@ -54,8 +54,10 @@ def _pergunta(item: dict) -> str | None:
     if item["maybe_duplicate_of"]:
         return "Parece repetido. Toque para conferir."
     if item["maybe_recurrence"]:
-        conta = item["maybe_recurrence"]["name"]
-        return f"Pode ser {'uma conta sua' if privado(conta, item['categoria']) or privado(item['merchant'], item['categoria']) else conta}. Toque para conferir."
+        conta, grupo = item["maybe_recurrence"]["name"], item["maybe_recurrence"].get("categoria")
+        # Vale a categoria da conta cadastrada: a da compra é só um palpite.
+        escondida = privado(conta, grupo or item["categoria"]) or privado(item["merchant"], item["categoria"])
+        return f"Pode ser {'uma conta sua' if escondida else conta}. Toque para conferir."
     if item.get("maybe_installment_refund"):
         return "Pode ser estorno de parcelado. Toque para conferir."
     if not item["account_id"] and not item["card_id"]:

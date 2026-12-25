@@ -129,7 +129,7 @@ def _item(row: dict) -> dict:
     if dup:
         dup = {"kind": dup["kind"], "id": dup["id"], "name": dup["name"], "valor": float(row["valor"]), "data": dup["data"].isoformat()}
     if rec:
-        rec = {"id": rec["id"], "name": rec["name"], "valor": rec["valor"], "due": rec["due"].isoformat()}
+        rec = {"id": rec["id"], "name": rec["name"], "categoria": rec.get("categoria"), "valor": rec["valor"], "due": rec["due"].isoformat()}
     if inst_refund:
         inst_refund = [{**c, "first_due": c["first_due"].isoformat()} for c in inst_refund]
     if loan:

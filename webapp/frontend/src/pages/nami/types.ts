@@ -161,6 +161,7 @@ export interface BankLoan {
   saldo_devedor: number            // calculado pelo backend
   parcelas_restantes: number       // calculado pelo backend
   proximo_vencimento?: string | null  // a parcela que "Paguei" quita
+  proxima_parcela?: number         // quanto ela custa (no SAC muda todo mês)
 }
 
 /** Item da prioridade de quitação (GET /loans/priority) — empréstimo OU cartão. */

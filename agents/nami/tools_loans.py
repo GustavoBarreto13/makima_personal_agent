@@ -170,6 +170,18 @@ def loan_installment_at(loan: dict, indice: int) -> float:
     return loan_installment_value({**loan, "parcelas_pagas": indice})
 
 
+def _valor_da_parcela(loan: dict, due: date | None) -> float:
+    """Calcular o valor da parcela que vence em `due`; sem data, o da próxima
+
+    No SAC cada mês tem um valor, e depois do "Recomeçar de hoje" a parcela cobrada não é a primeira em aberto.
+    """
+    pv = _parse_date(loan.get("primeiro_vencimento"))
+    if pv is None or due is None:
+        return loan_installment_value(loan)
+    indice = (due.year - pv.year) * 12 + due.month - pv.month
+    return loan_installment_at(loan, indice) if 0 <= indice < int(loan.get("num_parcelas_total") or 0) else loan_installment_value(loan)
+
+
 def _parse_date(valor: Any) -> date | None:
     """Converter date ou texto ISO em ``date``, ou None se vazio."""
     if valor is None:
@@ -452,7 +464,6 @@ def list_loans(status: str = "ativo") -> dict:
             # Folha: as parcelas vencidas já saíram do salário, então o contador anda pela data.
             loan["parcelas_pagas"] = loan_parcelas_pagas_efetivas(loan, hoje)
             loan["saldo_devedor"] = loan_balance_value(loan)
-            loan["proxima_parcela"] = loan_installment_value(loan)
             n = int(loan.get("num_parcelas_total") or 0)
             k = int(loan.get("parcelas_pagas") or 0)
             loan["parcelas_restantes"] = max(n - k, 0)
@@ -460,6 +471,7 @@ def list_loans(status: str = "ativo") -> dict:
             pagos, desde = set(loan.pop("pagos", None) or []), loan.pop("desde", None)
             abertas = loan_charged_dues(loan, pagos, desde) or loan_open_dues(loan, pagos)
             loan["proximo_vencimento"] = abertas[0][1].isoformat() if abertas else None
+            loan["proxima_parcela"] = _valor_da_parcela(loan, abertas[0][1] if abertas else None)
 
         return {"status": "ok", "loans": rows, "count": len(rows)}
     except Exception as e:
@@ -1079,14 +1091,14 @@ def register_loan_payment_on_cursor(
 
     pay_date_str = data or _today()
     pay_date = date.fromisoformat(pay_date_str)
-    valor_efetivo = round(float(valor), 2) if valor is not None else loan_installment_value(loan)
+    loan_due = _escolher_loan_due(cur, loan, pay_date, vencimento or loan_due_override)
+    valor_efetivo = round(float(valor), 2) if valor is not None else _valor_da_parcela(loan, loan_due)
     if valor_efetivo <= 0:
         valor_efetivo = round(float(loan["valor_parcela"] or 0.0), 2)
     if valor_efetivo <= 0:
         return erro("invalid", "O valor da parcela precisa ser maior que zero.")
 
     categoria = _CATEGORIA_MAP.get(loan["tipo"], "Inbox")
-    loan_due = _escolher_loan_due(cur, loan, pay_date, vencimento or loan_due_override)
     acc_id = account_id or loan.get("account_id") or ""
     acc_name = conta or loan.get("conta") or ""
 

@@ -25,7 +25,9 @@ _SEM_CATEGORIA = {"", "inbox"}
 _SOBRE_A_PESSOA = re.compile(
     r"\b(?:resultados? d\w+ (?:seus? |suas? )?(?:exame|laudo|biopsia|teste)|laudo|(?:seu|sua|seus|suas) (?:consulta|exame|laudo|receita|pedido|boleto|"
     r"fatura|guia|plano|convenio|carteirinha|reembolso|medic)|consulta (?:agendada|confirmada|marcada|remarcada)|agendamento|boleto|fatura|autorizacao|"
-    r"comprovante|reembolso|protocolo|segunda via|2a via)")
+    r"comprovante|reembolso|protocolo|segunda via|2a via|internacao|sessao|prontuario|carteirinha|pedido)")
+# Assuntos que são sobre a saúde da pessoa mesmo sem outra palavra de saúde e mesmo vindo de um laboratório desconhecido.
+_SO_PODE_SER_DELA = re.compile(r"\b(?:(?:seu|sua) (?:resultado|sessao|internacao|prontuario|carteirinha|receita)|resultado\w* (?:de|do seu|dos seus) exame)")
 
 
 def privado(nome: str | None, categoria: str | None = None) -> bool:
@@ -74,7 +76,7 @@ def email_de_saude(remetente: str | None, endereco: str | None, assunto: str | N
         remetente: Nome de quem mandou.
         endereco: Endereço de quem mandou; só o domínio conta.
         assunto: Assunto.
-        boletim: Veio com cabeçalho de lista (newsletter ou divulgação).
+        boletim: Veio com cabeçalho de lista (newsletter, divulgação ou envio automático).
         pdfs: Texto dos PDFs anexados.
 
     Returns:
@@ -90,6 +92,7 @@ def email_de_saude(remetente: str | None, endereco: str | None, assunto: str | N
     titulo = _norm(assunto or "").replace("saude financeira", "")
     dominio = re.sub(r"[^a-z]+", " ", _norm((endereco or "").rpartition("@")[2]))
     quem = f"{remetente or ''} {dominio}"
-    if not (sugere_saude(f"{quem} {titulo}") or tem_abreviacao_de_saude(quem)):
-        return False
-    return not boletim or bool(_SOBRE_A_PESSOA.search(titulo))
+    if sugere_saude(quem) or tem_abreviacao_de_saude(quem) or _SO_PODE_SER_DELA.search(titulo):
+        return True         # quem manda já é da área: o cabeçalho de lista vem em todo e-mail automático, não prova nada
+    # Só o assunto fala de saúde: de um boletim, é notícia, a não ser que fale da pessoa.
+    return sugere_saude(titulo) and (not boletim or bool(_SOBRE_A_PESSOA.search(titulo)))
