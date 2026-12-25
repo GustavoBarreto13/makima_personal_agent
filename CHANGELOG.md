@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.84.1] - 2026-12-25
+
 ### Added
 - **Nami, "Minhas dívidas" (spec 092, US 10):** cartões, empréstimos e dívidas com pessoas numa tela só, com total, valor por mês e custo estimado do atraso; plano de quitação em 3 ritmos, "Este mês só o mínimo", comparação de renegociação e Desfazer em tudo. Parcelas e a parte do mês já saem do "livre".
 
@@ -1012,7 +1014,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.0...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.1...HEAD
+[0.84.1]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.0...v0.84.1
 [0.84.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.81.0...v0.82.0
