@@ -312,6 +312,9 @@ def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[
             dias = min(abs((d - item["data"]).days) for d in (vence, perto))
             # A conta deste mês já chegou com o valor certo? Ele vale no lugar do cadastrado (FR-019).
             valor = sub.get("esperados", {}).get(vence.replace(day=1), sub["valor"])
+            if valor != sub["valor"] and item["valor"] == valor:
+                # São os centavos exatos da conta que já chegou: pagar bem antes de vencer continua sendo pagar esta conta.
+                dias = min(dias, VENCIMENTO_DIAS)
             tipo = _combina(item, sub["name"], sub["kind"], [valor], dias)
             if tipo:
                 nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(valor))

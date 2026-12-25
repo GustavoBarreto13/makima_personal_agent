@@ -1,0 +1,568 @@
+"""Entradas da Nami de ponta a ponta, em PostgreSQL real: e-mail, boletos, importação e conciliação (spec 092, US 2, 9 e 11).
+
+Google Agenda e Drive são de mentira, e todos os dados são inventados. Um teste por regra: os cenários dela ficam juntos.
+"""
+
+import csv
+import io
+import os
+import random
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+
+if not os.environ.get("DATABASE_URL"):
+    pytest.skip("DATABASE_URL não definida: precisa de um banco descartável.", allow_module_level=True)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from agents.db import run_dml, run_select  # noqa: E402
+from agents.kaguya import gcal, gcal_sync, tools as kaguya, tools_tasks, tools_templates  # noqa: E402
+from agents.nami import (  # noqa: E402
+    drive_boletos, schema, tools, tools_boletos as bol, tools_email, tools_entradas as ent, tools_importar as imp, tools_inbox as inbox,
+)
+from agents.nami.tools_plan import get_month_plan  # noqa: E402
+from tests.agents.db_testing import banco_temporario  # noqa: E402
+from tests.agents.nami.test_entradas_leitores import linha47, pdf  # noqa: E402
+from webapp.backend.deps import require_user  # noqa: E402
+from webapp.backend.main import app  # noqa: E402
+
+AGORA = datetime(2026, 12, 21, 12, 0, tzinfo=timezone(timedelta(hours=-3)))
+HOJE, VENCE = AGORA.date(), date(2026, 12, 28)
+FATURA = ["2026-12-20,Padaria Sol,8.50", "2026-12-20,Padaria Sol,8.50", "2026-12-19,Mercado Bom,120.00", "2026-12-18,Renner - Parcela 1/3,100.00",
+          "2026-12-17,Notebook - Parcela 4/10,250.00", "2026-12-16,Loja X,-30.00", "2026-12-10,Pagamento recebido,-900.00"]
+
+
+class DriveFalso:
+    """Guarda na memória; `quebrado` imita o Google fora do ar."""
+
+    def __init__(self):
+        self.enviados, self.lixeira, self.quebrado = [], [], False
+
+    def enviar(self, boleto_id, nome, conteudo):
+        if self.quebrado:
+            raise TimeoutError("sem rede")
+        self.enviados.append(nome)
+        return {"id": f"arq-{boleto_id}", "link": "https://drive.exemplo/arq"}
+
+    def para_lixeira(self, file_id):
+        if self.quebrado:
+            raise TimeoutError("sem rede")
+        self.lixeira.append(file_id)
+
+
+def zerar():
+    """Começar um cenário novo: uma conta do Itaú, um cartão Nubank e mais nada."""
+    for t in ("transactions", "installment_groups", "nami_inbox", "nami_merchant_rules", "nami_comprovantes", "nami_boletos", "nami_valores_esperados",
+              "nami_undo", "subscriptions", "credit_cards", "accounts", "tasks", "task_templates", "lucy_emails"):
+        run_dml(f"DELETE FROM {t}")
+    run_dml("INSERT INTO accounts (id, name, institution, type, status) VALUES ('conta', 'Itau', 'Itaú', 'corrente', 'ativo')")
+    run_dml("INSERT INTO credit_cards (id, name, account_id, closing_day, due_day, last4, status) VALUES ('cartao', 'Nubank', 'conta', 3, 10, '1234', 'ativo')")
+    tools._invalidate_accounts_cache()
+    tools._invalidate_cards_cache()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _banco():
+    arquivos = ["agents/komi/schema_pg.sql", "agents/kaguya/schema_tasks_pg.sql", "agents/nami/schema_pg.sql", "agents/lucy/schema_pg.sql"]
+    with banco_temporario(f"nami_entradas_pytest_{os.getpid()}", arquivos):
+        schema.reset_for_tests()
+        yield
+    schema.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def google(monkeypatch):
+    """Relógio parado e Google Agenda de mentira, com o espelho de verdade rodando na hora; devolve os títulos que ele receberia."""
+    zerar()
+    for m in (inbox, bol, tools_email, imp):
+        monkeypatch.setattr(m, "_agora", lambda: AGORA)
+    monkeypatch.setattr(tools, "_today_date", lambda: HOJE)
+    recebidos = []
+
+    def recebe(**k):
+        recebidos.append(k.get("summary"))
+        return {"id": f"ev{len(recebidos)}", "status": "ok", "event_id": f"ev{len(recebidos)}"}
+    for f in ("create_event", "update_event"):
+        monkeypatch.setattr(gcal, f, recebe)
+    monkeypatch.setattr(gcal, "delete_event", lambda **k: {"status": "ok"})
+    for f in [n for n in dir(gcal) if n.startswith("ensure_")]:
+        monkeypatch.setattr(gcal, f, lambda *a, **k: "cal")
+    monkeypatch.setattr(gcal_sync, "push_task", gcal_sync._push_task_sync)
+    monkeypatch.setattr(gcal_sync, "remove_task_event", lambda i: None)
+    return recebidos
+
+
+@pytest.fixture(autouse=True)
+def drive(monkeypatch):
+    falso = DriveFalso()
+    monkeypatch.setattr(drive_boletos, "cliente", lambda: falso)
+    return falso
+
+
+@pytest.fixture
+def http():
+    antes = dict(app.dependency_overrides)
+    app.dependency_overrides[require_user] = lambda: {"email": "teste@example.com", "name": "Teste"}
+    yield TestClient(app, raise_server_exceptions=False)
+    app.dependency_overrides.clear()
+    app.dependency_overrides.update(antes)
+
+
+# ─── Apoio ───────────────────────────────────────────────────────────────────
+
+def compra(loja="Padaria Sol", valor="8,50", quando=AGORA):
+    """Aviso de compra do Nubank."""
+    texto = f"Compra de R$ {valor} aprovada em {loja} no cartão final 1234"
+    return inbox.receive_notification("com.nu.production", "Compra aprovada", texto, quando.isoformat() if quando else None)["id"]
+
+
+def pago(quem="CONDOMINIO SOL", quando=AGORA):
+    """Aviso do Itaú de boleto pago."""
+    return inbox.receive_notification("com.itau", "Itaú", f"Pagamento de boleto realizado no valor de R$ 287,45 para {quem}", quando.isoformat())["id"]
+
+
+def email(ref="e1", loja="Padaria Sol", valor=8.5, last4="1234"):
+    """Compra que chegou por e-mail; devolve o veredito."""
+    lido = {"kind": "gasto", "valor": valor, "merchant": loja, "forma": "credito", "installments": 1, "card_last4": last4}
+    with inbox.cursor_dict() as cur:
+        return ent.registrar_movimento(cur, lido, source="email", ref=ref, ocorreu=AGORA)
+
+
+def fatura(linhas, gravar=True):
+    r = imp.importar(("date,title,amount\n" + "\n".join(linhas) + "\n").encode(), "f.csv", card_id="cartao", gravar=gravar)
+    assert r["status"] == "ok", r
+    return r
+
+
+def nums(r):
+    return r["novas"], r["talvez"], r["ja_estavam"], r["fora"]
+
+
+def digita(id="digitado"):
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, card_id, data) "
+            "VALUES (%(i)s, 'Padaria Sol', 8.5, 'Despesa', 'Comer Fora', 'Nubank', 'cartao', %(d)s)", {"i": id, "d": HOJE})
+
+
+def fixa(id="luz", nome="Luz", valor=250):
+    run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+            "VALUES (%(i)s, %(n)s, %(v)s, 'mensal', '2026-12-28', 28, 'Itau', 'conta', 'Moradia', 'conta_fixa', 'ativa')", {"i": id, "n": nome, "v": valor})
+
+
+def boleto(cobrador="Condominio Sol", saude="nao", ref="e1", vence=VENCE, dono=True):
+    """Boleto que chegou por e-mail; com `dono`, a pessoa já respondeu se é de saúde. Devolve o id."""
+    lido = {"linha": linha47("287.45", vence or VENCE), "valor": Decimal("287.45"), "vencimento": vence, "cobrador": cobrador, "saude": saude}
+    with inbox.cursor_dict() as cur:
+        bol.chegou_boleto(cur, ref, lido, b"%PDF-1", "b.pdf", "", HOJE)
+    run_dml("UPDATE nami_boletos SET created_at = %(d)s", {"d": AGORA - timedelta(days=1)})
+    id = run_select("SELECT id FROM nami_boletos ORDER BY created_at DESC LIMIT 1")[0]["id"]
+    if dono:
+        bol.edit_boleto(id, saude=saude)
+    return id
+
+
+def tarefas():
+    return run_select("SELECT id, title, description, due_date, completed_at FROM tasks WHERE deleted_at IS NULL ORDER BY id")
+
+
+def pagar(id):
+    return kaguya.complete_payment_task(id, 287.45, "Moradia", "Itau")
+
+
+def despesas():
+    return [float(t["valor"]) for t in run_select("SELECT valor FROM transactions WHERE deleted = FALSE AND tipo = 'Despesa'")]
+
+
+def caixa():
+    return inbox.list_inbox(limit=50)
+
+
+# ─── Conciliação entre fontes ────────────────────────────────────────────────
+
+def test_aviso_email_e_arquivo_da_mesma_compra_sao_um_gasto_em_qualquer_ordem():
+    compra()
+    assert email()["veredito"] == "certo" and nums(fatura(["2026-12-21,Padaria Sol,8.50"])) == (0, 0, 1, 0)
+    assert email()["veredito"] == "repetido" and caixa()["total"] == 1
+    zerar()
+    assert email()["veredito"] == "novo"
+    # O aviso chega depois, sem hora, e repetido pelo celular.
+    assert compra(quando=None) is None and compra(quando=None) is None and caixa()["total"] == 1
+    zerar()
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(lambda n: compra() if n % 2 else email(), range(6)))
+    assert caixa()["total"] == 1
+
+
+def test_dois_cafes_iguais_continuam_dois():
+    compra(), compra(quando=AGORA - timedelta(minutes=30))
+    assert [email(f"e{i}")["veredito"] for i in range(2)] == ["certo", "certo"] and caixa()["total"] == 2
+    zerar()
+    fatura(["2026-12-21,Padaria Sol,8.50"] * 2)
+    r = caixa()
+    assert (r["total"], r["total_valor"]) == (2, 17.0) and not any(i["maybe_duplicate_of"] for i in r["items"])
+    # O café de 30/11 não é o de 01/12, mesmo vindo de dois arquivos.
+    zerar()
+    fatura(["2026-11-30,Padaria Sol,8.50"])
+    assert nums(fatura(["2026-12-01,Padaria Sol,8.50"])) == (1, 0, 0, 0)
+
+
+def test_gasto_digitado_apagado_ou_ignorado():
+    digita()
+    assert email()["veredito"] == "certo" and caixa()["total"] == 0
+    # O aviso do banco contra o digitado continua sendo pergunta (US 1, cenário 7).
+    assert inbox.accept_inbox([compra()])["needs_confirmation"][0]["maybe_duplicate_of"]["id"] == "digitado"
+    zerar()
+    digita()
+    run_dml("UPDATE transactions SET deleted = TRUE")
+    assert email()["veredito"] == "novo"
+    zerar()
+    inbox.ignore_inbox([compra()])
+    assert email()["veredito"] == "certo" and caixa()["total"] == 0
+
+
+def test_na_duvida_pergunta_pesa_uma_vez_e_o_desfazer_devolve_a_pergunta():
+    compra("Farmacia Azul")
+    r = email()
+    lista = caixa()
+    pergunta = next(i for i in lista["items"] if i["id"] == r["id"])["maybe_duplicate_of"]
+    assert (r["veredito"], pergunta["name"], lista["total_valor"]) == ("talvez", "Farmacia Azul", 8.5)
+    assert inbox.accept_inbox([r["id"]])["accepted"] == [] and despesas() == []
+    feito = inbox.accept_inbox([r["id"]], force_ids=[r["id"]])
+    assert despesas() == [8.5]
+    assert inbox.restore_inbox(feito["undo_ids"])["restored"][0]["maybe_duplicate_of"]["name"] == "Farmacia Azul" and despesas() == []
+
+
+def test_origem_so_e_sugerida_quando_da_para_saber():
+    run_dml("INSERT INTO credit_cards (id, name, account_id, closing_day, due_day, status) VALUES ('itau', 'Itaú Click', 'conta', 3, 10, 'ativo')")
+    email(last4=None)
+    inbox.receive_notification("com.itau", "Itaú", "Compra aprovada no valor de R$ 20,00 em LOJA AZUL", AGORA.isoformat())
+    assert {i["merchant"]: i["card_id"] for i in caixa()["items"]} == {"Padaria Sol": None, "LOJA AZUL": "itau"}
+
+
+# ─── Importação ──────────────────────────────────────────────────────────────
+
+def test_importar_mostra_antes_grava_uma_vez_e_nao_lanca_nada():
+    previa = fatura(FATURA, gravar=False)
+    assert nums(previa) == (6, 0, 0, 1) and previa["fora_motivos"] == {"fatura": 1} and previa["undo_token"] is None and caixa()["total"] == 0
+    assert nums(fatura(FATURA)) == (6, 0, 0, 1) and nums(fatura(FATURA)) == (0, 0, 6, 1)
+    assert {(i["merchant"], i["kind"], i["valor"], i["installments"]) for i in caixa()["items"]} == {
+        ("Padaria Sol", "gasto", 8.5, 1), ("Mercado Bom", "gasto", 120.0, 1), ("Renner", "gasto", 300.0, 3), ("Notebook (4 de 10)", "gasto", 250.0, 1),
+        ("Loja X", "estorno", 30.0, 1)}
+    assert despesas() == []
+    for errado in ({}, {"account_id": "conta", "card_id": "cartao"}, {"card_id": "nao-existe"}):
+        assert imp.importar(b"date,title,amount\n2026-12-20,X,1\n", "f", gravar=True, **errado)["code"] == "invalid"
+
+
+def test_extrato_da_conta_reconhece_transferencia_registrada_e_o_mesmo_mes_em_ofx():
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, account_id, data) "
+            "VALUES ('t', 'Para a poupança', -500, 'Transferencia', 'Inbox', 'Itau', 'conta', '2026-12-15')")
+    itau = "20/12/2026;PIX QRS LOJA AZUL20/12;-33,90\n19/12/2026;SALDO DO DIA;1.000,00\n15/12/2026;TED Fulano;-500,00\n14/12/2026;Salario;3.000,00\n"
+    r = imp.importar(itau.encode("cp1252"), "itau.csv", account_id="conta", gravar=True)
+    assert nums(r) == (2, 0, 0, 2) and r["fora_motivos"] == {"saldo": 1, "registrada": 1}
+    ofx = "<OFX><STMTTRN>\n<DTPOSTED>20261220100000[-3:BRT]\n<TRNAMT>-33.90\n<MEMO>LOJA AZUL\n"
+    assert nums(imp.importar(ofx.encode(), "itau.ofx", account_id="conta", gravar=True)) == (0, 0, 1, 0)
+
+
+def test_compra_parcelada_nem_some_nem_se_repete():
+    assert nums(fatura(["2026-12-18,Renner - Parcela 1/3,33.34"] * 2))[0] == 2
+    zerar()
+    fatura(["2026-10-18,Renner - Parcela 1/3,33.34"])
+    inbox.accept_inbox([caixa()["items"][0]["id"]])
+    # Em novembro vem a 2ª parcela da compra antiga e uma compra nova igual.
+    assert nums(fatura(["2026-11-18,Renner - Parcela 1/3,33.34", "2026-11-18,Renner - Parcela 2/3,33.33"])) == (1, 0, 1, 0)
+    assert nums(fatura(["2026-12-18,Renner - Parcela 3/3,33.33"])) == (0, 0, 1, 0)
+
+
+def test_embaralhar_o_arquivo_nao_muda_o_que_a_pessoa_ve():
+    lojas = ["Padaria Sol", "Farmacia Azul", "Mercado Bom"]
+    for semente in range(6):
+        sorte = random.Random(semente)
+        avisos = [(sorte.choice(lojas), sorte.choice(["8,50", "12,00"]), sorte.randint(0, 3)) for _ in range(6)]
+        linhas = [f"2026-12-{21 - sorte.randint(0, 3)},{sorte.choice(lojas)},{sorte.choice(['8.50', '12.00'])}" for _ in range(9)]
+        linhas += [f"2026-12-{18 + n % 2},Renner - Parcela {n % 2 + 1}/3,33.34" for n in range(4)]
+        vistos = []
+        for _ in range(3):
+            zerar()
+            for n, (loja, valor, dias) in enumerate(avisos):
+                compra(loja, valor, AGORA - timedelta(days=dias, minutes=n))
+            sorte.shuffle(linhas)
+            r, lista = fatura(linhas), caixa()
+            vistos.append((nums(r), lista["total_valor"], Counter((i["merchant"], i["valor"], i["data"], (i["maybe_duplicate_of"] or {}).get("name")) for i in lista["items"])))
+        assert vistos[0] == vistos[1] == vistos[2], semente
+    # O caso do Neon: a dúvida não pode ficar presa a um gasto que outra linha já explicou.
+    for ordem in (1, -1):
+        zerar()
+        compra("Farmacia Azul")
+        assert nums(fatura(["2026-12-21,Padaria Sol,8.50", "2026-12-21,Farmacia Azul,8.50"][::ordem])) == (1, 0, 1, 0) and caixa()["total_valor"] == 17.0
+
+
+def test_desfazer_a_importacao_tira_tudo_menos_o_que_outra_fonte_confirmou():
+    r = fatura(FATURA)
+    ids = [i["id"] for i in caixa()["items"]]
+    inbox.accept_inbox(ids[:3]), inbox.ignore_inbox(ids[3:4])
+    assert ent.desfazer_entrada(r["undo_token"])["changed"] and not ent.desfazer_entrada(r["undo_token"])["changed"]
+    assert caixa()["total"] == 0 and not run_select("SELECT 1 FROM transactions WHERE deleted = FALSE") and not run_select("SELECT 1 FROM nami_merchant_rules")
+    token = fatura(FATURA)["undo_token"]
+    compra("Mercado Bom", "120,00", AGORA - timedelta(days=2))
+    assert "Mantive 1" in ent.desfazer_entrada(token)["message"] and caixa()["total"] == 1
+
+
+def test_desfazer_a_importacao_junto_com_um_aceite_nao_deixa_gasto_orfao(monkeypatch):
+    original, no_meio = inbox._lancar, threading.Event()
+
+    def devagar(*a, **k):
+        feito = original(*a, **k)
+        no_meio.set()
+        time.sleep(0.4)      # segura aberta a transação do aceite
+        return feito
+    for rodada in range(5):
+        zerar()
+        no_meio.clear()
+        token = fatura([f"2026-12-21,Loja {rodada}{n},{10 + n}.00" for n in range(4)])["undo_token"]
+        aceites = [threading.Thread(target=inbox.accept_inbox, args=([i["id"]],)) for i in caixa()["items"]]
+        volta = threading.Thread(target=ent.desfazer_entrada, args=(token,))
+        if rodada == 0:
+            # O aceite já lançou, mas ainda não terminou, quando o Desfazer chega.
+            monkeypatch.setattr(inbox, "_lancar", devagar)
+            aceites[0].start()
+            assert no_meio.wait(5)
+            ts = [volta]
+        else:
+            monkeypatch.setattr(inbox, "_lancar", original)
+            ts = random.Random(rodada).sample([*aceites, volta], 5)
+        [t.start() for t in ts], [t.join() for t in ts]
+        aceites[0].join()
+        assert despesas() == [] and caixa()["total"] == 0, rodada
+
+
+def test_ignorar_as_antigas_e_desfazer_mesmo_com_a_caixa_cheia():
+    linhas = "\n".join(f"2026-{1 + n % 11:02d}-{1 + n % 27:02d},Loja {n % 300},{10 + n % 50}.00" for n in range(1200))
+    fatura([linhas])
+    inicio = time.monotonic()
+    assert caixa()["total"] == 1200 and time.monotonic() - inicio < 5      # um arquivo grande não pode travar a caixa
+    r = imp.ignore_old_inbox("2026-06-01")
+    assert 0 < r["ignored"] == 1200 - caixa()["total"]
+    assert ent.desfazer_entrada(r["undo_token"])["changed"] and caixa()["total"] == 1200
+
+
+# ─── Boletos ─────────────────────────────────────────────────────────────────
+
+def test_boleto_so_sai_da_makima_depois_do_toque_e_o_desfazer_traz_de_volta(drive):
+    id = boleto()
+    assert not drive.enviados and not tarefas()
+    with ThreadPoolExecutor(5) as ex:
+        [r, *_] = ex.map(lambda _: bol.accept_boleto(id), range(5))
+    [t] = tarefas()
+    assert (t["title"], t["due_date"]) == ("Pagar Condominio Sol", VENCE) and "https://drive.exemplo/arq" in t["description"] and linha47() in t["description"]
+    assert len(drive.enviados) == 1
+    assert bol.undo_boleto(r["undo_id"])["changed"] and not tarefas() and drive.lixeira == [f"arq-{id}"] and bol.list_boletos()["total"] == 1
+    # Repetir não muda nada, e o recibo velho não desfaz um aceite novo.
+    assert not bol.undo_boleto(r["undo_id"])["changed"] and bol.accept_boleto(id)["status"] == "ok"
+    assert not bol.undo_boleto(r["undo_id"])["changed"] and len(tarefas()) == 1
+
+
+def test_sem_drive_ou_com_ele_fora_do_ar_o_lembrete_e_o_pdf_ficam(drive, monkeypatch):
+    drive.quebrado = True
+    bol.accept_boleto(boleto())
+    assert len(tarefas()) == 1
+    zerar()
+    monkeypatch.setattr(drive_boletos, "cliente", lambda: None)
+    monkeypatch.setenv("WEBAPP_PUBLIC_URL", "https://makima.exemplo/")
+    id = boleto()
+    bol.accept_boleto(id)
+    assert f"https://makima.exemplo/api/finances/boletos/{id}/pdf" in tarefas()[0]["description"] and bol.get_boleto_pdf(id)["pdf"] == b"%PDF-1"
+
+
+def test_boleto_reenviado_ignorado_ou_sem_data():
+    id = boleto()
+    boleto(ref="e2")
+    assert bol.list_boletos()["total"] == 1
+    r = bol.ignore_boleto(id)
+    boleto(ref="e3", dono=False)
+    assert bol.list_boletos()["total"] == 0 and bol.undo_boleto(r["undo_id"])["changed"] and bol.list_boletos()["total"] == 1
+    zerar()
+    id = boleto(vence=None)
+    assert bol.accept_boleto(id)["code"] == "invalid" and not tarefas()
+    bol.edit_boleto(id, vencimento="2026-12-30")
+    assert bol.accept_boleto(id)["status"] == "ok"
+
+
+def test_desfazer_a_edicao_devolve_tambem_o_que_estava_em_branco():
+    with inbox.cursor_dict() as cur:
+        bol.chegou_boleto(cur, "e9", {"linha": None, "valor": None, "vencimento": None, "cobrador": "Enel", "saude": "duvida"}, b"%PDF-9", "b", "", HOJE)
+    [antes] = bol.list_boletos()["items"]
+    mudou = bol.edit_boleto(antes["id"], valor=10, vencimento="2026-12-30", saude="nao")["antes"]
+    bol.edit_boleto(antes["id"], **{c: v for c, v in mudou.items() if v is not None}, limpar=[c for c, v in mudou.items() if v is None])
+    assert bol.list_boletos()["items"] == [antes]
+
+
+# ─── Saúde não sai da Makima ─────────────────────────────────────────────────
+
+def test_pdf_de_saude_nunca_vai_ao_drive(drive):
+    for cobrador, saude, dono, troca in (("Clinica Gastro", "sim", True, None), ("Clinica Gastro", "duvida", True, None), ("Clinicas Net", "nao", False, None),
+                                         ("Enel", "nao", False, "Drogasil"), ("Condominio Sol", "nao", True, "Condominio Med")):
+        zerar()
+        id = boleto(cobrador, saude, dono=dono)
+        if troca:
+            bol.edit_boleto(id, cobrador=troca)
+        bol.accept_boleto(id)
+        [t] = tarefas()
+        texto = f"{t['title']} {t['description']}"
+        assert drive.enviados == [] and not any(x in texto for x in (cobrador, troca or cobrador, "287", linha47())), (cobrador, saude, troca)
+    zerar()
+    bol.accept_boleto(boleto("Condominio Sol", "nao"))       # só o toque do dono libera um nome desconhecido
+    assert len(drive.enviados) == 1
+
+
+def test_lembrete_de_saude_nunca_chega_ao_google_por_nenhum_caminho(google):
+    for saude in ("sim", "duvida"):
+        zerar()
+        bol.accept_boleto(boleto("Clinica X", saude))
+        t = tarefas()[0]["id"]
+        tools_tasks.update_task(t, title="Pagar clinica", due_date="2026-12-29")
+        tools_tasks.create_task("Ligar antes", parent_id=t, due_date="2026-12-27")
+        modelo = tools_templates.create_task_template(t, "Pagar clinica")["id"]
+        assert tools_templates.apply_template(modelo)["status"] == "ok" and tools_templates.duplicate_task(t)["status"] == "ok"
+        tools_tasks.set_recurrence(t, "FREQ=MONTHLY")
+        tools_tasks.complete_task(t, cascade=True)
+        tools_tasks.reopen_task(t), tools_tasks.delete_task(t), tools_tasks.restore_task(t)
+        assert len(run_select("SELECT 1 FROM tasks WHERE parent_id IS NULL AND due_date IS NOT NULL")) >= 4
+        for p in run_select("SELECT DISTINCT project_id AS id FROM tasks"):
+            gcal_sync._push_project_sync(p["id"])
+        assert google == [], saude
+    zerar()
+    bol.accept_boleto(boleto())
+    assert google and "Condominio Sol" in google[0]          # o comum continua indo
+
+
+def carta(uid, assunto, nome="Loja", pdfs=(), texto="", de="x@loja.com", fin=None):
+    return {"imap_uid": uid, "gmail_msgid": f"g{uid}", "from_addr": de, "from_name": nome, "subject": assunto, "texto": texto, "category": "Finance",
+            "pdfs": [{"nome": "b.pdf", "conteudo": c} for c in pdfs], "date": "Sun, 20 Dec 2026 10:00:00 -0300", **({"financeiro": fin} if fin else {})}
+
+
+def test_email_com_boleto_ou_pdf_ilegivel_nao_vai_a_ia(monkeypatch):
+    unimed = pdf(f"Beneficiario: UNIMED\nSua fatura. Pague no boleto ou cartao de credito\n{linha47()}")
+    casos = [  # e-mail, boletos que devem ficar esperando
+        (carta("1", "Boleto Unimed", "Unimed", [unimed]), 1), (carta("1", "Sua fatura da Clinica Vida chegou", "Clinica Vida", [b"%PDF-1.4 so imagem"]), 1),
+        (carta("1", "Fatura", "Clinica Vida", [None]), 1), (carta("1", "Comprovante de pagamento", "Itau", texto=f"Beneficiário: Clinica\n{linha47()}"), 0),
+        (carta("1", "Sua fatura fechou", "Nubank", texto=f"Fatura do cartão de crédito\n{linha47()}"), 0)]
+    for e, esperados in casos:
+        zerar()
+        locais = tools_email.separar_boletos([e])
+        tools_email.processar_emails([e], locais)
+        guardados = bol.list_boletos()["items"]
+        assert list(locais) == ["1"] and len(guardados) == esperados and all(b["saude"] != "nao" for b in guardados), e["subject"]
+    assert tools_email.separar_boletos([carta("1", "Oi", texto="Vamos jantar?")]) == {}
+    monkeypatch.setattr(tools_email, "extrair_texto", lambda c: 1 / 0)
+    assert list(tools_email.separar_boletos([carta("1", "Oi", pdfs=[b"%PDF-1"])])) == ["1"]      # na falha, tranca
+
+
+# ─── Um boleto, um gasto ─────────────────────────────────────────────────────
+
+def test_aviso_do_banco_fecha_o_lembrete_e_pagar_de_novo_nao_lanca():
+    for ja_existia in (False, True):
+        zerar()
+        if ja_existia:
+            tools_tasks.create_task("Pagar Condominio Sol", due_date=VENCE.isoformat())
+        bol.accept_boleto(boleto())
+        [t] = tarefas()
+        r = inbox.accept_inbox([pago()])
+        assert tarefas()[0]["completed_at"] and pagar(t["id"])["tx_id"] is None and despesas() == [287.45], ja_existia
+        # Reaberta à mão, a tarefa conclui sem lançar outra vez.
+        tools_tasks.reopen_task(t["id"])
+        assert pagar(t["id"])["status"] == "ok" and tarefas()[0]["completed_at"] and despesas() == [287.45]
+        inbox.restore_inbox(r["undo_ids"])
+        assert not tarefas()[0]["completed_at"] and despesas() == []
+
+
+def test_lembrete_pago_antes_faz_o_aviso_perguntar_ate_cinco_dias_depois():
+    for dias in (-5, 0, 3, 5):       # dias entre o pagamento anotado e o aviso do banco
+        zerar()
+        bol.accept_boleto(boleto())
+        pagar(tarefas()[0]["id"])
+        quando = AGORA - timedelta(days=dias)
+        run_dml("UPDATE transactions SET data = %(d)s", {"d": quando.date()})
+        run_dml("UPDATE tasks SET completed_at = %(d)s", {"d": quando})
+        assert inbox.accept_inbox([pago()])["needs_confirmation"] and despesas() == [287.45], dias
+
+
+def test_despesa_apagada_volta_a_ser_lancada_ao_pagar():
+    bol.accept_boleto(boleto())
+    tools.delete_transaction(inbox.accept_inbox([pago()])["accepted"][0]["transaction_id"])
+    t = tarefas()[0]["id"]
+    tools_tasks.reopen_task(t)
+    assert pagar(t)["tx_id"] and tarefas()[0]["completed_at"] and despesas() == [287.45]
+
+
+def test_boleto_de_conta_fixa_muda_so_o_mes_e_paga_uma_vez():
+    fixa()
+    livre = get_month_plan()["livre"]
+    r = bol.accept_boleto(boleto("Enel SP"))
+    plano = get_month_plan()
+    assert not tarefas() and round(livre - plano["livre"], 2) == 37.45 and plano["a_pagar"][0]["valor"] == 287.45
+    assert tools.valores_esperados(date(2027, 1, 5)) == {}
+    bol.undo_boleto(r["undo_id"])
+    assert get_month_plan()["livre"] == livre
+    bol.accept_boleto(r["item"]["id"])
+    id = pago("ENEL SP")
+    assert caixa()["items"][0]["maybe_recurrence"]["valor"] == 287.45
+    inbox.accept_inbox([id], recurrence_ids={id: "luz"})
+    assert despesas() == [287.45] and tools.get_recurring_status()["items"][0]["cycle_status"] == "paga"
+
+
+def test_conta_que_chega_por_email_muda_o_mes_e_so_com_valor_plausivel():
+    fixa()
+
+    def chega(valor, ref):
+        with inbox.cursor_dict() as cur:
+            return ent.registrar_conta(cur, ref, "Enel", "Sua conta chegou", valor, VENCE, HOJE)
+    assert [chega(v, f"x{v}") for v in (0.01, 83.0, 751.0)] == ["duvida"] * 3 and tools.valores_esperados(VENCE) == {}
+    assert chega(287.45, "e1") == "conta" and tools.valores_esperados(VENCE) == {"luz": 287.45} and despesas() == []
+    [c] = ent.list_contas_atualizadas()["items"]
+    assert ent.desfazer_entrada(c["undo_token"])["changed"] and not ent.desfazer_entrada(c["undo_token"])["changed"]
+    assert tools.valores_esperados(VENCE) == {}
+    fixa("luz2", "Luz da praia", 90)
+    assert chega(100, "e2") == "nova" and tools.valores_esperados(VENCE) == {}      # duas possíveis: não escolhe
+
+
+def test_digest_rodado_duas_vezes_da_a_mesma_frase():
+    fixa()
+    fin = {"tipo": "gasto", "valor": 39.9, "loja": "App", "forma": "credito", "data": None, "final": None, "parcelas": 1}
+    emails = [carta("1", "Recibo", fin=fin), carta("2", "Conta", "Enel", fin={**fin, "tipo": "conta", "valor": 287.45, "loja": "Enel", "data": VENCE}),
+              carta("3", "Seu boleto", "Condominio Sol", [b"%PDF-1.4 lixo"])]
+    for e in emails:
+        run_dml("INSERT INTO lucy_emails (id, gmail_uid, category, received_date) VALUES (%(i)s, %(i)s, 'Finance', '2026-12-20')", {"i": e["gmail_msgid"]})
+    frases = []
+    for _ in range(2):
+        tools_email.processar_emails(emails, tools_email.separar_boletos(emails))
+        frases.append(tools_email.linha_da_nami("2026-12-20"))
+    assert frases == ["Nami: 1 novo pra conferir, Luz veio R$ 287,45, 1 boleto esperando você."] * 2 and caixa()["total"] == 1
+
+
+# ─── Rotas ───────────────────────────────────────────────────────────────────
+
+def test_rotas_exigem_login_e_dado_invalido_nunca_da_500(http):
+    api, csv_ok = "/api/finances", b"date,title,amount\n2026-12-20,X,1\n"
+    casos = [("post", "/inbox/ignore-old", {"antes_de": "ontem"}, 422), ("post", "/entradas/undo", {"undo_token": "x"}, 404), ("post", "/boletos/undo", {"undo_token": "x~1"}, 404),
+             ("patch", "/boletos/x", {"valor": -1}, 422), ("patch", "/boletos/x", {}, 400), ("patch", "/boletos/x", {"valor": 5}, 404),
+             ("post", "/boletos/a%00b/accept", None, 404), ("get", "/boletos/x/pdf", None, 404), ("get", "/boletos?status=x", None, 422)]
+    assert [http.request(m, api + r, json=c).status_code for m, r, c, _ in casos] == [cod for *_, cod in casos]
+    for conteudo, dados, codigo in ((b"lixo", {"card_id": "cartao"}, 400), (csv_ok, {}, 400), (b"0" * (2 * 1024 * 1024 + 1), {"card_id": "cartao"}, 413)):
+        assert http.post(f"{api}/importar", files={"arquivo": ("f.csv", conteudo)}, data=dados).status_code == codigo
+    app.dependency_overrides.pop(require_user)
+    rotas = [("get", "/entradas"), ("get", "/boletos"), ("post", "/importar"), ("get", "/boletos/x/pdf"), ("post", "/boletos/x/accept"), ("post", "/inbox/ignore-old")]
+    assert {http.request(m, api + r).status_code for m, r in rotas} == {401}
+
+
+def test_formula_vinda_do_banco_sai_como_texto_no_csv(http):
+    fatura(["2026-12-20,=cmd|'/c calc'!A1,5.00", "2026-12-20,+55 Loja,6.00", "2026-12-20,Loja-1,7.00"])
+    inbox.accept_inbox([i["id"] for i in caixa()["items"]])
+    rota = next(r.path for r in app.routes if "export" in getattr(r, "path", "") and "finances" in r.path)
+    r = http.get(rota, params={"start_date": "2026-12-01", "end_date": "2026-12-31"})
+    nomes = {linha[1] for linha in csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";")} - {"Descrição"}
+    assert nomes == {"'=cmd|'/c calc'!A1", "'+55 Loja", "Loja-1"}
