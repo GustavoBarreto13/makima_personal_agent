@@ -18,6 +18,7 @@ import { useKeep, type Keep } from '../lib/useKeep'
 import type { InboxChoice, InboxItem, InboxPatch } from '../types'
 import { Boleto } from './Boleto'
 import { InboxForm, formOf, type FormDraft } from './InboxForm'
+import { Word } from './Word'
 
 export type InboxData = { items: InboxItem[]; total: number; total_valor: number }
 
@@ -103,6 +104,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
       maybe_loan: i.maybe_loan ?? asks[i.id]?.maybe_loan ?? null,
     }))
   const shown = waiting.slice(0, VISIBLE - boletos.length)
+  const firstRefund = shown.find((i) => i.kind === 'estorno')?.id   // só ele explica a palavra
   const hidden = (inbox.data?.items.length ?? 0) - waiting.length
   const laterItems = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
   const goneBoletos = (entradas.data?.boletos.length ?? 0) - (entradas.data?.boletos ?? []).filter((b) => !entradas.isDropped(b.id)).length
@@ -280,7 +282,12 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     if (shown.length === 0 && boletos.length === 0) {
       return later > 0
         ? <LoadingState count={1} label="Buscando as próximas…" />
-        : <p className="ds-card nm-pend">Nada pra conferir agora. As próximas compras do banco aparecem aqui.</p>
+        : (
+          <div className="ds-card nm-pend">
+            <p>Nada pra conferir agora. As próximas compras do banco aparecem aqui.</p>
+            <Button className="nm-ignore" variant="ghost" size="sm" icon="import" onClick={() => nami.goto('import')}>Importar um arquivo</Button>
+          </div>
+        )
     }
     return <ul className="nm-inbox" aria-labelledby="nm-conferir">
       {boletos.map((b) => <Boleto key={b.id} boleto={b} today={today} drive={!!entradas.data?.drive_ligado} onDone={() => { entradas.drop(b.id); goFocus(() => listRef.current) }} />)}
@@ -300,7 +307,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     const another = i.kind === 'entrada' ? 'É outra entrada' : i.kind === 'estorno' ? 'É outro estorno' : 'É outro gasto'
     const [yes, no] = i.kind === 'entrada' ? ['É esse', 'É outro'] : ['É essa', 'É outra']
     const name = nameOf(i)
-    const meta = [i.kind === 'entrada' && 'Entrada', i.kind === 'estorno' && 'Estorno', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
+    const meta = [i.kind === 'entrada' && 'Entrada', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
     const formOpen = panel?.id === i.id && panel.kind === 'form'
     const catOpen = panel?.id === i.id && panel.kind === 'category'
     const showAll = catOpen && !!panel.all
@@ -318,7 +325,10 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
           <>
             <p className="nm-pend-top"><b>{name}</b><span className={i.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{i.kind === 'gasto' ? '' : '+ '}{nami.money(i.valor ?? 0)}</span></p>
             <div className="nm-pend-mid">
-              <span className="nm-note">{meta}</span>
+              <span className="nm-note">
+                {i.kind === 'estorno' && <>{i.id === firstRefund ? <Word id="estorno">Estorno</Word> : 'Estorno'} · </>}
+                {meta}
+              </span>
               {!formOpen && (
                 <Chip data-foco="categoria" className="ds-dim" aria-expanded={single ? undefined : catOpen} aria-label={`${single ? 'Corrigir' : 'Trocar categoria'}: ${catName(i.categoria)} (${name})`} aria-pressed={undefined} disabled={off} onClick={() => (single ? openForm(i.id) : catOpen ? setPanel(null) : openCategories(i.id))}>
                   {catName(i.categoria)} · {single ? 'corrigir' : i.categoria === NO_CATEGORY ? 'escolher' : 'trocar'}

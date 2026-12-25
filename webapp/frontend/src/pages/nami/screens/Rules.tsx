@@ -7,6 +7,7 @@ import { Button, Collapse, ErrorState, Field, IconButton, Input, LoadingState, M
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { TipList } from '../components/TipList'
+import { Word } from '../components/Word'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
 import { useLoad } from '../lib/useLoad'
@@ -83,7 +84,7 @@ export function Rules() {
           {regras.map((r) => (
             <div key={r.id} className="ds-lrow nm-act">
               <span className="ds-t">
-                <b className="nm-wrap">{r.nome}</b>
+                <b className="nm-wrap">{r.id === 'folga' ? <Word id="folga">{r.nome}</Word> : r.nome}</b>
                 {/* Valor em dinheiro passa por `money` para respeitar o "esconder valores". */}
                 <span className="nm-wrap">{typeof r.valor === 'number' ? `${nami.money(r.valor)} por mês` : r.texto}{r.padrao && ' · escolha da Nami'}</span>
                 <span className="nm-wrap nm-rule-hint">{HINTS[r.id]}</span>

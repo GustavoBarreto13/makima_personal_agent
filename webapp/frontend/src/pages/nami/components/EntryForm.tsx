@@ -12,6 +12,7 @@ import { useNami } from '../context'
 import { applySuggestion, installmentPreview, MAX_INSTALLMENTS, validateDraftField, type DraftError, type DraftField, type EntryDraft, type EntryKind, type Source } from '../lib/entry'
 import { namiApi } from '../namiApi'
 import type { EntrySuggestion, Transaction } from '../types'
+import { Word } from './Word'
 
 /** Rascunho inicial (vem pronto da captura rápida ou vazio) e, na edição, o lançamento original. */
 export interface EntryFormProps {
@@ -180,6 +181,8 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
           </Field>
         </div>
       )}
+
+      {isTransfer && <Word id="transferencia" ask="O que é transferência?" />}
 
       <Field label="Data">
         {(a) => (

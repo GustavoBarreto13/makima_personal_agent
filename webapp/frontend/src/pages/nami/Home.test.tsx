@@ -292,7 +292,7 @@ describe('Menu enxuto (FR-026)', () => {
     await screen.findByRole('region', { name: 'Livre esta semana' })
     expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais'])
     await user.click(within(menu()).getByRole('button', { name: 'Mais' }))
-    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais', 'Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras', 'Importar fatura', 'Minhas regras'])
+    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais', 'Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras', 'Minhas regras', 'Importar fatura', 'Como funciona'])
     await user.click(within(menu()).getByRole('button', { name: 'Contas' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Contas' })).toBeTruthy()
   })
@@ -312,7 +312,7 @@ describe('Menu enxuto (FR-026)', () => {
     await user.click(more)
     const pop = screen.getByRole('menu', { name: 'Mais telas' })
     const items = within(pop).getAllByRole('menuitem')
-    expect(items.map((b) => b.textContent)).toEqual(['Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras', 'Importar fatura', 'Minhas regras'])
+    expect(items.map((b) => b.textContent)).toEqual(['Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras', 'Minhas regras', 'Importar fatura', 'Como funciona'])
     expect(menu().contains(pop)).toBe(false)                 // fora da barra estreita, que cortaria o menu
     expect(document.activeElement).toBe(items[0])
     await user.keyboard('{ArrowUp}')

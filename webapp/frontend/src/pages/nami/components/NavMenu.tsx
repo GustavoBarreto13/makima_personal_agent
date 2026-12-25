@@ -7,7 +7,10 @@ import { Collapse, Icon, Menu, useShellSide } from '../../../design'
 import type { ViewId } from '../context'
 import { MAIN, MORE, SCREENS } from '../lib/menu'
 
-export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (id: ViewId) => void }) {
+const HELP = 'Como funciona'
+
+/** `onHelp` abre "Como funciona", o último item de "Mais" (FR-043). Não é uma tela: é um painel sobre a tela atual. */
+export function NavMenu({ active, onNavigate, onHelp }: { active: ViewId; onNavigate: (id: ViewId) => void; onHelp: () => void }) {
   const { isPhone, isRail } = useShellSide()
   const inside = MORE.includes(active)   // a tela atual mora em "Mais"?
   const [open, setOpen] = useState(inside)
@@ -22,6 +25,12 @@ export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (i
       <span className="ds-lbl">{SCREENS[id].label}</span>
     </button>
   )
+  const help = (
+    <button type="button" className="ds-nav-item" title={HELP} onClick={onHelp}>
+      <Icon name="help" size={18} />
+      <span className="ds-lbl">{HELP}</span>
+    </button>
+  )
   return (
     <>
       {MAIN.map(item)}
@@ -29,6 +38,7 @@ export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (i
         <>
           <span className="ds-nav-label ds-mono">Mais</span>
           {MORE.map(item)}
+          {help}
         </>
       ) : isRail ? (
         <>
@@ -36,7 +46,7 @@ export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (i
             <Icon name="more" size={18} />
             <span className="ds-lbl">Mais</span>
           </button>
-          {pop && <Menu beside={more} label="Mais telas" onClose={() => setPop(false)} items={MORE.map((id) => ({ id, label: SCREENS[id].label, icon: SCREENS[id].icon, checked: id === active, onSelect: () => onNavigate(id) }))} />}
+          {pop && <Menu beside={more} label="Mais telas" onClose={() => setPop(false)} items={[...MORE.map((id) => ({ id, label: SCREENS[id].label, icon: SCREENS[id].icon, checked: id === active, onSelect: () => onNavigate(id) })), { id: 'guia', label: HELP, icon: 'help', onSelect: onHelp }]} />}
         </>
       ) : (
         <>
@@ -46,7 +56,7 @@ export function NavMenu({ active, onNavigate }: { active: ViewId; onNavigate: (i
             <span className="ds-lbl">Mais</span>
             <span className="ds-cnt"><Icon name={open ? 'up' : 'down'} size={14} /></span>
           </button>
-          <Collapse open={open} id="nm-mais"><div className="nm-more">{MORE.map(item)}</div></Collapse>
+          <Collapse open={open} id="nm-mais"><div className="nm-more">{MORE.map(item)}{help}</div></Collapse>
         </>
       )}
     </>

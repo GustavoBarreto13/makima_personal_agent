@@ -1,7 +1,7 @@
 // Lista de compras: adicione itens numa frase ("arroz, feijão 2kg, leite"), marque no carrinho e finalize —
 // a compra vira UM gasto de supermercado e a lista abre de novo com o que ficou faltando.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from '../../../design/headless/toast'
 import { confirm } from '../../../design/headless/confirm'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
@@ -28,6 +28,7 @@ export function Shopping() {
   // Itens mais recorrentes nas listas já arquivadas, para re-adicionar com um toque.
   const frequent = useLoad(() => namiApi.getFrequentItems(8), [current?.id, nami.rev])
   const [text, setText] = useState('')
+  const field = useRef<HTMLInputElement>(null)   // a lista vazia leva o cursor para cá
 
   if (lists.state.status === 'loading') return <Page><LoadingState variant="row" count={4} /></Page>
   if (lists.state.status === 'error') return <Page><ErrorState onRetry={lists.retry} /></Page>
@@ -93,7 +94,7 @@ export function Shopping() {
       </div>
 
       <form className="nm-add" onSubmit={(e) => { e.preventDefault(); void add(text) }}>
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Adicionar: arroz, feijão 2kg, leite" aria-label="Adicionar itens à lista" autoComplete="off" />
+        <Input ref={field} value={text} onChange={(e) => setText(e.target.value)} placeholder="Adicionar: arroz, feijão 2kg, leite" aria-label="Adicionar itens à lista" autoComplete="off" />
         <Button type="submit" variant="primary" icon="add" disabled={!text.trim()}>Adicionar</Button>
       </form>
 
@@ -106,7 +107,7 @@ export function Shopping() {
 
       {detail.state.status === 'loading' && <LoadingState variant="row" count={4} />}
       {detail.state.status === 'error' && <ErrorState onRetry={detail.retry} />}
-      {d && d.items.length === 0 && <EmptyState icon="cart" title="Lista vazia" hint="Escreva os itens acima, separados por vírgula." />}
+      {d && d.items.length === 0 && <EmptyState icon="cart" title="Lista vazia" hint="O que você escrever acima aparece aqui, para marcar no mercado." action={<Button variant="primary" icon="add" onClick={() => field.current?.focus()}>Escrever itens</Button>} />}
 
       {d && d.items.length > 0 && (
         <>

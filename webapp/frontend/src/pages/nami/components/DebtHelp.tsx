@@ -6,17 +6,9 @@
 import { useState, type ReactNode } from 'react'
 import { Button, Collapse, ErrorState, InfoRow, LoadingState, SectionHeader } from '../../../design'
 import { useNami } from '../context'
+import { DEBT_WORDS, WORDS } from '../lib/guide'
 import { useKeep } from '../lib/useKeep'
 import { namiApi } from '../namiApi'
-
-/** Explicações de uma ou duas frases, sem termo técnico solto. */
-export const GUIDE = [
-  { term: 'Rotativo', text: 'É o que acontece quando a fatura não é paga inteira: o que faltou vira uma dívida com juros, dos mais altos que existem. Sair dele primeiro costuma ser o melhor passo.' },
-  { term: 'Mínimo', text: 'É o menor valor que o banco aceita para a fatura não ficar atrasada. Ajuda num mês difícil, mas o resto vai para o rotativo.' },
-  { term: 'Parcelar a fatura', text: 'O banco divide a fatura em parcelas fixas. Quase sempre custa menos que o rotativo, e a dívida ganha data para acabar.' },
-  { term: 'Mais cara primeiro', text: 'O dinheiro extra vai para a dívida com juros maiores. É a ordem que faz você pagar menos no total.' },
-  { term: 'Menor primeiro', text: 'O dinheiro extra vai para a menor dívida. Ela some logo, e ver uma a menos ajuda a continuar. Pode custar um pouco mais de juros.' },
-]
 
 type Topic = 'first' | 'guide' | null
 
@@ -38,7 +30,7 @@ export function DebtHelp({ onOffer }: { onOffer: () => void }) {
         {item('first', 'Mês apertado: o que pago primeiro?', () => <PayFirstList />)}
         <Button block className="nm-row" iconRight="right" onClick={onOffer}>O banco me fez uma proposta</Button>
         {item('guide', 'Entenda as palavras', () => (
-          <dl className="ds-card nm-pend nm-guide">{GUIDE.map((g) => <div key={g.term}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl>
+          <dl className="ds-card nm-pend nm-guide">{DEBT_WORDS.map((id) => <div key={id}><dt>{WORDS[id].title}</dt><dd>{WORDS[id].text}</dd></div>)}</dl>
         ))}
       </div>
     </section>

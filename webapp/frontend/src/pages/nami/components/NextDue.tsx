@@ -11,6 +11,7 @@ import { useTapLock } from '../lib/useTapLock'
 import { payRequestOf } from '../lib/pay'
 import { namiApi } from '../namiApi'
 import type { PlanPayable } from '../types'
+import { Word } from './Word'
 
 /** `asked`: "Pra conferir" já pergunta se uma compra é esta conta, e o texto diz onde; pagar aqui também lançaria duas vezes.
  * `onTouch` avisa que a pessoa agiu aqui: se a seção sumir por isso, a tela sabe que precisa cuidar do foco. */
@@ -57,7 +58,7 @@ export function NextDue({ item, itemKey, today, stale, asked, onTouch, onPaid }:
       <SectionHeader title="Próximo vencimento" id="nm-vence" />
       <div ref={box} tabIndex={-1} role="group" aria-labelledby="nm-vence" className="ds-card nm-pend nm-box" aria-busy={sending || undefined}>
         <p className="nm-pend-top"><b>{item.name}</b><span className="nm-amt">{nami.money(item.valor)}</span></p>
-        <p className="nm-note">{item.due < today ? 'Venceu' : 'Vence'} {fmtRelative(item.due, today)}{item.plano_divida ? ' · a parte deste mês no plano' : invoice ? '' : part ? ` · ${part}` : item.kind === 'pessoa' ? ' · combinado com a pessoa' : ' · valor esperado'}</p>
+        <p className="nm-note"><Word id="vencimento">{item.due < today ? 'Venceu' : 'Vence'}</Word> {fmtRelative(item.due, today)}{item.plano_divida ? ' · a parte deste mês no plano' : invoice ? '' : part ? ` · ${part}` : item.kind === 'pessoa' ? ' · combinado com a pessoa' : ' · valor esperado'}</p>
         {asked ? <p className="nm-dup">{asked}</p> : form
           ? <Button variant="primary" block disabled={off} onClick={open}>{invoice ? 'Pagar' : 'Paguei'}</Button>
           : (

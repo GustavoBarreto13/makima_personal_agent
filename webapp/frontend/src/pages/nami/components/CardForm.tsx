@@ -7,6 +7,7 @@ import { Button, Field, Input, Modal, MoneyInput, NumberInput, Select } from '..
 import { useNami } from '../context'
 import { namiApi } from '../namiApi'
 import type { Card } from '../types'
+import { Word } from './Word'
 
 // Rascunho do formulário: o que o usuário digitou, ainda não salvo. `limite` é null até ele preencher.
 interface Draft { name: string; account: string; limite: number | null; closing: number; due: number; taxa: string }
@@ -94,7 +95,7 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
           {(a) => <NumberInput {...a} min={1} max={31} value={d.due} onChange={(e) => set({ due: Number(e.target.value) })} />}
         </Field>
       </div>
-      <Field label="Juros ao mês (%), se souber" hint="Está na fatura, em rotativo. Em branco, a Nami usa a média do mercado." error={errors.taxa}>
+      <Field label="Juros ao mês (%), se souber" hint={<>Está na fatura, em <Word id="rotativo">rotativo</Word>. Em branco, a Nami usa a média do mercado.</>} error={errors.taxa}>
         {(a) => <NumberInput {...a} min={0} max={100} step={0.01} value={d.taxa} placeholder="Ex.: 14,5" onChange={(e) => set({ taxa: e.target.value })} />}
       </Field>
     </Modal>

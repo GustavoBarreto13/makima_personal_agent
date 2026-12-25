@@ -6,6 +6,7 @@ import { fmtDate, MONTHS_LONG, todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, EmptyState, ErrorState, ListRow, LoadingState, Modal, Page, ProgressBar, SectionHeader, StatusChip, Timeline } from '../../../design'
+import { Word } from '../components/Word'
 import { useNami } from '../context'
 import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
@@ -37,17 +38,17 @@ export function Installments() {
   return (
     <Page wide>
       <div className="ds-kpis">
-        {commitments.map((c) => (
+        {commitments.map((c, i) => (
           <div key={c.month} className="ds-kpi ds-card">
             <span className="ds-mono">Comprometido em {MONTHS_LONG[Number(c.month.slice(5, 7)) - 1]}</span>
             <span className="ds-v nm-amt">{nami.money(c.total)}</span>
-            <span className="ds-hint">{nami.money(c.total_parcelas)} em parcelas · {nami.money(c.total_assinaturas)} em recorrentes</span>
+            <span className="ds-hint">{nami.money(c.total_parcelas)} em {i === 0 ? <Word id="parcela">parcelas</Word> : 'parcelas'} · {nami.money(c.total_assinaturas)} em recorrentes</span>
           </div>
         ))}
       </div>
       <SectionHeader title="Compras parceladas" mono={`${list.length} em andamento`} />
       {list.length === 0 ? (
-        <EmptyState icon="group" title="Nenhuma compra parcelada" hint="Para parcelar, lance com “Nx” na linha rápida, por exemplo: 1200 tv 10x @nubank." action={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar</Button>} />
+        <EmptyState icon="group" title="Nenhuma compra parcelada" hint="As parcelas de cada mês aparecem aqui. Para parcelar, escreva em Lançar: 1200 tv 10x @nubank." action={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar</Button>} />
       ) : (
         <div className="ds-list">
           {list.map((g) => (

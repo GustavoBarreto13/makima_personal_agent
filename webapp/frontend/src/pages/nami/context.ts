@@ -4,7 +4,9 @@
 import { createContext, useContext } from 'react'
 import type { CaptureResult } from '../../design/core/capture'
 import type { EntryDraft, EntryKind, Source } from './lib/entry'
+import type { PartId, Spot } from './lib/guide'
 import type { UndoAction } from './lib/undo'
+import type { Tour } from './lib/useTour'
 import type { Account, Card, Category, NextDebt, PayDebtBody, Transaction } from './types'
 
 export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'debts' | 'goals' | 'budgets' | 'shopping' | 'import' | 'rules'
@@ -51,6 +53,13 @@ export interface NamiCtx {
   hide: boolean
   money: (value: number) => string
   goto: (view: ViewId) => void
+  /** O passeio de boas-vindas e o convite para ele. */
+  tour: Tour
+  /** Abre "Como funciona"; sem dizer a parte, abre a da tela atual. */
+  openGuide: (part?: PartId) => void
+  /** Lugar do Início que o guia pediu para mostrar, ou null; `spotDone` avisa que já mostrou. */
+  spot: Spot | null
+  spotDone: () => void
   openEntry: (open?: OpenEntry) => void
   openPay: (req: PayRequest) => void
   /** Paga a parte do mês de uma dívida, oferece Desfazer e comemora se ela zerou. */

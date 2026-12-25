@@ -86,7 +86,12 @@ export function Import() {
             )}
           </Field>
         )}
-        {options.length === 0 && <p className="nm-note">Antes, cadastre a conta ou o cartão em Contas ou Cartões.</p>}
+        {options.length === 0 && (
+          <>
+            <p className="nm-note">Antes, diga de onde é o arquivo.</p>
+            <div className="nm-pend-more"><Button onClick={() => nami.goto('cards')}>Cadastrar cartão</Button><Button onClick={() => nami.goto('accounts')}>Cadastrar conta</Button></div>
+          </>
+        )}
         {file && from && !preview && <Button variant="primary" disabled={busy} onClick={() => void send(false)}>{busy ? 'Lendo…' : 'Ver o que vai entrar'}</Button>}
         {note && <p className="nm-pend-note" role="alert">{note}</p>}
         {done && (
