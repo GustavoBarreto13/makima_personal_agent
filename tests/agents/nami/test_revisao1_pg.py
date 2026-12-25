@@ -157,6 +157,14 @@ def test_01_a_proxima_ocorrencia_e_a_copia_tambem_ficam_privadas(google):
     assert google == []
 
 
+def test_01_o_modelo_salvo_a_partir_do_lembrete_tambem_fica_privado(google):
+    from agents.kaguya import tools_templates
+    bol.accept_boleto(chega("Clinica X", "sim"))
+    modelo = tools_templates.create_task_template(tarefa()["id"], "Pagar clinica")["id"]
+    assert tools_templates.apply_template(modelo)["status"] == "ok"
+    assert len(run_select("SELECT 1 FROM tasks WHERE due_date IS NOT NULL")) == 2 and google == []
+
+
 def test_01_lembrete_comum_continua_indo(google):
     bol.accept_boleto(chega())
     assert google and "Condominio Sol" in google[0]

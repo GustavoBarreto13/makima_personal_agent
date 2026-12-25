@@ -165,7 +165,8 @@ def duplicate_project(project_id: int, include_tasks: bool = True) -> dict:
 def _snapshot_task(task_id: int, today: date) -> Optional[dict]:
     """Árvore da tarefa como payload de template (datas viram deslocamento em dias a partir de hoje)."""
     rows = run_select(
-        f"SELECT id, {_COPY_FIELDS}, due_date FROM tasks WHERE id = %(id)s AND deleted_at IS NULL", {"id": task_id}
+        f"SELECT id, {_COPY_FIELDS}, due_date, (to_jsonb(tasks)->>'privada')::boolean AS privada FROM tasks "
+        "WHERE id = %(id)s AND deleted_at IS NULL", {"id": task_id}
     )
     if not rows:
         return None
@@ -182,6 +183,8 @@ def _snapshot_task(task_id: int, today: date) -> Optional[dict]:
     return {
         "title": r["title"], "description": r["description"], "type": r["type"], "priority": r["priority"],
         "duration_min": r["duration_min"], "tags": tags,
+        # Dado de saúde continua fora do Google Agenda também quando o modelo for aplicado.
+        **({"privada": True} if r.get("privada") else {}),
         # Data absoluta vira "N dias a partir de hoje": ao aplicar, os prazos acompanham a nova data-base.
         "due_offset_days": (r["due_date"] - today).days if r["due_date"] else None,
         # O walrus (:=) descarta filhos que não geraram snapshot (None).
@@ -323,7 +326,7 @@ def _apply_task(node: dict, *, project_id: int, parent_id: Optional[int], base: 
     created = T.create_task(
         title=node["title"], project_id=project_id, parent_id=parent_id, priority=node.get("priority") or 0,
         type=node.get("type") or "task", due_date=due.isoformat() if due else None,
-        description=node.get("description"), tags=node.get("tags") or None,
+        description=node.get("description"), tags=node.get("tags") or None, privada=bool(node.get("privada")),
         column_id=column_id if parent_id is None else None,
     )
     # Erro vira ValueError para abortar a aplicação; `apply_template` o converte em resposta de erro.
