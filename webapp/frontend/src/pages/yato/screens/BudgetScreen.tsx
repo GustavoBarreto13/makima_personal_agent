@@ -11,6 +11,18 @@ import { yatoApi } from '../yatoApi'
 import { fmtRange, fmtBR, money } from '../dateUtils'
 import { BudgetBar, CAT_LABEL } from '../components/BudgetBar'
 import { Icon } from '../components/Icon'
+import { goalsApi, newRequestId } from '../../nami/goalsApi'
+import { readSession, writeSession } from '../../nami/lib/session'
+import { friendly } from '../../nami/lib/errors'
+import { UNDO_WINDOW_MS } from '../../nami/lib/undo'
+
+// O recibo da meta recém-criada fica na sessão da aba: recarregar a página não tira o Desfazer. Mesmo prazo da Nami.
+const UNDO_KEY = 'yato:desfazer-meta'
+interface Receipt { trip: string; token: string; at: number }
+const savedToken = (tripId: string): string => {
+  const r = readSession<Receipt | null>(UNDO_KEY, null)
+  return r && r.trip === tripId && Date.now() - r.at < UNDO_WINDOW_MS ? r.token : ''
+}
 
 // `reloadKey` muda quando algo gravou fora desta tela (ex.: novo gasto); `onChanged` avisa o resto do app.
 interface BudgetScreenProps {
@@ -25,12 +37,19 @@ export function BudgetScreen({ trip, onLogExpense, reloadKey, onChanged }: Budge
   const [budget, setBudget] = useState<BudgetResponse | null>(null)
   const [expenses, setExpenses] = useState<TripExpense[]>([])
 
+  const [saving, setSaving] = useState(false)          // criando ou desfazendo a meta (evita o toque duplo)
+  const [requestId, setRequestId] = useState(newRequestId)  // o mesmo pedido, se a internet cair no meio
+  const [undoToken, setUndoToken] = useState(() => savedToken(trip.id))   // recibo para desfazer a meta recém-criada
+  const [goalNote, setGoalNote] = useState('')
+
   // Busca orçamento e gastos em paralelo; erro vira estado vazio (a tela não quebra).
   const load = () => {
     yatoApi.getBudget(trip.id).then(setBudget).catch(() => setBudget(null))
     yatoApi.listExpenses(trip.id).then(res => setExpenses(res.expenses)).catch(() => setExpenses([]))
   }
   useEffect(load, [trip.id, reloadKey])
+  // Trocou de viagem: o recibo e o pedido eram da outra.
+  useEffect(() => { setUndoToken(savedToken(trip.id)); setGoalNote(''); setRequestId(newRequestId()) }, [trip.id])
 
   // Remover o gasto aqui também remove a transação da Nami (o lançamento é atômico nos dois sentidos), por isso confirma antes.
   const handleDelete = async (e: TripExpense) => {
@@ -38,6 +57,26 @@ export function BudgetScreen({ trip, onLogExpense, reloadKey, onChanged }: Budge
     await yatoApi.deleteExpense(trip.id, e.nami_transaction_id)
     onChanged()
     load()
+  }
+
+  // Meta na Nami com o valor do orçamento e a data da viagem (spec 092, FR-036). O Desfazer fica no próprio cartão:
+  // os avisos da Yato só mostram texto, sem botão.
+  const sendGoal = async (undoing: boolean) => {
+    setSaving(true)
+    setGoalNote('')
+    try {
+      if (undoing) {
+        await goalsApi.undo(undoToken)
+        writeSession(UNDO_KEY, null)
+        setUndoToken('')
+        setRequestId(newRequestId())
+      } else {
+        const token = (await goalsApi.create({ trip_id: trip.id, request_id: requestId })).undo_token
+        writeSession(UNDO_KEY, { trip: trip.id, token, at: Date.now() } satisfies Receipt)
+        setUndoToken(token)
+      }
+      load()
+    } catch (e) { setGoalNote(friendly(e, undoing ? 'Não deu para desfazer agora. Tente de novo.' : 'Não consegui criar a meta agora. Tente de novo.')) } finally { setSaving(false) }
   }
 
   if (!budget) return <div className="page"><p className="dim">Carregando orçamento…</p></div>
@@ -64,6 +103,18 @@ export function BudgetScreen({ trip, onLogExpense, reloadKey, onChanged }: Budge
           <span className="bn-s">{neg ? 'estourou — reveja as categorias' : 'ainda cabe um passeio'}</span>
         </div>
       </div>
+
+      {(budget.meta || budget.total_estimated > 0) && (
+        <div className="section">
+          <div className="card" style={{ padding: 16, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            {budget.meta
+              ? <span>Já juntei <b className="mono">{money(budget.meta.juntado)}</b> de <span className="mono">{money(budget.meta.valor)}</span> ({budget.meta.pct}%)</span>
+              : <><span>Quer juntar aos poucos para esta viagem?</span><button className="btn btn-sm" style={{ marginLeft: 'auto' }} disabled={saving} onClick={() => void sendGoal(false)}>{saving ? 'Criando…' : 'Criar meta na Nami'}</button></>}
+            {budget.meta && undoToken && <button className="btn btn-sm" style={{ marginLeft: 'auto' }} disabled={saving} onClick={() => void sendGoal(true)}>{saving ? 'Desfazendo…' : 'Desfazer'}</button>}
+            {goalNote && <span role="alert">{goalNote}</span>}
+          </div>
+        </div>
+      )}
 
       <div className="section">
         <div className="card">

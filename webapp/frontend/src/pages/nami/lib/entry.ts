@@ -17,6 +17,9 @@ export interface Source {
   name: string
 }
 
+/** Identidade de uma origem num campo de escolha: conta e cartão podem ter o mesmo id. */
+export const keyOf = (s: Source | null): string => (s ? `${s.kind}:${s.id}` : '')
+
 // Rascunho unificado de lançamento usado pela captura rápida e pelo formulário completo.
 export interface EntryDraft {
   kind: EntryKind

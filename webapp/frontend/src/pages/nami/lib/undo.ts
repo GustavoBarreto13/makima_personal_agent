@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
+import { ApiError } from '../../../lib/api'
+import { goalsApi } from '../goalsApi'
 import type { namiApi } from '../namiApi'
 import type { InboxPatch } from '../types'
 import { friendly, isRefused } from './errors'
@@ -24,6 +26,8 @@ export type UndoAction =
   | { type: 'transfer'; id: string }                       // pagar fatura
   | { type: 'setup'; token: string }                       // começo, pular, recomeçar
   | { type: 'debt'; token: string }                        // qualquer ação de "Minhas dívidas"
+  | { type: 'goal'; token: string }                        // qualquer ação de Metas
+  | { type: 'goal-purchase-deleted'; id: string }          // excluiu do extrato uma compra paga com dinheiro de meta
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
@@ -105,6 +109,8 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'transfer': await api.deleteTransfer(a.id); return true
     case 'setup': await api.undoSetup(a.token); return true
     case 'debt': await api.undoDebt(a.token); return true
+    case 'goal': return (await goalsApi.undo(a.token)).changed
+    case 'goal-purchase-deleted': return (await goalsApi.restorePurchase(a.id)).changed
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true
     case 'tx-deleted': return { from: a.id, to: (await api.createTransaction(a.body, key)).id }
@@ -197,7 +203,9 @@ export function useUndo(api: UndoApi, reload: () => void) {
       toast(friendly(err, 'Não deu para desfazer agora. Confira a internet e tente de novo.'), { tone: 'error' })
       // Recusa definitiva sai da frente, para não esconder o Desfazer anterior. O começo fica: a mensagem do
       // servidor diz o que tirar antes, e aí dá para tentar outra vez.
-      if (isRefused(err) && e.action.type !== 'setup') { remove(e.id); undoneAt.current = Date.now() }
+      // O mesmo vale para uma meta cujo dinheiro já saiu (409): a mensagem diz o que desfazer antes.
+      const goalWaits = e.action.type.startsWith('goal') && err instanceof ApiError && err.status === 409
+      if (isRefused(err) && e.action.type !== 'setup' && !goalWaits) { remove(e.id); undoneAt.current = Date.now() }
       latest.current.reload()   // sem resposta, pode ter gravado: a tela mostra o que existe de verdade
     } finally {
       running.current = false

@@ -27,6 +27,7 @@ import { Accounts } from './screens/Accounts'
 import { Budgets } from './screens/Budgets'
 import { Cards } from './screens/Cards'
 import { Debts } from './screens/Debts'
+import { Goals } from './screens/Goals'
 import { Home } from './screens/Home'
 import { Installments } from './screens/Installments'
 import { Loans } from './screens/Loans'
@@ -170,7 +171,8 @@ export function NamiShell() {
         } else { noUndo(); toast('Transferência excluída') }
       } else {
         await namiApi.deleteTransaction(tx.id)
-        offerUndo(`Excluído: ${tx.name}`, deletedTransaction(tx))
+        // Compra paga com dinheiro de meta volta pelo mesmo registro: recriada, ela perderia a ligação e pesaria no livre.
+        offerUndo(`Excluído: ${tx.name}`, tx.source === 'meta' ? { type: 'goal-purchase-deleted', id: tx.id } : deletedTransaction(tx))
       }
       reload()
       return true
@@ -189,14 +191,14 @@ export function NamiShell() {
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
     home: `${month} de ${today.slice(0, 4)}`, transactions: 'Tudo que entrou e saiu', cards: 'Faturas e limites', recurring: 'Todo mês', summary: 'Retrospectiva',
-    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
+    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', goals: 'De pouco em pouco', budgets: 'Limites por categoria', shopping: 'Mercado e mais',
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
   // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
-    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, budgets: () => <Budgets />, shopping: () => <Shopping />,
+    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, goals: () => <Goals />, budgets: () => <Budgets />, shopping: () => <Shopping />,
   }
   const body = boot === 'loading'
     ? <Page><LoadingState variant="stat" count={4} /></Page>

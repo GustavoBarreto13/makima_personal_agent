@@ -82,10 +82,13 @@ export function MonthDetails({ current, today, asked }: { current: Plan; today: 
 function Split({ plan }: { plan: Plan }) {
   const { money } = useNami()
   // Base da barra: a maior entre a renda e (gasto + a sair), para a barra nunca passar de 100% quando o mês estoura.
-  const base = Math.max(plan.renda_total, plan.barra.gasto + plan.barra.a_sair)
+  const metas = plan.metas_mes ?? { guardado: 0, saiu: 0 }
+  const base = Math.max(plan.renda_total + metas.saiu, plan.barra.gasto + plan.barra.a_sair + metas.guardado)
   const segs = [
     { key: 'gasto', label: 'Já gastou', value: plan.barra.gasto, cls: 'nm-seg-gasto' },
     { key: 'asair', label: 'Ainda vai sair', value: plan.barra.a_sair, cls: 'nm-seg-asair' },
+    // Separado não é gasto nem conta a pagar: tem o pedaço dele, e só aparece para quem usa metas.
+    ...(metas.guardado > 0 ? [{ key: 'metas', label: 'Para as metas', value: metas.guardado, cls: 'nm-seg-metas' }] : []),
     { key: 'livre', label: 'Livre', value: plan.barra.livre, cls: 'nm-seg-livre' },
   ]
   return (
@@ -98,7 +101,7 @@ function Split({ plan }: { plan: Plan }) {
       </ul>
       <p className="nm-note">
         Renda do mês: {money(plan.renda_total)}
-        {plan.renda_pendente > 0 && ` (${money(plan.renda_recebida)} já entrou, ${money(plan.renda_pendente)} ainda vai entrar)`}.
+        {plan.renda_pendente > 0 && ` (${money(plan.renda_recebida)} já entrou, ${money(plan.renda_pendente)} ainda vai entrar)`}{metas.saiu > 0 && `, mais ${money(metas.saiu)} que vieram das metas`}.
         {plan.estourou && ` Saiu ${money(-plan.livre)} a mais do que entrou.`} Compras no cartão já contam; pagar a fatura não é gasto.
       </p>
       {plan.saldo_contas !== null && plan.is_current && <p className="nm-note">Saldo nas contas: {money(plan.saldo_contas)}</p>}

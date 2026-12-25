@@ -11,6 +11,7 @@
 .nm-seg { min-width: 0; height: 100%; }
 .nm-seg-gasto { background: var(--ds-accent); }
 .nm-seg-asair { background: var(--ds-warn); }
+.nm-seg-metas { background: var(--ds-info); }
 .nm-seg-livre { background: var(--ds-success); }
 
 .nm-legend {
@@ -194,4 +195,18 @@
   .ds-app:has(.nm-debts) .ds-fab { display: none; }
   .nm-debts .ds-hero-p { display: none; }
   .nm-debts .ds-hero { min-height: 0; }
+}
+
+/* ── Metas (spec 092, US 5) ─────────────────────────────────────────────── */
+.nm-goals { display: flex; flex-direction: column; gap: var(--ds-space-4); }
+/* o cartão inteiro é o botão: alvo grande e um toque só */
+.nm-goal { display: flex; flex-direction: column; gap: var(--ds-space-3); width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.nm-goal-top { display: flex; align-items: center; gap: var(--ds-space-2); margin: 0; }
+h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
+.nm-goal-top > b, .nm-goal-top > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nm-goal-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ds-space-1) var(--ds-space-3); margin: 0; color: var(--ds-ink-2); }
+.nm-goal-more { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+/* celular: o "+" flutuante de lançar gasto cobriria os botões do fim da meta */
+@container ds-frame (max-width: 639px) {
+  .ds-app:has(.nm-goals) .ds-fab { display: none; }
 }

@@ -48,6 +48,9 @@ export function freeView(plan: Plan, span: Span, today: string, money: (v: numbe
   const perDay = plan.dias_restantes === 1
     ? ['Hoje é o último dia do mês.']
     : plan.livre_por_dia !== null ? [`≈ ${money(plan.livre_por_dia)} por dia até ${end}`] : []
+  // De onde vem a diferença: sem isto, o livre cairia sem explicação ao criar uma meta (FR-030).
+  const kept = Math.max((plan.reservado_metas_semana ?? 0) + (plan.metas_separado_mes ?? 0), 0)
+  const goals = kept > 0 ? [`Já descontei ${money(kept)} para as metas`] : []
   const weekly = span === 'week' && week !== null
-  return { label: weekly ? 'Livre esta semana' : `Livre em ${month}`, value: weekly ? week : plan.livre, canSwitch: week !== null, lines: [...perDay, ...estimate] }
+  return { label: weekly ? 'Livre esta semana' : `Livre em ${month}`, value: weekly ? week : plan.livre, canSwitch: week !== null, lines: [...perDay, ...goals, ...estimate] }
 }
