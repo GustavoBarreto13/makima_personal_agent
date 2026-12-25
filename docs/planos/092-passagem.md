@@ -1,62 +1,48 @@
-# Passagem · Spec 092 (Nami sem esforço) · 25/12/2026
+# Passagem · Spec 092 (Nami sem esforço) · 25/12/2026, depois da v0.84.1
 
-Para o chat novo de **Coordenação**. Abra com o modelo **Opus** e use a skill `equipe-orca`.
-Responda ao Gustavo em português, curto e simples (ele tem TDAH e depressão).
+Para o chat novo de **Coordenação**. Use a skill `equipe-orca`. Responda ao Gustavo em português, curto e simples.
 
 ## Pedido do Gustavo
 
-Fazer a spec 092 inteira, em blocos, sem parar entre eles até a cota acabar.
-Agora: o bloco de Dívidas travou. Antes de corrigir de novo, **um modelo pesado (Opus) revê o desenho do plano de dívidas**.
+Fazer a spec 092 inteira, em blocos. As dívidas (bloco 2) foram publicadas; o próximo é o bloco 3.
 
 ## Onde está
 
-- Worktree: `.claude/worktrees/092-nami-sem-esforco`, branch `092-nami-sem-esforco`.
+- Worktree: `.claude/worktrees/092-nami-sem-esforco`, branch `092-nami-sem-esforco` (igual à `master` na v0.84.1, mais esta nota).
 - **Não tocar no checkout principal** (`/opt/makima_personal_agent`): outra sessão trabalha nele (branch `093-makima-desktop`).
-- Publicado: `v0.83.0` (compras do Nubank e começo em 3 passos) e `v0.84.0` ("Livre esta semana" e menu enxuto).
-- Não publicado (commits locais): o bloco 2 (Dívidas), o tom "sem bronca" e a pesquisa de Open Finance.
+- Publicado: `v0.83.0` (compras do Nubank, começo em 3 passos), `v0.84.0` ("Livre esta semana", menu enxuto) e
+  `v0.84.1` (Minhas dívidas e tom sem bronca).
+- Manual do Obsidian: 8 notas editadas no cofre, **sem commit**. Commit e push só com ok do Gustavo.
 
 ## Próximo passo
 
-1. **Revisão de desenho (Opus, sem editar código).** Alvo: plano de dívidas em `agents/nami/tools_debts.py`,
-   `debt_math.py`, `tools_loans.py` e tabelas `nami_debt_plan*` em `schema_pg.sql`. Spec: US 10 e FR-066 a FR-074
-   em `specs/092-nami-sem-esforco/spec.md`.
-   - Pergunta: por que cada correção abre erro novo? Suspeita a confirmar (não verificada): o saldo congelado é
-     recalculado a partir das transações a cada leitura, e cada caso (estorno, pagamento fora do plano, fatura nova)
-     precisa de uma regra própria. Vale registrar os eventos do plano e derivar de uma fonte só? Ou simplificar o FR-071?
-   - Saída: proposta curta, com o que muda, o que sai e os testes que provam. **Pedir ok do Gustavo antes de construir.**
-2. **Corrigir os 4 erros de dinheiro** em `docs/planos/092-dividas-conferencia-final.md` (histórico da rodada
-   anterior em `092-dividas-revisao-r2.md`). Construtor: Opus. Juntar tudo num recado só.
-3. Revisão cruzada, depois CHANGELOG `[Unreleased]`, docs, Kaguya.
-4. Publicar **só com ok do Gustavo**, como `v0.84.1`.
+- **Bloco 3:** e-mail, boletos, Itaú, importação (#933, #940).
+- Bloco 4: metas, instruções, ritual, guia (#936, #938, #939).
+- Bloco 5: base de conhecimento, Hermes, banco. Pesquisa em `092-open-finance.md`; o Gustavo ainda não decidiu sobre o Pluggy.
 
-Se o desenho for demorar, a alternativa já falada é publicar as dívidas sem o plano de pagamento
-(lista do que deve + parcelas no "livre"). O trabalho de separar ainda não foi estimado.
+## Sobras
 
-## Depois das dívidas
+- Dívidas: #1180 (conta fixa no cartão no mês do "Recomeçar de hoje") e #1181 (cartão que atrasa com outra dívida no plano).
+- Tom antigo em 3 trechos: `hermes/SOUL.md` linha 18, `hermes/AGENTS.md` linha 399, `agents/nami/AGENTS.md` linha 5.
+- Não testado nas dívidas: duas ações ao mesmo tempo; cartão com fatura normal paga por Minhas dívidas e plano refeito no mesmo mês.
+- Ajustes antigos: #1156. Testes instáveis: #1157, #1158.
 
-- Bloco 3: e-mail, boletos, Itaú, importação (#933, #940).
-- Bloco 4: metas, instruções, ritual, guia (#936, #937, #938). O "sem bronca" já foi feito (commit `3a1c83ac`, sem revisão);
-  sobram 3 trechos no tom antigo: `hermes/SOUL.md` linha 18, `hermes/AGENTS.md` linha 399, `agents/nami/AGENTS.md` linha 5.
-  `claude_ai/dist/nami-financas.zip` precisa de upload manual no claude.ai.
-- Bloco 5: base de conhecimento, Hermes, banco. Pesquisa em `docs/planos/092-open-finance.md`; o Gustavo ainda não decidiu sobre o Pluggy.
+## Com o Gustavo
 
-## A confirmar com o Gustavo
+- Confirmar a folga de 10% da renda e os ritmos 30/60/90% com "Equilibrado" marcado.
+- Subir `claude_ai/dist/nami-financas.zip` no claude.ai.
+- Instalar o app novo, ligar o MacroDroid (#931) e usar 7 dias.
+- Ligar "Browser tab control" no Orca de mesa (configurações SSH do host): sem isso, o navegador do Orca não abre.
 
-- Folga de 10% da renda; ritmos 30/60/90% com "Equilibrado" marcado.
-- Do lado dele: instalar o app novo, ligar o MacroDroid (#931) e usar 7 dias.
+## Como publicar
+
+1. PR da branch para a `master`: roda os testes completos **antes** do deploy (push na `master` vai ao ar sozinho).
+2. Commit `chore(release)` por cima, push na `master`, tag e `scripts/publish_releases.sh --apply vX.Y.Z`.
+3. O deploy **não** atualiza as skills do Hermes: se `hermes/skills/` mudou, comparar com o volume e copiar (`hermes/AGENTS.md`).
 
 ## Regras
 
 - Commits locais liberados. Push, merge e deploy só com ok para aquela entrega; commit/push do cofre do Obsidian também.
-- Versão: o número do meio só sobe quando a spec fechar.
+- Versão: o número do meio só sobe quando a spec fechar (próxima: `0.84.2`).
 - Workers: proibido push, deploy, merge, `git stash`, produção ou dados reais, apagar o que não criou.
   Não tocar nos containers `makima-*`, `personal-agent-makimadb-*` nem `nami092-real-db`.
-- Dar aos workers o caminho da worktree (`--worktree path:...`); fechar a aba quando o worker terminar.
-
-## Orca
-
-Run anterior: `run_b27999e9026a`. Nenhum worker rodando. Relatórios antigos em `/tmp/nami092-b2/` (somem se a máquina reiniciar).
-
-## Kaguya
-
-Projeto 11: tarefa #929 (andamento) e #941 (dívidas). Sobras: #1156, #1157, #1158.
