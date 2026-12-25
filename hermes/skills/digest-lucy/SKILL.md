@@ -26,6 +26,8 @@ aplicou as labels no Gmail e gravou em `lucy_emails`. Você NÃO classifica nem 
    - **Falhas do GitHub Actions** (remetente `notifications@github.com`, assunto "Run failed" / "workflow run failed"):
      NUNCA uma linha por e-mail. Junte tudo numa linha só por repositório, ex.: "⚙️ 7 falhas do Actions em makima_personal_agent
      (Testes) — veja 'CI' na Central de Avisos". Elas não entram em "Ação imediata" (o alerta de CI chega pelo webhook `github`).
+   - **Nami**: se `preparar_digest_lucy` trouxer `nami`, copie essa frase como está, numa linha só, logo depois da "Ação imediata".
+     Não refaça a conta, não some e não lance nada: quem confere é ele, em "Pra conferir". Sem `nami`, não diga nada sobre isso.
 4. `enviar_aviso(tipo="lucy_digest", job="lucy_digest", titulo="Lucy · E-mails", chave_dedup="lucy_digest:<dia>", origem="digest-lucy", ...)`.
    O digest é só do Hermes (o envio antigo em Python foi removido): o título sai sem "(beta)" e `job` é opcional.
 

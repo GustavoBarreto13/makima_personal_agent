@@ -1360,6 +1360,19 @@ def _roll_billing_date(current: date, ciclo: str, anchor_day: int | None = None)
     return date(year, month, min(day, monthrange(year, month)[1]))
 
 
+def valores_esperados(dia: date) -> dict[str, float]:
+    """Buscar o valor que cada conta fixa tem só no mês de `dia` (a conta que chegou por e-mail ou boleto)
+
+    Args:
+        dia: Qualquer dia do mês.
+
+    Returns:
+        ``{id da recorrência: valor}``, só das que têm valor próprio nesse mês.
+    """
+    linhas = run_select("SELECT subscription_id, valor FROM nami_valores_esperados WHERE mes = %(mes)s", {"mes": dia.replace(day=1)})
+    return {linha["subscription_id"]: float(linha["valor"]) for linha in linhas}
+
+
 def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
     """Lista recorrências (assinaturas e/ou contas fixas) com o status do ciclo corrente.
 
@@ -1402,12 +1415,17 @@ def get_recurring_status(kind: str = "", status: str = "ativa") -> dict:
         except psycopg2.errors.UndefinedTable:
             since = None
 
+    # A conta de luz deste mês já chegou? Então vale o valor dela, e não o cadastrado (spec 092, FR-019).
+    esperados = valores_esperados(today) if tem_schema else {}
+
     items = []
     pendentes_count = 0
     custo_fixo_mensal = 0.0
     renda_pendente = 0.0
 
     for sub in result.get("subscriptions", []):
+        if sub["id"] in esperados:
+            sub = {**sub, "valor_cadastrado": float(sub["valor"]), "valor": esperados[sub["id"]]}
         valor = float(sub["valor"])
         is_renda = sub.get("kind") == "renda"
         if not is_renda:

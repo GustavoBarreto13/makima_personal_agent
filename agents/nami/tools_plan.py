@@ -36,6 +36,7 @@ from agents.nami.tools import (
     _today_date,
     get_recurring_status,
     list_subscriptions,
+    valores_esperados,
 )
 
 # "A pagar": contas e faturas que vencem nos próximos N dias (as atrasadas entram sempre)
@@ -395,7 +396,10 @@ def get_month_plan(month: str = "") -> dict:
             pagas = {r["subscription_id"] for r in run_select(
                 "SELECT subscription_id FROM transactions WHERE deleted = FALSE AND subscription_id IS NOT NULL "
                 "AND subscription_due BETWEEN %(start)s AND %(end)s", {"start": start, "end": end})}
-            desp, rend = _expected_recurring([s for s in subs["subscriptions"] if s["id"] not in pagas], year, m)
+            # Conta que já chegou com o valor do mês que vem vale esse valor (spec 092, FR-019).
+            esperados = valores_esperados(start)
+            desp, rend = _expected_recurring([{**s, "valor": esperados.get(s["id"], s["valor"])}
+                                              for s in subs["subscriptions"] if s["id"] not in pagas], year, m)
             pendente, renda_pendente = pendente + desp, renda_pendente + rend
 
         # Conta o dia de hoje (+1); só faz sentido no mês corrente.

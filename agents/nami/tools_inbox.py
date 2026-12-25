@@ -31,7 +31,7 @@ import psycopg2
 import psycopg2.extras
 
 from agents.db import get_conn
-from agents.nami.bank_parse import MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO, parse_notification
+from agents.nami.bank_parse import APP_ITAU, APP_NUBANK, MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO, parse_notification
 from agents.nami.pareamento import (
     JANELA_DIAS, parear_emprestimos, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
 )
@@ -81,7 +81,7 @@ SELECT i.*, c.name AS card_name, a.name AS account_name, (t.id IS NOT NULL AND N
 # Lançamentos que não nasceram de pendência, para achar o "parece repetido". Compra parcelada vira uma linha só, com o
 # total e a 1ª parcela, e pode combinar pela data da parcela ou pelo dia em que foi cadastrada.
 _LANCAMENTOS = """
-SELECT t.id, t.name, t.tipo, t.data, COALESCE(g.total_valor, t.valor) AS valor, COALESCE(g.num_parcelas, 1) AS parcelas,
+SELECT t.id, t.name, t.tipo, t.data, t.source, t.account_id, t.card_id, COALESCE(g.total_valor, t.valor) AS valor, COALESCE(g.num_parcelas, 1) AS parcelas,
        CASE WHEN g.id IS NOT NULL THEN (g.created_at AT TIME ZONE 'America/Sao_Paulo')::date END AS criado,
        COALESCE(g.created_at, t.created_at) AS lanc_criado,
        s.name AS sub_name, s.valor AS sub_valor, s.kind AS sub_kind, COALESCE(t.subscription_due, t.data) AS quitado
@@ -144,7 +144,7 @@ def _item(row: dict) -> dict:
         "occurred_at": row["occurred_at"].astimezone(_TZ).isoformat(), "data": row["data"].isoformat(),
         "categoria": row["categoria"], "categoria_origem": row["categoria_origem"],
         "account_id": row["account_id"], "card_id": row["card_id"],
-        "origem_nome": row.get("card_name") or row.get("account_name") or "Nubank",
+        "origem_nome": row.get("card_name") or row.get("account_name") or NOME_DO_BANCO.get(banco_da(row), "Sem conta"),
         "maybe_duplicate_of": dup, "maybe_recurrence": rec, "maybe_installment_refund": inst_refund,
         "maybe_loan": loan,
         "raw_text": row["raw_text"] if row["kind"] == "nao_entendi" else None,
@@ -201,23 +201,38 @@ def _sugerir_categoria(cur: Any, kind: str, merchant: str | None, merchant_norm:
     return "Inbox", "nenhuma"
 
 
-def _e_nubank(*nomes: str | None) -> bool:
-    """Dizer se o nome da conta ou do cartão parece ser do Nubank ("Nubank", "NuConta", "Cartão Nu")"""
-    return any(re.search(r"\bnu(?:bank|conta)?\b", _norm(n or "")) for n in nomes)
+# Como cada banco aparece no nome das contas e dos cartões ("Nubank", "NuConta", "Cartão Nu"; "Itaú", "Itaucard").
+_NOMES_DO_BANCO = {"nubank": r"\bnu(?:bank|conta)?\b", "itau": r"\bitau(?:card)?\b"}
+NOME_DO_BANCO = {"nubank": "Nubank", "itau": "Itaú"}
+
+
+def banco_da(row: dict) -> str | None:
+    """Dizer de que banco veio a pendência: "nubank", "itau" ou None quando não se sabe"""
+    return {APP_NUBANK: "nubank", APP_ITAU: "itau"}.get(row.get("app_package") or "")
+
+
+def _e_do_banco(banco: str | None, *nomes: str | None) -> bool:
+    """Dizer se o nome da conta ou do cartão parece ser desse banco"""
+    padrao = _NOMES_DO_BANCO.get(banco or "")
+    return bool(padrao) and any(re.search(padrao, _norm(n or "")) for n in nomes)
 
 
 def preencher_origem(cur: Any, criados: dict[str, list[str]]) -> None:
     """Dar às pendências sem origem o cartão ou a conta que acabou de ser cadastrado no começo"""
-    cur.execute("SELECT id, forma, card_last4, merchant_norm FROM nami_inbox "
+    cur.execute("SELECT id, forma, card_last4, merchant_norm, app_package FROM nami_inbox "
                 "WHERE status = 'pending' AND account_id IS NULL AND card_id IS NULL ORDER BY id FOR UPDATE")
     for r in cur.fetchall():
-        conta, cartao = _sugerir_origem(cur, r["forma"], r["card_last4"], r["merchant_norm"])
+        conta, cartao = _sugerir_origem(cur, r["forma"], r["card_last4"], r["merchant_norm"], banco_da(r))
         if conta in criados["accounts"] or cartao in criados["credit_cards"]:
             cur.execute("UPDATE nami_inbox SET account_id = %s, card_id = %s WHERE id = %s", (conta, cartao, r["id"]))
 
 
-def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_norm: str | None) -> tuple[str | None, str | None]:
-    """Escolher (account_id, card_id): crédito sai do cartão; débito, Pix e boleto saem da conta"""
+def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_norm: str | None,
+                    banco: str | None = None) -> tuple[str | None, str | None]:
+    """Escolher (account_id, card_id): crédito sai do cartão; débito, Pix e boleto saem da conta
+
+    Sem saber o `banco` (e-mail de uma loja, por exemplo), só sugere quando existe uma opção.
+    """
     cur.execute("SELECT account_id, card_id FROM nami_merchant_rules WHERE merchant_norm = %s", (merchant_norm,))
     regra = cur.fetchone() or {"account_id": None, "card_id": None}
 
@@ -237,11 +252,11 @@ def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_nor
                 return None, lembrado["card_id"]
             # Cartão com OUTRO final cadastrado não serve; sem final cadastrado, pode ser ele.
             cartoes = [c for c in cartoes if not c["last4"]]
-            candidatos = [c["id"] for c in cartoes if _e_nubank(c["name"])]
+            candidatos = [c["id"] for c in cartoes if _e_do_banco(banco, c["name"])]
             return None, candidatos[0] if len(candidatos) == 1 else None
         if regra["card_id"] in ativos:
             return None, regra["card_id"]
-        candidatos = [c["id"] for c in cartoes if _e_nubank(c["name"])] or [c["id"] for c in cartoes]
+        candidatos = [c["id"] for c in cartoes if _e_do_banco(banco, c["name"])] or [c["id"] for c in cartoes]
         return None, candidatos[0] if len(candidatos) == 1 else None
 
     cur.execute("SELECT id, name, institution FROM accounts WHERE status = 'ativo' "
@@ -249,7 +264,9 @@ def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_nor
     contas = cur.fetchall()
     if regra["account_id"] in {c["id"] for c in contas}:
         return regra["account_id"], None
-    candidatos = [c["id"] for c in contas if _e_nubank(c["name"], c["institution"])] or [c["id"] for c in contas]
+    candidatos = [c["id"] for c in contas if _e_do_banco(banco, c["name"], c["institution"])] or [c["id"] for c in contas]
+    if banco is None and len(candidatos) > 1:
+        return None, None
     return (candidatos[0] if candidatos and forma else None), None
 
 
@@ -279,7 +296,6 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
     # Impressão digital do aviso: mesmo app + título + texto, sem ligar para maiúsculas nem espaços.
     base = "\n".join(re.sub(r"\s+", " ", str(p or "")).strip().lower() for p in (app, titulo, texto))
     fingerprint = hashlib.sha256(base.encode()).hexdigest()
-    merchant_norm = re.sub(r"\s+", " ", _norm(lido["merchant"] or "")).strip() or None
 
     with cursor_dict() as cur:
         # Trava pelo aviso: dois envios iguais ao mesmo tempo entram um de cada vez.
@@ -290,22 +306,56 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
                     "THEN occurred_at = %(em)s ELSE occurred_at BETWEEN %(de)s AND %(ate)s END LIMIT 1",
                     {"fp": fingerprint, "tem": tem_hora, "em": ocorreu,
                      "de": ocorreu - JANELA_REPETICAO, "ate": ocorreu + JANELA_REPETICAO})
-        if cur.fetchone():
+        repetido = cur.fetchone()
+        # Import aqui dentro: `tools_entradas` usa este módulo.
+        from agents.nami.tools_entradas import aviso_ja_visto, registrar_movimento
+
+        if repetido or aviso_ja_visto(cur, fingerprint, ocorreu, tem_hora, JANELA_REPETICAO):
             return {"id": None}
-        categoria, categoria_origem = _sugerir_categoria(cur, lido["kind"], lido["merchant"], merchant_norm)
-        account_id, card_id = _sugerir_origem(cur, lido["forma"], lido["card_last4"], merchant_norm)
-        novo = str(uuid.uuid4())
-        cur.execute(
-            """INSERT INTO nami_inbox (id, kind, source, app_package, raw_title, raw_text, fingerprint, valor, merchant,
-                      merchant_norm, forma, installments, card_last4, occurred_at, has_quando, data, categoria, categoria_origem,
-                      account_id, card_id)
-               VALUES (%(id)s, %(kind)s, 'banco', %(app)s, %(titulo)s, %(texto)s, %(fp)s, %(valor)s, %(merchant)s,
-                      %(norm)s, %(forma)s, %(installments)s, %(card_last4)s, %(quando)s, %(tem)s, %(data)s, %(cat)s, %(cat_origem)s,
-                      %(account_id)s, %(card_id)s)""",
-            {**lido, "id": novo, "app": app, "titulo": str(titulo or "")[:MAX_TITULO], "texto": str(texto or "")[:MAX_TEXTO],
-             "fp": fingerprint, "norm": merchant_norm, "quando": ocorreu, "tem": tem_hora, "data": ocorreu.date(), "cat": categoria,
-             "cat_origem": categoria_origem, "account_id": account_id, "card_id": card_id})
-    return {"id": novo}
+        feito = registrar_movimento(cur, lido, source="banco", ref=f"{fingerprint}:{'h' if tem_hora else 'c'}:{ocorreu.isoformat()}", app=app, titulo=titulo,
+                                    texto=texto, fingerprint=fingerprint, ocorreu=ocorreu, tem_hora=tem_hora)
+    # Se o e-mail ou o extrato já tinha trazido esta compra, o aviso vira só um comprovante dela.
+    return {"id": feito["id"] if feito["veredito"] in ("novo", "talvez") else None}
+
+
+def inserir_pendencia(cur: Any, lido: dict, *, source: str, app: str | None, titulo: str, texto: str, fingerprint: str,
+                      ocorreu: datetime, tem_hora: bool, data: date, account_id: str | None, card_id: str | None,
+                      talvez: dict | None = None) -> str:
+    """Gravar uma pendência nova; é o único INSERT da caixa, usado por todas as fontes
+
+    Args:
+        cur: Cursor da transação.
+        lido: Campos lidos (`kind`, `valor`, `merchant`, `forma`, `installments`, `card_last4`).
+        source: banco, email ou import.
+        app: Pacote do banco, quando conhecido.
+        titulo: Título original (só dado).
+        texto: Texto original (só dado).
+        fingerprint: Impressão digital do original.
+        ocorreu: Hora da movimentação.
+        tem_hora: A hora veio da fonte?
+        data: Dia em São Paulo.
+        account_id: Conta de onde saiu.
+        card_id: Cartão usado.
+        talvez: ``{kind, id}`` do gasto que talvez seja o mesmo.
+
+    Returns:
+        Id da pendência.
+    """
+    norm = re.sub(r"\s+", " ", _norm(lido["merchant"] or "")).strip() or None
+    categoria, categoria_origem = _sugerir_categoria(cur, lido["kind"], lido["merchant"], norm)
+    novo = str(uuid.uuid4())
+    cur.execute(
+        """INSERT INTO nami_inbox (id, kind, source, app_package, raw_title, raw_text, fingerprint, valor, merchant,
+                  merchant_norm, forma, installments, card_last4, occurred_at, has_quando, data, categoria, categoria_origem,
+                  account_id, card_id, talvez_de)
+           VALUES (%(id)s, %(kind)s, %(source)s, %(app)s, %(titulo)s, %(texto)s, %(fp)s, %(valor)s, %(merchant)s,
+                  %(norm)s, %(forma)s, %(installments)s, %(card_last4)s, %(quando)s, %(tem)s, %(data)s, %(cat)s, %(cat_origem)s,
+                  %(account_id)s, %(card_id)s, %(talvez)s)""",
+        {**lido, "id": novo, "source": source, "app": app, "titulo": _texto_limpo(titulo)[:MAX_TITULO],
+         "texto": _texto_limpo(texto)[:MAX_TEXTO], "fp": fingerprint, "norm": norm, "quando": ocorreu, "tem": tem_hora, "data": data,
+         "cat": categoria, "cat_origem": categoria_origem, "account_id": account_id, "card_id": card_id,
+         "talvez": psycopg2.extras.Json(talvez) if talvez else None})
+    return novo
 
 
 # ─── Leitura ─────────────────────────────────────────────────────────────────
@@ -416,6 +466,23 @@ def _emprestimos_ativos(cur: Any) -> tuple[list[dict], dict[str, set[date]]]:
     return emps, pagos
 
 
+def _juntar_talvez(pares: dict[str, dict], itens: list[dict], lancamentos: list[dict]) -> None:
+    """Pôr em `pares` o "talvez seja o mesmo" gravado na chegada, se o outro gasto ainda existe"""
+    por_id, digitados = {i["id"]: i for i in itens}, {la["id"]: la for la in lancamentos}
+    for item in itens:
+        alvo = item.get("talvez_de")
+        if item["status"] != "pending" or not alvo or item["id"] in pares:
+            continue
+        if alvo["kind"] == "transaction":
+            if la := digitados.get(alvo["id"]):
+                pares[item["id"]] = {"kind": "transaction", "id": la["id"], "name": la["name"], "data": la["data"], "ja_pesa": True}
+        elif (outro := por_id.get(alvo["id"])) and (outro["status"] == "pending" or (outro["status"] == "accepted" and outro["vivo"])):
+            aceita = outro["status"] == "accepted"
+            pares[item["id"]] = {"kind": "transaction" if aceita else "inbox", "id": outro["transaction_id"] if aceita else outro["id"],
+                                 "name": outro["merchant"] or "Compra", "data": outro["data"],
+                                 "ja_pesa": aceita or outro["kind"] != "nao_entendi"}
+
+
 def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
     """Pôr em cada linha `dup` (repetido), `rec` (conta cadastrada), `inst_refund` e `loan` (parcela de empréstimo)."""
     cur.execute("SELECT MIN(data) AS de, MAX(data) AS ate FROM nami_inbox WHERE status = 'pending'")
@@ -432,6 +499,11 @@ def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
         cur.execute(_LANCAMENTOS, {"de": faixa["de"] - timedelta(days=30 + JANELA_DIAS), "ate": faixa["ate"] + ALCANCE_DO_PAGUEI})
         lancamentos = cur.fetchall()
         pares = parear_repetidos(itens, lancamentos)
+        _juntar_talvez(pares, itens, lancamentos)
+        # Import aqui dentro: `tools_boletos` usa este módulo.
+        from agents.nami.tools_boletos import parear_boletos_pagos
+
+        parear_boletos_pagos(cur, [i for i in itens if i["status"] == "pending"], lancamentos, pares)
         recorrencias, pagos = _recorrencias(cur)
         abertas = [i for i in itens if i["status"] == "pending"]
         ligacoes = parear_recorrencias(abertas, recorrencias, pagos, set(pares))
@@ -466,6 +538,13 @@ def _recorrencias(cur: Any, id: str | None = None) -> tuple[list[dict], set[tupl
                 + (" AND id = %(id)s FOR UPDATE" if id else " ORDER BY created_at, id"), {"id": id})
     subs = [{**s, "kind": s["kind"] or "assinatura", "vence": s["next_billing"],
              "next_billing": s["next_billing"].isoformat() if s["next_billing"] else None} for s in cur.fetchall()]
+    # Valor próprio de cada mês (a conta que já chegou): vale no lugar do cadastrado, só naquele mês.
+    cur.execute("SELECT subscription_id, mes, valor FROM nami_valores_esperados")
+    esperados: dict[str, dict] = {}
+    for e in cur.fetchall():
+        esperados.setdefault(e["subscription_id"], {})[e["mes"]] = e["valor"]
+    for s in subs:
+        s["esperados"] = esperados.get(s["id"], {})
     # O mês pago é o do vencimento a que o lançamento se refere; lançamento antigo, sem ele, vale pela data.
     cur.execute("SELECT DISTINCT subscription_id AS id, DATE_TRUNC('month', COALESCE(subscription_due, data))::date AS mes "
                 "FROM transactions WHERE deleted = FALSE AND subscription_id IS NOT NULL")
@@ -684,7 +763,7 @@ def _lancar(
         from agents.nami.tools_loans import register_loan_payment_on_cursor
 
         if not account_id and not card_id:
-            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
+            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"], banco_da(row))
         origem_emp = _origem_ativa(cur, account_id, None) if account_id else ""
         due_override = row["loan"]["due"] if row.get("loan") and row["loan"]["id"] == loan_id else None
         feito_emp = register_loan_payment_on_cursor(
@@ -710,7 +789,7 @@ def _lancar(
         return {"status": "ok", "transaction_id": tx_id}
     if not account_id and not card_id:
         # O cartão pode ter sido cadastrado depois que a notificação chegou.
-        account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
+        account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"], banco_da(row))
     origem = _origem_ativa(cur, account_id, card_id)
     if origem is None:
         return erro("invalid", "Falta escolher de qual cartão ou conta saiu.")
@@ -850,6 +929,9 @@ def accept_inbox(
                     if feito.get("status") == "error":
                         failed.append({"id": id, "message": feito["message"]})
                     else:
+                        from agents.nami.tools_boletos import fechar_boleto_pago
+
+                        fechar_boleto_pago(cur, row)     # se era um boleto com lembrete, o lembrete se conclui junto
                         accepted.append({"id": id, "transaction_id": feito["transaction_id"]})
                         recibos[id] = _recibo(id, row["action_seq"] + 1)
         except Exception as exc:  # noqa: BLE001 — a transação já voltou atrás; as outras pendências seguem
@@ -905,62 +987,91 @@ def restore_inbox(ids: list[str]) -> dict:
     todos = _ids(ids)
     if len(todos) > MAX_IDS:
         return erro("invalid", f"No máximo {MAX_IDS} por vez.")
-    restored = []
+    restored, lembretes = [], []
     for pedido in todos:
         id, tem_recibo, seq = pedido.partition("~")
         with cursor_dict() as cur:
             row = _travar(cur, id)
             if row is None or (tem_recibo and seq != str(row["action_seq"])):
                 continue
-            if row["status"] != "pending":
-                if row["transaction_id"]:
-                    cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
-                    ligado = cur.fetchone()
-                    if ligado and ligado["subscription_id"]:
-                        # Foi "É esse": devolve também o vencimento, com a mesma regra de desfazer o "Paguei".
-                        with cur.connection.cursor() as comum:
-                            undo_payment_on_cursor(comum, ligado["subscription_id"], row["transaction_id"])
-                    if ligado and ligado["loan_id"]:
-                        # Foi parcela de empréstimo (FR-051): devolve parcelas_pagas e status antes de apagar a transação.
-                        from agents.nami.tools_loans import undo_loan_payment_on_cursor
-
-                        undo_loan_payment_on_cursor(cur, ligado["loan_id"], row["transaction_id"])
-                # Se foi estorno de compra parcelada, devolve as parcelas futuras que esta ação cancelou.
-                recibo_atual = _recibo(id, row["action_seq"])
-                cur.execute(
-                    "SELECT payload FROM nami_undo WHERE token = %s AND action = 'installment_refund' AND undone_at IS NULL FOR UPDATE",
-                    (recibo_atual,),
-                )
-                if estorno_undo := cur.fetchone():
-                    dados = estorno_undo["payload"]
-                    gid_est = dados["group_id"]
-                    canceladas = dados.get("cancelled_tx_ids") or []
-                    cobradas = dados.get("charged_tx_ids") or []
-                    cur.execute("SELECT id FROM installment_groups WHERE id = %s FOR UPDATE", (gid_est,))
-                    # Se a compra inteira já foi desfeita/apagada depois (nenhuma parcela cobrada viva), não ressuscita o grupo.
-                    compra_apagada = False
-                    if cobradas:
-                        cur.execute("SELECT 1 FROM transactions WHERE id = ANY(%s) AND deleted = FALSE LIMIT 1", (cobradas,))
-                        compra_apagada = cur.fetchone() is None
-                    if not compra_apagada:
-                        cur.execute("UPDATE installment_groups SET deleted = FALSE WHERE id = %s", (gid_est,))
-                        if canceladas:
-                            cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = ANY(%s)", (canceladas,))
-                    cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo_atual,))
-                # Apaga (exclusão lógica) só o que esta pendência criou.
-                if row["installment_group_id"]:
-                    cur.execute("UPDATE installment_groups SET deleted = TRUE WHERE id = %s", (row["installment_group_id"],))
-                cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE deleted = FALSE "
-                            "AND (id = %s OR installment_group_id = %s)", (row["transaction_id"], row["installment_group_id"]))
-                cur.execute("UPDATE nami_inbox SET status = 'pending', transaction_id = NULL, installment_group_id = NULL, "
-                            "resolved_at = NULL WHERE id = %s", (id,))
-                if row["status"] == "accepted":
-                    _atualizar_regra(cur, row["merchant_norm"])
-                row = _completa(cur, id)
+            row, abertos = devolver_on_cursor(cur, row)
+            lembretes += abertos
             restored.append(_item(row))
+    reabrir_lembretes(lembretes)
     if restored:
         _touch_calendar()
     return {"status": "ok", "restored": restored}
+
+
+def reabrir_lembretes(tarefas: list[int]) -> None:
+    """Reabrir na Kaguya os lembretes de boletos que voltaram a estar por pagar (depois do commit)"""
+    if tarefas:
+        from agents.kaguya.tools_tasks import reopen_task
+
+        for tarefa in tarefas:
+            reopen_task(tarefa)
+
+
+def devolver_on_cursor(cur: Any, row: dict) -> tuple[dict, list[int]]:
+    """Desfazer "Tá certo" ou "Ignorar" de uma pendência já travada, na transação de quem chama
+
+    Args:
+        cur: Cursor da transação.
+        row: Pendência travada (`_travar`).
+
+    Returns:
+        ``(pendência como ficou, lembretes para passar a reabrir_lembretes depois do commit)``.
+    """
+    from agents.nami.tools_boletos import soltar_boleto
+
+    id, lembretes = row["id"], []
+    if row["status"] != "pending":
+        lembretes += soltar_boleto(cur, row["id"])
+        if row["transaction_id"]:
+            cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
+            ligado = cur.fetchone()
+            if ligado and ligado["subscription_id"]:
+                # Foi "É esse": devolve também o vencimento, com a mesma regra de desfazer o "Paguei".
+                with cur.connection.cursor() as comum:
+                    undo_payment_on_cursor(comum, ligado["subscription_id"], row["transaction_id"])
+            if ligado and ligado["loan_id"]:
+                # Foi parcela de empréstimo (FR-051): devolve parcelas_pagas e status antes de apagar a transação.
+                from agents.nami.tools_loans import undo_loan_payment_on_cursor
+
+                undo_loan_payment_on_cursor(cur, ligado["loan_id"], row["transaction_id"])
+        # Se foi estorno de compra parcelada, devolve as parcelas futuras que esta ação cancelou.
+        recibo_atual = _recibo(id, row["action_seq"])
+        cur.execute(
+            "SELECT payload FROM nami_undo WHERE token = %s AND action = 'installment_refund' AND undone_at IS NULL FOR UPDATE",
+            (recibo_atual,),
+        )
+        if estorno_undo := cur.fetchone():
+            dados = estorno_undo["payload"]
+            gid_est = dados["group_id"]
+            canceladas = dados.get("cancelled_tx_ids") or []
+            cobradas = dados.get("charged_tx_ids") or []
+            cur.execute("SELECT id FROM installment_groups WHERE id = %s FOR UPDATE", (gid_est,))
+            # Se a compra inteira já foi desfeita/apagada depois (nenhuma parcela cobrada viva), não ressuscita o grupo.
+            compra_apagada = False
+            if cobradas:
+                cur.execute("SELECT 1 FROM transactions WHERE id = ANY(%s) AND deleted = FALSE LIMIT 1", (cobradas,))
+                compra_apagada = cur.fetchone() is None
+            if not compra_apagada:
+                cur.execute("UPDATE installment_groups SET deleted = FALSE WHERE id = %s", (gid_est,))
+                if canceladas:
+                    cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = ANY(%s)", (canceladas,))
+            cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo_atual,))
+        # Apaga (exclusão lógica) só o que esta pendência criou.
+        if row["installment_group_id"]:
+            cur.execute("UPDATE installment_groups SET deleted = TRUE WHERE id = %s", (row["installment_group_id"],))
+        cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE deleted = FALSE "
+                    "AND (id = %s OR installment_group_id = %s)", (row["transaction_id"], row["installment_group_id"]))
+        cur.execute("UPDATE nami_inbox SET status = 'pending', transaction_id = NULL, installment_group_id = NULL, "
+                    "resolved_at = NULL WHERE id = %s", (id,))
+        if row["status"] == "accepted":
+            _atualizar_regra(cur, row["merchant_norm"])
+        row = _completa(cur, id)
+    return row, lembretes
 
 
 # ─── Editar ──────────────────────────────────────────────────────────────────
@@ -1031,7 +1142,7 @@ def get_inbox_item(id: str) -> dict:
         account_id, card_id = row["account_id"], row["card_id"]
         if livre and not account_id and not card_id:
             # O cartão pode ter sido cadastrado depois que o aviso chegou: a mesma busca que o aceite faz.
-            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"])
+            account_id, card_id = _sugerir_origem(cur, row["forma"], row["card_last4"], row["merchant_norm"], banco_da(row))
         return {"status": "ok", "item": _item(row), "undo_id": None if aberta else _recibo(id, row["action_seq"]),
                 "can_accept": bool(livre and _origem_ativa(cur, account_id, card_id))}
 

@@ -109,13 +109,18 @@ def main() -> int:
         print("[lucy-digest] 0 emails, nada a processar")
         return 0
 
+    # Boleto, PDF que não deu para ler e PDF de saúde ficam aqui mesmo: nada deles vai para a IA.
+    from agents.nami import tools_email
+
+    boletos = tools_email.separar_boletos(emails)
     try:
-        result = classify_emails(emails)
+        result = classify_emails([e for e in emails if e["imap_uid"] not in boletos])
     except ClassificationError as exc:
         log.error("Falha estrutural na classificação: %s", exc)
         return 1
 
     classified_by_uid = {c["uid"]: c for c in result["classified"]}
+    classified_by_uid.update({uid: tools_email.classificar_boleto(uid, local) for uid, local in boletos.items()})
 
     # Mescla dados do email (from_name/subject etc.) com a classificação por uid.
     merged = []
@@ -190,7 +195,15 @@ def main() -> int:
         log.error("Falha ao persistir histórico em lucy_emails: %s", exc)
         return 1
 
-    print(f"[lucy-digest] {len(merged)} emails, {junk_count} categorizados como junk")
+    # Gastos, contas e boletos vão para a Nami. Um problema aqui nunca derruba o digest.
+    try:
+        tools_email.processar_emails(merged, boletos)
+        nami = tools_email.linha_da_nami(received_date)
+    except Exception as exc:  # noqa: BLE001 — só o TIPO no log: a mensagem poderia citar o e-mail
+        log.warning("A Nami não conseguiu ler os e-mails de hoje (%s)", type(exc).__name__)
+        nami = None
+
+    print(f"[lucy-digest] {len(merged)} emails, {junk_count} categorizados como junk" + (f"\n{nami}" if nami else ""))
     return 0
 
 

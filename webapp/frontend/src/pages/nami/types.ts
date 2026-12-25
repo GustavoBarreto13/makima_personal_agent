@@ -110,6 +110,8 @@ export type RecurringKind = 'assinatura' | 'conta_fixa' | 'renda'
 /** Uma recorrência (assinatura ou conta fixa) enriquecida com o status do mês. */
 export interface RecurringStatusItem extends Subscription {
   cycle_status: 'paga' | 'pendente' | 'atrasada' | 'agendada'
+  /** Só quando a conta deste mês chegou com outro valor: aí `valor` é o deste mês e este é o de sempre. */
+  valor_cadastrado?: number
 }
 
 /** Shape do GET /api/finances/recurring-status */

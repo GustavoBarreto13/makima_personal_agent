@@ -1,0 +1,117 @@
+// Importar a fatura do cartão ou o extrato da conta (CSV ou OFX). Um passo por vez: escolher o arquivo e de onde ele é,
+// ver o que vai acontecer e só então confirmar. Nada vira gasto aqui: tudo vai para "Pra conferir".
+
+import { useRef, useState } from 'react'
+import { fmtRelative, todayISO } from '../../../design/core/format'
+import { Button, Field, Page, SectionHeader, Select } from '../../../design'
+import { SavedBoletos } from '../components/SavedBoletos'
+import { useNami } from '../context'
+import { entradasApi, type ImportResult } from '../entradasApi'
+import { friendly } from '../lib/errors'
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** "12 novas, 30 já estavam" e, só quando houver, as que pedem uma resposta. */
+export const summary = (r: ImportResult) => [
+  plural(r.novas, 'nova', 'novas'),
+  r.ja_estavam > 0 && plural(r.ja_estavam, 'já estava', 'já estavam'),
+  r.talvez > 0 && plural(r.talvez, 'talvez seja repetida', 'talvez sejam repetidas'),
+].filter(Boolean).join(', ')
+
+const OUT: Record<keyof ImportResult['fora_motivos'], [string, string]> = {
+  fatura: ['pagamento da fatura', 'pagamentos da fatura'], propria: ['transferência sua', 'transferências suas'], saldo: ['linha de saldo', 'linhas de saldo'],
+  registrada: ['transferência que já está na Nami', 'transferências que já estão na Nami'], ilegivel: ['linha que não entendi', 'linhas que não entendi'],
+}
+/** "2 pagamentos da fatura, 1 linha de saldo": por que cada linha não entrou. */
+export const leftOut = (r: Pick<ImportResult, 'fora_motivos'>) =>
+  (Object.keys(OUT) as (keyof typeof OUT)[]).filter((k) => r.fora_motivos[k]).map((k) => plural(r.fora_motivos[k]!, ...OUT[k])).join(', ')
+
+export function Import() {
+  const nami = useNami()
+  const input = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [source, setSource] = useState('')
+  const [preview, setPreview] = useState<ImportResult | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const today = todayISO()
+
+  const options = [
+    ...nami.cards.map((c) => ({ value: `card_id:${c.id}`, label: `Fatura ${c.name}` })),
+    ...nami.accounts.map((a) => ({ value: `account_id:${a.id}`, label: `Extrato ${a.name}` })),
+  ]
+  // Com uma opção só, não há o que perguntar.
+  const from = source || (options.length === 1 ? options[0].value : '')
+
+  /** Trocar o arquivo ou a origem invalida a prévia: os números eram de outra coisa. */
+  const restart = () => { setPreview(null); setDone(null); setNote(null) }
+
+  const send = async (gravar: boolean) => {
+    if (!file || !from || busy) return
+    setBusy(true)
+    setNote(null)
+    try {
+      const cut = from.indexOf(':')
+      const r = await entradasApi.importar(file, { [from.slice(0, cut)]: from.slice(cut + 1) }, gravar)
+      if (!gravar) { setPreview(r); return }
+      setDone(r.novas + r.talvez > 0 ? `Pronto: ${summary(r)}. Confira quando der.` : 'Tudo isso já estava na Nami.')
+      setPreview(null)
+      setFile(null)
+      if (input.current) input.current.value = ''
+      if (r.undo_token) nami.offerUndo(`Importado: ${summary(r)}`, { type: 'entrada', token: r.undo_token })
+      nami.reload()
+    } catch (e) {
+      setNote(friendly(e, 'Não consegui ler o arquivo agora. Nada foi gravado: confira a internet e tente de novo.'))
+    } finally { setBusy(false) }
+  }
+
+  const nothing = preview !== null && preview.novas + preview.talvez === 0
+
+  return (
+    <Page>
+      <SectionHeader title="Importar fatura ou extrato" />
+      <div className="ds-card nm-pend nm-import">
+        <p className="nm-note">No app do banco, exporte a fatura ou o extrato em CSV ou OFX. Aqui nada vira gasto sozinho: você confere depois.</p>
+        <input ref={input} type="file" accept=".csv,.ofx,.txt,text/csv" hidden aria-label="Arquivo do banco" onChange={(e) => { setFile(e.target.files?.[0] ?? null); restart() }} />
+        <Button icon="import" disabled={busy} onClick={() => input.current?.click()}>{file ? 'Trocar o arquivo' : 'Escolher o arquivo'}</Button>
+        {file && <p className="nm-dup">{file.name}</p>}
+        {file && options.length > 1 && (
+          <Field label="De onde é?">
+            {(a) => (
+              <Select {...a} value={source} disabled={busy} onChange={(e) => { setSource(e.target.value); restart() }}>
+                <option value="" disabled>Escolha</option>
+                {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
+        {options.length === 0 && <p className="nm-note">Antes, cadastre a conta ou o cartão em Contas ou Cartões.</p>}
+        {file && from && !preview && <Button variant="primary" disabled={busy} onClick={() => void send(false)}>{busy ? 'Lendo…' : 'Ver o que vai entrar'}</Button>}
+        {note && <p className="nm-pend-note" role="alert">{note}</p>}
+        {done && (
+          <div role="status" className="nm-pend-mid">
+            <span>{done}</span>
+            <Button variant="primary" onClick={() => nami.goto('home')}>Ir para Pra conferir</Button>
+          </div>
+        )}
+      </div>
+
+      {preview && (
+        <section className="ds-card nm-pend nm-import" aria-label="O que vai entrar">
+          <p className="nm-pend-top" role="status"><b>{nothing ? 'Tudo isso já estava na Nami.' : summary(preview)}</b></p>
+          {preview.amostra.map((l, i) => (
+            <p key={i} className="nm-pend-top nm-sample"><span>{l.nome ?? 'Sem nome'} <span className="nm-note">{fmtRelative(l.data, today)}</span></span><span className={l.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{l.kind === 'gasto' ? '' : '+ '}{nami.money(l.valor)}</span></p>
+          ))}
+          {preview.novas + preview.talvez > preview.amostra.length && <p className="nm-note">e mais {preview.novas + preview.talvez - preview.amostra.length}</p>}
+          {preview.fora > 0 && <p className="nm-note">{plural(preview.fora, 'linha fica de fora', 'linhas ficam de fora')}: {leftOut(preview)}.</p>}
+          <div className="nm-two">
+            {!nothing && <Button variant="primary" disabled={busy} onClick={() => void send(true)}>{busy ? 'Importando…' : 'Pôr em Pra conferir'}</Button>}
+            <Button disabled={busy} onClick={() => { setFile(null); if (input.current) input.current.value = ''; restart() }}>{nothing ? 'Escolher outro' : 'Cancelar'}</Button>
+          </div>
+        </section>
+      )}
+      <SavedBoletos today={today} />
+    </Page>
+  )
+}

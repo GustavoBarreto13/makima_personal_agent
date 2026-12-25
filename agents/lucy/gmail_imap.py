@@ -13,6 +13,7 @@ estrutural (R7 do research.md).
 from __future__ import annotations
 
 import email
+import html
 import imaplib
 import os
 import re
@@ -156,6 +157,52 @@ def _extract_snippet(msg: email.message.Message) -> str:
     return full_text[:_SNIPPET_MAX_CHARS]
 
 
+# Anexos: só PDF, poucos e pequenos. Um e-mail estranho não pode encher a memória do digest.
+MAX_PDFS = 3
+MAX_PDF_BYTES = 5 * 1024 * 1024
+_TEXTO_MAX_CHARS = 6000
+
+
+def _extract_text(msg: email.message.Message) -> str:
+    """Extrair o corpo em texto, com as quebras de linha e sem o CSS/JS do HTML (para achar valores e rótulos).
+
+    Fica só dentro da Makima: a classificação por IA continua recebendo apenas o `snippet`.
+    """
+    corpo = _extract_body(msg)
+    if "<" in corpo or "{" in corpo:
+        bruto = _extract_html(msg)
+        bruto = re.sub(r"(?is)<(style|script|head)\b.*?</\1\s*>", " ", bruto)
+        bruto = re.sub(r"(?i)<(?:br|/p|/div|/tr|/li|/h\d)[^>]*>", "\n", bruto)
+        corpo = re.sub(r"<[^>]+>", " ", bruto)
+    corpo = html.unescape(corpo).replace("\u00a0", " ")
+    # Junta espaços, mas mantém uma linha por informação.
+    return "\n".join(linha for linha in (" ".join(p.split()) for p in corpo.splitlines()) if linha)[:_TEXTO_MAX_CHARS]
+
+
+def _extract_pdfs(msg: email.message.Message) -> list[dict]:
+    """Extrair os anexos em PDF, sem gravar nem marcar nada na caixa (a leitura já é feita pelo FETCH).
+
+    Returns:
+        ``[{"nome", "conteudo"}]``, no máximo `MAX_PDFS`, cada um até `MAX_PDF_BYTES`. `conteudo` é None quando o anexo é
+        grande demais ou não é um PDF de verdade: a extensão e o tipo declarados pelo e-mail podem mentir.
+    """
+    achados: list[dict] = []
+    for parte in msg.walk():
+        if len(achados) >= MAX_PDFS:
+            break
+        nome = _decode(parte.get_filename() or "")
+        if parte.is_multipart() or not (parte.get_content_type() == "application/pdf" or nome.lower().endswith(".pdf")):
+            continue
+        bruto = parte.get_payload()
+        # Em base64 o texto é 1/3 maior: descarta o gigante antes de decodificar.
+        cabe = isinstance(bruto, str) and len(bruto) <= MAX_PDF_BYTES * 1.5
+        conteudo = (parte.get_payload(decode=True) or b"") if cabe else b""
+        serve = 0 < len(conteudo) <= MAX_PDF_BYTES and b"%PDF-" in conteudo[:1024]
+        # O que não serve entra sem conteúdo: a Nami precisa saber que havia um PDF, para não mandar o e-mail à IA.
+        achados.append({"nome": nome or "boleto.pdf", "conteudo": conteudo if serve else None})
+    return achados
+
+
 def _extract_gmail_msgid(fetch_data) -> str:
     """Extrair o X-GM-MSGID (id permanente do Gmail) da resposta de FETCH.
 
@@ -217,6 +264,9 @@ def _parse_message(uid: bytes, fetch_data) -> Optional[dict]:
         "date": date_header,
         "snippet": _extract_snippet(msg),
         "html": _extract_html(msg),
+        # Só para a Nami, dentro da Makima: corpo mais longo e PDFs anexados (boletos).
+        "texto": _extract_text(msg),
+        "pdfs": _extract_pdfs(msg),
         # Cabeçalhos de lista — sinal forte de newsletter e base do "descadastrar".
         "list_id": list_id,
         "list_unsubscribe": list_unsubscribe,

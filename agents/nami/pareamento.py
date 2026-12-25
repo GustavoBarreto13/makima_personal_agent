@@ -10,6 +10,7 @@ vencimento combinam) muda o "livre" antes da resposta; o par fraco apenas pergun
 Usage:
     pares = parear_repetidos(pendencias, lancamentos)   # {id da pendência: o que parece igual}
     ligacoes = parear_recorrencias(pendencias, recorrencias, pagos, set(pares))
+    veredito, qual = conciliar(movimento, candidatos)    # e-mail ou extrato: já conheço este gasto?
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from difflib import SequenceMatcher
 
 from agents.nami.tools import PROXIMO_VENCIMENTO_DIAS, VENCIMENTO_DIAS, _norm, vencimento_em_aberto, vencimento_mais_perto
 
+# Fontes que passam por `conciliar` quando chegam; o que é dúvida fica gravado na pendência (`talvez_de`).
+FONTES_CONCILIADAS = {"email", "import"}
 JANELA_DIAS = 2             # diferença máxima de data para parecer repetido
 DIFERENCA_DE_VALOR = 0.20   # com o nome igual: até 20% de diferença (conta de luz varia)
 DIFERENCA_SEM_NOME = 0.05   # sem o nome, o valor precisa ser quase o mesmo
@@ -109,6 +112,15 @@ def _ignorada_antes(item: dict, lanc: dict) -> bool:
     return bool(resolvida and criado and resolvida < criado)
 
 
+def _ja_conciliada(item: dict, lanc: dict) -> bool:
+    """Dizer se o e-mail ou a linha do extrato já foi comparado com este lançamento ao chegar (`conciliar`)
+
+    Só um lançamento digitado DEPOIS da chegada ainda pode ser pergunta nova.
+    """
+    chegou, criado = item.get("created_at"), lanc.get("lanc_criado")
+    return item.get("source") in FONTES_CONCILIADAS and not (chegou and criado and criado > chegou)
+
+
 def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, dict]:
     """Achar, para cada pendência, o lançamento ou a outra pendência que parece ser o mesmo gasto
 
@@ -126,7 +138,7 @@ def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, di
         tipo = "Receita" if item["kind"] in ("entrada", "estorno") else "Despesa"
         if item["valor"] is None or (tipo, item["valor"], item["installments"]) != (lanc["tipo"], lanc["valor"], lanc["parcelas"]):
             return None
-        if _ignorada_antes(item, lanc):
+        if _ignorada_antes(item, lanc) or _ja_conciliada(item, lanc):
             return None
         dias = min(abs((item["data"] - d).days) for d in (lanc["data"], lanc["criado"]) if d)
         return dias if dias <= JANELA_DIAS else None
@@ -164,11 +176,20 @@ def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, di
     # 2) Entre pendências: mesma loja, ou loja desconhecida em uma delas. Cada uma entra em um par só, com a mais recente
     #    das anteriores que ainda está livre.
     gastas: set[str] = set(pares)
-    for pos, item in enumerate(itens):
-        if item["id"] in gastas or item["valor"] is None:
+    # Só compara quem tem o mesmo valor: um extrato com milhares de linhas não pode deixar a caixa lenta.
+    anteriores: dict[tuple, list[dict]] = {}
+    for item in itens:
+        if item["valor"] is None:
             continue
-        for antes in reversed(itens[:pos]):
-            if (antes["id"] not in gastas and antes["status"] != "ignored" and (antes["status"] == "pending" or antes["vivo"])
+        mesmos = anteriores.setdefault((item["valor"], item["installments"]), [])
+        candidatas = list(reversed(mesmos))
+        mesmos.append(item)
+        if item["id"] in gastas:
+            continue
+        for antes in candidatas:
+            if (antes["id"] not in gastas and antes["status"] != "ignored"
+                    # Duas linhas do extrato são duas compras: o banco já as separou.
+                    and not (antes.get("source") == "import" == item.get("source")) and (antes["status"] == "pending" or antes["vivo"])
                     and _sentido(antes["kind"]) == _sentido(item["kind"])
                     and (antes["valor"], antes["installments"]) == (item["valor"], item["installments"])
                     and abs((antes["data"] - item["data"]).days) <= JANELA_DIAS and _origem_combina(antes, item)
@@ -289,10 +310,15 @@ def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[
             # A distância é até o vencimento mais perto: aluguel atrasado, pago perto do próximo, ainda parece aluguel.
             perto = vencimento_mais_perto(sub, item["data"], pagos) or vence
             dias = min(abs((d - item["data"]).days) for d in (vence, perto))
-            tipo = _combina(item, sub["name"], sub["kind"], [sub["valor"]], dias)
+            # A conta deste mês já chegou com o valor certo? Ele vale no lugar do cadastrado (FR-019).
+            valor = sub.get("esperados", {}).get(vence.replace(day=1), sub["valor"])
+            if valor != sub["valor"] and item["valor"] == valor:
+                # São os centavos exatos da conta que já chegou: pagar bem antes de vencer continua sendo pagar esta conta.
+                dias = min(dias, VENCIMENTO_DIAS)
+            tipo = _combina(item, sub["name"], sub["kind"], [valor], dias)
             if tipo:
-                nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(sub["valor"]))
-                candidatas.append((item["id"] in repetidas, tipo != "forte", dias, not nome, falta, ordem, item["id"], sub["id"], vence, sub))
+                nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(valor))
+                candidatas.append((item["id"] in repetidas, tipo != "forte", dias, not nome, falta, ordem, item["id"], sub["id"], vence, {**sub, "valor": valor}))
     ligacoes: dict[str, dict] = {}
     usadas: set[str] = set()
     for _, fraco, dias, *_, item_id, sub_id, vence, sub in sorted(candidatas, key=lambda c: c[:8]):
@@ -482,3 +508,138 @@ def parear_emprestimos(
                 "dias": dias,
             }
     return ligacoes
+
+
+def _mesma_origem(a: dict, b: dict) -> bool | None:
+    """Comparar o cartão ou a conta de dois gastos: True, False ou None quando falta saber a de um deles"""
+    oa, ob = (a.get("account_id"), a.get("card_id")), (b.get("account_id"), b.get("card_id"))
+    return None if (None, None) in (oa, ob) else oa == ob
+
+
+def casar_um_a_um(opcoes: dict[int, list[tuple]]) -> dict[int, tuple]:
+    """Dar a cada linha uma opção, sem repetir nenhuma, deixando o menor número possível de linhas sem par
+
+    Args:
+        opcoes: ``{linha: [(preferência..., chave)]}``; a última posição identifica a opção, as outras são a ordem de preferência.
+
+    Returns:
+        ``{linha: opção escolhida}``. O resultado depende só do conteúdo, nunca da ordem em que as linhas chegaram.
+    """
+    dono: dict = {}
+    escolhida: dict[int, tuple] = {}
+
+    def acomodar(linha: int, vistos: set) -> bool:
+        """Dar uma opção à linha; se estiver ocupada, tenta mudar a ocupante para outra."""
+        for opcao in sorted(opcoes[linha]):
+            if opcao[-1] not in vistos:
+                vistos.add(opcao[-1])
+                if opcao[-1] not in dono or acomodar(dono[opcao[-1]], vistos):
+                    dono[opcao[-1]], escolhida[linha] = linha, opcao
+                    return True
+        return False
+
+    # Quem tem a melhor opção escolhe primeiro.
+    for linha in sorted(opcoes, key=lambda n: (min(opcoes[n], default=(9,)), n)):
+        acomodar(linha, set())
+    return escolhida
+
+
+def _serve(mov: dict, c: dict) -> bool:
+    """Dizer se um candidato pode ser este gasto: centavos, sentido, parcelas, data e origem"""
+    return (c["valor"] == mov["valor"] and _sentido(c["kind"]) == mov["kind"] and c["installments"] == mov["installments"]
+            and abs((c["data"] - mov["data"]).days) <= JANELA_DIAS and _mesma_origem(c, mov) is not False
+            # Já veio de outro arquivo: só é a mesma linha se for do mesmo dia. O café de 30/11 não é o de 01/12.
+            and (mov["source"] != "import" or not c.get("importado_em") or mov["data"] in c["importado_em"]))
+
+
+def _conciliar_em_ordem(movs: list[dict], candidatos: list[dict]) -> list[tuple[str, dict | None]]:
+    """Dizer, para várias movimentações de uma vez, quais já são gastos conhecidos (FR-016 a FR-018)
+
+    É a regra única de e-mail, importação e notificação. Primeiro fecha os pares certos, depois as dúvidas, e cada gasto
+    conhecido responde por no máximo uma movimentação. Por isso a ordem das linhas de um arquivo não muda o resultado, e
+    dois cafés iguais, com dois avisos e dois e-mails, continuam sendo dois.
+
+    Combina: mesmo valor em centavos, mesmo sentido, mesmas parcelas, até 2 dias e mesma origem quando as duas são
+    conhecidas. A loja só desempata.
+
+    Args:
+        movs: Cada uma com `kind`, `valor` (Decimal), `data`, `merchant`, `installments`, `account_id`, `card_id` e `source`.
+        candidatos: Pendências e lançamentos, com os mesmos campos, `id`, `status` (pending, accepted, ignored ou lancado),
+            `fontes` (fontes que já têm comprovante dele) e, opcional, `importado_em` (dias em que veio de outro arquivo).
+
+    Returns:
+        Na ordem de `movs`: ``("certo", candidato)``, é o mesmo; ``("talvez", candidato)``, crie a pendência e pergunte;
+        ou ``("novo", None)``.
+    """
+    por_valor: dict = {}
+    for c in candidatos:
+        por_valor.setdefault(c["valor"], []).append(c)
+    possiveis = {n: [c for c in por_valor.get(m["valor"], []) if _serve(m, c)] for n, m in enumerate(movs)
+                 if m["valor"] is not None and m["kind"] != "nao_entendi"}
+    livres = {n: [c for c in cs if movs[n]["source"] not in c["fontes"]] for n, cs in possiveis.items()}
+    por_id = {c["id"]: c for c in candidatos}
+    resposta: list[tuple[str, dict | None]] = [("novo", None)] * len(movs)
+    usados: set = set()
+
+    def loja(m: dict, c: dict) -> bool | None:
+        """A loja combina? None quando uma das duas não tem nome."""
+        return _mesma_loja(c["merchant"], m["merchant"]) if c["merchant"] and m["merchant"] else None
+
+    def opcao(n: int, c: dict) -> tuple:
+        """Ordem de preferência: vivo e data mais perto. O resto só desempata pelo conteúdo, para dar sempre o mesmo."""
+        return (c["status"] == "ignored", abs((c["data"] - movs[n]["data"]).days), str(c["data"]), str(c["merchant"]), str(c.get("occurred_at")), str(c["id"]))
+
+    def fechar(veredito: str, opcoes: dict[int, list[tuple]]) -> None:
+        """Casar um a um e guardar a resposta."""
+        for n, escolhida in casar_um_a_um({n: o for n, o in opcoes.items() if o}).items():
+            resposta[n] = (veredito, por_id[escolhida[-1]])
+            usados.add(escolhida[-1])
+
+    def abertas() -> list[int]:
+        """Movimentações ainda sem par."""
+        return [n for n in livres if resposta[n][0] == "novo"]
+
+    # 1) Certos pela loja.
+    fechar("certo", {n: [opcao(n, c) for c in cs if loja(movs[n], c)] for n, cs in livres.items()})
+    # 2) Falta o nome de um lado, mas valor, data e cartão combinam, e só um pode ser do outro.
+    sobra = {n: [c for c in livres[n] if c["id"] not in usados and c["status"] != "ignored"] for n in abertas()}
+    querem: dict = {}
+    for n, cs in sobra.items():
+        for c in cs:
+            querem.setdefault(c["id"], []).append(n)
+    fechar("certo", {n: [opcao(n, cs[0])] for n, cs in sobra.items() if len(cs) == 1 and len(querem[cs[0]["id"]]) == 1
+                     and loja(movs[n], cs[0]) is None and _mesma_origem(cs[0], movs[n])})
+    # 3) Dúvidas, só com o que sobrou. Uma ignorada nunca vira pergunta.
+    fechar("talvez", {n: [opcao(n, c) for c in livres[n] if c["id"] not in usados and c["status"] != "ignored"] for n in abertas()})
+    # 4) Dois e-mails podem falar da mesma compra (loja e banco): se o gasto já tem um, pergunta.
+    for n in abertas():
+        if movs[n]["source"] == "email":
+            repetido = next((c for c in sorted(possiveis[n], key=lambda c: opcao(n, c)) if c["status"] != "ignored" and loja(movs[n], c)), None)
+            resposta[n] = ("talvez", repetido) if repetido else resposta[n]
+    return resposta
+
+
+def conciliar_conjunto(movs: list[dict], candidatos: list[dict]) -> list[tuple[str, dict | None]]:
+    """Dizer, para várias movimentações de uma vez, quais já são gastos conhecidos; as regras estão em `_conciliar_em_ordem`
+
+    A ordem em que elas chegam não muda nada: aqui são postas em ordem fixa, pelo conteúdo, e a resposta volta na ordem pedida.
+    """
+    ordem = sorted(range(len(movs)), key=lambda n: (str(movs[n]["data"]), str(movs[n]["valor"]), str(movs[n]["merchant"]), movs[n]["kind"],
+                                                    str(movs[n]["account_id"]), str(movs[n]["card_id"])))
+    resposta: list[tuple[str, dict | None]] = [("novo", None)] * len(movs)
+    for n, r in zip(ordem, _conciliar_em_ordem([movs[n] for n in ordem], candidatos)):
+        resposta[n] = r
+    return resposta
+
+
+def conciliar(mov: dict, candidatos: list[dict]) -> tuple[str, dict | None]:
+    """Conciliar uma movimentação só; ver `conciliar_conjunto`
+
+    Example:
+        >>> from decimal import Decimal
+        >>> cafe = {"id": "a", "kind": "gasto", "valor": Decimal("8.50"), "data": date(2026, 12, 23), "merchant": "Padaria",
+        ...         "installments": 1, "account_id": None, "card_id": "c", "source": "email", "status": "pending", "fontes": set()}
+        >>> conciliar(cafe, [cafe])[0], conciliar({**cafe, "valor": Decimal("9")}, [cafe])[0]
+        ('certo', 'novo')
+    """
+    return conciliar_conjunto([mov], candidatos)[0]

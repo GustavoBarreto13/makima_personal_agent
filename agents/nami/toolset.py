@@ -95,6 +95,9 @@ from agents.nami.tools_budgets import (
     delete_budget,
 )
 from agents.nami.tools_health import get_financial_health_score
+from agents.nami.tools_boletos import accept_boleto, edit_boleto, ignore_boleto, list_boletos, undo_boleto
+from agents.nami.tools_entradas import desfazer_entrada
+from agents.nami.tools_importar import ignore_old_inbox
 from agents.nami.tools_inbox import accept_inbox, edit_inbox_item, ignore_inbox, list_inbox, restore_inbox
 from agents.nami.tools_instructions import list_instructions, remove_instruction, save_instruction, undo_instruction
 from agents.nami.tools_plan import get_month_plan
@@ -218,6 +221,14 @@ TOOLS = [
     restore_inbox,
     restart_tracking,
     undo_setup,
+    # Entradas: boletos do e-mail, pendências antigas e o desfazer delas (spec 092, US 2, 9 e 11)
+    list_boletos,
+    edit_boleto,
+    accept_boleto,
+    ignore_boleto,
+    undo_boleto,
+    ignore_old_inbox,
+    desfazer_entrada,
     # Score de saúde financeira
     get_financial_health_score,
     # Empréstimos pessoa-a-pessoa (spec 046 / 092)

@@ -29,6 +29,7 @@ import { Cards } from './screens/Cards'
 import { Debts } from './screens/Debts'
 import { Goals } from './screens/Goals'
 import { Home } from './screens/Home'
+import { Import } from './screens/Import'
 import { Installments } from './screens/Installments'
 import { Loans } from './screens/Loans'
 import { Recurring } from './screens/Recurring'
@@ -192,14 +193,14 @@ export function NamiShell() {
   const month = MONTHS_LONG[Number(today.slice(5, 7)) - 1]
   const SUBTITLE: Partial<Record<ViewId, string>> = {
     home: `${month} de ${today.slice(0, 4)}`, transactions: 'Tudo que entrou e saiu', cards: 'Faturas e limites', recurring: 'Todo mês', summary: 'Retrospectiva',
-    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', goals: 'De pouco em pouco', budgets: 'Limites por categoria', shopping: 'Mercado e mais', rules: 'Do seu jeito',
+    accounts: 'Saldo real', installments: 'Compras parceladas', loans: 'Contratos e simulações', debts: 'Uma de cada vez', goals: 'De pouco em pouco', budgets: 'Limites por categoria', shopping: 'Mercado e mais', import: 'Arquivo do banco', rules: 'Do seu jeito',
   }
   const subtitle = SUBTITLE[view] ?? 'Finanças'
 
   // Cada tela só é criada quando é a atual (funções, não elementos prontos).
   const SCREENS: Record<ViewId, () => ReactElement> = {
     home: () => <Home />, transactions: () => <Transactions />, cards: () => <Cards />, recurring: () => <Recurring />, summary: () => <Summary />,
-    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, goals: () => <Goals />, budgets: () => <Budgets />, shopping: () => <Shopping />, rules: () => <Rules />,
+    accounts: () => <Accounts />, installments: () => <Installments />, loans: () => <Loans />, debts: () => <Debts />, goals: () => <Goals />, budgets: () => <Budgets />, shopping: () => <Shopping />, import: () => <Import />, rules: () => <Rules />,
   }
   const body = boot === 'loading'
     ? <Page><LoadingState variant="stat" count={4} /></Page>

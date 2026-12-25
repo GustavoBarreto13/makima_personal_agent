@@ -27,7 +27,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
   const [d, setD] = useState<Draft>(() => {
     const kind = item ? kindOf(item) : 'conta_fixa'
     return {
-      name: item?.name ?? '', kind, valor: item?.valor ?? null, day: item ? dueDay(item) : Number(today.slice(8)),
+      name: item?.name ?? '', kind, valor: item?.valor_cadastrado ?? item?.valor ?? null, day: item ? dueDay(item) : Number(today.slice(8)),
       ciclo: (item?.ciclo as 'mensal' | 'anual') ?? 'mensal', conta: item?.conta ?? nami.defaultSource?.name ?? '',
       categoria: item?.categoria ?? DEFAULT_CATEGORY[kind], auto: item?.auto_lancar ?? kind === 'assinatura',
     }
@@ -87,7 +87,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
         type: 'subscription-deleted',
         id: item.id,
         body: {
-          name: item.name, valor: item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), categoria: item.categoria,
+          name: item.name, valor: item.valor_cadastrado ?? item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), categoria: item.categoria,
           auto_lancar: item.auto_lancar, next_billing: item.next_billing, next_billing_day: dueDay(item),
         },
       })

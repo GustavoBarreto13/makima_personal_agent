@@ -2,7 +2,7 @@
 // A linha só some depois que o servidor confirma. Se a internet falhar, ela volta a aceitar toques e diz o que houve.
 
 import { useRef, useState } from 'react'
-import { fmtRelative } from '../../../design/core/format'
+import { addDaysISO, fmtRelative, MONTHS_LONG } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
 import { ApiError } from '../../../lib/api'
 import { Button, Chip, ErrorState, LoadingState, SectionHeader } from '../../../design'
@@ -10,11 +10,13 @@ import { useNami } from '../context'
 import { categoriesFor, NO_CATEGORY } from '../lib/categories'
 import { friendly } from '../lib/errors'
 import { refundEffect, refundOption, refundQuestion } from '../lib/refund'
-import type { Keep } from '../lib/useKeep'
 import { useReturnFocus } from '../lib/useReturnFocus'
 import { useTapLock } from '../lib/useTapLock'
 import { namiApi } from '../namiApi'
+import { entradasApi } from '../entradasApi'
+import { useKeep, type Keep } from '../lib/useKeep'
 import type { InboxChoice, InboxItem, InboxPatch } from '../types'
+import { Boleto } from './Boleto'
 import { InboxForm, formOf, type FormDraft } from './InboxForm'
 
 export type InboxData = { items: InboxItem[]; total: number; total_valor: number }
@@ -23,6 +25,9 @@ export type InboxData = { items: InboxItem[]; total: number; total_valor: number
 export const VISIBLE = 3
 /** Quantas buscar: as próximas já ficam prontas para entrar no lugar das resolvidas. */
 export const FETCH = VISIBLE * 2
+/** A partir de quantas na fila vale oferecer "Ignorar as mais antigas", e as opções. */
+const MANY = 10
+const OLD_DAYS = [7, 30, 90]
 
 const FORMA: Record<string, string> = { credito: 'crédito', debito: 'débito', pix: 'PIX', boleto: 'boleto' }
 const OFFLINE = 'Não consegui enviar agora. Nada se perdeu: confira a internet e tente de novo.'
@@ -82,6 +87,12 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
   const [drafts, setDrafts] = useState<Record<string, FormDraft>>({})
   const [top, setTop] = useState<string[] | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  // Boletos do e-mail e contas que chegaram. Se esta busca falhar, as compras continuam funcionando sozinhas.
+  const entradas = useKeep(() => entradasApi.get(), 'entradas', nami.rev)
+  const [askOld, setAskOld] = useState(false)
+  // No máximo um boleto por vez, e ele ocupa um dos três lugares.
+  const boletos = (entradas.data?.boletos ?? []).filter((b) => !entradas.isDropped(b.id)).slice(0, 1)
+  const contas = (entradas.data?.contas ?? []).filter((c) => !entradas.isDropped(c.undo_token))
 
   const waiting = (inbox.data?.items ?? []).filter((i) => !inbox.isDropped(i.id))
     .map((i) => ({
@@ -91,9 +102,11 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
       maybe_installment_refund: i.maybe_installment_refund ?? asks[i.id]?.maybe_installment_refund ?? null,
       maybe_loan: i.maybe_loan ?? asks[i.id]?.maybe_loan ?? null,
     }))
-  const shown = waiting.slice(0, VISIBLE)
+  const shown = waiting.slice(0, VISIBLE - boletos.length)
   const hidden = (inbox.data?.items.length ?? 0) - waiting.length
-  const later = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
+  const laterItems = Math.max(0, (inbox.data?.total ?? 0) - hidden - shown.length)
+  const goneBoletos = (entradas.data?.boletos.length ?? 0) - (entradas.data?.boletos ?? []).filter((b) => !entradas.isDropped(b.id)).length
+  const later = laterItems + Math.max(0, (entradas.data?.boletos_total ?? 0) - goneBoletos - boletos.length)
   // Tudo que muda a altura da lista ou troca os botões de uma linha por outros (uma pergunta no lugar do "Tá certo").
   const { busy, run } = useTapLock([
     inbox.data === null, inbox.stale, later > 0, !!panel?.all, panel?.kind === 'refund',
@@ -243,14 +256,36 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     return categoriesFor(i.kind, nami.categories).map((c) => c.id).filter((id) => !few.includes(id))
   }
 
+  /** "Ignorar as mais antigas que X": some de uma vez, sem bronca, e volta com um Desfazer só. */
+  const ignoreOld = (days: number) => void act(shown.map((i) => i.id), async () => {
+    const r = await entradasApi.ignoreOld(addDaysISO(today, -days))
+    setAskOld(false)
+    if (r.undo_token) nami.offerUndo(`${r.ignored} ${r.ignored === 1 ? 'antiga ignorada' : 'antigas ignoradas'}`, { type: 'entrada', token: r.undo_token })
+    else toast('Não há nenhuma tão antiga.')
+    nami.reload()
+  })
+
+  /** A conta voltou a usar o valor cadastrado. */
+  const keepOldValue = (token: string) => void run([token], async () => {
+    try {
+      const r = await entradasApi.undo(token)
+      entradas.drop(token)
+      toast(r.message)
+      nami.reload()
+    } catch (e) { toast(friendly(e, OFFLINE), { tone: 'error' }) }
+  })
+
   const body = () => {
     if (inbox.data === null) return inbox.status === 'error' ? <ErrorState title="Não consegui buscar as compras" onRetry={inbox.retry} /> : <LoadingState count={2} />
-    if (shown.length === 0) {
+    if (shown.length === 0 && boletos.length === 0) {
       return later > 0
         ? <LoadingState count={1} label="Buscando as próximas…" />
-        : <p className="ds-card nm-pend">Nada pra conferir agora. As próximas compras do Nubank aparecem aqui.</p>
+        : <p className="ds-card nm-pend">Nada pra conferir agora. As próximas compras do banco aparecem aqui.</p>
     }
-    return <ul className="nm-inbox" aria-labelledby="nm-conferir">{shown.map((i) => row(i))}</ul>
+    return <ul className="nm-inbox" aria-labelledby="nm-conferir">
+      {boletos.map((b) => <Boleto key={b.id} boleto={b} today={today} drive={!!entradas.data?.drive_ligado} onDone={() => { entradas.drop(b.id); goFocus(() => listRef.current) }} />)}
+      {shown.map((i) => row(i))}
+    </ul>
   }
 
   const row = (i: InboxItem) => {
@@ -400,6 +435,19 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
         </Button>
       )}
       {shown.length > 0 && later > 0 && <p className="nm-note nm-center">Mais {later} depois destas</p>}
+      {/* Só aparece quando juntou bastante coisa: no dia a dia, seria mais uma escolha à toa. */}
+      {laterItems >= MANY && !inbox.stale && (askOld ? (
+        <div className="nm-old" role="group" aria-label="Ignorar as mais antigas que">
+          <span className="nm-note">Ignorar as mais antigas que</span>
+          <div className="ds-chips">{OLD_DAYS.map((d) => <Chip key={d} className="ds-dim" aria-pressed={undefined} disabled={anyBusy} onClick={() => ignoreOld(d)}>{d} dias</Chip>)}</div>
+        </div>
+      ) : <Button className="nm-ignore" variant="ghost" size="sm" onClick={() => setAskOld(true)}>Ignorar as mais antigas</Button>)}
+      {contas.map((c) => (
+        <p key={c.undo_token} className="nm-conta">
+          <span>{c.name} veio {nami.money(c.valor)} {c.mes === today.slice(0, 7) ? 'neste mês' : `em ${MONTHS_LONG[Number(c.mes.slice(5, 7)) - 1]}`}.</span>
+          <Button variant="ghost" size="sm" disabled={busy.has(c.undo_token)} aria-label={`Voltar ${c.name} ao valor de antes`} onClick={() => keepOldValue(c.undo_token)}>Voltar ao de antes</Button>
+        </p>
+      ))}
     </section>
   )
 }

@@ -220,3 +220,13 @@ h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
   .ds-app:has(#nm-regras) .ds-fab { display: none; }
 }
 .nm-act .ds-t > .nm-rule-hint { display: block; color: var(--ds-ink-2); }
+
+/* Entradas (spec 092, US 2, 9 e 11): boletos, conta que chegou, antigas e importação */
+.nm-old { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); }
+.nm-old .nm-note { margin: 0; }
+.nm-conta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); margin: var(--ds-space-3) 0 0; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.nm-import { align-items: flex-start; }
+.nm-import > :is(.ds-field, .nm-pend-mid, .nm-pend-top) { width: 100%; }
+.nm-import > .ds-field { max-width: 440px; }
+.nm-import + .nm-import { margin-top: var(--ds-space-4); }
+.nm-sample .nm-note { margin: 0 0 0 var(--ds-space-1); }

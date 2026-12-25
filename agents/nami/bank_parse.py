@@ -1,4 +1,4 @@
-"""Leitor das notificações do Nubank: transforma o texto do aviso em dados (spec 092).
+"""Leitor dos avisos do Nubank e do Itaú: transforma o texto do aviso em dados (spec 092).
 
 É um módulo PURO: não fala com banco, internet nem IA. Recebe texto, devolve um dicionário. O texto vem de fora,
 então é tratado só como dado: o máximo que ele consegue é virar uma pendência para o dono conferir.
@@ -23,8 +23,11 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-# Nome do pacote (identidade do app no Android). Só ele é lido nesta entrega.
+# Nome do pacote (identidade do app no Android). Só estes são lidos.
 APP_NUBANK = "com.nu.production"
+# ATENÇÃO: o texto real do Itaú ainda não foi visto no celular; as regras seguem formatos públicos.
+APP_ITAU = "com.itau"
+APPS = (APP_NUBANK, APP_ITAU)
 
 # Tetos de tamanho: um texto gigante não pode travar as buscas nem encher o banco.
 MAX_TITULO = 200
@@ -200,7 +203,7 @@ def parse_notification(app: str | None, titulo: str | None, texto: str | None) -
     """Ler uma notificação de banco e dizer que movimentação ela descreve
 
     Args:
-        app: Pacote do app que notificou. Só `com.nu.production` é lido.
+        app: Pacote do app que notificou. Só os de `APPS` são lidos.
         titulo: Título da notificação.
         texto: Corpo da notificação.
 
@@ -212,8 +215,51 @@ def parse_notification(app: str | None, titulo: str | None, texto: str | None) -
         >>> parse_notification("com.nu.production", "Oferta", "Ganhe R$ 10,00") is None
         True
     """
-    if app != APP_NUBANK:
+    if app not in APPS:
         return None
+    if app == APP_ITAU:
+        titulo, texto = _ajeitar_itau(titulo), _ajeitar_itau(texto)
+    return ler_aviso(titulo, texto)
+
+
+def _ajeitar_itau(texto: str | None) -> str:
+    """Escrever um aviso do Itaú nas palavras que o leitor já conhece
+
+    O Itaú abrevia ("COMPRA APROVADA CARTAO FINAL 1234 R$ 50,00 LOJA 23/12 as 10:31"). Aqui só entram trocas de forma:
+    valor e loja continuam os do aviso, e o que não combinar segue para "não entendi bem".
+
+    Example:
+        >>> _ajeitar_itau("ITAU: Compra aprovada no cartao final 1234 no valor de R$ 50,00 - PADARIA SOL")
+        'Compra aprovada no cartao final 1234 no valor de R$ 50,00 em PADARIA SOL'
+    """
+    t = str(texto or "")[:MAX_TEXTO].replace("\u00a0", " ")
+    t = re.sub(r"^\s*ita[úu](?:\s*unibanco|card)?\s*:\s*", "", t, flags=re.I)
+    t = re.sub(r"\br\$", "R$", t, flags=re.I)
+    # "cartão ****1234", "cartão com final 1234", "final em 1234" -> "final 1234"
+    t = re.sub(r"(?:[*xX•]{2,}\s*|\bfinal\s+(?:em\s+)?|\bterminad[oa]\s+em\s+)(\d{4})\b", r"final \1", t)
+    # O nome da loja vem depois do valor, separado por traço, vírgula, "estabelecimento" ou só espaço em maiúsculas.
+    t = re.sub(r"(R\$\s*[\d.]*\d(?:,\d{2})?)\s*(?:[-–,;:]\s*)?(?:(?:no|na)\s+)?(?:estabelecimento|local|loja)\s*:?\s+", r"\1 em ", t, flags=re.I)
+    if re.search(r"\bcompra\b", t, re.I):
+        t = re.sub(r"(R\$\s*[\d.]*\d,\d{2})\s*(?:[-–,]\s*)?(?!(?:EM|NO|NA|DE|FOI|COM|FINAL|DIA|SEU|SUA)\b)(?=[A-Z0-9*][A-Z0-9*&'. ]{2,})", r"\1 em ", t)
+    # "em 3x no cartão final 1234 no valor de R$ 300,00 em LOJA": o parcelamento vai para depois da loja, senão o leitor
+    # tomaria "cartão final 1234..." pelo nome dela.
+    if parcelas := re.search(r"\s+(?:parcelad[ao]\s+)?em\s+(\d{1,2})\s?x(?=\s+(?:no|na|com)\s+(?:o\s+|seu\s+)*cart[ãa]o\b)", t, re.I):
+        t = t[:parcelas.start()] + t[parcelas.end():]
+        t = re.sub(r"(R\$\s*[\d.]*\d(?:,\d{2})?)(?=\s+em\s)", rf"\1 em {parcelas.group(1)}x", t, count=1)
+    # "dia 23/12" e "as 10:31" fecham o nome da loja.
+    return re.sub(r"[\s,]+(?:dia\s+|em\s+)?(\d{1,2}/\d{1,2}(?:/\d{2,4})?)", r" em \1", t, flags=re.I).strip()
+
+
+def ler_aviso(titulo: str | None, texto: str | None) -> dict | None:
+    """Ler um texto de banco já reconhecido, venha de notificação ou de e-mail
+
+    Args:
+        titulo: Título ou assunto.
+        texto: Corpo.
+
+    Returns:
+        O mesmo de `parse_notification`.
+    """
     # O Android costuma usar o "espaço que não quebra" entre R$ e o número; aqui ele vira espaço comum.
     corpo = str(texto or "")[:MAX_TEXTO].replace("\u00a0", " ").strip()
     cabeca = str(titulo or "")[:MAX_TITULO].replace("\u00a0", " ").strip()

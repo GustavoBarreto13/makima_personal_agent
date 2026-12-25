@@ -52,8 +52,9 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
         dia: Data local no formato YYYY-MM-DD. Sem valor, usa "ontem" no fuso de São Paulo.
 
     Returns:
-        ``{"status": "success", "dia", "total", "newsletters", "por_categoria", "emails": [...]}``
+        ``{"status": "success", "nami", "dia", "total", "newsletters", "por_categoria", "emails": [...]}``
         onde cada e-mail traz ``uid, de, assunto, categoria, prioridade, acao, resumo``.
+        ``nami`` é a frase pronta sobre gastos, contas e boletos do e-mail (ou None).
         Newsletters não entram em ``emails`` (ficam na Central de Avisos); só são contadas.
         Em falha: ``{"status": "error", "message": ...}``.
     """
@@ -100,8 +101,16 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
                 "acao": acao,
                 "resumo": (resumo or "")[:_MAX_RESUMO],
             })
+    # Uma linha pronta sobre os gastos que vieram por e-mail; se a Nami falhar, o digest sai sem ela.
+    try:
+        from agents.nami.tools_email import linha_da_nami
+
+        nami = linha_da_nami(dia)
+    except Exception:  # noqa: BLE001 — a linha é um extra
+        nami = None
     return {
         "status": "success",
+        "nami": nami,
         "dia": _como_texto(dia),
         # `total` conta tudo (inclusive newsletters e e-mails cortados pelo teto), para o texto poder dizer "e mais N".
         "total": len(linhas),

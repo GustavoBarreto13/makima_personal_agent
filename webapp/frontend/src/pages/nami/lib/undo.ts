@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
 import { ApiError } from '../../../lib/api'
 import { goalsApi } from '../goalsApi'
+import { entradasApi, type BoletoPatch } from '../entradasApi'
 import type { namiApi } from '../namiApi'
 import { rulesApi } from '../rulesApi'
 import type { InboxPatch } from '../types'
@@ -30,6 +31,9 @@ export type UndoAction =
   | { type: 'goal'; token: string }                        // qualquer ação de Metas
   | { type: 'goal-purchase-deleted'; id: string }          // excluiu do extrato uma compra paga com dinheiro de meta
   | { type: 'rule'; token: string }                        // qualquer mudança em "Minhas regras"
+  | { type: 'entrada'; token: string }                     // importação, conta que chegou, ignorar as antigas
+  | { type: 'boleto-edit'; id: string; patch: BoletoPatch }  // corrigir um boleto: volta os valores antigos
+  | { type: 'boleto'; token: string }                      // "Criar lembrete" ou ignorar um boleto
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
@@ -114,6 +118,9 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'goal': return (await goalsApi.undo(a.token)).changed
     case 'goal-purchase-deleted': return (await goalsApi.restorePurchase(a.id)).changed
     case 'rule': await rulesApi.undo(a.token); return true
+    case 'entrada': return (await entradasApi.undo(a.token)).changed
+    case 'boleto-edit': await entradasApi.editBoleto(a.id, a.patch); return true
+    case 'boleto': return (await entradasApi.undoBoleto(a.token)).changed
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true
     case 'tx-deleted': return { from: a.id, to: (await api.createTransaction(a.body, key)).id }
