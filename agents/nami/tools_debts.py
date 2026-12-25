@@ -1067,6 +1067,16 @@ def refazer_plano_on_cursor(cur: Any, today: date) -> tuple[dict, dict]:
     return antes, _foto_do_plano(_ler_plano(cur))
 
 
+def _regras_mexeram_depois(cur: Any, acao: dict) -> bool:
+    """Dizer se alguma regra ou plano mudou, ou foi desfeito, depois de um pagamento.
+
+    Sem isso o valor extra é de antes do pagamento, e desfazê-lo não pode mexer nele.
+    """
+    cur.execute("SELECT 1 FROM nami_undo WHERE (action = 'debt_plan' OR payload ? 'marcas') AND (seq > %s OR undone_at > %s) LIMIT 1",
+                (acao["seq"], acao["created_at"]))
+    return cur.fetchone() is not None
+
+
 def escolha_do_dono(cur: Any, regra: str) -> bool:
     """Dizer se vale uma escolha do próprio dono para a regra, feita em qualquer porta (tela, conversa ou plano)."""
     campo = CAMPOS_DE_REGRA[regra]
@@ -1122,9 +1132,8 @@ def recalcular_plano_on_cursor(cur: Any, today: date, conferir: bool = False) ->
     if not plano["ativo"] or plano["ritmo"] == "personalizado":
         return
     dividas, capacidade, extra = _extra_pelas_regras(cur, today, plano)
-    if not dividas:
-        return
-    if conferir:
+    # Com tudo quitado não há juros para conferir, mas o valor acompanha a regra: desfazer o pagamento traz a dívida de volta.
+    if conferir and dividas:
         sim = simular_quitacao(dividas, extra_mensal=extra, ordem=plano["ordem"], hoje=today)
         if capacidade["cabe_extra"] < -0.005 or not sim["cobre_juros"] or not sim["quitavel"]:
             raise RegraNaoCabe("Com essa regra, o seu plano de dívidas deixaria de cobrir os juros. Nada mudou.")
@@ -2048,6 +2057,9 @@ def save_debt_plan(
             if ritmo == "personalizado" and extra_mensal is None:
                 extra_mensal = float(antes["extra_mensal"] or 0.0)
 
+        if ritmo != "personalizado":
+            escolhas.pop("extra_mensal", None)   # nos ritmos prontos o valor é calculado: o informado não foi usado
+
         coletado, comeca_do_zero, congelados = _dividas_para_salvar(cur, today, antes)
         norm = coletado["do_plano"]
         if not norm and antes.get("ativo") and any(c["saldo_divida_atual"] > 0.01 for c in coletado["cartoes"]):
@@ -2929,6 +2941,9 @@ def undo_debt_action(undo_token: str) -> dict:
             cur.execute("UPDATE card_invoice_plans SET status = 'desfeito' WHERE id = %s", (p["plan_id"],))
 
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
+        if act not in ("debt_plan", "debt_month_mode") and _regras_mexeram_depois(cur, acao):
+            # O valor extra foi calculado sem a parcela que acabou de voltar.
+            recalcular_plano_on_cursor(cur, _today_date())
 
     _touch_calendar()
     return {"status": "ok", "action": act, "message": "Ação desfeita."}

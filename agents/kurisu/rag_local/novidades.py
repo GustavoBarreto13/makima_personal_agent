@@ -24,25 +24,28 @@ MAX_NOTAS = 6
 MAX_TRECHOS = 3
 MAX_CHARS = 900
 
-#: Quanto do texto precisa falar de dinheiro para este ser o assunto principal (palavras de dinheiro / palavras).
-DENSIDADE_MINIMA = 0.02
-
 _DINHEIRO = re.compile(r"\b(dinheiro|financ\w+|divida\w*|endivid\w+|orcamento\w*|poupa\w*|reserva de emergencia|invest\w+|gast\w+|renda|"
                        r"parcel\w+|credito|salario|emprestimo\w*)\b")
-# Pasta, título, tema ou etiqueta que já diz que a nota é de finanças.
-_MARCA_DE_FINANCAS = re.compile(r"\b(financ\w+|dinheiro|dividas?|orcamento\w*|investiment\w+|economia domestica)\b")
-# Dado de saúde não sai da Makima. Um sinal em qualquer lugar da nota basta para ela inteira ficar de fora.
+# A nota precisa se declarar de finanças na pasta, no título, no tema ou numa etiqueta. Falar de dinheiro no texto não basta.
+_DE_FINANCAS = re.compile(r"\b(financ|dinheiro|divida|endivid|orcament|poupanca|investiment|economia domestica|reserva de emergencia)")
+# Dado de saúde não sai da Makima. São pedaços de palavra, procurados em qualquer posição: "antidepressivos", "planosaude"
+# e "fisioterapeuta" contam. Pega nota boa de vez em quando, e tudo bem: na dúvida, fica de fora.
 _SAUDE = re.compile(
-    r"\b(saude|crohn|maomao|medic\w+|remedi\w+|farmac\w+|drogaria\w*|convenio\w*|unimed|hapvida|amil|sulamerica|doenca\w*|doente\w*|sintoma\w*|"
-    r"depress\w+|tdah|ansiedade|ansios\w+|insonia|burnout|panico|terapi\w+|terapeut\w+|psic\w+|psiq\w+|hospita\w+|clinica\w*|exame\w*|laudo\w*|biops\w+|"
-    r"colonoscop\w+|endoscop\w+|intestin\w+|gastr\w+|imunobiolog\w+|infliximab\w*|adalimumab\w*|dieta\w*|nutri\w+|suplement\w+|vacina\w*|"
-    r"diagnost\w+|consulta\w*|cirurgi\w+|tratamento\w*|paciente\w*|dentista\w*|odonto\w*|internacao|internad\w+|sus|cid|inss)\b")
+    r"saude|crohn|maomao|medic|remedio|farmac|drogaria|convenio|unimed|hapvida|sulamerica|doenca|doente|sintoma|sindrom|transtorno|"
+    r"depressao|depressiv|antidepress|ansiedade|ansios|ansiolit|insonia|burnout|bipolar|autis[mt]|terapi|terapeut|psicol|psicot|psiqu|"
+    r"hospita|clinic|enfermeir|enfermag|pronto socorro|consulta|cirurg|tratament|paciente|internacao|internacoes|internad|atestad|diagnost|"
+    r"ultrass|resson|tomogr|endoscop|colonoscop|biops|hemogram|radiograf|raio x|fisio|odonto|dentist|vacina|nutri|suplement|vitamin|"
+    r"intestin|gastrit|gastroent|colite|diabet|hipertens|cancer|imunobiolog|corticoid|comprimido|"
+    r"venvanse|vyvanse|lisdex|ritalina|metilfen|mesalazin|sertralin|fluoxetin|escitalopram|venlafaxin|bupropion|quetiapin|clonazepam|"
+    r"rivotril|zolpidem|azatioprin|prednison|infliximab|adalimumab|ustequinumab|vedolizumab|"
+    # Curtas demais para valer no meio de outra palavra.
+    r"\b(?:tdah|amil|sus|cid|inss|exame|laudo|dieta|panico|alergi)")
 # A expressão é de dinheiro; sozinha, não faz a nota ser de saúde.
 _NAO_E_SAUDE = re.compile(r"\bsaude financeira\b")
-# Diário, Pessoas, Maomao e o manual da própria Makima, pela identidade da nota...
-_LUGAR_PROIBIDO = re.compile(r"\b(70 documentacao|diario\w*|notas? do dia|journal|daily|violet|maomao|pessoas?|contatos?|komi)\b|\b\d{4}-\d{2}-\d{2}\b")
+# Diário, Pessoas, Maomao e o manual da própria Makima, pela identidade da nota ("pessoais", de finanças pessoais, pode)...
+_LUGAR_PROIBIDO = re.compile(r"70 documentacao|diario|notas? do dia|\b(?:journal|daily|violet|komi|pessoas?|contatos?)\b|\b\d{4} \d\d \d\d\b|\b20\d{6}\b")
 # ... ou por um link para dentro dessas pastas.
-_LINK_PROIBIDO = re.compile(r"\b(diario|pessoas|maomao|notas do dia)/")
+_LINK_PROIBIDO = re.compile(r"(diario|pessoas|maomao|violet|komi|notas do dia)[\w ]*/")
 
 
 def normalizar(texto: str | None) -> str:
@@ -55,41 +58,40 @@ def normalizar(texto: str | None) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", (texto or "").lower()) if not unicodedata.combining(c))
 
 
-def nota_limpa(identidade: str, texto: str) -> bool:
-    """Dizer se nada na nota lembra saúde, Diário, Maomao ou Pessoas
+def separar(texto: str | None, *, barra: bool = False) -> str:
+    """Normalizar e trocar todo separador por espaço, para nada se esconder colado em ``_``, ``-``, ``#`` ou maiúscula
 
     Args:
-        identidade: Caminho, título, propriedades, tema e etiquetas, juntos.
+        texto: Texto cru.
+        barra: Manter ``/``, para reconhecer um link para dentro de uma pasta.
+
+    Example:
+        >>> separar("40 Biblioteca/gastos_saude.md"), separar("planoSaude #meu-tdah")
+        ('40 biblioteca gastos saude md', 'plano saude meu tdah')
+    """
+    solto = normalizar(re.sub(r"(?<=[a-zà-ÿ0-9])(?=[A-ZÀ-Ý])", " ", texto or ""))
+    return " ".join(re.sub(r"[^a-z0-9/]+" if barra else r"[^a-z0-9]+", " ", solto).split())
+
+
+def nota_permitida(declaracao: str, identidade: str, texto: str) -> bool:
+    """Dizer se a nota pode virar dica: precisa se declarar de finanças E não ter nenhum sinal proibido
+
+    Args:
+        declaracao: Caminho, título, tema e etiquetas.
+        identidade: A declaração mais todas as propriedades.
         texto: A nota inteira.
 
     Example:
-        >>> nota_limpa("40 Biblioteca/Custos.md", "Gastos do mês. Depois, a farmácia.")
-        False
-        >>> nota_limpa("40 Biblioteca/Custos.md", "Cuide da sua saúde financeira."), nota_limpa("10 Diário/x.md", "Gastos")
-        (True, False)
-    """
-    quem = _NAO_E_SAUDE.sub(" ", normalizar(identidade))
-    corpo = _NAO_E_SAUDE.sub(" ", normalizar(texto))
-    return not (_LUGAR_PROIBIDO.search(quem) or _SAUDE.search(quem) or _SAUDE.search(corpo) or _LINK_PROIBIDO.search(corpo))
-
-
-def nota_permitida(identidade: str, texto: str) -> bool:
-    """Dizer se a nota pode virar dica: precisa estar limpa E ser claramente de dinheiro. Na dúvida, não entra
-
-    Example:
-        >>> nota_permitida("40 Biblioteca/Finanças/Aula.md", "Anote tudo.")
+        >>> nota_permitida("40 Biblioteca/Finanças/Aula.md", "", "Cuide da sua saúde financeira.")
         True
-        >>> nota_permitida("40 Biblioteca/Aula.md", "Separe o dinheiro do mês e pague a dívida mais cara.")
-        True
-        >>> nota_permitida("40 Biblioteca/Viagem.md", "Fomos de trem, " * 60 + "e o dinheiro deu.")
+        >>> nota_permitida("40 Biblioteca/Aula.md", "", "Dinheiro, dívida e orçamento.")
         False
+        >>> nota_permitida("Finanças/Aula.md", "tags: meu_tdah", "Anote tudo."), nota_permitida("Finanças.md", "", "Paguei o antidepressivo.")
+        (False, False)
     """
-    if not nota_limpa(identidade, texto):
-        return False
-    corpo = normalizar(texto)
-    achados = len(_DINHEIRO.findall(corpo))
-    return bool(_MARCA_DE_FINANCAS.search(normalizar(identidade))) or (
-        achados >= 2 and achados / max(len(corpo.split()), 1) >= DENSIDADE_MINIMA)
+    quem, corpo = (_NAO_E_SAUDE.sub(" ", separar(t)) for t in (f"{declaracao} | {identidade}", texto))
+    return bool(_DE_FINANCAS.search(separar(declaracao))) and not (
+        _LUGAR_PROIBIDO.search(quem) or _SAUDE.search(quem) or _SAUDE.search(corpo) or _LINK_PROIBIDO.search(separar(texto, barra=True)))
 
 
 def _limiar() -> float:
@@ -108,18 +110,21 @@ def _vetores() -> list[list[float]]:
         return embeddings.embed(list(PERGUNTAS), kind="query")
 
 
-def _notas_inteiras(cur, refs: list[str]) -> dict[str, tuple[str, str]]:
-    """Ler ``{source_ref: (identidade, texto)}`` das notas que existem e não são de um item de outro agente
+def _notas_inteiras(cur, refs: list[str]) -> dict[str, tuple[str, str, str]]:
+    """Ler ``{source_ref: (declaração, identidade, texto)}`` das notas que existem e não são de um item de outro agente
 
     Junta o texto do Caderno com todos os trechos do índice: se um dos dois estiver atrasado, o sinal ainda aparece.
     """
     cur.execute(
-        "SELECT 'note:' || n.id, concat_ws(' | ', n.path, n.title, n.frontmatter::text, string_agg(concat_ws(' ', c.path, c.title, c.tema, "
-        "       array_to_string(c.tags, ' '), c.section), ' | ')), concat_ws(E'\\n', n.body_md, string_agg(c.texto, E'\\n')) "
+        "SELECT 'note:' || n.id, "
+        "concat_ws(' | ', n.path, n.title, n.frontmatter->>'tags', n.frontmatter->>'tema', "
+        "          string_agg(concat_ws(' ', c.tema, array_to_string(c.tags, ' ')), ' | ')), "
+        "concat_ws(' | ', n.frontmatter::text, string_agg(concat_ws(' ', c.path, c.title), ' | ')), "
+        "concat_ws(E'\\n', n.body_md, string_agg(concat_ws(' ', c.section, c.texto), E'\\n')) "
         "FROM kurisu_notes n LEFT JOIN rag_chunks c ON c.source_ref = 'note:' || n.id "
         "WHERE n.deleted_at IS NULL AND 'note:' || n.id = ANY(%s) "
         "AND NOT EXISTS (SELECT 1 FROM kurisu_note_entities e WHERE e.note_id = n.id) GROUP BY n.id", (refs,))
-    return {ref: (identidade, texto) for ref, identidade, texto in cur.fetchall()}
+    return {ref: tuple(partes) for ref, *partes in cur.fetchall()}
 
 
 def notas_de_dinheiro(lidas: dict[str, str], fechadas: list[str], guardadas: list[str]) -> dict:
@@ -132,7 +137,7 @@ def notas_de_dinheiro(lidas: dict[str, str], fechadas: list[str], guardadas: lis
 
     Returns:
         ``{"status": "ok", "notas": [{source_ref, versao, fonte, trechos}], "liberadas": set}``. ``liberadas`` são as
-        guardadas que ainda existem e continuam limpas; as outras devem sair.
+        guardadas que ainda existem e continuam permitidas; as outras devem sair.
         ``{"status": "falhou"}`` quando não deu para saber: não mude nada.
     """
     try:
@@ -157,7 +162,7 @@ def notas_de_dinheiro(lidas: dict[str, str], fechadas: list[str], guardadas: lis
         # O índice acha por sentido; a palavra confirma que o trecho é mesmo de dinheiro.
         linhas = [r for r in cur.fetchall() if _DINHEIRO.search(normalizar(r[4]))]
         inteiras = _notas_inteiras(cur, list({*guardadas, *(r[0] for r in linhas)}))
-    permitidas = {ref for ref in {r[0] for r in linhas} if ref in inteiras and nota_permitida(*inteiras[ref])}
+    permitidas = {ref for ref, partes in inteiras.items() if nota_permitida(*partes)}
     notas: dict[str, dict] = {}
     for ref, versao, path, title, texto, _cos in linhas:
         if ref not in permitidas or (ref not in notas and len(notas) >= MAX_NOTAS):
@@ -166,4 +171,4 @@ def notas_de_dinheiro(lidas: dict[str, str], fechadas: list[str], guardadas: lis
         if len(nota["trechos"]) < MAX_TRECHOS:
             nota["trechos"].append(texto[:MAX_CHARS])
     return {"status": "ok", "notas": list(notas.values()),
-            "liberadas": {ref for ref in guardadas if ref in inteiras and nota_limpa(*inteiras[ref])}}
+            "liberadas": permitidas & set(guardadas)}

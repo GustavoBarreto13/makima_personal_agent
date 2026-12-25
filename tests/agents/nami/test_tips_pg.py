@@ -54,7 +54,7 @@ def _hoje(monkeypatch, dia: date) -> None:
 
 def _nota(i: str, texto: str = "Para sair das dívidas, separe o dinheiro do mês por semana.", path: str = "", versao: str = "v1") -> None:
     """Pôr uma nota no Cofre e no índice"""
-    path = path or f"40 Biblioteca/Aula {i}.md"
+    path = path or f"40 Biblioteca/Finanças/Aula {i}.md"
     titulo = path.rsplit("/", 1)[-1][:-3]
     run_dml("DELETE FROM rag_chunks WHERE source_ref = %(r)s", {"r": f"note:{i}"})
     run_dml("INSERT INTO kurisu_notes (id, path, title, title_norm, content_hash, body_md) VALUES (%(i)s, %(p)s, %(t)s, %(t)s, %(v)s, %(x)s) "
@@ -118,7 +118,7 @@ def test_repetir_nao_duplica_e_nota_mudada_atualiza_a_mesma_dica():
     assert [d["texto"] for d in tips.list_tips()["dicas"]] == ["Guarde um pouco assim que o salário cair."]
 
 
-@pytest.mark.parametrize("onde", ["apagada", "trecho", "corpo", "pasta"])
+@pytest.mark.parametrize("onde", ["apagada", "trecho", "corpo", "pasta", "etiqueta"])
 def test_nota_apagada_ou_que_passou_a_falar_de_saude_leva_a_dica(onde):
     _nota("a")
     _nota("b")
@@ -129,8 +129,10 @@ def test_nota_apagada_ou_que_passou_a_falar_de_saude_leva_a_dica(onde):
         _trecho("a", 1, "Depois da colonoscopia, descansei.")
     elif onde == "corpo":   # o índice ainda não foi refeito
         run_dml("UPDATE kurisu_notes SET body_md = body_md || ' Paguei a terapia.' WHERE id = 'a'")
+    elif onde == "etiqueta":
+        run_dml("UPDATE kurisu_notes SET frontmatter = '{\"tags\": [\"saude_mental\"]}' WHERE id = 'a'")
     else:
-        run_dml("UPDATE kurisu_notes SET path = '40 Biblioteca/Saúde/Aula a.md' WHERE id = 'a'")
+        run_dml("UPDATE kurisu_notes SET path = '40 Biblioteca/gastos_saude/financas a.md' WHERE id = 'a'")
     assert tips.preparar_dicas()["novidades"] == [] and [d["fonte"] for d in tips.list_tips()["dicas"]] == ["Aula b"]
 
 
@@ -149,27 +151,30 @@ def test_busca_que_falhou_nao_mexe_em_nada(monkeypatch, falha):
     assert run_select("SELECT * FROM nami_tips") + run_select("SELECT * FROM nami_tip_sources") == antes
 
 
-def test_saude_diario_e_manual_da_makima_ficam_de_fora():
-    _nota("ok")
-    _nota("s1", path="40 Biblioteca/Saúde/Gastos do mês.md")
-    _nota("s2", "Dinheiro do mês: o remédio e a consulta pesaram nas dívidas.")
-    _nota("d", path="10 Diário/2026-12-10.md")
-    _nota("m", path="70 Documentação/Makima/Nami.md")
-    _nota("x", "Receita de bolo de fubá da semana.")
-    _nota("v", "Fomos de trem até a praia e voltamos no domingo. " * 20 + "O dinheiro do mês deu para sair das dívidas.")
-    _nota("p", path="50 Pessoas/Dívidas da Ana.md")
-    _nota("mm", path="40 Biblioteca/Maomao/Custos.md")
-    _nota("f", "Dinheiro do mês: dívidas, gastos com a farmácia e o convênio Unimed.")
-    _nota("l", "Dinheiro e dívidas do mês, como falei em [[Diário/2026-12-01]].")
-    # Saúde num trecho e dinheiro no outro: a nota toda fica de fora.
+def test_so_entra_nota_de_financas_sem_nenhum_sinal_de_saude_diario_ou_pessoas():
+    """Uma nota por linha: (caminho, texto, etiqueta). Só as duas primeiras podem sair para o Hermes"""
+    bom, fin = "Separe o dinheiro do mês para sair das dívidas.", "40 Biblioteca/Finanças/"
+    casos = [
+        (fin + "Finanças Pessoais.md", bom, ""), ("40 Biblioteca/Aula 3.md", bom + " Cuide da sua saúde financeira.", "educacao_financeira"),
+        # Fala de dinheiro, mas não se declara de finanças.
+        ("40 Biblioteca/Aula 4.md", bom, ""),
+        # Separador e palavra colada não escondem o sinal, na identidade nem no corpo.
+        ("40 Biblioteca/saude_mental/financas.md", bom, ""), (fin + "crise_crohn_custos.md", bom, ""), (fin + "gastosSaude.md", bom, ""),
+        ("40 Biblioteca/maomao_receitas/dinheiro.md", bom, ""), ("10_Diario/financas.md", bom, ""), (fin + "2026-12-10.md", bom, ""),
+        ("50 Pessoas/Dívidas da Ana.md", bom, ""), ("70 Documentação/Makima/Finanças.md", bom, ""),
+        (fin + "a1.md", bom, "plano_saude"), (fin + "a2.md", bom + " #meu_tdah", ""), (fin + "a3.md", bom + " Ver [[10_Diario/2026]].", ""),
+        (fin + "a4.md", bom + " Farmácia e convênio Unimed.", ""), (fin + "a5.md", bom + " Antidepressivos e ansiolítico.", ""),
+        (fin + "a6.md", bom + " Fisioterapia, ultrassom e ressonância.", ""), (fin + "a7.md", bom + " Ritalina, Venvanse ou Mesalazina.", ""),
+    ]
+    for n, (caminho, texto, etiqueta) in enumerate(casos):
+        _nota(f"n{n}", texto, caminho)
+        run_dml("UPDATE kurisu_notes SET frontmatter = jsonb_build_object('tags', jsonb_build_array(%(e)s::text)) WHERE id = %(i)s", {"e": etiqueta, "i": f"n{n}"})
+    # Saúde num trecho e dinheiro no outro; e nota ligada a uma pessoa da Komi.
     _nota("dois")
-    _trecho("dois", 1, "Quando o Crohn aperta, falto ao trabalho.")
-    # O sinal só está nas propriedades, ou a nota é de um item da Komi.
-    _nota("prop")
-    run_dml("UPDATE kurisu_notes SET frontmatter = '{\"tags\": [\"saúde\"]}' WHERE id = 'prop'")
+    _trecho("dois", 1, "Levei o atestado e a receita médica.")
     _nota("komi")
     run_dml("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES ('komi', 'komi', 'person', '1')")
-    assert _refs(tips.preparar_dicas()) == {"note:ok"}
+    assert _refs(tips.preparar_dicas()) == {"note:n0", "note:n1"}
 
 
 # ─── O que o salvar aceita ───────────────────────────────────────────────────
