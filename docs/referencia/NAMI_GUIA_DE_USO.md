@@ -87,6 +87,7 @@ Os dois podem ficar ligados por uns dias. O mesmo aviso entra uma vez só; na d�
 
 A Makima lê seus e-mails uma vez por dia, de manhã. Ela nunca apaga nem responde nada.
 
+- **E-mail de saúde:** fica só na Makima. O resumo da manhã diz quantos chegaram, sem quem mandou nem o assunto. Para ler um deles na conversa, é só pedir.
 - **Compra no e-mail:** vai para Pra conferir. Se o banco já avisou a mesma compra, ela não entra de novo.
 - **Conta fixa que chegou:** só o valor deste mês muda. Se não for isso, toque em **Voltar ao de antes**.
 - **Boleto em PDF:** aparece em Pra conferir com quem cobra, valor e vencimento. **Criar lembrete** põe na sua lista da Kaguya.
@@ -184,6 +185,7 @@ Os botões nos avisos e o widget precisam da versão nova do app **(a confirmar 
 - **Compra nova:** o aviso traz **Tá certo** e **Ignorar**. Se faltar algo, toque nele para abrir o app.
 - **Aviso da semana:** domingo às 19h, com o que há pra conferir e quanto está livre. Sem nada a fazer, ele não vem. Mude o dia, a hora ou desligue em **Mais → Avisos**.
 - **"Pagou a luz?":** chega no dia do vencimento, com **Paguei** e **Ainda não**. No máximo 2 avisos por conta e 3 perguntas por dia. **Ainda não** encerra os avisos daquele vencimento; a conta continua em A pagar.
+- **Saúde sai sem nome:** farmácia, médico, plano, ou o que a Nami não souber dizer, vira "Compra de R$ 189,90 pra conferir" ou "Uma conta de R$ 650,00 vence hoje". O nome aparece só no app. Escolher a categoria ajuda a Nami a reconhecer a loja da próxima vez.
 - **Widget "Dinheiro da semana":** segure o dedo num espaço vazio da tela inicial, toque em **Widgets** e procure **Makima**. Mostra o livre, o que há pra conferir e **Lançar gasto**. Para esconder o valor, ligue **Modo discreto**.
 
 Para esconder o conteúdo na tela bloqueada, procure as opções de notificação do Android. O nome muda entre aparelhos.
@@ -204,6 +206,8 @@ Ficou uns dias, ou meses, sem abrir? Tudo bem. Escolha um:
 **Uma compra foi devolvida. E agora?** Ela aparece como **Estorno** e abate do que você gastou.
 
 **A mesma compra veio pelo aviso, pelo e-mail e pelo arquivo?** Com certeza de que é a mesma, a Nami conta uma vez. Na dúvida, ela pergunta.
+
+**O Desfazer disse que não dá agora.** A mensagem conta o que resolver antes. Ele continua no Início para tentar de novo; se preferir, toque em **Deixar pra lá** e o anterior aparece.
 
 **O Desfazer sumiu.** Ele vale 10 minutos. Depois disso, abra **Lançamentos** e edite ou exclua.
 

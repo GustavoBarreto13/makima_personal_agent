@@ -84,7 +84,10 @@
 :is(.nm-box, .nm-dup, .nm-pend-note, .nm-capture):focus { outline: none; }
 :is(.nm-box, .nm-dup, .nm-pend-note, .nm-capture):focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 4px; border-radius: var(--ds-r-md); }
 /* linha discreta com a última ação que ainda dá para desfazer; nome comprido termina em reticências */
-.nm-undo { align-self: flex-start; max-width: 100%; }
+/* o texto encurta para o "Deixar pra lá" caber ao lado, também no celular */
+.nm-undo-line { display: flex; align-items: center; gap: var(--ds-space-1); min-width: 0; max-width: 100%; }
+.nm-undo-line > :not(.nm-undo) { flex: none; }
+.nm-undo { min-width: 0; align-self: flex-start; max-width: 100%; }
 .nm-undo .ds-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding-right: 2px; }
 .nm-bymonth { display: flex; flex-direction: column; gap: var(--ds-space-5); }
 .nm-hero-meta { display: flex; flex-direction: column; gap: var(--ds-space-1); }

@@ -21,6 +21,7 @@ from typing import Any
 from agents.db import run_dml, run_select
 from agents.nami.inbox_push import LINK, _reais
 from agents.nami.schema import com_banco, ensure_schema, erro
+from agents.nami.sigilo import privado
 from agents.nami.tools import _TZ, _norm, _today_date, _touch_calendar, pay_subscription, undo_subscription_payment, valores_esperados
 from agents.nami.tools_inbox import cursor_dict
 from agents.nami.tools_loans import _escolher_loan_due, register_loan_payment_on_cursor, undo_loan_payment
@@ -189,6 +190,14 @@ def numero_do_inicio(plano: dict) -> tuple[str, str]:
     return _reais(plano["livre_semana"]), "livre esta semana"
 
 
+def pra_conferir(plano: dict) -> int:
+    """Contar o que espera em "Pra conferir": as compras do plano e os boletos do e-mail, como a tela mostra"""
+    from agents.nami.tools_boletos import list_boletos
+
+    boletos = list_boletos(limit=1)
+    return plano["inbox_count"] + (boletos["total"] if boletos["status"] == "ok" else 0)
+
+
 def texto_da_semana(plano: dict, hoje: date, automaticas: set[str]) -> str | None:
     """Montar a frase do aviso semanal; None quando não há nada a conferir nem vencendo
 
@@ -244,7 +253,7 @@ def run_weekly_review(agora: datetime | None = None) -> str:
     if plano["status"] != "ok":
         raise RuntimeError("o plano do mês não respondeu")
     automaticas = {r["id"] for r in run_select("SELECT id FROM subscriptions WHERE COALESCE(auto_lancar, TRUE)")}
-    texto = texto_da_semana(plano, _today_date(), automaticas)
+    texto = texto_da_semana({**plano, "inbox_count": pra_conferir(plano)}, _today_date(), automaticas)
     if texto is None:
         run_dml("INSERT INTO nami_notice_log (key, form, day, status) VALUES (%(k)s, 'semana', %(d)s, 'none') ON CONFLICT DO NOTHING",
                 {"k": chave, "d": agora.date()})
@@ -339,6 +348,10 @@ def perguntar_vencimento(tipo: str, id: str, nome: str, due: date, valor: float,
     quando = "vence hoje" if due == hoje else f"vencimento {due:%d/%m}"
     # A pergunta vai no corpo, e não no título: é o corpo que o Telegram e a Central também mostram.
     texto = f"{pergunta(nome)} {_reais(valor)} · {quando}"
+    linhas = run_select("SELECT categoria FROM subscriptions WHERE id = %(i)s", {"i": id}) if tipo == "conta" else [{"categoria": "Emprestimo"}]
+    if privado(nome, linhas[0]["categoria"] if linhas else None):
+        # Conta de saúde sai sem nome: o aviso passa por serviços de fora da Makima.
+        texto = f"Uma conta de {_reais(valor)} {'vence hoje' if due == hoje else f'tem vencimento {due:%d/%m}'}. Pagou?"
     # O valor mostrado vai no token: na virada do mês a conta sai de "A pagar", e o botão ainda sabe o que foi combinado.
     alvo = f"{tipo}|{id}|{due.isoformat()}|{int(round(Decimal(str(valor)) * 100))}"
     return send_notification(

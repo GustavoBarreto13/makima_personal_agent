@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS lucy_emails (
 ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS subcategory      TEXT;
 ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_id          TEXT;
 ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_unsubscribe TEXT;
+-- E-mail de saúde, ou que pode ser (spec 092): quem mandou, assunto e resumo nunca vão para o Hermes nem para outro serviço de fora.
+ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS reservado BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Índice para consulta por categoria/período (base para tela futura).
 CREATE INDEX IF NOT EXISTS idx_lucy_emails_cat_date

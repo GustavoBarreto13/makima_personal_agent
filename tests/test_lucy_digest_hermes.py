@@ -45,9 +45,9 @@ def _usar_linhas(monkeypatch, linhas):
 
 def test_separa_newsletter_e_conta_por_categoria(monkeypatch):
     linhas = [
-        ("u1", "Nubank", "n@nu.com", "Dívida", "Finance", "high", "agir", "Quitar dívida", None),
-        ("u2", None, "x@y.com", "Semanal", "Knowledge", "low", "ler", "Resumo", "Newsletter"),
-        ("u3", "Ana", "a@b.com", "Oi", "Personal", "medium", "responder", "Convite", None),
+        ("u1", "Nubank", "n@nu.com", "Dívida", "Finance", "high", "agir", "Quitar dívida", None, False),
+        ("u2", None, "x@y.com", "Semanal", "Knowledge", "low", "ler", "Resumo", "Newsletter", False),
+        ("u3", "Ana", "a@b.com", "Oi", "Personal", "medium", "responder", "Convite", None, False),
     ]
     _usar_linhas(monkeypatch, linhas)
     r = digest_hermes.preparar_digest_lucy("2026-12-08")

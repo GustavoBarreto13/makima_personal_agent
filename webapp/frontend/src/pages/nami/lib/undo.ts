@@ -60,6 +60,8 @@ export type Swap = { from: string; to: string }
 
 /** `quiet`: a pessoa fechou o aviso no ✕; ele não volta sozinho, só a linha do Início continua oferecendo. */
 interface Entry {
+  /** O servidor recusou por enquanto (409): fica na linha para tentar de novo, mas não tranca as de baixo. */
+  stuck?: boolean
   id: number; message: string; action: UndoAction; quiet?: boolean
   /** Para o que recria algo: os iguais que já existiam logo depois da exclusão. O que surgir além deles é novo. */
   known?: string[]
@@ -86,6 +88,8 @@ const SHOW_MS = 15_000
 
 // `id` é o instante da ação: serve de identidade e para saber se ainda está no prazo.
 const read = () => readSession<Entry[]>(KEY, []).filter((e) => Date.now() - e.id < UNDO_WINDOW_MS)
+/** A mais recente que não está presa. */
+const nextFree = () => read().filter((e) => !e.stuck).at(-1)
 const change = (id: number, patch: Partial<Entry>) => writeSession(KEY, read().map((e) => (e.id === id ? { ...e, ...patch } : e)))
 const remove = (id: number) => writeSession(KEY, read().filter((e) => e.id !== id))
 
@@ -173,7 +177,7 @@ async function undoSafely(e: Entry, api: UndoApi): Promise<boolean | Swap> {
 export function useUndo(api: UndoApi, reload: () => void) {
   const running = useRef(false)
   const undoneAt = useRef(0)
-  const [last, setLast] = useState<{ id: number; message: string } | null>(null)
+  const [last, setLast] = useState<{ id: number; message: string; stuck?: boolean } | null>(null)
   const latest = useRef({ api, reload })
   latest.current = { api, reload }
 
@@ -182,8 +186,10 @@ export function useUndo(api: UndoApi, reload: () => void) {
 
   const show = useCallback(() => {
     if (toastId !== null) dismissToast(toastId)
-    const top = read().at(-1)
-    setLast(top ? { id: top.id, message: top.message } : null)
+    const newest = read().at(-1)
+    setLast(newest ? { id: newest.id, message: newest.message, stuck: newest.stuck } : null)
+    // O aviso (e o Ctrl+Z dele) é sempre de uma que dá para desfazer; a presa espera na linha do Início.
+    const top = nextFree()
     toastId = top && !top.quiet
       ? toast(top.message, {
         undo: () => { void undoRef.current(top) },
@@ -211,11 +217,14 @@ export function useUndo(api: UndoApi, reload: () => void) {
       latest.current.reload()
     } catch (err) {
       toast(friendly(err, 'Não deu para desfazer agora. Confira a internet e tente de novo.'), { tone: 'error' })
-      // Recusa definitiva sai da frente, para não esconder o Desfazer anterior. O começo fica: a mensagem do
-      // servidor diz o que tirar antes, e aí dá para tentar outra vez.
-      // Também ficam a meta cujo dinheiro já saiu e a regra repetida ou acima do limite (409): resolvido o motivo, o mesmo Desfazer funciona.
-      const waits409 = (e.action.type === 'rule' || e.action.type.startsWith('goal')) && err instanceof ApiError && err.status === 409
-      if (isRefused(err) && e.action.type !== 'setup' && !waits409) { remove(e.id); undoneAt.current = Date.now() }
+      // Um 409 diz o que resolver antes ("Reabra na Kaguya", "Tire a despesa"): o Desfazer fica, marcado, e sai do caminho
+      // das anteriores. O começo fica com qualquer recusa. As outras são definitivas e saem da fila, como corrigir uma
+      // compra ou um boleto que já foi resolvido.
+      if (isRefused(err)) {
+        if (e.action.type === 'setup' || (err instanceof ApiError && err.status === 409 && !e.action.type.endsWith('-edit'))) change(e.id, { stuck: true })
+        else remove(e.id)
+        undoneAt.current = Date.now()
+      }
       latest.current.reload()   // sem resposta, pode ter gravado: a tela mostra o que existe de verdade
     } finally {
       running.current = false
@@ -225,7 +234,7 @@ export function useUndo(api: UndoApi, reload: () => void) {
 
   undoRef.current = undo
 
-  /** Desfaz a ação mais recente. Devolve false se não há nenhuma no prazo. */
+  /** Desfaz a ação que a linha do Início mostra, a mais recente. Devolve false se não há nenhuma no prazo. */
   const undoLatest = useCallback((): boolean => {
     const top = read().at(-1)
     if (!top) { setLast(null); return false }
@@ -233,10 +242,24 @@ export function useUndo(api: UndoApi, reload: () => void) {
     return true
   }, [])
 
+  /** Ctrl+Z: a mais recente que não está presa. */
+  const undoNext = useCallback((): boolean => {
+    const top = nextFree()
+    if (top) void undoRef.current(top)
+    return !!top
+  }, [])
+
+  /** "Deixar pra lá": tira da fila só a que está presa na linha, e a anterior aparece. */
+  const letGo = useCallback(() => {
+    const top = read().at(-1)
+    if (top?.stuck) remove(top.id)
+    show()
+  }, [show])
+
   // Abriu ou recarregou a página: se há algo recente para desfazer, o aviso reaparece (a não ser que tenha sido fechado).
   useEffect(() => { show() }, [show])
   // Ctrl+Z continua valendo depois que o aviso sai da tela.
-  useEffect(() => { setUndoFallback(() => hotkeyOn() && undoLatest()); return () => setUndoFallback(null) }, [undoLatest])
+  useEffect(() => { setUndoFallback(() => hotkeyOn() && undoNext()); return () => setUndoFallback(null) }, [undoNext])
   // Fim do prazo: a linha sai sozinha, sem contagem na tela. A mais recente vence por último, então vencem todas.
   useEffect(() => {
     if (!last) return
@@ -279,5 +302,5 @@ export function useUndo(api: UndoApi, reload: () => void) {
     show()
   }, [show])
 
-  return { offer, noUndo, settled, last, undoLatest }
+  return { offer, noUndo, settled, last, undoLatest, letGo }
 }

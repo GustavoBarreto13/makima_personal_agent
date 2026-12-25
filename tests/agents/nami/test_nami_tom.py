@@ -176,18 +176,18 @@ def test_monthly_report_mes_sem_gastos_acolhe_sem_culpa():
 def test_recurring_charges_tom_calmo_com_passo_simples():
     hoje = date(2026, 11, 20)
     subs = [
-        {"id": "1", "name": "Spotify", "valor": 21.9, "ciclo": "mensal", "next_billing": "2026-11-20",
+        {"id": "1", "name": "Spotify", "categoria": "Moradia", "valor": 21.9, "ciclo": "mensal", "next_billing": "2026-11-20",
          "kind": "assinatura", "auto_lancar": True, "next_billing_day": 20, "quitados": None},
-        {"id": "2", "name": "Luz", "valor": 240.0, "ciclo": "mensal", "next_billing": "2026-11-20",
+        {"id": "2", "name": "Luz", "categoria": "Moradia", "valor": 240.0, "ciclo": "mensal", "next_billing": "2026-11-20",
          "kind": "conta_fixa", "auto_lancar": False, "next_billing_day": 20, "quitados": None},
-        {"id": "3", "name": "Internet", "valor": 119.9, "ciclo": "mensal", "next_billing": "2026-11-23",
+        {"id": "3", "name": "Internet", "categoria": "Moradia", "valor": 119.9, "ciclo": "mensal", "next_billing": "2026-11-23",
          "kind": "conta_fixa", "auto_lancar": False, "next_billing_day": 23, "quitados": None},
     ]
     with patch.object(process_recurring_charges, "_today_date", return_value=hoje), \
          patch.object(process_recurring_charges, "ensure_schema"), \
          patch.object(process_recurring_charges, "run_select", return_value=subs), \
          patch.object(process_recurring_charges, "_desde", return_value=None), \
-         patch.object(process_recurring_charges, "_lancados_sem_aviso", return_value=[{"id": "t", "name": "Spotify", "valor": 21.9}]), \
+         patch.object(process_recurring_charges, "_lancados_sem_aviso", return_value=[{"id": "t", "name": "Spotify", "categoria": "Assinaturas", "valor": 21.9}]), \
          patch.object(process_recurring_charges, "ja_avisados", return_value=set()), \
          patch.object(process_recurring_charges, "vagas_de_pergunta", return_value=3), \
          patch.object(process_recurring_charges, "valores_do_mes", return_value={}), \

@@ -6,7 +6,8 @@ compra continua em "Pra conferir". O envio passa pela Central de Avisos, que cui
 Regras deste módulo:
   * só oferece os botões quando não há pergunta para responder; senão, o aviso apenas abre o app;
   * da terceira compra seguida em diante não toca o celular a cada uma: sai um resumo só, sem cobrança, até haver uma pausa;
-  * o texto original do banco nunca vai no aviso nem no log.
+  * o texto original do banco nunca vai no aviso nem no log;
+  * loja de saúde, ou que pode ser, sai sem nome nem categoria: o aviso passa por serviços de fora (`sigilo.py`).
 
 Usage:
     from agents.nami.inbox_push import avisar_compra
@@ -20,6 +21,7 @@ import logging
 import uuid
 
 from agents.db import run_dml, run_select
+from agents.nami.sigilo import privado
 from agents.nami.tools_inbox import get_inbox_item
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,8 @@ LINK = "makima://nami"              # tocar no aviso abre o Início, onde fica "
 JANELA_RAJADA_MIN = 10              # sem esta pausa entre uma compra e outra, elas são "seguidas"
 AVISOS_POR_RAJADA = 2               # quantas delas ganham aviso próprio
 TEXTO_RAJADA = "Chegaram mais compras. Estão em Pra conferir quando você quiser."
+# Como começa o aviso sem nome: "Compra de R$ 189,90 pra conferir".
+_NEUTROS = {"entrada": "Entrada", "estorno": "Estorno"}
 _TITULOS = {"gasto": "Nami · Gasto novo", "entrada": "Nami · Entrada nova", "estorno": "Nami · Estorno"}
 
 
@@ -50,7 +54,8 @@ def _pergunta(item: dict) -> str | None:
     if item["maybe_duplicate_of"]:
         return "Parece repetido. Toque para conferir."
     if item["maybe_recurrence"]:
-        return f"Pode ser {item['maybe_recurrence']['name']}. Toque para conferir."
+        conta = item["maybe_recurrence"]["name"]
+        return f"Pode ser {'uma conta sua' if privado(conta, item['categoria']) or privado(item['merchant'], item['categoria']) else conta}. Toque para conferir."
     if item.get("maybe_installment_refund"):
         return "Pode ser estorno de parcelado. Toque para conferir."
     if not item["account_id"] and not item["card_id"]:
@@ -67,9 +72,12 @@ def montar_texto(item: dict) -> tuple[str, str]:
     Returns:
         ``(título, texto)`` em texto puro, como ``("Nami · Gasto novo", "R$ 32,50 · Padaria · Comer Fora")``.
     """
+    vezes = f" em {item['installments']}x" if item["installments"] > 1 else ""
+    if privado(item["merchant"], item["categoria"]):
+        o_que = _NEUTROS.get(item["kind"], "Compra") + (f" de {_reais(item['valor'])}{vezes}" if item["valor"] is not None else "") + " pra conferir"
+        return _TITULOS.get(item["kind"], "Nami"), " · ".join(filter(None, (o_que, _pergunta(item))))
     partes = []
     if item["valor"] is not None:
-        vezes = f" em {item['installments']}x" if item["installments"] > 1 else ""
         partes.append(_reais(item["valor"]) + vezes)
     if item["merchant"]:
         partes.append(item["merchant"])

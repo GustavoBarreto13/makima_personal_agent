@@ -7,6 +7,7 @@ import { todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
+import { UndoLine } from '../components/UndoLine'
 import { DebtCheerCard } from '../components/DebtCheer'
 import { InvoicePlanForm, OfferForm } from '../components/DebtForms'
 import { DebtHelp } from '../components/DebtHelp'
@@ -50,7 +51,7 @@ export function Debts() {
     return (
       <Page>
         <DebtCheerCard />
-        {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={nami.undoLatest}>{`Desfazer · ${last.message}`}</Button>}
+        <UndoLine />
         <EmptyState icon="savings" title="Nenhuma dívida por aqui" hint="Se tiver um empréstimo ou dever a alguém, cadastre e a Nami mostra um caminho de saída. Fatura atrasada aparece sozinha." action={<Button variant="primary" icon="add" onClick={() => nami.goto('loans')}>Cadastrar</Button>} />
       </Page>
     )
@@ -62,7 +63,7 @@ export function Debts() {
   const step = nextStep(o, today)
   const less = plan?.quanto_ja_diminuiu ?? 0
   // O mesmo atalho do Início: depois que o aviso fecha, o Desfazer continua à mão.
-  const undoLine = last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { undid.current = true; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>
+  const undoLine = last && <UndoLine onUse={() => { undid.current = true }} />
 
   return (
     <Page>

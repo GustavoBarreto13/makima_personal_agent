@@ -17,10 +17,11 @@ import logging
 import re
 from datetime import date
 
-from agents.nami.boleto import achar_linha, ler_boleto, sugere_saude
+from agents.nami.boleto import achar_linha, ler_boleto
 from agents.nami.email_parse import ler_email, quando_chegou
 from agents.nami.pdf_texto import extrair_texto
 from agents.nami.schema import ensure_schema
+from agents.nami.sigilo import email_de_saude, nome_publico
 from agents.nami.tools import _norm
 from agents.nami.tools_boletos import chegou_boleto, limpar_pdfs_antigos
 from agents.nami.tools_entradas import registrar_conta, registrar_movimento
@@ -56,15 +57,15 @@ def _ler_local(e: dict, hoje: date) -> dict | None:
         # Só é "fatura" se não houver nenhum outro boleto junto: os dois podem vir no mesmo e-mail.
         fatura = all(b["lido"]["fatura_de_cartao"] for b in itens)
         return {"tipo": "fatura" if fatura else "pago" if pago else "boleto", "itens": [b for b in itens if not b["lido"]["fatura_de_cartao"]] or itens}
-    if pdfs and sugere_saude(f"{assunto} {quem} {corpo} {' '.join(p['texto'] or '' for p in pdfs)}"):
-        return {"tipo": "saude", "itens": []}       # exame ou laudo em PDF: não é boleto, mas também não vai à IA
+    if email_de_saude(quem, e.get("from_addr"), assunto, bool(e.get("has_list_headers")), " ".join(p["texto"] or "" for p in pdfs)):
+        return {"tipo": "saude", "itens": []}       # exame, consulta, plano: não é boleto, mas também não vai à IA
     return None
 
 
 def separar_boletos(emails: list[dict]) -> dict[str, dict]:
     """Achar os e-mails que NÃO podem ir para a classificação por IA, lendo tudo aqui dentro
 
-    Fica na Makima todo e-mail com boleto, com PDF que não deu para ler ou com PDF que fala de saúde.
+    Fica na Makima todo e-mail com boleto, com PDF que não deu para ler ou de saúde (remetente, assunto ou PDF).
 
     Args:
         emails: Formato de `gmail_imap.fetch_emails`.
@@ -80,6 +81,9 @@ def separar_boletos(emails: list[dict]) -> dict[str, dict]:
         except Exception as exc:  # noqa: BLE001 — um anexo ruim não derruba o digest
             logger.warning("Nami: um e-mail não pôde ser lido (%s)", type(exc).__name__)
             # Na falha, tranca: se havia PDF ou cara de boleto, o e-mail fica aqui, com tudo em branco.
+            if email_de_saude(e.get("from_name"), e.get("from_addr"), e.get("subject"), bool(e.get("has_list_headers"))):
+                achados[e["imap_uid"]] = {"tipo": "saude", "itens": []}
+                continue
             if not e.get("pdfs") and not _PARECE_BOLETO.search(_norm(f"{e.get('subject') or ''} {e.get('texto') or ''}")):
                 continue
             vazio = {"linha": None, "valor": None, "vencimento": None, "cobrador": e.get("from_name") or None, "saude": "duvida", "suspeita": True}
@@ -94,11 +98,13 @@ def classificar_boleto(uid: str, local: dict) -> dict:
     """Classificar sem IA um e-mail que ficou na Makima, no formato da Lucy; não diz quem cobra se puder ser de saúde"""
     base = {"uid": uid, "category": "Finance", "priority": "medium", "action": "ler"}
     if local["tipo"] == "saude":
-        return {**base, "category": "Health", "summary": "E-mail com um PDF de saúde. Não li o conteúdo aqui."}
+        return {**base, "category": "Health", "reservado": True, "summary": "E-mail de saúde. Fica só na Makima."}
     if local["tipo"] == "fatura":
         return {**base, "summary": "Fatura do cartão. Ela aparece em Cartões, na Nami."}
     lido = local["itens"][0]["lido"]
     categoria = "Health" if lido["saude"] == "sim" else "Finance"
+    # Saúde ou dúvida: o Hermes não recebe nem quem mandou nem o assunto.
+    base["reservado"] = any(b["lido"]["saude"] != "nao" for b in local["itens"])
     if local["tipo"] == "pago":
         return {**base, "category": categoria, "summary": "Comprovante de pagamento. Está na Nami, pra conferir."}
     quem = f" de {lido['cobrador']}" if lido["saude"] == "nao" and lido["cobrador"] else ""
@@ -171,7 +177,8 @@ def linha_da_nami(dia: str | date) -> str | None:
     if not ensure_schema():
         return None
     with cursor_dict() as cur:
-        cur.execute("SELECT c.criou, c.outro, c.merchant, c.valor FROM nami_comprovantes c JOIN lucy_emails e ON e.gmail_uid = SPLIT_PART(c.ref, '#', 1) "
+        cur.execute("SELECT c.criou, c.outro, c.merchant, c.valor, s.categoria FROM nami_comprovantes c JOIN lucy_emails e ON e.gmail_uid = SPLIT_PART(c.ref, '#', 1) "
+                    "LEFT JOIN subscriptions s ON s.id = SPLIT_PART(c.outro, ':', 2) "
                     "WHERE c.source = 'email' AND e.received_date = %s ORDER BY c.created_at", (dia,))
         linhas = cur.fetchall()
     gastos = [c for c in linhas if not c["outro"]]
@@ -186,9 +193,9 @@ def linha_da_nami(dia: str | date) -> str | None:
         partes.append(_plural(novos, "novo pra conferir", "novos pra conferir"))
     if contas:
         reais = f"{contas[0]['valor']:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-        partes.append(f"{contas[0]['merchant']} veio R$ {reais}" if len(contas) == 1 else f"{len(contas)} contas com o valor deste mês")
+        partes.append(f"{nome_publico(contas[0]['merchant'], contas[0]['categoria'])} veio R$ {reais}" if len(contas) == 1 else f"{len(contas)} contas com o valor deste mês")
     if duvidas:
-        partes.append(f"{duvidas[0]['merchant']} veio com um valor bem diferente, vale olhar")
+        partes.append(f"{nome_publico(duvidas[0]['merchant'], duvidas[0]['categoria'])} veio com um valor bem diferente, vale olhar")
     if boletos:
         partes.append(_plural(boletos, "boleto esperando você", "boletos esperando você"))
     return f"Nami: {', '.join(partes)}." if partes else None

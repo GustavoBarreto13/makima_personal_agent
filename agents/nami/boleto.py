@@ -155,6 +155,11 @@ def sugere_saude(texto: str | None) -> bool:
     return bool(_SAUDE.search(_norm(texto or "")))
 
 
+def tem_abreviacao_de_saude(texto: str | None) -> bool:
+    """Dizer se há uma abreviação de saúde ("Dr.", "Lab"); só vale para nomes, porque num endereço "Dr." é nome de rua"""
+    return bool(_SAUDE_CURTA.search(_norm(texto or "")))
+
+
 def e_de_saude(cobrador: str | None, assunto: str = "", texto: str = "") -> str:
     """Dizer se o boleto é de saúde: "sim", "nao" ou "duvida" (que é tratada como saúde)
 
@@ -166,7 +171,7 @@ def e_de_saude(cobrador: str | None, assunto: str = "", texto: str = "") -> str:
         ('sim', 'nao', 'sim', 'duvida')
     """
     quem = f"{cobrador or ''} {assunto}"
-    if sugere_saude(quem) or _SAUDE_CURTA.search(_norm(quem)):
+    if sugere_saude(quem) or tem_abreviacao_de_saude(quem):
         return "sim"
     return "nao" if _nome_inteiro(cobrador, _NAO_SAO_SAUDE) and not sugere_saude(texto) else "duvida"
 

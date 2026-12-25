@@ -309,8 +309,9 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None, 
         # Import aqui dentro: `tools_entradas` usa este módulo.
         from agents.nami.tools_entradas import aviso_ja_visto, registrar_movimento
 
-        # Depois, a compra que já veio por e-mail ou arquivo.
-        if aviso_ja_visto(cur, fingerprint, ocorreu, tem_hora, arrivals.JANELA):
+        # Depois, a compra que já veio por e-mail ou arquivo. A janela de tempo é só para o MacroDroid, que não numera os
+        # avisos: pelo app, dois números diferentes são duas compras, mesmo iguais e seguidas.
+        if canal != "app" and aviso_ja_visto(cur, fingerprint, ocorreu, tem_hora, arrivals.JANELA):
             return {"id": None}
         ref = f"{fingerprint}:{'h' if tem_hora else 'c'}:{ocorreu.isoformat()}"
         feito = registrar_movimento(cur, lido, source="banco", ref=ref, app=app, titulo=titulo, texto=texto, fingerprint=fingerprint,

@@ -182,6 +182,8 @@ def main() -> int:
             "summary": item["summary"],
             "action": item["action"],
             "received_date": received_date,
+            # Saúde, ou o que pode ser: o Hermes só fica sabendo que existe.
+            "reservado": bool(item.get("reservado")) or (item["category"] == "Health" and item.get("subcategory") != NEWSLETTER_SUBCATEGORY),
         }
         for item in merged
     ]

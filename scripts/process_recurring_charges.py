@@ -47,6 +47,7 @@ from agents.nami.tools_ritual import (
     valores_do_mes,
     vez_do_aviso,
 )
+from agents.nami.sigilo import nome_publico
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("recurring-charges")
@@ -85,7 +86,7 @@ def _lancados_sem_aviso(hoje: date) -> list[dict]:
     Vem do banco, e não da memória, porque o processo pode cair entre lançar e avisar.
     """
     return run_select(
-        "SELECT t.id, COALESCE(s.name, t.name) AS name, t.valor FROM transactions t LEFT JOIN subscriptions s ON s.id = t.subscription_id "
+        "SELECT t.id, COALESCE(s.name, t.name) AS name, COALESCE(s.categoria, t.categoria) AS categoria, t.valor FROM transactions t LEFT JOIN subscriptions s ON s.id = t.subscription_id "
         "WHERE t.source = %(s)s AND t.deleted = FALSE AND (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date >= %(h)s::date - 2 "
         "AND NOT EXISTS (SELECT 1 FROM nami_notice_log l WHERE l.key = 'lancado:' || t.id AND l.status <> 'failed') "
         "ORDER BY t.created_at, t.id", {"s": SOURCE, "h": hoje})
@@ -107,7 +108,7 @@ def process() -> dict:
 
     rows = run_select(
         """
-        SELECT id, name, valor, ciclo, next_billing::text AS next_billing,
+        SELECT id, name, categoria, valor, ciclo, next_billing::text AS next_billing,
                COALESCE(kind, 'assinatura') AS kind, COALESCE(auto_lancar, TRUE) AS auto_lancar, next_billing_day,
                (SELECT ARRAY_AGG(DISTINCT DATE_TRUNC('month', t.subscription_due)::date) FROM transactions t
                  WHERE t.subscription_id = subscriptions.id AND t.deleted = FALSE AND t.subscription_due IS NOT NULL) AS quitados
@@ -148,23 +149,23 @@ def process() -> dict:
                                           so_com_vencimento=True)
                 if result.get("status") != "ok":
                     linhas.append({"key": f"erro:{sub['id']}:{today.isoformat()}", "bloco": "erro",
-                                   "texto": f"{sub['name']}: {result.get('message')}"})
+                                   "texto": f"{nome_publico(sub['name'], sub.get('categoria'))}: {result.get('message')}"})
                 elif not result.get("already"):
                     launched += 1
                 continue
-            vencendo.append({"tipo": "conta", "id": sub["id"], "name": sub["name"], "due": next_billing, "valor": valor,
+            vencendo.append({"tipo": "conta", "id": sub["id"], "name": sub["name"], "publico": nome_publico(sub["name"], sub.get("categoria"), "Uma entrada" if sub["kind"] == "renda" else "Uma conta"), "due": next_billing, "valor": valor,
                              "renda": sub["kind"] == "renda"})
         elif days_until == _WARNING_DAYS:
             linhas.append({"key": f"d3:{sub['id']}:{next_billing.isoformat()}", "bloco": "d3",
-                           "texto": f"• <b>{sub['name']}</b> — R${valor_esperado(sub, next_billing):.2f} em {next_billing:%d/%m}"})
+                           "texto": f"• <b>{nome_publico(sub['name'], sub.get('categoria'))}</b> — R${valor_esperado(sub, next_billing):.2f} em {next_billing:%d/%m}"})
 
     # Parcela de empréstimo segue a mesma regra da conta fixa.
-    vencendo += [{"tipo": tipo, "id": id_, "name": item["name"], "due": date.fromisoformat(vence), "valor": float(item["valor"]), "renda": False}
+    vencendo += [{"tipo": tipo, "id": id_, "name": item["name"], "publico": nome_publico(item["name"], "Emprestimo"), "due": date.fromisoformat(vence), "valor": float(item["valor"]), "renda": False}
                  for (tipo, id_, vence), item in itens_a_pagar().items()
                  if tipo == "emprestimo" and not antes_do_recomeco(date.fromisoformat(vence), desde)]
 
     perguntas = _separar(vencendo, linhas, today)
-    linhas += [{"key": f"lancado:{t['id']}", "bloco": "lancado", "texto": f"• <b>{t['name']}</b> — R${float(t['valor']):.2f}"}
+    linhas += [{"key": f"lancado:{t['id']}", "bloco": "lancado", "texto": f"• <b>{nome_publico(t['name'], t.get('categoria'))}</b> — R${float(t['valor']):.2f}"}
                for t in _lancados_sem_aviso(today)]
     ja = ja_avisados([linha["key"] for linha in linhas])
     linhas = [linha for linha in linhas if linha["key"] not in ja]
@@ -190,7 +191,7 @@ def _separar(vencendo: list[dict], linhas: list[dict], today: date) -> list[dict
             continue
         # Entrada que ainda não caiu, ou conta além das perguntas do dia: uma linha no resumo.
         passo = "quando cair, toque em Recebi no app" if v["renda"] else "quando pagar, toque em Paguei no app ou me diga o valor"
-        linhas.append({"key": v["key"], "bloco": "vence", "texto": f"• <b>{v['name']}</b> — previsto R${v['valor']:.2f} ({passo})"})
+        linhas.append({"key": v["key"], "bloco": "vence", "texto": f"• <b>{v['publico']}</b> — previsto R${v['valor']:.2f} ({passo})"})
     return perguntas
 
 

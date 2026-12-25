@@ -50,7 +50,7 @@ from agents.kaguya.tz import now_sp, today_sp
 from agents.nami.inbox_push import avisar_compra
 from agents.nami.tools_inbox import receive_notification
 from agents.nami.tools_plan import get_month_plan
-from agents.nami.tools_ritual import numero_do_inicio
+from agents.nami.tools_ritual import numero_do_inicio, pra_conferir
 from webapp.backend.deps import require_user
 from webapp.backend.widget_auth import WidgetAuthError, issue_widget_token, read_widget_token
 
@@ -614,7 +614,7 @@ def widget_nami(discreet: bool = Query(default=False), _: dict = Depends(require
     if plano.get("status") != "ok":
         raise HTTPException(status_code=503, detail="Tente de novo em instantes.")
     valor, rotulo = (None, None) if discreet else numero_do_inicio(plano)
-    return {"value": valor, "label": rotulo, "inbox": plano["inbox_count"], "updated_at": now_sp().isoformat(timespec="minutes")}
+    return {"value": valor, "label": rotulo, "inbox": pra_conferir(plano), "updated_at": now_sp().isoformat(timespec="minutes")}
 
 
 class BankNotification(BaseModel):

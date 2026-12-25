@@ -57,7 +57,7 @@ const ALL_PARTS: GuidePart[] = [
   { id: 'dividas', title: 'Minhas dívidas', icon: 'loan', text: 'A tela mostra um passo por vez. Do livre sai só a parte deste mês, nunca o total. Num mês difícil, toque em Este mês só o mínimo.', go: { label: 'Ver as dívidas', view: 'debts' } },
   { id: 'regras', title: 'Minhas regras', icon: 'values', text: 'O que você pede uma vez continua valendo, no app e na conversa. Dá para dizer o que não cortar, como a academia. Para voltar atrás, abra Últimas mudanças.', go: { label: 'Ver as regras', view: 'rules' } },
   { id: 'importar', title: 'Importar do banco', icon: 'import', text: 'No app do Nubank ou do Itaú, exporte a fatura ou o extrato em CSV ou OFX. Escolha o arquivo na Nami e veja o que vai entrar. O que já estava lá não repete.', go: { label: 'Importar um arquivo', view: 'import' } },
-  { id: 'avisos', title: 'Avisos', icon: 'bell', text: 'Uma vez por semana, a Nami diz o que há pra conferir e quanto está livre. Quando uma conta vence, ela pergunta se você pagou. No app do celular, dá para ligar a leitura das compras do banco.', go: { label: 'Escolher os avisos', view: 'notices' } },
+  { id: 'avisos', title: 'Avisos', icon: 'bell', text: 'Uma vez por semana, a Nami diz o que há pra conferir e quanto está livre. Quando uma conta vence, ela pergunta se você pagou. O que é de saúde chega sem nome; o nome aparece só aqui. No app do celular, dá para ligar a leitura das compras do banco.', go: { label: 'Escolher os avisos', view: 'notices' } },
   { id: 'recomecar', title: 'Recomeçar de hoje', icon: 'refresh', text: 'Ficou uns dias sem abrir? Tudo bem: os números podem contar só de hoje em diante. Nada é apagado, e dá para desfazer.', go: { label: 'Ir para Recomeçar', view: 'home', spot: 'recomecar' } },
 ]
 
@@ -84,6 +84,6 @@ export const TOUR: TourStep[] = [
   { title: 'Quanto dá para gastar', icon: 'savings', text: 'O número grande do Início é o que está livre nos próximos 7 dias. As contas do mês já saíram dele.', sample: { text: 'Livre esta semana', value: 'R$ 320,00' } },
   { title: 'O banco avisa, você confere', icon: 'inbox', text: 'As compras avisadas ficam em Pra conferir. Um toque em Tá certo lança; sem o toque, nada entra.', sample: { text: 'Padaria', value: 'R$ 12,00' } },
   { title: 'Lançar é uma linha', icon: 'edit', text: 'Escreva o valor, o que foi e de onde saiu.', sample: { text: '45 ifood @nubank' } },
-  { title: 'Tocou errado?', icon: 'undo', text: 'Use Desfazer. Ele aparece depois do toque e continua no Início por 10 minutos.', sample: { text: 'Desfazer · Lançado: Padaria' } },
+  { title: 'Tocou errado?', icon: 'undo', text: 'Use Desfazer. Ele aparece depois do toque e continua no Início por 10 minutos. Se não der agora, ele diz por quê, e dá para deixar pra lá.', sample: { text: 'Desfazer · Lançado: Padaria' } },
   { title: 'Pode sumir e voltar', icon: 'refresh', text: 'Comece por uma compra só, ou use Recomeçar de hoje. Este passeio fica guardado em Como funciona.', sample: { text: 'Como funciona' } },
 ]

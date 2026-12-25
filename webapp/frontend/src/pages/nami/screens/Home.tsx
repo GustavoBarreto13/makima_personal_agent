@@ -9,6 +9,7 @@ import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader, 
 import { DebtCheerCard } from '../components/DebtCheer'
 import { EntryCapture } from '../components/EntryCapture'
 import { GoalNudge } from '../components/GoalNudge'
+import { UndoLine } from '../components/UndoLine'
 import { TourInvite } from '../components/Guide'
 import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
@@ -127,7 +128,7 @@ export function Home() {
               : free.canSwitch ? <SegmentedControl label="Ver o livre de" value={span} options={SPANS} onChange={changeSpan} /> : undefined}
           />
           <span className="ds-sr-only" aria-live="polite">{said}</span>
-          {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
+          <UndoLine onUse={() => { used.current = 'undo' }} />
           <TourInvite />
           <DebtCheerCard />
           <Inbox inbox={inbox} today={today} />

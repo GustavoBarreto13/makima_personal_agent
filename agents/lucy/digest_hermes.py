@@ -55,6 +55,7 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
         ``{"status": "success", "nami", "dia", "total", "newsletters", "por_categoria", "emails": [...]}``
         onde cada e-mail traz ``uid, de, assunto, categoria, prioridade, acao, resumo``.
         ``nami`` é a frase pronta sobre gastos, contas e boletos do e-mail (ou None).
+        ``reservados`` conta os e-mails de saúde, ou que podem ser: não vêm remetente, assunto nem resumo deles.
         Newsletters não entram em ``emails`` (ficam na Central de Avisos); só são contadas.
         Em falha: ``{"status": "error", "message": ...}``.
     """
@@ -66,7 +67,7 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
                 cur.execute(
                     """
                     SELECT gmail_uid, from_name, from_addr, subject, category, priority,
-                           action, summary, subcategory
+                           action, summary, subcategory, reservado
                     FROM lucy_emails
                     WHERE received_date = %s
                     -- Urgentes primeiro (alta, média, depois o resto); empate pela hora em que foram classificados
@@ -82,11 +83,17 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
     # Contagens e lista são montadas na mesma passada: newsletter só é contada, o resto é detalhado (até o teto).
     emails: list[dict] = []
     newsletters = 0
+    reservados = 0
     por_categoria: dict[str, int] = {}
-    for (uid, nome, addr, assunto, cat, prio, acao, resumo, sub) in linhas:
+    for (uid, nome, addr, assunto, cat, prio, acao, resumo, sub, reservado) in linhas:
         # Newsletter já vai inteira para a Central de Avisos; repeti-la no digest só gastaria contexto do modelo.
         if sub == "Newsletter":
             newsletters += 1
+            continue
+        # Saúde, ou o que pode ser: o Hermes é um serviço de fora, então só fica sabendo quantos são. Os gravados antes da
+        # coluna existir são reconhecidos pela categoria.
+        if reservado or cat == "Health":
+            reservados += 1
             continue
         # A contagem por categoria considera TODOS os e-mails; só o detalhe é limitado ao teto abaixo.
         por_categoria[cat] = por_categoria.get(cat, 0) + 1
@@ -115,6 +122,8 @@ def preparar_digest_lucy(dia: str | None = None) -> dict:
         # `total` conta tudo (inclusive newsletters e e-mails cortados pelo teto), para o texto poder dizer "e mais N".
         "total": len(linhas),
         "newsletters": newsletters,
+        "reservados": reservados,
+        "reservados_texto": f"{reservados} e-mail{'s' if reservados > 1 else ''} de saúde, ou que pode{'m' if reservados > 1 else ''} ser" if reservados else None,
         "por_categoria": por_categoria,
         "emails": emails,
     }

@@ -4,6 +4,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetToasts, undoLast } from '../../../design/headless/toast'
+import { ApiError } from '../../../lib/api'
+import { entradasApi } from '../entradasApi'
 import { makeApi, resetApi, type TestApi } from '../testApi'
 import { useUndo, type UndoAction, type UndoApi } from './undo'
 
@@ -48,6 +50,24 @@ it('lançar → excluir → desfazer → desfazer: o segundo apaga o lançamento
   act(() => r.current.offer('Excluído', { type: 'tx-deleted', id: 't1', body }))
   await back(); await back()
   expect(api.deleteTransaction).toHaveBeenCalledExactlyOnceWith('t2')
+})
+
+it('recusa que dá para resolver fica na linha, o Ctrl+Z segue para a de baixo e dá para deixar para lá', async () => {
+  const boleto = vi.spyOn(entradasApi, 'undoBoleto').mockRejectedValue(new ApiError('Reabra na Kaguya antes de desfazer.', 409))
+  const r = stack()
+  act(() => r.current.offer('Primeira', { type: 'tx-created', id: 't1' }))
+  act(() => r.current.offer('Segunda', { type: 'tx-created', id: 't2' }))
+  act(() => r.current.offer('Boleto', { type: 'boleto', token: 'b~1' }))
+  await back()
+  expect(r.current.last).toMatchObject({ message: 'Boleto', stuck: true })
+  await back()                                                     // Ctrl+Z não fica batendo na presa
+  expect(api.deleteTransaction).toHaveBeenCalledExactlyOnceWith('t2')
+  expect(r.current.last?.message).toBe('Boleto')
+  // Resolvido o motivo, a linha tenta de novo o mesmo Desfazer; se a pessoa preferir, deixa para lá.
+  await act(async () => { r.current.undoLatest(); await new Promise((f) => setTimeout(f, 0)) })
+  expect(boleto).toHaveBeenCalledTimes(2)
+  act(() => r.current.letGo())
+  expect(r.current.last).toMatchObject({ message: 'Primeira' })
 })
 
 describe('depois de uma ação sem Desfazer', () => {

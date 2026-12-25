@@ -412,6 +412,8 @@ def get_email_full(uid: str) -> Optional[dict]:
             "subject": subject,
             "date": msg.get("Date", ""),
             "body": body.strip(),
+            # Só para conferir se é de saúde, aqui dentro; a tool tira antes de responder.
+            "_conferir": {"pdfs": _extract_pdfs(msg), "has_list_headers": bool(msg.get("List-Id") or msg.get("List-Unsubscribe"))},
         }
     finally:
         mail.logout()

@@ -22,6 +22,8 @@ aplicou as labels no Gmail e gravou em `lucy_emails`. Você NÃO classifica nem 
      ("a cobrança do Nubank bate com a tarefa X"). Ofereça criar a tarefa na Kaguya, sem criar.
    - **Por categoria** (Art / Hobbies 🎭, Finance 💵, Knowledge 🎓, Shopping 🛒, Personal 👤, Health ⚕️, Security 🔒, Work 💼,
      Other 🗂️): uma linha por e-mail, prioridade 🔴🟡🟢. Junk só numa linha de contagem.
+   - **Saúde**: se vier `reservados_texto`, escreva só essa frase, numa linha. Não procure esses e-mails, não abra e não adivinhe quem mandou:
+     dado de saúde fica só dentro da Makima.
    - **Newsletters**: só a contagem (elas já estão na Central de Avisos).
    - **Falhas do GitHub Actions** (remetente `notifications@github.com`, assunto "Run failed" / "workflow run failed"):
      NUNCA uma linha por e-mail. Junte tudo numa linha só por repositório, ex.: "⚙️ 7 falhas do Actions em makima_personal_agent

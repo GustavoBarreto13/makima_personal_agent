@@ -131,7 +131,8 @@ def test_nome_de_loja_e_so_texto(api, pushes):
 def test_parcelada_sem_categoria_e_pix_recebido(api, pushes):
     chega(api, titulo="Compra aprovada", texto="Compra de R$ 1.200,00 em 12x aprovada em Zyx Qwe no cartão final 1234")
     chega(api, texto="Você recebeu um Pix de R$ 50,00 de Fulano")
-    assert pushes[0]["body"] == "R$ 1.200,00 em 12x · Zyx Qwe"
+    # Loja desconhecida e sem categoria pode ser de saúde: o aviso sai sem o nome dela.
+    assert pushes[0]["body"] == "Compra de R$ 1.200,00 em 12x pra conferir"
     assert pushes[1]["title"] == "Nami · Entrada nova" and pushes[1]["body"].startswith("R$ 50,00 · Fulano")
 
 
@@ -195,7 +196,7 @@ def test_sem_cartao_nem_conta_so_abre_o_app(api, pushes):
 def test_varias_compras_seguidas_viram_um_aviso_so_a_partir_da_terceira(api, pushes):
     for i in range(6):
         chega(api, f"{i + 1},00", f"Loja {i}")
-    assert [p["body"][:7] for p in pushes[:2]] == ["R$ 1,00", "R$ 2,00"]
+    assert [p["body"] for p in pushes[:2]] == ["Compra de R$ 1,00 pra conferir", "Compra de R$ 2,00 pra conferir"]
     assert len(pushes) == 3 and pushes[2]["body"] == "Chegaram mais compras. Estão em Pra conferir quando você quiser." and sem_botao(pushes[2])
     assert len(run_select("SELECT 1 FROM notifications")) == 6      # na central, cada compra tem a sua linha
 

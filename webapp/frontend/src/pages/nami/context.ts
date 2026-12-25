@@ -47,8 +47,11 @@ export interface NamiCtx {
   /** A ação deste recibo já foi desfeita por outro caminho: tira da fila e recolhe o aviso. */
   undoSettled: (token: string) => void
   /** A ação mais recente que ainda dá para desfazer (vale 10 min), ou null. */
-  lastUndo: { id: number; message: string } | null
+  /** `stuck`: o servidor recusou por enquanto; dá para tentar de novo ou deixar para lá. */
+  lastUndo: { id: number; message: string; stuck?: boolean } | null
   undoLatest: () => void
+  /** Tira da fila a ação que não deu para desfazer, para chegar na anterior. */
+  letGoUndo: () => void
   /** Modo privacidade: esconde os valores. */
   hide: boolean
   money: (value: number) => string

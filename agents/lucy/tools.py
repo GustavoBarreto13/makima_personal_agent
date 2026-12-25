@@ -86,16 +86,42 @@ def _ensure_tables() -> None:
             cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS subcategory TEXT")
             cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_id TEXT")
             cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS list_unsubscribe TEXT")
+            cur.execute("ALTER TABLE lucy_emails ADD COLUMN IF NOT EXISTS reservado BOOLEAN NOT NULL DEFAULT FALSE")
 
 
 # ─── Tools read-only do lucy_agent (US2) ───────────────────────────────────────
 
-def fetch_recent_emails(limit: int = 10, unread_only: bool = False) -> dict:
+def _e_de_saude(e: dict) -> bool:
+    """Dizer, só com leitura local, se um e-mail é de saúde da pessoa; na falha, protege"""
+    from agents.nami.pdf_texto import extrair_texto
+    from agents.nami.sigilo import email_de_saude
+
+    try:
+        quem = (e.get("from_name"), e.get("from_addr"), e.get("subject"), bool(e.get("has_list_headers")))
+        # O PDF só é aberto se remetente e assunto não bastarem: é a parte demorada.
+        return email_de_saude(*quem) or any(
+            not (texto := extrair_texto(p["conteudo"]) if p["conteudo"] else None) or email_de_saude(*quem, texto) for p in e.get("pdfs") or [])
+    except Exception as exc:  # noqa: BLE001 — só o tipo no log: a mensagem poderia citar o e-mail
+        logger.warning("não consegui conferir um e-mail (%s)", type(exc).__name__)
+        return True
+
+
+def _sem_saude(emails: list[dict], incluir: bool) -> tuple[list[dict], dict]:
+    """Separar o que o chat pode ver: e-mail de saúde só entra se a própria pessoa pediu; senão, só a contagem"""
+    if incluir:
+        return emails, {}
+    livres = [e for e in emails if not _e_de_saude(e)]
+    n = len(emails) - len(livres)
+    return livres, {"reservados": n, "aviso": f"{n} e-mail{'s' if n > 1 else ''} de saúde, ou que pode{'m' if n > 1 else ''} ser. Os detalhes ficam só na Makima."} if n else {}
+
+
+def fetch_recent_emails(limit: int = 10, unread_only: bool = False, usuario_pediu_saude: bool = False) -> dict:
     """Listar emails recentes (ou apenas não lidos) da inbox, ao vivo.
 
     Args:
         limit: número máximo de emails retornados (default 10).
         unread_only: se True, filtra apenas não lidos (critério IMAP UNSEEN).
+        usuario_pediu_saude: True só quando o usuário pedir, nesta conversa, para ver os e-mails de saúde. Nunca em rotinas.
 
     Returns:
         {"status":"ok","emails":[{uid, from_name, from_addr, subject, date}...]}
@@ -104,9 +130,9 @@ def fetch_recent_emails(limit: int = 10, unread_only: bool = False) -> dict:
     try:
         # UNSEEN = só não lidos (vocabulário do protocolo IMAP); ALL = tudo
         criteria = "(UNSEEN)" if unread_only else "ALL"
-        emails = gmail_imap.fetch_emails(criteria, limit=limit)
+        emails, extra = _sem_saude(gmail_imap.fetch_emails(criteria, limit=limit), usuario_pediu_saude)
         return {
-            "status": "ok",
+            "status": "ok", **extra,
             "emails": [
                 {
                     "uid": e["imap_uid"],
@@ -123,12 +149,13 @@ def fetch_recent_emails(limit: int = 10, unread_only: bool = False) -> dict:
         return {"status": "error", "message": "não consegui acessar a caixa agora"}
 
 
-def search_emails(query: str, limit: int = 10) -> dict:
+def search_emails(query: str, limit: int = 10, usuario_pediu_saude: bool = False) -> dict:
     """Buscar emails por remetente, assunto ou palavra-chave, ao vivo.
 
     Args:
         query: texto livre de busca.
         limit: número máximo de resultados (default 10).
+        usuario_pediu_saude: True só quando o usuário pedir, nesta conversa, um e-mail de saúde. Nunca em rotinas.
 
     Returns:
         {"status":"ok","emails":[{uid, from_name, from_addr, subject, date, snippet}...]}
@@ -139,9 +166,9 @@ def search_emails(query: str, limit: int = 10) -> dict:
         # permitiriam "injetar" outros critérios na consulta.
         safe_query = (query or "").replace('"', "")
         criteria = f'(OR (FROM "{safe_query}") (SUBJECT "{safe_query}"))'
-        emails = gmail_imap.fetch_emails(criteria, limit=limit)
+        emails, extra = _sem_saude(gmail_imap.fetch_emails(criteria, limit=limit), usuario_pediu_saude)
         return {
-            "status": "ok",
+            "status": "ok", **extra,
             "emails": [
                 {
                     "uid": e["imap_uid"],
@@ -159,11 +186,12 @@ def search_emails(query: str, limit: int = 10) -> dict:
         return {"status": "error", "message": "não consegui buscar na caixa agora"}
 
 
-def get_email(uid: str) -> dict:
+def get_email(uid: str, usuario_pediu_saude: bool = False) -> dict:
     """Buscar o conteúdo completo de um email pelo UID retornado nas listagens.
 
     Args:
         uid: IMAP UID como string.
+        usuario_pediu_saude: True só quando o usuário pedir, nesta conversa, para ler este e-mail de saúde. Nunca em rotinas.
 
     Returns:
         {"status":"ok","email":{from_name, from_addr, subject, date, body}}
@@ -173,6 +201,9 @@ def get_email(uid: str) -> dict:
         full = gmail_imap.get_email_full(uid)
         if full is None:
             return {"status": "error", "message": "email não encontrado"}
+        conferir = {**full, **full.pop("_conferir", {})}
+        if not usuario_pediu_saude and _e_de_saude(conferir):
+            return {"status": "error", "message": "É um e-mail de saúde, ou pode ser. Só abro se você pedir para ler este e-mail."}
         return {"status": "ok", "email": full}
     except Exception as exc:  # noqa: BLE001
         logger.warning("get_email falhou: %s", exc)
@@ -527,9 +558,9 @@ def persist_classified(records: list[dict]) -> None:
                 cur.execute(
                     """
                     INSERT INTO lucy_emails (id, gmail_uid, from_name, from_addr, subject,
-                                             category, priority, summary, action, received_date, classified_at)
+                                             category, priority, summary, action, received_date, reservado, classified_at)
                     VALUES (%(id)s, %(gmail_uid)s, %(from_name)s, %(from_addr)s, %(subject)s,
-                            %(category)s, %(priority)s, %(summary)s, %(action)s, %(received_date)s, NOW())
+                            %(category)s, %(priority)s, %(summary)s, %(action)s, %(received_date)s, %(reservado)s, NOW())
                     ON CONFLICT (gmail_uid) DO UPDATE SET
                         from_name     = EXCLUDED.from_name,
                         from_addr     = EXCLUDED.from_addr,
@@ -539,6 +570,7 @@ def persist_classified(records: list[dict]) -> None:
                         summary       = EXCLUDED.summary,
                         action        = EXCLUDED.action,
                         received_date = EXCLUDED.received_date,
+                        reservado     = EXCLUDED.reservado,
                         classified_at = NOW()
                     """,
                     {
@@ -552,6 +584,7 @@ def persist_classified(records: list[dict]) -> None:
                         "summary": r.get("summary"),
                         "action": r.get("action"),
                         "received_date": r.get("received_date"),
+                        "reservado": bool(r.get("reservado")),
                     },
                 )
 

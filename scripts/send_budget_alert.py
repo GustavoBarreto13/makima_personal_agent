@@ -20,6 +20,7 @@ from datetime import date
 from agents.motor import motor
 from agents.nami.tools import _today_date
 from agents.nami.tools_budgets import get_budget_status
+from agents.nami.sigilo import categoria_publica
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("budget-alert")
@@ -44,13 +45,13 @@ def _build_message(envelopes: list[dict], today: date | None = None) -> str:
             estourados.append(e)
             passou = max(e["gasto"] - e["limite"], 0.0)
             lines.append(
-                f"🔸 <b>{e['categoria']}</b> — passou do limite em <b>R${passou:.2f}</b> "
+                f"🔸 <b>{categoria_publica(e['categoria'])}</b> — passou do limite em <b>R${passou:.2f}</b> "
                 f"(R${e['gasto']:.2f} de R${e['limite']:.2f}, {e['pct_usado']:.0f}%)"
             )
         else:
             falta = max(e["limite"] - e["gasto"], 0.0)
             lines.append(
-                f"🟡 <b>{e['categoria']}</b> — perto do limite, restam <b>R${falta:.2f}</b> "
+                f"🟡 <b>{categoria_publica(e['categoria'])}</b> — perto do limite, restam <b>R${falta:.2f}</b> "
                 f"(R${e['gasto']:.2f} de R${e['limite']:.2f}, {e['pct_usado']:.0f}%)"
             )
 

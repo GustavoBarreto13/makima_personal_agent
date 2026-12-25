@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from agents.db import run_dml, run_select  # noqa: E402
 from agents.kaguya import gcal, gcal_sync, tools as kaguya, tools_tasks, tools_templates  # noqa: E402
 from agents.nami import (  # noqa: E402
-    drive_boletos, schema, tools, tools_boletos as bol, tools_email, tools_entradas as ent, tools_importar as imp, tools_inbox as inbox,
+    drive_boletos, schema, tools, tools_boletos as bol, tools_email, tools_entradas as ent, tools_importar as imp, tools_inbox as inbox, tools_ritual,
 )
 from agents.nami.tools_plan import get_month_plan  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
@@ -59,7 +59,7 @@ class DriveFalso:
 def zerar():
     """Começar um cenário novo: uma conta do Itaú, um cartão Nubank e mais nada."""
     for t in ("transactions", "installment_groups", "nami_inbox", "nami_merchant_rules", "nami_comprovantes", "nami_boletos", "nami_valores_esperados",
-              "nami_undo", "subscriptions", "credit_cards", "accounts", "tasks", "task_templates", "lucy_emails"):
+              "nami_undo", "subscriptions", "credit_cards", "accounts", "tasks", "task_templates", "lucy_emails", "nami_bank_arrivals"):
         run_dml(f"DELETE FROM {t}")
     run_dml("INSERT INTO accounts (id, name, institution, type, status) VALUES ('conta', 'Itau', 'Itaú', 'corrente', 'ativo')")
     run_dml("INSERT INTO credit_cards (id, name, account_id, closing_day, due_day, last4, status) VALUES ('cartao', 'Nubank', 'conta', 3, 10, '1234', 'ativo')")
@@ -192,6 +192,17 @@ def test_aviso_email_e_arquivo_da_mesma_compra_sao_um_gasto_em_qualquer_ordem():
     assert email()["veredito"] == "novo"
     # O aviso chega depois, sem hora, e repetido pelo celular.
     assert compra(quando=None) is None and compra(quando=None) is None and caixa()["total"] == 1
+    # E-mail, MacroDroid e leitor do app: a 1ª compra é uma só, e a 2ª igual, 30 segundos depois, não some.
+    texto = "Compra de R$ 8,50 aprovada em Padaria Sol no cartão final 1234"
+
+    def celular(canal, evento=None, segundos=0):
+        quando = (AGORA + timedelta(seconds=segundos)).isoformat() if canal == "app" else None
+        return inbox.receive_notification("com.nu.production", "Compra aprovada", texto, quando, canal=canal, evento=evento)["id"]
+    for ordem in (("hook", "app"), ("app", "hook")):
+        zerar()
+        email()
+        assert [celular(c, "ev1" if c == "app" else None) for c in ordem] == [None, None] and caixa()["total"] == 1, ordem
+        assert celular("app", "ev2", 30) and celular("app", "ev2", 30) is None and caixa()["total"] == 2, ordem
     zerar()
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(lambda n: compra() if n % 2 else email(), range(6)))
@@ -360,6 +371,8 @@ def test_ignorar_as_antigas_e_desfazer_mesmo_com_a_caixa_cheia():
 def test_boleto_so_sai_da_makima_depois_do_toque_e_o_desfazer_traz_de_volta(drive):
     id = boleto()
     assert not drive.enviados and not tarefas()
+    # Esperando, ele conta no aviso da semana e no widget, como na tela.
+    assert tools_ritual.pra_conferir(get_month_plan()) == 1
     with ThreadPoolExecutor(5) as ex:
         [r, *_] = ex.map(lambda _: bol.accept_boleto(id), range(5))
     [t] = tarefas()
@@ -469,6 +482,61 @@ def test_email_com_boleto_ou_pdf_ilegivel_nao_vai_a_ia(monkeypatch):
     assert tools_email.separar_boletos([carta("1", "Oi", texto="Vamos jantar?")]) == {}
     monkeypatch.setattr(tools_email, "extrair_texto", lambda c: 1 / 0)
     assert list(tools_email.separar_boletos([carta("1", "Oi", pdfs=[b"%PDF-1"])])) == ["1"]      # na falha, tranca
+
+
+def test_hermes_so_sabe_quantos_emails_de_saude_chegaram(monkeypatch):
+    from agents.lucy import digest_hermes, gmail_imap, tools as lucy
+
+    def chegou(uid, assunto, nome, de, boletim=False, pdfs=()):
+        return {**carta(uid, assunto, nome, pdfs, de=de), "has_list_headers": boletim, "snippet": "corpo secreto"}
+    emails = [
+        chegou("1", "Resultado do seu exame de colonoscopia", "Fleury", "x@fleury.com.br", True), chegou("2", "Confirmação", "Dr. Silva", "x@y.com"),
+        chegou("3", "Seu boleto", "Unimed Paulistana", "x@unimed.com.br", pdfs=[b"%PDF-1.4 lixo"]), chegou("4", "Documento", "Alguem", "a@b.com", pdfs=[pdf("Laudo medico")]),
+        chegou("5", "5 dicas de saude para dormir melhor", "Boletim", "n@boletim.com", True), chegou("6", "Reuniao amanha", "Chefe", "c@empresa.com")]
+    locais = tools_email.separar_boletos(emails)
+    assert set(locais) == {"1", "2", "3", "4"}                      # nada disso vai ao Gemini; o boletim que só fala de saúde vai
+    lucy.persist_classified([{**e, "gmail_uid": e["gmail_msgid"], "summary": "corpo secreto", "category": "Work", "received_date": "2026-12-20",
+                              **(tools_email.classificar_boleto(e["imap_uid"], locais[e["imap_uid"]]) if e["imap_uid"] in locais else {})} for e in emails])
+    digest = digest_hermes.preparar_digest_lucy("2026-12-20")
+    monkeypatch.setattr(gmail_imap, "fetch_emails", lambda *a, **k: emails)
+    monkeypatch.setattr(gmail_imap, "get_email_full", lambda uid: {**emails[int(uid) - 1], "body": "corpo", "_conferir": {}})
+    respostas = [digest, lucy.fetch_recent_emails(), lucy.search_emails("unimed"), *(lucy.get_email(u) for u in "1234")]
+    for r in respostas:
+        assert not [x for x in ("Fleury", "colonoscopia", "Silva", "Unimed", "Alguem") if x.lower() in str(r).lower()], r
+    assert digest["reservados"] == 4 and {e["de"] for e in digest["emails"]} == {"Boletim", "Chefe"} and lucy.search_emails("x")["reservados"] == 4
+    # Se a pessoa pedir na conversa, aí pode.
+    assert lucy.get_email("1", usuario_pediu_saude=True)["email"]["from_name"] == "Fleury"
+
+
+def test_saude_sai_sem_nome_no_celular_no_telegram_e_nos_resumos(monkeypatch):
+    from agents.nami import inbox_push
+    from scheduler import notify_channels
+    from scripts import process_recurring_charges as contas, send_budget_alert as orcamento, send_monthly_report as relatorio
+
+    def item(loja, categoria):
+        return {"valor": 189.9, "merchant": loja, "categoria": categoria, "kind": "gasto", "installments": 1, "maybe_duplicate_of": None, "maybe_recurrence": None,
+                "account_id": None, "card_id": "c"}
+    neutro = "Compra de R$ 189,90 pra conferir"
+    lojas = [("Drogasil", "Farmacia"), ("Unimed Paulistana", "Inbox"), ("Instituto Vida", "Inbox"), ("Instituto Vida", "Saude"), ("Padaria Sol", "Comer Fora")]
+    assert [inbox_push.montar_texto(item(*x))[1] for x in lojas] == [neutro] * 4 + ["R$ 189,90 · Padaria Sol · Comer Fora"]
+
+    saiu = []
+    monkeypatch.setattr(notify_channels, "send_notification", lambda texto, **k: saiu.append(f"{texto} {k}") or True)
+    monkeypatch.setenv("SESSION_SECRET", "teste")
+    fixa("plano", "Unimed", 650), fixa()
+    for id, nome in (("plano", "Unimed"), ("luz", "Luz")):
+        tools_ritual.perguntar_vencimento("conta", id, nome, HOJE, 650, HOJE)
+    assert "Uma conta de R$ 650,00 vence hoje. Pagou?" in saiu[0] and "Pagou a luz?" in saiu[1]
+    monkeypatch.setattr(contas, "_today_date", lambda: VENCE - timedelta(days=3))
+    saiu.append(contas.process()["html"])
+    assert "Luz" in saiu[-1] and saiu[-1].count("Uma conta") == 1
+    envelope = {"estourado": True, "gasto": 90.0, "limite": 50.0, "pct_usado": 180}
+    saiu.append(orcamento._build_message([{**envelope, "categoria": c} for c in ("Farmacia", "Lazer")], today=HOJE))
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, account_id, data) VALUES ('x', 'Drogasil', 90, 'Despesa', 'Farmacia', 'Itau', 'conta', '2026-11-10')")
+    monkeypatch.setattr(relatorio, "_last_closed_month", lambda: "2026-11")
+    saiu.append(relatorio.build_report())
+    assert "Outra categoria" in saiu[-1] and "Lazer" in saiu[-2]
+    assert not [t for t in saiu if any(x in t for x in ("Unimed", "Drogasil", "Farmacia"))]
 
 
 # ─── Um boleto, um gasto ─────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ from datetime import timedelta
 from agents.motor import motor
 from agents.nami.tools import _today_date, get_spending_summary
 from agents.nami.tools_health import get_financial_health_score
+from agents.nami.sigilo import categoria_publica
 from scheduler.notify_channels import send_notification
 
 log = logging.getLogger("monthly-report")
@@ -80,7 +81,7 @@ def build_report() -> str:
         f"<b>Total gasto: R${total:.2f}</b>",
     ]
     for cat, val in top_cats:
-        lines.append(f"  {cat} · · · R${val:.2f}")
+        lines.append(f"  {categoria_publica(cat)} · · · R${val:.2f}")
 
     lines.append("")
     if variacao_pct is not None:
@@ -99,6 +100,7 @@ def build_report() -> str:
     lines.append("")
     if top_cats:
         top_cat, top_val = top_cats[0]
+        top_cat = categoria_publica(top_cat)
         if variacao > 0 and prev_total > 0:
             lines.append(
                 f"Passo pequeno para o mês novo: <b>{top_cat}</b> puxou mais "
