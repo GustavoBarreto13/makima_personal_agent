@@ -36,6 +36,7 @@ from agents.nami.bank_parse import APP_ITAU, APP_NUBANK, MAX_LOJA, MAX_TEXTO, MA
 from agents.nami.pareamento import (
     JANELA_DIAS, parear_emprestimos, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
 )
+from agents.nami.recomeco import antes_do_recomeco
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _TZ, ATRASO_MAXIMO_DIAS, PROXIMO_VENCIMENTO_DIAS, _like_pattern, _match_category, _norm, _touch_calendar,
@@ -400,8 +401,9 @@ def _efeito(rows: list[dict], year: int, month: int, hoje: date, since: date | N
             continue
         if esperada:
             pendente += rec["valor"]
-        elif loan and (loan["due"].year, loan["due"].month) == (year, month) >= (hoje.year, hoje.month):
-            # Par forte com parcela de empréstimo: sai da reserva de empréstimos e pesa só pela pendência (FR-051).
+        elif loan and (loan["due"].year, loan["due"].month) == (year, month) >= (hoje.year, hoje.month) and not antes_do_recomeco(loan["due"], since):
+            # Par forte com parcela de empréstimo: sai da reserva de empréstimos e pesa só pela pendência (FR-051). A que
+            # venceu antes do recomeço não estava reservada: tirá-la soltaria a parcela de outro empréstimo.
             loan_pendente += loan["valor"]
         demais, primeira = split_installments(valor, r["installments"])
         for i in range(r["installments"]):

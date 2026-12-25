@@ -16,7 +16,7 @@ if not os.environ.get("DATABASE_URL"):
 
 from agents.db import run_dml, run_select  # noqa: E402
 from agents.nami import (  # noqa: E402
-    schema, tools, tools_boletos, tools_credit_cards, tools_debts, tools_goals, tools_loans, tools_personal_loans, tools_plan, tools_ritual as ritual, tools_setup,
+    schema, tools, tools_boletos, tools_credit_cards, tools_debts, tools_goals, tools_inbox, tools_loans, tools_personal_loans, tools_plan, tools_ritual as ritual, tools_setup,
 )
 from notifications import schema as avisos_schema  # noqa: E402
 from scheduler import notify_channels as nc  # noqa: E402
@@ -292,7 +292,7 @@ def test_lancamento_automatico_e_paguei_no_app_ao_mesmo_tempo_lancam_uma_vez(hoj
     assert len(pagos()) == 1
 
 
-def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes):
+def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes, monkeypatch):
     cria(vence="2026-12-26"); cria("fixa", "Aluguel", 1500, "2026-12-26", auto=True); emprestimo("2026-12-26")
     # No mesmo dia, na virada do mês e no dia 1: o plano trata esses recomeços de outro jeito, mas a regra é uma só.
     for recomeco, dia in ((date(2026, 12, 27), date(2026, 12, 27)), (date(2026, 12, 28), date(2026, 12, 28)),
@@ -304,6 +304,20 @@ def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes)
         plano = tools_plan.get_month_plan()
         assert ritual.texto_da_semana(plano, dia, set()) is None, recomeco
         assert [x for x in plano["a_pagar"] if x["due"] < recomeco.isoformat()] == [], recomeco   # o Início também não cobra
+    # O banco debita atrasado a parcela que venceu antes do recomeço: ela pesa inteira, e a do outro empréstimo segue reservada.
+    run_dml("DELETE FROM loans"); run_dml("DELETE FROM subscriptions")
+    run_dml("UPDATE nami_settings SET tracking_since = '2026-12-12'")
+    hoje(date(2026, 12, 13))
+    monkeypatch.setattr(tools_inbox, "_agora", lambda: datetime(2026, 12, 13, 12, tzinfo=tools._TZ))
+    for nome, valor, vence in (("Carro", 500, "2026-12-10"), ("Moto", 400, "2026-12-20")):
+        r = tools_loans.register_loan(name=nome, tipo="veiculo", sistema_amortizacao="PRICE", valor_original=valor * 12, taxa_juros_mensal=0.01,
+                                      num_parcelas=12, parcelas_pagas=0, valor_parcela=valor, primeiro_vencimento=vence, conta="NuConta")
+        assert r["status"] == "ok", r
+    antes = tools_plan.get_month_plan()["livre"]
+    tools_inbox.receive_notification("com.nu.production", "Pix enviado", "Você enviou um Pix de R$ 500,00 para Carro Financeira", "2026-12-13T10:00:00-03:00")
+    [item] = tools_inbox.list_inbox()["items"]
+    assert item["maybe_loan"]["name"] == "Carro", item
+    assert tools_plan.get_month_plan()["livre"] == pytest.approx(antes - 500)
 
 
 def _mundo_do_recomeco(monkeypatch, r: random.Random):
