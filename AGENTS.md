@@ -96,7 +96,7 @@ Toda alteração de UI segue o fluxo `impeccable` sobre o Design System (`webapp
 
 1. Rodar `.agents/skills/impeccable/scripts/impeccable context --target <arquivo|rota>` uma vez por sessão.
 2. Usar o comando adequado (`shape`/`craft` para novo; `polish`/`layout`/`adapt`/`harden`… para ajuste; `critique`/`audit` para revisão).
-3. **Em conflito, o Design System vence** — nunca introduzir cor, fonte, raio, ícone ou componente fora de `design/`.
+3. **Em conflito, o Design System vence** — só as Regras duras da `makima-design-system` são fixas.
 4. **Nunca editar `DESIGN.md` ou `.impeccable/design.json` à mão** — alterar `tokens.json`/`DESIGN.body.md` e rodar `npm run tokens`.
 5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro e mobile (`< 640px`) e atualizar `src/design/conformance.json`. O Vitest completo não roda sozinho (CI desligado).
 

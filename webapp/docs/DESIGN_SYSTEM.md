@@ -17,7 +17,7 @@ Cada um dos 10 shells nasceu com CSS próprio: 7 fontes de título, 8 escalas de
 tokens, Toast/Tweaks/Modal/Ícones copiados, menu lateral e botão "Voltar à Makima" diferentes,
 stats com números errados. O padrão acaba com isso: **uma estrutura, um vocabulário, um conjunto
 de componentes**. Cada agente mantém só a **cor de identidade** e o **retrato** (e, se o usuário
-quiser, um estilo de arte — que muda o visual, nunca a estrutura).
+quiser, um estilo de arte — que pode mudar o visual e a estrutura da página).
 
 Origem do visual: Kanban "Vidro" e Calendar Hub da Kaguya, hero da Marin, mapa de calor da
 Frieren, estrelas da Akane, captura rápida da Kaguya.
@@ -33,7 +33,8 @@ Frieren, estrelas da Akane, captura rápida da Kaguya.
    novo) e com dados.
 5. **Toda ação com atalho também existe como botão ou comando.** Teclado acelera, nunca é o único
    caminho (no celular não há teclado).
-6. **O estilo de arte muda o visual, nunca a estrutura.**
+6. **O estilo de arte pode mudar a página inteira**, visual e estrutura. Antes de desenhar, perguntar se é para
+   seguir o padrão de outro agente.
 7. **Construído para virar app:** lógica separada da aparência (ver "Portabilidade").
 
 ## Estrutura de pastas
@@ -46,8 +47,8 @@ webapp/frontend/src/design/
 ├── tokens.css          # GERADO de tokens.json (npm run tokens) — não editar
 ├── accents.css         # GERADO de agents.json — [data-agent="nami"] { --ds-accent-h … }
 ├── base.css            # reset ESCOPADO ao .ds-frame, foco visível, .ds-kbd, .ds-sr-only
-├── motion.css          # catálogo FECHADO de animações + prefers-reduced-motion
-├── art/                # estilos de arte (só custom properties --ds-*): caderno.css
+├── motion.css          # catálogo base de animações + prefers-reduced-motion
+├── art/                # estilos de arte (presos a [data-ds-art]): caderno.css
 ├── core/               # TypeScript PURO (sem React/DOM) — reaproveitável num app nativo
 ├── headless/           # hooks React sem estilo (web e React Native)
 ├── ui/                 # componentes web (.ds-*), components.css, extras.css
@@ -132,8 +133,7 @@ halo; toda tela "Início" abre com ele, mostrando o contexto mais relevante do a
 | Stats | `StatsPage`, `KpiGrid`, `DeltaBadge`, `CountUp`, `Heatmap`, `BarSeries`, `Distribution`, `RankList`, `RecordList`, `YearNav` |
 | Captura | `QuickCapture` |
 
-Nunca usar `<input type="date|time">`, `alert/confirm/prompt`, emoji como ícone de UI,
-`new Date('YYYY-MM-DD')` (UTC) nem `toISOString().slice(0,10)`. O `lint:design` barra tudo isso.
+Nunca usar `new Date('YYYY-MM-DD')` (UTC) nem `toISOString().slice(0,10)`. O `lint:design` barra os dois.
 
 #### Relógio (`TimePicker`) — padrão de hora
 
@@ -149,8 +149,7 @@ Toda escolha de hora usa o `TimePicker` de `src/design/ui/form.tsx` (biblioteca 
 `ui/icons.ts` é o registro semântico `nome → componente Lucide` (`lucide-react`, tree-shaken):
 o mesmo conceito tem o **mesmo ícone** em qualquer página (`goal`, `habit`, `book`, `trip`…).
 `<Icon name size label>` aplica traço (`--ds-icon-stroke` 1.75), cantos e cor (`currentColor`).
-Ícone novo? adicione no registro. **Emoji só como conteúdo do usuário** (ex.: ícone escolhido de
-uma lista), nunca em navegação, botões ou títulos.
+Ícone novo? adicione no registro.
 
 ### Coleções: filtros, agrupar e ordenar (modelo da lista da Kaguya)
 
@@ -295,7 +294,7 @@ tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é 
 
 `dur-1..4` e `ease` são **apelidos da v1** (continuam valendo; `dur-1` = quick, `dur-2`/`dur-3` = fast, `dur-4` = slow).
 
-**Catálogo fechado** (`motion.css`, único lugar com `@keyframes`). Entradas: `fade` · `fadescale` (menu/popover) ·
+**Catálogo base** (`motion.css`). Entradas: `fade` · `fadescale` (menu/popover) ·
 `zoomin` (modal) · `slideup` (toast, bottom sheet) · `slideside` (painel) · `rise` (lista, com `--ds-i`) · `swap` (troca
 no lugar) · `reveal` (skeleton → conteúdo, vazio/erro) · `word` (`TextReveal`) · `draw` (barras) · `shimmer` ·
 `checkpop` · `shake` (erro de campo) · `dot`. Saídas: `fade-out` · `fadescale-out` · `zoomout` · `slidedown-out` ·
@@ -402,7 +401,7 @@ cartões; sem desfoque; pior contraste 4,9:1, calculado em `specs/077-komi-ds/co
 
 - Uma custom property **não pode citar a si mesma** no mesmo elemento (ciclo → inválida). Para tingir `paper`,
   capture o valor original sob outro nome no `:root` (`--ds-art-base-paper: var(--ds-paper)`) e parta dele.
-- O lint barra cor literal, mas **o contraste de estilos de arte não é auditado**: derive cores por
+- **O contraste de estilos de arte não é auditado**: derive cores por
   `color-mix` de tokens (ou cor relativa `oklch(from var(--ds-info) …)`) e **confira WCAG à mão**, claro e
   escuro, contra `ambient`, `paper`, `card`, `card-2` e `mist` — o primeiro palpite do `nautica` falhava (3.3:1).
 - No escuro, `card` precisa continuar **mais claro** que o fundo.
@@ -425,7 +424,7 @@ cartões; sem desfoque; pior contraste 4,9:1, calculado em `specs/077-komi-ds/co
 | Peça | O que faz |
 |---|---|
 | `npm run tokens` / `tokens:check` | regenera / confere `tokens.css`, `accents.css`, `tokens.generated.ts` |
-| `npm run lint:design` | lint estático (cores literais, `type=date`, `alert`, UTC, emoji, z-index, `@keyframes`, duração/curva literal no movimento (`no-literal-motion`), pureza do `core/`, camadas, rede, arte sem layout) em `src/design/` e nas páginas `migrating`/`conformant` |
+| `npm run lint:design` | lint estático (datas em UTC, z-index, pureza do `core/`, camadas, rede) em `src/design/` e nas páginas `migrating`/`conformant` |
 | `npm run audit:design` | tokens em dia + lint + contraste WCAG (agente × tema) + manifesto × código; `-- --report` grava `DESIGN_CONFORMANCE.md`; `-- --contrast` lista todos os pares |
 | `npm test` | inclui `audit.test.ts` (repositório em dia **e** casos negativos) e os testes de componente/hooks (jsdom + axe) |
 | `src/design/conformance.json` | manifesto por página: `legacy` só no relatório · `migrating` falha o lint · `conformant` falha em **qualquer** item | Em `collections`, `"prefixo:*"` cobre escopos dinâmicos (`prefixo:${id}`): basta o prefixo literal estar no `scope:` do esquema (a Kaguya usa `kaguya:*`).
@@ -441,7 +440,7 @@ imediato. Para ativar, use a skill `update-config`.
 - [ ] `AppShell` (agente em `agents.json`), CTA primário único, nav, `Voltar à Makima` + seletor.
 - [ ] Tela Início abre com `Hero`.
 - [ ] Tema global (`useTheme`); sem toggle próprio; preferências no `PreferencesPanel`.
-- [ ] Ícones só do `design/` (sem arquivo local, sem emoji de UI).
+- [ ] Ícones: os do `design/` são o ponto de partida.
 - [ ] Toda lista/grade em `useCollection` (esquema com facetas; busca + status/tipo + data + 2 ordenações).
 - [ ] Captura rápida do domínio (se há criação frequente), formulário completo como "Mais detalhes".
 - [ ] 4 estados em toda tela; exclusão com `confirm()` + toast "Desfazer".

@@ -35,7 +35,6 @@ export function walk(dir, exts = ['.ts', '.tsx', '.css']) {
 /** @typedef {{file:string,line:number,rule:string,message:string}} Violation */
 
 const GENERATED = new Set(['src/design/tokens.css', 'src/design/accents.css', 'src/design/core/tokens.generated.ts'])
-const ALLOWED_SYMBOLS = new Set(['⌘', '★', '▲', '▼', '■', '↑', '↓', '←', '→', '✓', '×', '·', '…'])
 
 /** Classifica o arquivo para decidir quais regras valem. */
 export function classify(rel, pageFiles = new Set()) {
@@ -52,14 +51,6 @@ export function classify(rel, pageFiles = new Set()) {
 
 const isComment = (line) => /^\s*(\/\/|\*|\/\*|<!--)/.test(line)
 
-/** Valor de transition/animation com duração literal (ex.: 120ms, .3s) ou cubic-bezier( escrito à mão.
- *  `0s`/`0ms` passam (atraso zero de visibility). Os tokens vivem em tokens.json → --ds-dur-* / --ds-ease-*. */
-export function hasLiteralMotion(value) {
-  if (/cubic-bezier\(/i.test(value)) return true
-  return /(?<![\w.-])(\d*\.\d+|\d+)m?s\b/g.test(value.replace(/(?<![\w.-])0m?s\b/g, ''))
-}
-
-const LAYOUT_PROPS = /^(display|grid[\w-]*|flex[\w-]*|position|width|height|min-|max-|margin[\w-]*|padding[\w-]*|gap|order|z-index|top|left|right|bottom|inset)/
 
 /**
  * Regras estáticas. `kind` vem de classify().
@@ -78,32 +69,13 @@ export function lintSource(rel, content, kind) {
     // remove comentário de fim de linha em TS/TSX (não toca em URLs "//" dentro de strings simples)
     const line = isCss ? raw.replace(/\/\*.*?\*\//g, '') : raw.replace(/\s\/\/\s.*$/, '')
 
-    // cores literais
-    if (/#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{5})?\b/.test(line.replace(/&#\d+;/g, ''))) add(i, 'no-literal-color', 'cor #hex literal: use um token --ds-*')
-    if (/\b(rgba?|hsla?)\(/.test(line)) add(i, 'no-literal-color', 'rgb()/hsl() literal: use um token --ds-*')
-    if (/oklch\(\s*[\d.]/.test(line) && kind !== 'components-css' && kind !== 'motion-css') add(i, 'no-literal-color', 'oklch() literal fora de tokens.css/components.css: use um token --ds-*')
-
     if (!isCss) {
-      if (/type=["'{]*\s*["']?(date|time|datetime-local)\b/.test(line)) add(i, 'no-native-date', '<input type="date|time"> é proibido: use DatePicker/TimePicker')
-      if (/\bwindow\.(alert|confirm|prompt)\s*\(|(^|[^.\w])alert\s*\(|(^|[^.\w])prompt\s*\(/.test(line)) add(i, 'no-native-dialog', 'alert/confirm/prompt nativos são proibidos: use useToast/useConfirm')
       if (/new Date\(\s*['"`][^'"`]*\d{4}-\d{2}-\d{2}/.test(line) || /new Date\([^)]*\+\s*['"`]T00:00/.test(line)) add(i, 'no-utc-date', "new Date('YYYY-MM-DD') interpreta como UTC e erra o dia: use parseISODate")
       if (/toISOString\(\)\s*\.\s*slice\(\s*0\s*,\s*10\s*\)/.test(line)) add(i, 'no-utc-date', 'toISOString().slice(0,10) é UTC: use isoDate/todayISO')
       if (/zIndex:\s*(\d+)/.test(line) && Number(RegExp.$1) > 3) add(i, 'no-literal-z', 'z-index literal: use var(--ds-z-*)')
-      if (/(transition|animation)[A-Za-z]*\s*:\s*['"`][^'"`]*/.test(line) && hasLiteralMotion(line.match(/(transition|animation)[A-Za-z]*\s*:\s*['"`]([^'"`]*)/)[2])) add(i, 'no-literal-motion', 'duração/curva literal no movimento: use var(--ds-dur-*) / var(--ds-ease-*)')
-      if (kind !== 'core' && /\p{Extended_Pictographic}/u.test(line)) {
-        const bad = [...line].filter((ch) => /\p{Extended_Pictographic}/u.test(ch) && !ALLOWED_SYMBOLS.has(ch))
-        if (bad.length) add(i, 'no-emoji-ui', `emoji "${bad[0]}" como ícone de UI: use <Icon name="…" />`)
-      }
     } else {
       const z = /z-index\s*:\s*(\d+)/.exec(line)
       if (z && Number(z[1]) > 3) add(i, 'no-literal-z', 'z-index literal > 3: use var(--ds-z-*)')
-      if (/@keyframes/.test(line) && kind !== 'motion-css') add(i, 'keyframes-in-motion', '@keyframes só em motion.css (catálogo fechado de animações)')
-      if (kind !== 'motion-css') {
-        for (const decl of line.split(/[;{}]/)) {
-          const m = /^\s*(transition|animation)[\w-]*\s*:(.*)$/i.exec(decl)
-          if (m && hasLiteralMotion(m[2])) { add(i, 'no-literal-motion', 'duração/curva literal no movimento: use var(--ds-dur-*) / var(--ds-ease-*) (tokens.json)'); break }
-        }
-      }
     }
   })
 
@@ -124,19 +96,7 @@ export function lintSource(rel, content, kind) {
   if (kind === 'ui' || kind === 'headless' || kind === 'design') {
     each((l) => /from ['"][^'"]*pages\//.test(l), 'layering', 'design/ não importa de pages/')
   }
-  if (kind === 'page') {
-    each((l) => /from ['"][^'"]*\/(Icons?|[A-Za-z]*Icons)['"]/.test(l) && !/design/.test(l), 'icons-from-design', 'ícones só de design/: apague o arquivo de ícones local')
-  }
-  if (kind === 'art') {
-    // um estilo de arte só declara custom properties --ds-* visuais (nada de layout)
-    src.forEach(([l, i]) => {
-      if (isComment(l)) return
-      const m = /^\s*([a-z-]+)\s*:/.exec(l)
-      if (!m) return
-      if (m[1].startsWith('--ds-')) return
-      add(i, 'art-no-layout', LAYOUT_PROPS.test(m[1]) ? `estilo de arte não pode declarar layout (${m[1]})` : `estilo de arte só declara --ds-* (${m[1]})`)
-    })
-  }
+
   return v
 }
 

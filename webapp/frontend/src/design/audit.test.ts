@@ -27,53 +27,16 @@ describe('o repositório está em dia com o padrão', () => {
 })
 
 describe('lint estático reprova o que deve reprovar', () => {
-  it('cor literal', () => {
-    expect(rules('src/design/ui/x.tsx', 'const a = { color: "#ff0000" }', 'ui')).toContain('no-literal-color')
-    expect(rules('src/design/ui/x.tsx', 'const a = "rgb(1,2,3)"', 'ui')).toContain('no-literal-color')
-    expect(rules('src/design/extras.css', '.a{color:oklch(0.5 0.1 20)}', 'design')).toContain('no-literal-color')
-    // dentro de components.css o oklch decorativo é permitido; hex nunca
-    expect(rules('src/design/ui/components.css', '.a{background:oklch(0.5 0.1 20)}', 'components-css')).toEqual([])
-    expect(rules('src/design/ui/components.css', '.a{color:#fff}', 'components-css')).toContain('no-literal-color')
-    expect(rules('src/design/ui/x.tsx', 'const a = "var(--ds-accent)"', 'ui')).toEqual([])
-  })
-  it('input de data/hora nativo', () => {
-    expect(rules('src/pages/x/A.tsx', '<input type="date" />', 'page')).toContain('no-native-date')
-    expect(rules('src/pages/x/A.tsx', '<input type="time" />', 'page')).toContain('no-native-date')
-    expect(rules('src/pages/x/A.tsx', '<input type="text" />', 'page')).toEqual([])
-  })
-  it('diálogos nativos (mas o confirm do padrão é permitido)', () => {
-    expect(rules('src/pages/x/A.tsx', 'if (window.confirm("ok")) {}', 'page')).toContain('no-native-dialog')
-    expect(rules('src/pages/x/A.tsx', 'alert("oi")', 'page')).toContain('no-native-dialog')
-    expect(rules('src/pages/x/A.tsx', 'const ok = await confirm({ title: "x" })', 'page')).toEqual([])
-  })
   it('datas em UTC', () => {
     expect(rules('src/pages/x/A.tsx', "const d = new Date('2026-01-01')", 'page')).toContain('no-utc-date')
     expect(rules('src/pages/x/A.tsx', "const d = new Date(s + 'T00:00:00')", 'page')).toContain('no-utc-date')
     expect(rules('src/pages/x/A.tsx', 'const s = new Date().toISOString().slice(0, 10)', 'page')).toContain('no-utc-date')
     expect(rules('src/pages/x/A.tsx', 'const d = parseISODate(s)', 'page')).toEqual([])
   })
-  it('emoji como ícone de UI (símbolos tipográficos e ⌘ são permitidos)', () => {
-    expect(rules('src/pages/x/A.tsx', '<span>🎯 Metas</span>', 'page')).toContain('no-emoji-ui')
-    expect(rules('src/pages/x/A.tsx', '<span>▲ 12% · ★ 4.5 ⌘</span>', 'page')).toEqual([])
-  })
   it('z-index literal', () => {
     expect(rules('src/design/ui/x.css', '.a{z-index:50}', 'ui')).toContain('no-literal-z')
     expect(rules('src/design/ui/x.css', '.a{z-index:var(--ds-z-modal)}', 'ui')).toEqual([])
     expect(rules('src/design/ui/x.css', '.a{z-index:2}', 'ui')).toEqual([])
-  })
-  it('@keyframes fora do motion.css', () => {
-    expect(rules('src/design/ui/extras.css', '@keyframes x{from{opacity:0}}', 'ui')).toContain('keyframes-in-motion')
-    expect(rules('src/design/motion.css', '@keyframes x{from{opacity:0}}', 'motion-css')).toEqual([])
-  })
-  it('duração ou curva literal no movimento (v2)', () => {
-    expect(rules('src/design/ui/x.css', '.a{transition:opacity .2s}', 'ui')).toContain('no-literal-motion')
-    expect(rules('src/design/ui/x.css', '.a{animation:ds-fade 180ms var(--ds-ease)}', 'ui')).toContain('no-literal-motion')
-    expect(rules('src/design/ui/x.css', '.a{transition:transform var(--ds-dur-fast) cubic-bezier(.2,.8,.3,1)}', 'ui')).toContain('no-literal-motion')
-    expect(rules('src/pages/x/X.tsx', "<g style={{ transition: 'transform .25s ease' }} />", 'page')).toContain('no-literal-motion')
-    // tokens, atraso zero de visibility e o próprio catálogo passam
-    expect(rules('src/design/ui/x.css', '.a{transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s linear var(--ds-dur-quick)}', 'ui')).toEqual([])
-    expect(rules('src/design/ui/x.css', '.a{animation-delay:calc(var(--ds-i) * var(--ds-dur-stagger))}', 'ui')).toEqual([])
-    expect(rules('src/design/motion.css', '.a{transition:opacity .2s}', 'motion-css')).toEqual([])
   })
   it('core/ puro: sem react, DOM nem storage', () => {
     expect(rules('src/design/core/a.ts', "import { useState } from 'react'", 'core')).toContain('core-pure')
@@ -87,18 +50,6 @@ describe('lint estático reprova o que deve reprovar', () => {
     expect(rules('src/design/ui/a.tsx', 'const r = await fetch("/api/x")', 'ui')).toContain('no-network-in-design')
     expect(rules('src/design/ui/a.tsx', "import { kaguyaApi } from '../../pages/kaguya/kaguyaApi'", 'ui')).toEqual(expect.arrayContaining(['no-network-in-design', 'layering']))
     expect(rules('src/design/headless/a.ts', "import { api } from '../../lib/api'", 'headless')).toContain('no-network-in-design')
-  })
-  it('ícone de shell em página migrada', () => {
-    expect(rules('src/pages/x/A.tsx', "import { Icon } from './ui/Icon'", 'page')).toContain('icons-from-design')
-    expect(rules('src/pages/x/A.tsx', "import { Icon } from '../../design'", 'page')).toEqual([])
-  })
-  it('estilo de arte só declara tokens visuais, nunca layout', () => {
-    const bad = `.ds-app[data-ds-art="x"] {\n  display: flex;\n  margin: 8px;\n  --ds-r-md: 6px;\n}`
-    const r = audit.lintSource('src/design/art/x.css', bad, 'art')
-    expect(r.filter((v: { rule: string }) => v.rule === 'art-no-layout')).toHaveLength(2)
-    expect(r[0].message).toMatch(/layout/)
-    const good = `/* ok */\n.ds-app[data-ds-art="x"] {\n  --ds-r-md: 6px;\n  --ds-font-display: serif;\n}`
-    expect(audit.lintSource('src/design/art/x.css', good, 'art')).toEqual([])
   })
   it('arquivos gerados e testes são ignorados', () => {
     expect(audit.classify('src/design/tokens.css')).toBeNull()

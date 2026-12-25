@@ -173,7 +173,7 @@ shells legados; no padrão novo, `DatePicker`/`TimePicker`/`Field` vêm de `desi
 #### Inputs, data e hora — padrão
 
 Nos shells no Design System (Nami, Akane, Frieren, Marin, Kaguya, Violet, Komi) os campos vêm de `design/`: `Field`, `DatePicker`, `TimePicker`
-(nunca `<input type="date|time">` nativo — o popup do sistema ignora os tokens e varia por OS/browser) e datas sempre pelas partes
+(preferidos ao campo nativo, cujo popup varia por sistema e navegador) e datas sempre pelas partes
 **locais** do navegador (`getFullYear/getMonth/getDate`, **nunca** `toISOString().slice(0,10)` — fuso UTC-3). Popovers de campo:
 fechar ao clicar fora (`mousedown` + `ref.contains`) e no `Escape`; `z-index: 70` acima dos modais.
 

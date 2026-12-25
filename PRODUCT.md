@@ -41,9 +41,8 @@ com `Ctrl`). Datas e horas sempre no fuso America/Sao_Paulo (UTC-3).
 
 ## Brand Commitments
 - Cada agente tem identidade própria: personagem (retrato), cor de acento e, quando o usuário escolhe,
-  um estilo de arte por página (que muda o visual, nunca a estrutura).
+  um estilo de arte por página (que pode mudar o visual e a estrutura da página).
 - Todo texto de interface em pt-BR, com tom caloroso e próximo, sem jargão.
-- Sem emoji na UI (emoji só como conteúdo do usuário); ícones apenas do registro único Lucide.
 
 ## Evidence on Hand
 Retratos e imagens dos agentes em `webapp/frontend/public/`. Uso real diário pelo dono, com dados
