@@ -231,10 +231,9 @@ def _dividas(cur: Any, hoje: date) -> tuple[dict, dict]:
     return _coletar_dividas(cur, hoje, plano), plano
 
 
-def _compromisso_com_dividas(coletado: dict, plano: dict) -> Decimal:
-    """Somar o que vai para dívidas por mês hoje: parcelas do contrato mais o extra do plano"""
-    total = sum((gm.dinheiro(d["valor_por_mes"]) for grupo in ("cartoes", "emprestimos") for d in coletado[grupo]), gm.ZERO)
-    total += sum((gm.dinheiro(p["valor_por_mes"]) for p in coletado["pessoas"] if p["tem_agenda"]), gm.ZERO)
+def _fora_da_capacidade(coletado: dict, plano: dict) -> Decimal:
+    """Somar o que vai para dívidas por mês além das parcelas que a capacidade já tirou: fatura parcelada e o extra do plano"""
+    total = sum((gm.dinheiro(c["valor_por_mes"]) for c in coletado["cartoes"]), gm.ZERO)
     if plano.get("ativo"):
         # O extra não passa do que ainda se deve: no fim do plano ele volta a sobrar.
         aberto = sum((gm.dinheiro(d["saldo"]) for d in coletado["do_plano"] if d["recebe_extra"]), gm.ZERO)
@@ -245,13 +244,14 @@ def _compromisso_com_dividas(coletado: dict, plano: dict) -> Decimal:
 def _sobra_mensal(hoje: date) -> dict:
     """Calcular quanto costuma sobrar por mês, já sem as dívidas de hoje e antes de qualquer meta
 
-    Usa a média do livre dos últimos meses fechados. O que foi para dívida nesses meses sai da média e entra pelo
-    valor de hoje: assim uma parcela nova conta e uma que acabou não conta. Sem histórico, vale a conta do cadastro.
+    É a mesma capacidade do plano de dívidas (``capacidade_on_cursor``) menos o que o plano já leva: folga, gasto do dia a
+    dia e gasto protegido saem dos dois lados, e nenhum real é prometido duas vezes. Com meses fechados, o que sobrou de
+    verdade vale no lugar de renda menos contas; o que foi para dívida neles sai da média e entra pelo valor de hoje.
 
     Returns:
         ``{valor, origem: "historico" | "cadastro", meses}``.
     """
-    from agents.nami.tools_debts import _renda_e_fixas_mensais
+    from agents.nami.tools_debts import capacidade_on_cursor
     from agents.nami.tools_plan import get_month_plan
     from agents.nami.tools_setup import plan_state
 
@@ -269,7 +269,7 @@ def _sobra_mensal(hoje: date) -> dict:
 
     with cursor_dict() as cur:
         coletado, plano = _dividas(cur, hoje)
-        dividas = _compromisso_com_dividas(coletado, plano)
+        real = None
         if sobras:
             total = gm.ZERO
             for ano, mes, sobra in sobras:
@@ -279,18 +279,18 @@ def _sobra_mensal(hoje: date) -> dict:
                           AND (loan_id IS NOT NULL OR personal_loan_id IS NOT NULL OR source = 'parcelamento_fatura')""",
                     (date(ano, mes, 1), date(ano, mes, monthrange(ano, mes)[1])))
                 total += sobra + gm.dinheiro(cur.fetchone()["pago"])
-            valor = total / len(sobras) - dividas
-        else:
-            renda, fixas = _renda_e_fixas_mensais(cur)
+            real = float(total / len(sobras))
+        capacidade = capacidade_on_cursor(cur, hoje, plano, coletado, sobra_real=real)
+        valor = gm.dinheiro(capacidade["cabe_extra"]) - _fora_da_capacidade(coletado, plano)
+        if not sobras:
+            # Compra já parcelada no cartão pesa no mês que vem; no histórico ela já está dentro do gasto real.
             ano, mes = _add_months(hoje.year, hoje.month, 1)
             cur.execute(
                 """SELECT COALESCE(SUM(valor), 0) AS total FROM transactions
                     WHERE deleted = FALSE AND tipo = 'Despesa' AND installment_group_id IS NOT NULL
                       AND COALESCE(source, '') <> 'parcelamento_fatura' AND data BETWEEN %s AND %s""",
                 (date(ano, mes, 1), date(ano, mes, monthrange(ano, mes)[1])))
-            valor = (gm.dinheiro(renda) - gm.dinheiro(fixas) - gm.dinheiro(cur.fetchone()["total"]) - dividas
-                     # O gasto do dia a dia só entra se o dono já o informou no plano de dívidas.
-                     - gm.dinheiro(plano.get("gasto_dia_a_dia") or 0))
+            valor -= gm.dinheiro(cur.fetchone()["total"])
     return {"valor": max(gm.dinheiro(valor), gm.ZERO), "origem": "historico" if sobras else "cadastro", "meses": len(sobras)}
 
 

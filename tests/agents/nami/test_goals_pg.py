@@ -46,7 +46,7 @@ def hoje(monkeypatch):
               "credit_cards", "loans", "personal_loans", "accounts", "trip_budget_items", "trips"):
         run_dml(f"DELETE FROM {t}")
     run_dml("UPDATE nami_settings SET tracking_since = NULL, setup_done = FALSE, setup_skipped = FALSE")
-    run_dml("UPDATE nami_debt_plan SET ativo = FALSE, extra_mensal = 0, gasto_dia_a_dia = NULL, cartoes_congelados = '{}'::jsonb")
+    run_dml("UPDATE nami_debt_plan SET ativo = FALSE, extra_mensal = 0, gasto_dia_a_dia = NULL, folga_mensal = NULL, cartoes_congelados = '{}'::jsonb")
 
     def muda(a: int, m: int, d: int):
         alvo = date(a, m, d)
@@ -278,7 +278,10 @@ def test_sobra_sem_historico_e_com_historico_nao_promete_duas_vezes(hoje):
     run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) VALUES "
             "('r', 'Salário', 5000, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Receita', 'renda', 'ativa'), "
             "('l', 'Luz', 300, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')")
-    assert goals.list_goals()["sobra"] == {"valor": 4700.0, "origem": "cadastro", "meses": 0, "por_semana": 1084.62}
+    # Sem escolha do dono, a folga é 10% da renda: a mesma que o plano de dívidas já guarda.
+    assert goals.list_goals()["sobra"] == {"valor": 4200.0, "origem": "cadastro", "meses": 0, "por_semana": 969.23}
+    run_dml("UPDATE nami_debt_plan SET folga_mensal = 0")
+    assert goals.list_goals()["sobra"]["valor"] == 4700.0
     for mes, gasto in (("2026-10", 4000), ("2026-11", 4400)):
         _lanca(5000, f"{mes}-05")
         _lanca(gasto, f"{mes}-10", "Despesa")
@@ -296,6 +299,42 @@ def test_sobra_sem_historico_e_com_historico_nao_promete_duas_vezes(hoje):
     _cria(name="A", valor=5000, valor_semanal=100)
     b = _cria(name="B", valor=5000, valor_semanal=100)["meta"]
     assert b["cabe"] is False and _perto(b["cabe_por_semana"], (600 - 433.33) * 12 / 52)
+
+
+@pytest.mark.parametrize("com_historico", [False, True])
+def test_o_plano_de_dividas_e_as_metas_dividem_a_mesma_conta(hoje, com_historico):
+    """Folga, gasto do dia a dia e gasto protegido apertam os dois juntos, e a soma nunca passa do que cabe"""
+    from agents.nami import tools_debts as debts, tools_instructions as regras
+
+    hoje(2026, 12, 14)
+    run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) VALUES "
+            "('r', 'Salário', 6000, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Receita', 'renda', 'ativa')")
+    if com_historico:
+        for mes in ("2026-10", "2026-11"):
+            _lanca(6000, f"{mes}-05")
+            _lanca(1000, f"{mes}-10", "Despesa")
+    run_dml("INSERT INTO personal_loans (id, direction, person_name, total_amount, installments, next_due_day, monthly_amount) "
+            "VALUES ('p1', 'borrowed', 'Ana', 90000, 450, 20, 200)")
+    assert debts.save_debt_plan(ritmo="equilibrado", gasto_dia_a_dia=1000, folga_mensal=300)["status"] == "ok"
+
+    def os_dois() -> tuple[float, float]:
+        plano = run_select("SELECT extra_mensal FROM nami_debt_plan")[0]
+        return float(plano["extra_mensal"]), goals.list_goals()["sobra"]["valor"]
+
+    livre_de_regras = 6000 - 200 - 1000 - 300
+    extra, sobra = os_dois()
+    assert extra + sobra == pytest.approx(livre_de_regras) and sobra > 0
+    recibos, aperto = [], 0
+    for regra, mudanca in ((("gasto_protegido", "Academia", 1500), 500), (("folga", "", 700), 400), (("gasto_dia_a_dia", "", 1600), 100)):
+        recibos.append(regras.save_instruction(*regra)["undo_token"])
+        aperto += mudanca
+        novo = os_dois()
+        assert novo[0] < extra and novo[1] < sobra, regra   # antes a sobra das metas SUBIA
+        assert sum(novo) == pytest.approx(livre_de_regras - aperto), regra
+        extra, sobra = novo
+    for token in recibos:
+        regras.undo_instruction(token)
+    assert sum(os_dois()) == pytest.approx(livre_de_regras)
 
 
 # ─── Dívida real ─────────────────────────────────────────────────────────────

@@ -245,7 +245,7 @@ export const namiApi = {
     api.get(`/api/finances/recurring-status${kind ? `?kind=${kind}` : ''}`),
 
   /** Confirma o pagamento com o valor real — lança a despesa e rola o vencimento (atômico). */
-  paySubscription: (id: string, body: { valor: number; data?: string; conta?: string }): Promise<{ status: string; transaction_id: string }> =>
+  paySubscription: (id: string, body: { valor: number; data?: string; conta?: string; vencimento?: string }): Promise<{ status: string; transaction_id: string; already?: boolean }> =>
     api.post(`/api/finances/subscriptions/${id}/pay`, body),
 
   /** Desfaz o "Paguei": apaga o lançamento e devolve o vencimento anterior. */

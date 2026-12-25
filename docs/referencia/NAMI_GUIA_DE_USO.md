@@ -137,6 +137,7 @@ A Nami mostra quanto separar por semana e já tira isso do livre.
 - **Precisou do dinheiro?** **Tirar dinheiro** devolve ao livre.
 - **A data passou?** A Nami só pergunta se você quer escolher outra.
 - **Meta de dívida** anda sozinha a cada pagamento.
+- **O que cabe nas metas** é o que sobra depois das contas, das dívidas, do gasto do dia a dia e da folga. Mudou uma regra em **Minhas regras**? O plano de dívidas e as metas se ajustam juntos.
 
 ## Minhas dívidas
 
@@ -196,6 +197,12 @@ Ficou uns dias, ou meses, sem abrir? Tudo bem. Escolha um:
 
 - **Só continuar:** comece por uma compra só.
 - **Recomeçar de hoje:** no Início, abra **Ver detalhes do mês**; o botão fica no fim. Os números passam a contar de hoje. Nada é apagado, e dá para desfazer.
+
+Depois de recomeçar:
+
+- O que venceu antes não é mais cobrado: sai de A pagar, dos avisos e dos boletos, também nos meses seguintes.
+- A dívida continua inteira em **Minhas dívidas**. Quer pagar uma parcela antiga? Toque em **Pagar a de…** ao lado dela.
+- Cartão no plano: a parte deste mês continua guardada no livre, e a próxima cobrança aparece no vencimento do mês que vem.
 
 ## Perguntas frequentes
 

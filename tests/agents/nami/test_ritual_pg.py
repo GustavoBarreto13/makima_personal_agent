@@ -4,6 +4,7 @@ O Firebase é sempre falso: nenhum push sai daqui. Só dados inventados. Sem ``D
 """
 
 import os
+import random
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
@@ -14,7 +15,9 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida: precisa de um banco descartável.", allow_module_level=True)
 
 from agents.db import run_dml, run_select  # noqa: E402
-from agents.nami import schema, tools, tools_loans, tools_plan, tools_ritual as ritual, tools_setup  # noqa: E402
+from agents.nami import (  # noqa: E402
+    schema, tools, tools_boletos, tools_credit_cards, tools_debts, tools_goals, tools_inbox, tools_loans, tools_personal_loans, tools_plan, tools_ritual as ritual, tools_setup,
+)
 from notifications import schema as avisos_schema  # noqa: E402
 from scheduler import notify_channels as nc  # noqa: E402
 from scripts import process_recurring_charges as job  # noqa: E402
@@ -39,7 +42,8 @@ def _banco():
 @pytest.fixture(autouse=True)
 def pushes(monkeypatch):
     """Zerar os dados, cadastrar conta, renda e aparelho de mentira, e anotar os pushes em vez de enviar."""
-    for t in ("transactions", "nami_inbox", "nami_undo", "nami_notice_log", "subscriptions", "loans", "accounts",
+    for t in ("transactions", "nami_inbox", "nami_undo", "nami_notice_log", "subscriptions", "loans", "personal_loans", "nami_boletos",
+              "nami_debt_plan_months", "nami_debt_plan", "credit_cards", "accounts",
               "notifications", "notification_prefs", "push_devices"):
         run_dml(f"DELETE FROM {t}")
     run_dml("UPDATE nami_settings SET review_on = TRUE, review_dow = 6, review_time = '19:00', review_changed_at = '2026-01-01', "
@@ -288,7 +292,7 @@ def test_lancamento_automatico_e_paguei_no_app_ao_mesmo_tempo_lancam_uma_vez(hoj
     assert len(pagos()) == 1
 
 
-def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes):
+def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes, monkeypatch):
     cria(vence="2026-12-26"); cria("fixa", "Aluguel", 1500, "2026-12-26", auto=True); emprestimo("2026-12-26")
     # No mesmo dia, na virada do mês e no dia 1: o plano trata esses recomeços de outro jeito, mas a regra é uma só.
     for recomeco, dia in ((date(2026, 12, 27), date(2026, 12, 27)), (date(2026, 12, 28), date(2026, 12, 28)),
@@ -300,6 +304,131 @@ def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes)
         plano = tools_plan.get_month_plan()
         assert ritual.texto_da_semana(plano, dia, set()) is None, recomeco
         assert [x for x in plano["a_pagar"] if x["due"] < recomeco.isoformat()] == [], recomeco   # o Início também não cobra
+    # O banco debita atrasado a parcela que venceu antes do recomeço: ela pesa inteira, e a do outro empréstimo segue reservada.
+    run_dml("DELETE FROM loans"); run_dml("DELETE FROM subscriptions")
+    run_dml("UPDATE nami_settings SET tracking_since = '2026-12-12'")
+    hoje(date(2026, 12, 13))
+    monkeypatch.setattr(tools_inbox, "_agora", lambda: datetime(2026, 12, 13, 12, tzinfo=tools._TZ))
+    for nome, valor, vence in (("Carro", 500, "2026-12-10"), ("Moto", 400, "2026-12-20")):
+        r = tools_loans.register_loan(name=nome, tipo="veiculo", sistema_amortizacao="PRICE", valor_original=valor * 12, taxa_juros_mensal=0.01,
+                                      num_parcelas=12, parcelas_pagas=0, valor_parcela=valor, primeiro_vencimento=vence, conta="NuConta")
+        assert r["status"] == "ok", r
+    antes = tools_plan.get_month_plan()["livre"]
+    tools_inbox.receive_notification("com.nu.production", "Pix enviado", "Você enviou um Pix de R$ 500,00 para Carro Financeira", "2026-12-13T10:00:00-03:00")
+    [item] = tools_inbox.list_inbox()["items"]
+    assert item["maybe_loan"]["name"] == "Carro", item
+    assert tools_plan.get_month_plan()["livre"] == pytest.approx(antes - 500)
+
+
+def _mundo_do_recomeco(monkeypatch, r: random.Random):
+    """Uma renda, duas contas, um empréstimo e uma pessoa com parcelas esquecidas, um cartão no plano e um boleto"""
+    run_dml("INSERT INTO nami_debt_plan (id) VALUES (1)")
+
+    def hoje(dia: date) -> None:
+        for m in (tools, tools_plan, tools_loans, ritual, tools_setup, tools_debts, tools_personal_loans, tools_credit_cards, tools_goals):
+            if hasattr(m, "_today_date"):
+                monkeypatch.setattr(m, "_today_date", lambda: dia)
+            if hasattr(m, "_today"):
+                monkeypatch.setattr(m, "_today", dia.isoformat)
+
+    hoje(date(2026, 12, 1))
+    dia = lambda: r.randint(1, 28)
+    for id, kind, valor in (("sal", "renda", 9000), ("luz", "conta_fixa", 300), ("aluguel", "conta_fixa", 1500)):
+        d = dia()
+        run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) "
+                "VALUES (%(i)s, %(i)s, %(v)s, 'mensal', %(n)s, %(d)s, 'NuConta', 'conta', 'Moradia', %(k)s, 'ativa')",
+                {"i": id, "v": valor, "n": date(2026, 12, d), "d": d, "k": kind})
+    # Duas parcelas do carro venceram e ficaram para trás; a de dezembro pode ter vencido ou não.
+    carro = tools_loans.register_loan(name="Carro", tipo="veiculo", sistema_amortizacao="PRICE", valor_original=12000, taxa_juros_mensal=0.01,
+                                      num_parcelas=24, parcelas_pagas=8, valor_parcela=500, primeiro_vencimento=f"2026-02-{dia():02d}", conta="NuConta")
+    assert carro["status"] == "ok", carro
+    ana = tools_personal_loans.create_personal_loan(direction="borrowed", person_name="Ana", total_amount=2000, installments=10, next_due_day=dia())
+    assert ana["status"] == "ok", ana
+    roxo = tools_credit_cards.register_credit_card(name="Roxo", account_name="NuConta", limite=9000, taxa_juros_mensal=0.03, closing_day=6, due_day=13,
+                                                   current_debt=0)["id"]
+    assert tools.create_transaction("Antiga", 6000, "Despesa", "Lazer", conta="Roxo", card_id=roxo, data="2026-08-10")["status"] == "ok"
+    hoje(date(2026, 12, 2))
+    assert tools_debts.save_debt_plan(ritmo="equilibrado", gasto_dia_a_dia=1000)["status"] == "ok"
+    run_dml("INSERT INTO nami_boletos (id, chave, email_ref, cobrador, valor, vencimento, saude) VALUES ('b', 'b', 'b', 'Escola', 90, %(v)s, 'nao')",
+            {"v": (boleto := date(2026, 12, dia()))})
+    return hoje, carro["id"], boleto
+
+
+def _pagar_item(a: dict, caminho: str) -> dict:
+    """Pagar um item de "A pagar" pelo aviso ou pelo app, com o vencimento que a tela mostrou"""
+    if a["kind"] in ("conta", "assinatura") and caminho == "app":
+        return tools.mark_subscription_paid(a["id"], a["valor"], vencimento=a["due"])
+    if a["kind"] in ("conta", "assinatura", "emprestimo") and caminho == "aviso":
+        tipo = "emprestimo" if a["kind"] == "emprestimo" else "conta"
+        return ritual.pay_due(f"{tipo}|{a['id']}|{a['due']}|{round(a['valor'] * 100)}")
+    if a["kind"] == "fatura":
+        return tools_debts.pay_debt_plan_part("cartao", a["id"], a["valor"])
+    return tools_debts.pay_debt_plan_part(a["kind"], a["id"], a["valor"], vencimento=a["due"])
+
+
+def _desfazer_item(a: dict, r: dict) -> None:
+    if "undo_id" in r:
+        assert ritual.undo_due(r["undo_id"])["status"] == "ok"
+    elif a["kind"] in ("conta", "assinatura"):
+        assert tools.undo_subscription_payment(a["id"], r["transaction_id"])["status"] == "ok"
+    else:
+        assert tools_debts.undo_debt_action(r["undo_token"])["status"] == "ok"
+
+
+@pytest.mark.parametrize("semente", range(int(os.environ.get("NAMI_SORTEIOS", "12"))))
+def test_sorteio_do_recomeco_nada_antigo_e_cobrado_e_pagar_nao_muda_o_livre(monkeypatch, semente):
+    """Recomeçar num dia qualquer, virar dois meses, pagar pelos dois caminhos e desfazer"""
+    r = random.Random(semente)
+    hoje, carro, boleto = _mundo_do_recomeco(monkeypatch, r)
+    recomeco = date(2026, 12, r.randint(3, 31))
+    hoje(recomeco)
+    devido = lambda: tools_debts.get_debts_overview()["total_devido"]
+    antes_de_recomecar = devido()
+    tools_setup.restart_tracking()
+    assert devido() == antes_de_recomecar   # a dívida continua inteira
+    dias = sorted({recomeco, *(recomeco + timedelta(days=r.randint(1, 62)) for _ in range(5))})
+    pagos_ate_aqui = 0
+    for dia in dias:
+        hoje(dia)
+        plano = tools_plan.get_month_plan()
+        assert all(a["due"] >= recomeco.isoformat() for a in plano["a_pagar"]), (recomeco, dia, plano["a_pagar"])
+        # O boleto novo aparece e o antigo não: conferir só a ausência deixaria passar uma lista sempre vazia.
+        assert [b["id"] for b in tools_boletos.list_boletos()["items"]] == (["b"] if boleto >= recomeco else []), (recomeco, boleto)
+        visao = tools_debts.get_debts_overview()
+        if dia.month == 12:   # tudo que está atrasado venceu antes: ninguém é chamado de atrasado
+            assert all(d["proximo_vencimento"] and d["proximo_vencimento"] >= recomeco.isoformat() for d in visao["dividas"] if d["atrasada"] and d["tipo"] != "cartao")
+        for a in r.sample(plano["a_pagar"], min(len(plano["a_pagar"]), 3)):
+            livre = tools_plan.get_month_plan()["livre"]
+            primeiro, segundo = r.sample(["app", "aviso"], 2)
+            pago = _pagar_item(a, primeiro)
+            assert pago["status"] == "ok" and not pago.get("already"), (a, pago)
+            depois = tools_plan.get_month_plan()
+            chave = lambda x: (x["kind"], x["id"], x["due"])
+            assert depois["livre"] == pytest.approx(livre, abs=0.01), (recomeco, dia, a)
+            assert chave(a) not in map(chave, depois["a_pagar"]), (recomeco, dia, a)
+            if a["kind"] != "fatura":   # aba velha, ou o outro caminho: não lança de novo
+                quantos = run_select("SELECT count(*) AS n FROM transactions WHERE NOT deleted")
+                de_novo = _pagar_item(a, segundo)
+                assert (de_novo["already"], de_novo["message"]) == (True, "Já estava pago")
+                assert run_select("SELECT count(*) AS n FROM transactions WHERE NOT deleted") == quantos
+                assert tools_plan.get_month_plan()["livre"] == depois["livre"]
+            if r.random() < 0.4:
+                _desfazer_item(a, pago)
+                volta = tools_plan.get_month_plan()
+                assert volta["livre"] == pytest.approx(livre, abs=0.01) and chave(a) in map(chave, volta["a_pagar"])
+            else:
+                pagos_ate_aqui += 1
+        # Pagar de propósito a parcela antiga do carro: sai do livre uma vez, e a do mês continua como estava.
+        antiga = next((d["parcela_antiga"] for d in tools_debts.get_debts_overview()["dividas"] if d["id"] == carro), None)
+        if antiga and r.random() < 0.4:
+            assert antiga["vencimento"] < recomeco.isoformat()
+            antes = tools_plan.get_month_plan()
+            for vezes in range(2):
+                p = tools_debts.pay_debt_plan_part("emprestimo", carro, 500, vencimento=antiga["vencimento"])
+                assert p["status"] == "ok" and bool(p.get("already")) == bool(vezes)
+            depois = tools_plan.get_month_plan()
+            assert depois["livre"] == pytest.approx(antes["livre"] - 500, abs=0.01) and depois["a_pagar"] == antes["a_pagar"]
+    assert pagos_ate_aqui or len(dias) < 6
 
 
 def test_valor_do_mes_vale_na_pergunta_no_automatico_e_no_paguei(hoje, pushes, api, monkeypatch):

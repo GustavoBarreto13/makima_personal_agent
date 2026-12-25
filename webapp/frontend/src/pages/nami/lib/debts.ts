@@ -38,13 +38,20 @@ export function debtDetail(d: Debt, today: string, money: Money, hasPlan = false
 export type Step = { debt: Debt; pay: Extract<PayRequest, { kind: 'divida' }>; why: 'late' | 'installment' | 'plan' }
 
 /**
+ * O vencimento que o passo mostra. Pessoa que já recebeu uma parte neste mês fica sem ele: o que falta é outro pagamento, e
+ * o servidor responderia que o mês já foi pago.
+ */
+const shownDue = (d: Debt, why: Step['why']) =>
+  (why === 'plan' || d.tipo === 'cartao' || (d.tipo === 'pessoa' && (d.pago_mes ?? 0) > 0) ? undefined : d.proximo_vencimento ?? undefined)
+
+/**
  * Primeiro o atraso (cartão antes, que custa mais), depois a parcela do mês, por último o valor extra do plano.
  * O servidor também sugere um passo (`proximo_passo_mes`), mas ele inclui parcela que só vence no mês que vem. Por isso
  * a escolha é feita aqui, com os números de cada dívida (`parte_mes_restante`) e a data do vencimento.
  */
 export function nextStep(o: DebtsOverview, today: string): Step | null {
   const step = (debt: Debt, valor: number, why: Step['why'], tipo: Step['pay']['tipo'] = debt.tipo): Step =>
-    ({ debt, why, pay: { kind: 'divida', tipo, id: debt.id, name: debt.name, valor: Math.round(valor * 100) / 100 } })
+    ({ debt, why, pay: { kind: 'divida', tipo, id: debt.id, name: debt.name, valor: Math.round(valor * 100) / 100, vencimento: shownDue(debt, why) } })
   const plan = o.plano_ativo
   const left = (d: Debt) => d.parte_mes_restante ?? 0
   // Desconto em folha nunca pede "Paguei": a parcela sai antes de o salário cair.

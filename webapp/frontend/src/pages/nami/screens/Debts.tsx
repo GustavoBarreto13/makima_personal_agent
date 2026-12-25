@@ -3,7 +3,7 @@
 // A data final e o ritmo ficam nos detalhes (FR-073): o destaque é o próximo ponto de chegada, que está perto.
 
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { todayISO } from '../../../design/core/format'
+import { fmtDate, todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, EmptyState, ErrorState, Hero, Icon, LoadingState, Page, SectionHeader } from '../../../design'
@@ -153,6 +153,10 @@ function DebtRow({ debt, today, hasPlan }: { debt: Debt; today: string; hasPlan:
       <span className="ds-lead"><Icon name={ICON[debt.tipo]} size={18} /></span>
       <span className="ds-t"><b>{debt.name}</b><span className="nm-wrap">{debtDetail(debt, today, nami.money, hasPlan)}</span></span>
       <span className="nm-amt">{nami.money(debt.saldo)}</span>
+      {/* Venceu antes de "Recomeçar de hoje": ninguém cobra, mas quem quiser pagar tem por onde. */}
+      {debt.parcela_antiga && debt.tipo !== 'cartao' && (
+        <Button size="sm" variant="ghost" aria-label={`Pagar a parcela antiga de ${debt.name}, de ${fmtDate(debt.parcela_antiga.vencimento)}`} onClick={() => nami.openPay({ kind: 'divida', tipo: debt.tipo, id: debt.id, name: debt.name, valor: debt.parcela_antiga!.valor, vencimento: debt.parcela_antiga!.vencimento })}>Pagar a de {fmtDate(debt.parcela_antiga.vencimento)}</Button>
+      )}
       {debt.tipo === 'pessoa' && <Button size="sm" variant="ghost" disabled={busy.size > 0} aria-label={`Já acertei com ${debt.name}`} onClick={() => void resolve()}>Já acertei</Button>}
     </div>
   )

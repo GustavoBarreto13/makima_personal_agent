@@ -4,6 +4,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
+import { ALREADY_PAID } from '../lib/pay'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { Button, DatePicker, Field, Modal, MoneyInput, Select } from '../../../design'
 import { useNami, type PayRequest } from '../context'
@@ -55,10 +56,11 @@ export function PayModal({ req, onClose }: { req: PayRequest; onClose: () => voi
         const r = await namiApi.payCardBill(req.cardId, valor, { data: date, fromAccount: from || undefined })
         nami.offerUndo(`Fatura paga: ${req.name}`, { type: 'transfer', id: r.transfer_id })
       } else if (req.kind === 'divida') {
-        await nami.payDebt({ tipo: req.tipo, debt_id: req.id, valor, data: date, from_account: from, ...(isPerson ? { lanca_despesa: from !== '' } : {}) }, req.name)
+        await nami.payDebt({ tipo: req.tipo, debt_id: req.id, valor, data: date, from_account: from, vencimento: req.vencimento, ...(isPerson ? { lanca_despesa: from !== '' } : {}) }, req.name)
       } else {
-        const r = await namiApi.paySubscription(req.id, { valor, data: date, conta: from || undefined })
-        nami.offerUndo(`${isIncome ? 'Recebido' : 'Pago'}: ${req.name}`, { type: 'pay', id: req.id, transactionId: r.transaction_id })
+        const r = await namiApi.paySubscription(req.id, { valor, data: date, conta: from || undefined, vencimento: req.vencimento })
+        if (r.already) toast(ALREADY_PAID)
+        else nami.offerUndo(`${isIncome ? 'Recebido' : 'Pago'}: ${req.name}`, { type: 'pay', id: req.id, transactionId: r.transaction_id })
       }
     })
   }

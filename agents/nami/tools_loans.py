@@ -19,6 +19,7 @@ import psycopg2.extras
 # Importa os helpers PostgreSQL compartilhados
 from agents.db import get_conn, run_dml, run_select
 from agents.nami.debt_math import mensagem_celebracao_quitacao
+from agents.nami.recomeco import antes_do_recomeco, ler_recomeco
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _resolve_account,
@@ -30,6 +31,9 @@ from agents.nami.tools import (
 from agents.nami.tools_credit_cards import _add_months, _clamp_day, get_card_debt_summary
 
 # Mapeamento do tipo do empréstimo para a categoria da despesa gerada ao pagar parcela.
+#: Resposta calma para quem paga de novo o que já foi pago (tela aberta há tempo, toque duplo, aviso e app).
+JA_PAGO = "Já estava pago"
+
 _CATEGORIA_MAP = {
     "imobiliario": "Moradia",
     "veiculo": "Transporte",
@@ -247,29 +251,45 @@ def loan_em_dia(loan: dict, today: date) -> dict:
     return {**loan, "parcelas_pagas": loan_parcelas_pagas_efetivas(loan, today)}
 
 
-def loan_next_due_date(loan: dict, paid_dues: set[date] | None = None) -> date | None:
-    """Descobrir a data de vencimento da próxima parcela ainda não paga do empréstimo.
+def loan_open_dues(loan: dict, paid_dues: set[date] | None = None) -> list[tuple[int, date]]:
+    """Listar as parcelas em aberto de um empréstimo, em ordem
+
+    ``parcelas_pagas`` diz quantas foram pagas, não quais. As que têm lançamento dizem o vencimento; as outras são as
+    mais antigas do contrato. Assim, pagar janeiro sem ter pago dezembro deixa dezembro em aberto, e não janeiro.
 
     Args:
         loan: Linha de ``loans``.
-        paid_dues: Conjunto opcional de ``loan_due`` já pagos (de ``transactions``).
+        paid_dues: Vencimentos com lançamento (``transactions.loan_due``).
 
     Returns:
-        Próxima data de vencimento ou ``None`` se o empréstimo já terminou ou não tem data.
+        Lista de ``(indice_0_based, vencimento)``; vazia sem data ou sem parcelas.
+
+    Example:
+        >>> carro = {"primeiro_vencimento": "2026-11-10", "num_parcelas_total": 4, "parcelas_pagas": 1}
+        >>> [str(d) for _, d in loan_open_dues(carro)]
+        ['2026-12-10', '2027-01-10', '2027-02-10']
+        >>> [str(d) for _, d in loan_open_dues(carro, {date(2027, 1, 10)})]
+        ['2026-11-10', '2026-12-10', '2027-02-10']
     """
     pv = _parse_date(loan.get("primeiro_vencimento"))
     n = int(loan.get("num_parcelas_total") or 0)
-    k = int(loan.get("parcelas_pagas") or 0)
-    if pv is None or n <= 0 or k >= n:
-        return None
-    pagos = paid_dues or set()
-    # Começa a procurar pela parcela k (ou primeira não quitada em transactions).
-    for idx in range(k, n):
-        y, m = _add_months(pv.year, pv.month, idx)
-        due = _clamp_day(y, m, pv.day)
-        if due not in pagos:
-            return due
-    return None
+    if pv is None or n <= 0:
+        return []
+    todas = [(idx, _clamp_day(*_add_months(pv.year, pv.month, idx), pv.day)) for idx in range(n)]
+    sem_lancamento = [(idx, due) for idx, due in todas if due not in (paid_dues or set())]
+    pagas_antes = int(loan.get("parcelas_pagas") or 0) - (n - len(sem_lancamento))
+    return sem_lancamento[max(pagas_antes, 0):]
+
+
+def loan_charged_dues(loan: dict, paid_dues: set[date] | None, desde: date | None) -> list[tuple[int, date]]:
+    """Listar só as parcelas em aberto que são cobradas: as que venceram antes do recomeço ficam de fora"""
+    return [(idx, due) for idx, due in loan_open_dues(loan, paid_dues) if not antes_do_recomeco(due, desde)]
+
+
+def _vencimentos_pagos(cur: Any, loan_id: str) -> set[date]:
+    """Ler os vencimentos de um empréstimo que têm lançamento"""
+    cur.execute("SELECT loan_due FROM transactions WHERE deleted = FALSE AND loan_id = %s AND loan_due IS NOT NULL", (loan_id,))
+    return {r["loan_due"] for r in cur.fetchall()}
 
 
 def _simulate_loan_months(
@@ -415,7 +435,10 @@ def list_loans(status: str = "ativo") -> dict:
                num_parcelas_total, parcelas_pagas, valor_parcela,
                COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
                primeiro_vencimento::text AS primeiro_vencimento,
-               conta, account_id, desconto_folha, status, notes
+               conta, account_id, desconto_folha, status, notes,
+               (SELECT array_agg(t.loan_due) FROM transactions t
+                 WHERE t.loan_id = loans.id AND t.deleted = FALSE AND t.loan_due IS NOT NULL) AS pagos,
+               (SELECT tracking_since FROM nami_settings WHERE id = 1) AS desde
         FROM loans
         {where}
         ORDER BY taxa_juros_mensal DESC
@@ -433,6 +456,10 @@ def list_loans(status: str = "ativo") -> dict:
             n = int(loan.get("num_parcelas_total") or 0)
             k = int(loan.get("parcelas_pagas") or 0)
             loan["parcelas_restantes"] = max(n - k, 0)
+            # A parcela que "Paguei" vai quitar, pela mesma regra de quem paga; a tela a manda de volta.
+            pagos, desde = set(loan.pop("pagos", None) or []), loan.pop("desde", None)
+            abertas = loan_charged_dues(loan, pagos, desde) or loan_open_dues(loan, pagos)
+            loan["proximo_vencimento"] = abertas[0][1].isoformat() if abertas else None
 
         return {"status": "ok", "loans": rows, "count": len(rows)}
     except Exception as e:
@@ -958,25 +985,36 @@ def delete_loan(loan_id: str) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _escolher_loan_due(cur: Any, loan: dict, pay_date: date, loan_due_override: date | None = None) -> date | None:
-    """Decidir qual vencimento esta parcela está quitando: sempre a parcela mais antiga em aberto primeiro.
+    """Decidir qual vencimento um pagamento quita quando ninguém disse qual
 
-    Se há uma parcela atrasada de um mês anterior, pagar quita ela (e não a do mês corrente),
-    mantendo a parcela deste mês visível e devida no plano e em "A pagar" (FR-050).
+    É a parcela cobrada mais antiga: a atrasada vem antes da do mês (FR-050), mas a que venceu antes do recomeço só é
+    escolhida quando não sobra nenhuma outra. Para pagar uma antiga de propósito, informe o vencimento.
     """
     if loan_due_override is not None:
         return loan_due_override
-    cur.execute(
-        "SELECT loan_due FROM transactions WHERE deleted = FALSE AND loan_id = %s AND loan_due IS NOT NULL",
-        (loan["id"],),
-    )
-    pagos = {r["loan_due"] for r in cur.fetchall() if r["loan_due"]}
-    mais_antiga = loan_next_due_date(loan, pagos)
-    if mais_antiga is not None:
-        return mais_antiga
-    no_mes = loan_due_for_month(loan, pay_date.year, pay_date.month)
-    if no_mes and no_mes[1] not in pagos:
-        return no_mes[1]
-    return pay_date
+    pagos = _vencimentos_pagos(cur, loan["id"])
+    abertas = loan_charged_dues(loan, pagos, ler_recomeco(cur)) or loan_open_dues(loan, pagos)
+    return abertas[0][1] if abertas else pay_date
+
+
+def _parcela_ja_paga(cur: Any, loan: dict, vencimento: date) -> dict | None:
+    """Conferir, com o empréstimo travado, se a parcela pedida ainda está em aberto
+
+    Returns:
+        None se dá para pagar; senão a resposta pronta: "Já estava pago" ou a recusa.
+    """
+    cur.execute("SELECT t.id, t.source, u.token FROM transactions t LEFT JOIN nami_undo u ON u.action = 'loan_pay' "
+                "AND u.undone_at IS NULL AND u.payload->>'transaction_id' = t.id "
+                "WHERE t.loan_id = %s AND t.loan_due = %s AND t.deleted = FALSE LIMIT 1", (loan["id"], vencimento))
+    pago = cur.fetchone() or {}
+    if not pago:
+        if loan["status"] == "ativo" and vencimento in [d for _, d in loan_open_dues(loan, _vencimentos_pagos(cur, loan["id"]))]:
+            return None
+        do_contrato = loan_due_for_month(loan, vencimento.year, vencimento.month)
+        if do_contrato is None or do_contrato[1] != vencimento:
+            return erro("conflict", "Essa parcela mudou. Confira no app.")
+    return {"status": "ok", "already": True, "message": JA_PAGO, "transaction_id": pago.get("id"),
+            "source": pago.get("source"), "recibo": pago.get("token"), "loan_due": vencimento.isoformat()}
 
 
 def register_loan_payment_on_cursor(
@@ -989,6 +1027,7 @@ def register_loan_payment_on_cursor(
     source: str = "manual",
     loan_due_override: date | None = None,
     guardar_undo: bool = True,
+    vencimento: date | None = None,
 ) -> dict:
     """Registrar pagamento de uma parcela de empréstimo no cursor aberto (tudo-ou-nada).
 
@@ -1007,6 +1046,7 @@ def register_loan_payment_on_cursor(
         source: Origem do lançamento (``"manual"``, ``"banco"``, ``"plano_dividas"``).
         loan_due_override: Data de vencimento específica quitada (opcional).
         guardar_undo: Se True, grava registro em ``nami_undo`` e devolve ``undo_token``.
+        vencimento: A parcela que a tela mostrou. Paga SÓ ela: se já foi paga, devolve ``already: True`` e não lança.
 
     Returns:
         Dicionário com ``status``, ``transaction_id``, ``undo_token``, ``parcelas_pagas``,
@@ -1019,13 +1059,17 @@ def register_loan_payment_on_cursor(
                valor_parcela, COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
                primeiro_vencimento, conta, account_id, desconto_folha, status
           FROM loans
-         WHERE id = %s AND status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)
+         WHERE id = %s AND (deleted = FALSE OR deleted IS NULL)
            FOR UPDATE
         """,
         (loan_id,),
     )
     loan = cur.fetchone()
-    if not loan:
+    if loan and vencimento:
+        # Com o empréstimo travado: dois toques, ou o aviso e o app juntos, enxergam o pagamento um do outro.
+        if (resposta := _parcela_ja_paga(cur, loan, vencimento)) is not None:
+            return resposta
+    if not loan or loan["status"] != "ativo":
         return erro("not_found", f"Empréstimo não encontrado ou inativo: {loan_id}")
 
     k = int(loan["parcelas_pagas"] or 0)
@@ -1042,7 +1086,7 @@ def register_loan_payment_on_cursor(
         return erro("invalid", "O valor da parcela precisa ser maior que zero.")
 
     categoria = _CATEGORIA_MAP.get(loan["tipo"], "Inbox")
-    loan_due = _escolher_loan_due(cur, loan, pay_date, loan_due_override)
+    loan_due = _escolher_loan_due(cur, loan, pay_date, vencimento or loan_due_override)
     acc_id = account_id or loan.get("account_id") or ""
     acc_name = conta or loan.get("conta") or ""
 

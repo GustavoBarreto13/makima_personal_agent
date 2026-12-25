@@ -57,6 +57,7 @@ from agents.nami.debt_math import (
     refazer_plano,
     simular_quitacao,
 )
+from agents.nami.recomeco import antes_do_recomeco, ler_recomeco
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _insert_transfer_pair,
@@ -83,7 +84,8 @@ from agents.nami.tools_loans import (
     loan_due_for_month,
     loan_installment_at,
     loan_installment_value,
-    loan_next_due_date,
+    loan_charged_dues,
+    loan_open_dues,
     loan_em_dia,
     register_loan_payment_on_cursor,
     undo_loan_extra_on_cursor,
@@ -91,6 +93,7 @@ from agents.nami.tools_loans import (
     undo_loan_update_on_cursor,
 )
 from agents.nami.tools_personal_loans import (
+    _pago_no_mes,
     personal_loan_due_for_month,
     personal_loan_has_schedule,
     personal_loan_monthly_value,
@@ -285,6 +288,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         (lista pronta para o motor ``debt_math``).
     """
     congelados = _cartoes_congelados(plano)
+    # Vencimento anterior a "Recomeçar de hoje" não é cobrado nem chamado de atrasado. O saldo e o custo dele continuam.
+    desde = ler_recomeco(cur)
     inicio_mes = date(today.year, today.month, 1)
     fim_mes = date(today.year, today.month, monthrange(today.year, today.month)[1])
     devido_mes_atual: dict[str, dict[str, float]] = {"cartoes": {}, "emprestimos": {}, "pessoas": {}}
@@ -355,7 +360,11 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         parcela_fatura_mes = _moeda(sum(float(pf["valor_parcela"]) for pf in pfs if int(pf["parcelas_futuras"]) > 0))
         parcela_fatura_neste_mes = _moeda(sum(float(pf["parcela_mes_atual"] or 0.0) for pf in pfs))
         devido_mes_atual["cartoes"][c["id"]] = parcela_fatura_neste_mes
-        situacao = "atrasada" if atrasadas else ("parcelada" if pfs and divida_real <= 0.01 else "em_dia")
+        cobradas = [i for i in atrasadas if not antes_do_recomeco(date.fromisoformat(i["due"]), desde)]
+        situacao = (
+            "atrasada" if cobradas else "antes_do_recomeco" if atrasadas
+            else "parcelada" if pfs and divida_real <= 0.01 else "em_dia"
+        )
 
         # Faturas fechadas/atrasadas ficam disponíveis separadamente; em valor_por_mes só entra o que é mensal
         # (parcela de fatura parcelada), sem fingir que uma fatura atrasada à vista se repete todo mês.
@@ -378,7 +387,7 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "taxa_juros_mensal": round(taxa_eff, 4),
             "taxa_estimada": taxa_estimada,
             "situacao": situacao,
-            "atrasada": bool(atrasadas),
+            "atrasada": bool(cobradas),
             "dias_atraso": dias_atraso,
             "custo_atraso": custo_atraso,
             "faturas_atrasadas": [
@@ -454,24 +463,20 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         n = int(l.get("num_parcelas_total") or 0)
         k = int(l.get("parcelas_pagas") or 0)
         restantes = max(n - k, 0)
-        next_due = loan_next_due_date(l, paid_dues_by_loan.get(l["id"]))
+        abertas = loan_open_dues(l, paid_dues_by_loan.get(l["id"]))
+        cobradas = loan_charged_dues(l, paid_dues_by_loan.get(l["id"]), desde)
+        next_due = cobradas[0][1] if cobradas else None
+        antiga = abertas[0] if abertas and abertas[0] not in cobradas and not l.get("desconto_folha") else None
         # Soma apenas parcelas em aberto vencendo até o fim do mês corrente (inclui atrasadas; nunca inclui mês seguinte).
         parc_abertas_mes = 0.0
-        pv_loan = l.get("primeiro_vencimento")
-        pagos_deste = paid_dues_by_loan.get(l["id"], set())
-        if not l.get("desconto_folha") and pv_loan is not None and n > 0 and pmt > 0:
-            for idx in range(k, n):
-                y_p, m_p = _add_months(pv_loan.year, pv_loan.month, idx)
-                due_p = _clamp_day(y_p, m_p, pv_loan.day)
-                if due_p > fim_mes:
-                    break
-                if due_p in pagos_deste:
-                    continue
-                # Cada parcela pelo número dela: no SAC o valor muda de um mês para o outro.
-                parc_abertas_mes += loan_installment_at(l, idx)
+        if not l.get("desconto_folha") and pmt > 0:
+            # Cada parcela pelo número dela: no SAC o valor muda de um mês para o outro.
+            parc_abertas_mes = sum(loan_installment_at(l, idx) for idx, due_p in cobradas if due_p <= fim_mes)
         devido_mes_atual["emprestimos"][l["id"]] = _moeda(parc_abertas_mes)
         atrasada = bool(next_due and next_due < today and not l.get("desconto_folha"))
         dias_atraso = (today - next_due).days if atrasada and next_due else 0
+        # Para a ordem de pagamento vale a verdade: a parcela antiga continua em aberto e cobrando juros.
+        vencida = bool(abertas and abertas[0][1] < today and not l.get("desconto_folha"))
         taxa = float(l.get("taxa_juros_mensal") or 0.0)
         sistema = l.get("sistema_amortizacao") or "PRICE"
         amort_sac = (float(l["valor_original"]) / n) if (sistema == "SAC" and n > 0 and l["valor_original"]) else 0.0
@@ -494,6 +499,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "num_parcelas_total": n,
             "parcelas_restantes": restantes,
             "proximo_vencimento": next_due.isoformat() if next_due else None,
+            # Venceu antes do recomeço: ninguém cobra, mas o dono pode pagar quando quiser.
+            "parcela_antiga": {"vencimento": antiga[1].isoformat(), "valor": loan_installment_at(l, antiga[0])} if antiga else None,
             "data_termino": termino,
             "desconto_folha": bool(l.get("desconto_folha")),
             "recebe_extra": l.get("tipo") != "imobiliario" and not l.get("desconto_folha"),
@@ -514,8 +521,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "taxa_estimada": False,
             "recebe_extra": item_emp["recebe_extra"],
             "desconto_folha": bool(l.get("desconto_folha")),
-            "atrasada": atrasada,
-            "dias_atraso": dias_atraso,
+            "atrasada": vencida,
+            "dias_atraso": (today - abertas[0][1]).days if vencida else 0,
             "sistema": sistema,
             "amortizacao_sac": amort_sac,
         })
@@ -554,11 +561,18 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         valor_mes = personal_loan_monthly_value(p)
         due_mes = personal_loan_due_for_month(p, today.year, today.month) if tem_agenda else None
         due_fixo = p.get("due_date")
-        atrasada = bool(
+        vencida = bool(
             due_fixo and due_fixo < today
             and int(p.get("installments") or 1) == 1
             and p.get("monthly_amount") is None
         )
+        # A mesma regra do empréstimo: o que venceu antes do recomeço não é cobrado, mas pode ser pago.
+        due_antigo = due_fixo if vencida else due_mes
+        if due_antigo is None or not antes_do_recomeco(due_antigo, desde):
+            due_antigo = None
+        else:
+            due_mes = None
+        atrasada = vencida and due_antigo is None
         tem_cobranca = bool(tem_agenda and (due_mes is not None or atrasada))
         tem_cobranca_pessoa[p["id"]] = tem_cobranca
         ja_pago_tx = (today.year, today.month) in paid_months_pessoa.get(p["id"], set())
@@ -571,6 +585,7 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             termino = f"{y:04d}-{m:02d}"
 
         prox_venc = due_fixo if atrasada else (due_mes or (due_fixo if due_fixo and due_fixo >= today else None))
+        ja_pago_mes = ja_pago_tx or _pago_no_mes(cur, p["id"], {_mes_str(today)})
         item_pes = {
             "id": p["id"],
             "tipo": "pessoa",
@@ -584,6 +599,9 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "due_date": due_fixo.isoformat() if due_fixo else None,
             "next_due_day": p.get("next_due_day"),
             "proximo_vencimento": prox_venc.isoformat() if prox_venc else None,
+            "parcela_antiga": (
+                {"vencimento": due_antigo.isoformat(), "valor": _moeda(min(valor_mes, saldo))} if due_antigo and not ja_pago_mes else None
+            ),
             "data_termino": termino,
             "situacao": "atrasada" if atrasada else ("em_dia" if tem_agenda else "sem_data"),
             "atrasada": atrasada,
@@ -603,8 +621,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "taxa_estimada": False,
             "recebe_extra": True,
             "desconto_folha": False,
-            "atrasada": atrasada,
-            "dias_atraso": dias_atraso,
+            "atrasada": vencida,
+            "dias_atraso": (today - due_fixo).days if vencida else 0,
             "sistema": "SEM_JUROS",
             "amortizacao_sac": 0.0,
         })
@@ -1089,6 +1107,71 @@ def escolha_do_dono(cur: Any, regra: str) -> bool:
     return ultima["escolhas"][campo] is not None
 
 
+def capacidade_on_cursor(
+    cur: Any,
+    today: date,
+    plano: dict,
+    coletado: dict,
+    *,
+    renda: float | None = None,
+    contas_fixas: float | None = None,
+    gasto: float | None = None,
+    folga: float | None = None,
+    sobra_real: float | None = None,
+) -> dict:
+    """Calcular o que cabe no mês com as regras do dono: a conta ÚNICA do plano de dívidas e das metas.
+
+    O que o plano leva como extra sai do que as metas podem prometer, e a folga e o gasto protegido saem dos dois.
+
+    Args:
+        cur: Cursor aberto (RealDictCursor).
+        today: Hoje em America/Sao_Paulo.
+        plano: Linha de ``nami_debt_plan``.
+        coletado: Resposta de ``_coletar_dividas``.
+        renda: Renda por mês no lugar da cadastrada (simulação).
+        contas_fixas: Contas fixas por mês no lugar das cadastradas (simulação).
+        gasto: Gasto do dia a dia no lugar do guardado.
+        folga: Folga no lugar da guardada.
+        sobra_real: Quanto sobrou de verdade por mês, antes das dívidas. Quando informado, vale no lugar de renda menos contas.
+
+    Returns:
+        O dicionário de ``calcular_o_que_cabe`` com ``gasto_origem`` ("informado", "plano", "historico" ou "sem_historico"),
+        ``renda_cadastrada``, ``contas_cadastradas``, ``media_gasto`` e ``meses_media``.
+    """
+    renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
+    media, meses = _estimar_gasto_dia_a_dia(cur, today)
+    folha = sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"])
+    entra = max((float(renda) if renda is not None else renda_cad) - folha, 0.0)
+    fixas = float(contas_fixas) if contas_fixas is not None else fixas_cad
+    # Gasto do dia a dia: argumento > salvo no plano > histórico dos últimos 3 meses > perguntar (FR-067).
+    guardado = plano.get("gasto_dia_a_dia")
+    escolhido, origem = (
+        (max(float(gasto), 0.0), "informado") if gasto is not None
+        else (max(float(guardado), 0.0), "plano") if guardado is not None
+        else (media, "historico") if media is not None else (0.0, "sem_historico")
+    )
+    if folga is None and plano.get("folga_mensal") is not None:
+        folga = float(plano["folga_mensal"])
+    if sobra_real is not None:
+        # A folga padrão é parte da renda cadastrada; o gasto real volta à conta para dar lugar ao que o dono escolheu.
+        folga = folga if folga is not None else round(entra * DEFAULT_FOLGA_PCT, 2)
+        entra, fixas = max(sobra_real + (media or 0.0) - folha, 0.0), 0.0
+    capacidade = calcular_o_que_cabe(
+        renda=entra,
+        contas_fixas=fixas,
+        parcelas_obrigatorias=(
+            sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
+            + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
+        ),
+        # O que o dono protegeu nunca fica de fora da conta, mesmo que o gasto informado seja menor.
+        gasto_dia_a_dia=max(escolhido, piso_protegido(cur)),
+        folga=folga,
+        folga_pct=DEFAULT_FOLGA_PCT,
+    )
+    return {**capacidade, "gasto_origem": origem, "renda_cadastrada": renda_cad, "contas_cadastradas": fixas_cad,
+            "media_gasto": media, "meses_media": meses}
+
+
 def _extra_pelas_regras(cur: Any, today: date, plano: dict) -> tuple[list[dict], dict, float]:
     """Calcular o valor extra por mês com as regras de agora.
 
@@ -1096,19 +1179,7 @@ def _extra_pelas_regras(cur: Any, today: date, plano: dict) -> tuple[list[dict],
         ``(dívidas do plano, capacidade, extra)``.
     """
     coletado = _coletar_dividas(cur, today, plano)
-    renda, fixas = _renda_e_fixas_mensais(cur)
-    media, _ = _estimar_gasto_dia_a_dia(cur, today)
-    gasto = float(plano["gasto_dia_a_dia"]) if plano["gasto_dia_a_dia"] is not None else (media or 0.0)
-    capacidade = calcular_o_que_cabe(
-        renda=max(renda - sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"]), 0.0),
-        contas_fixas=fixas,
-        parcelas_obrigatorias=(
-            sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
-            + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
-        ),
-        gasto_dia_a_dia=max(gasto, piso_protegido(cur)),
-        folga=float(plano["folga_mensal"]) if plano["folga_mensal"] is not None else None,
-    )
+    capacidade = capacidade_on_cursor(cur, today, plano, coletado)
     if plano["ritmo"] == "personalizado":
         extra = float(plano["extra_mensal"] or 0.0)
     else:
@@ -1176,6 +1247,11 @@ def numeros_do_plano_on_cursor(cur: Any, today: date) -> dict | None:
 
 
 # ─── Integração com o plano do mês (`tools_plan.get_month_plan`) ─────────────
+
+def _tem_fatura_cobrada(faturas: list[dict], desde: date | None) -> bool:
+    """Dizer se há fatura atrasada que ainda é cobrada (venceu do recomeço para cá)"""
+    return any(f["status"] == "atrasada" and f["restante"] > 0 and not antes_do_recomeco(date.fromisoformat(f["due"]), desde) for f in faturas)
+
 
 def debt_plan_month_effect(
     year: int,
@@ -1277,16 +1353,17 @@ def debt_plan_month_effect(
         for l in loans_rows:
             pv = l.get("primeiro_vencimento")
             n = int(l.get("num_parcelas_total") or 0)
-            k = int(l.get("parcelas_pagas") or 0)
             pagos_deste = paid_dues_loan.get(l["id"], set())
+            abertas = loan_open_dues(l, pagos_deste)
+            cobradas = loan_charged_dues(l, pagos_deste, corte)
             folha_ate = l.get("folha_ate")
             if not l.get("desconto_folha") and folha_ate is not None and pv is not None and n > 0:
                 # Mês da troca de folha para conta: a parcela deste mês que já saiu do salário continua
                 # descontando a renda, então trocar a forma de pagar não mexe no "livre".
                 achado_f = loan_due_for_month(l, year, month)
                 if (
-                    achado_f is not None and achado_f[0] < k and achado_f[1] <= folha_ate
-                    and achado_f[1] not in pagos_deste and not (estimativa and since and achado_f[1] < since)
+                    achado_f is not None and achado_f not in abertas and achado_f[1] <= folha_ate
+                    and achado_f[1] not in pagos_deste and not antes_do_recomeco(achado_f[1], corte)
                 ):
                     pmt_f = loan_installment_at(l, achado_f[0])
                     if pmt_f > 0:
@@ -1301,13 +1378,9 @@ def debt_plan_month_effect(
             if l.get("desconto_folha") or is_future:
                 # Desconto em folha ou mês futuro: considera só a parcela que vence neste mês.
                 achado = loan_due_for_month(l, year, month)
-                if achado is None:
+                if achado not in cobradas:
                     continue
-                idx, due = achado
-                if idx < k or due in pagos_deste:
-                    continue
-                if estimativa and since and due < since:
-                    continue
+                idx, _ = achado
                 # Valor pelo número da parcela; 0 quer dizer que o empréstimo já acabou antes dela.
                 pmt = loan_installment_at(l, idx)
                 if pmt <= 0:
@@ -1321,15 +1394,9 @@ def debt_plan_month_effect(
 
             # Mês corrente (fora da folha): inclui parcelas abertas vencendo até o fim do mês,
             # inclusive atrasadas de meses anteriores (FR-050).
-            for idx in range(k, n):
-                y_p, m_p = _add_months(pv.year, pv.month, idx)
-                due = _clamp_day(y_p, m_p, pv.day)
+            for idx, due in cobradas:
                 if due > fim_mes:
                     break
-                if due in pagos_deste:
-                    continue
-                if corte and due < corte:
-                    continue
                 pmt = loan_installment_at(l, idx)
                 if pmt <= 0:
                     continue
@@ -1383,7 +1450,7 @@ def debt_plan_month_effect(
             )
             if atrasada_unica:
                 due = p["due_date"]
-            if due is None or (corte and due < corte):
+            if due is None or antes_do_recomeco(due, corte):
                 continue
             pmt = personal_loan_monthly_value(p)
             if pmt <= 0:
@@ -1423,7 +1490,7 @@ def debt_plan_month_effect(
             for cid, info_c in congelados.items():
                 _, novas = razao_do_cartao(_leitor(cur), cid, info_c)
                 faturas_fora_do_plano[cid] = novas
-                if is_current and any(i["status"] == "atrasada" and i["restante"] > 0 for i in novas):
+                if is_current and _tem_fatura_cobrada(novas, corte):
                     tem_atrasada = True
             norm_inicio = _montar_norm_inicio(cur, plano, coletado, pag_mes)
 
@@ -1473,7 +1540,11 @@ def debt_plan_month_effect(
                             continue
                         c_info = cartao_por_id.get(item_c["id"])
                         due_dia = _clamp_day(year, month, int(c_info["due_day"])) if c_info else fim_mes
-                        atrasada_c = bool(c_info and c_info["atrasada"])
+                        # Venceu antes do recomeço: a parte combinada continua reservada no livre e em Minhas dívidas, mas a
+                        # próxima cobrança só aparece no vencimento do mês que vem.
+                        if antes_do_recomeco(due_dia, corte):
+                            continue
+                        atrasada_c = bool(c_info and (c_info["atrasada"] or (c_info["situacao"] == "antes_do_recomeco" and due_dia < today)))
                         a_pagar.append({
                             "kind": "fatura",
                             "id": item_c["id"],
@@ -1490,9 +1561,7 @@ def debt_plan_month_effect(
             cur.execute("SELECT id FROM credit_cards WHERE status = 'ativo'")
             for c in cur.fetchall():
                 inv_res = get_card_invoices(c["id"], months=0)
-                if inv_res.get("status") == "ok" and any(
-                    i["status"] == "atrasada" and i["restante"] > 0 for i in inv_res["invoices"]
-                ):
+                if inv_res.get("status") == "ok" and _tem_fatura_cobrada(inv_res["invoices"], corte):
                     tem_atrasada = True
                     break
 
@@ -1899,59 +1968,15 @@ def simulate_debt_plan(
         plano = _ler_plano(cur)
         mes_state = _ler_mes(cur, mes_key)
         coletado, comeca_do_zero, _ = _dividas_para_salvar(cur, today, plano)
-        renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
-        media_hist, meses_hist = _estimar_gasto_dia_a_dia(cur, today)
-        piso = piso_protegido(cur)
+        capacidade = capacidade_on_cursor(cur, today, plano, coletado, renda=renda, contas_fixas=contas_fixas, gasto=gasto_dia_a_dia, folga=folga)
 
     # A ordem e o ritmo guardados são a regra do dono: valem também antes de existir um plano ativo (FR-079).
     ordem_eff = ordem or plano["ordem"]
     if ordem_eff not in ORDENS_VALIDAS:
         return erro("invalid", "ordem deve ser 'mais_cara' ou 'menor_primeiro'")
 
-    # Desconto em folha já sai da renda líquida disponível.
-    desconto_folha = sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"])
-    parcelas_obrig = (
-        sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
-        + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
-    )
-
-    renda_eff = max((float(renda) if renda is not None else renda_cad) - desconto_folha, 0.0)
-    fixas_eff = float(contas_fixas) if contas_fixas is not None else fixas_cad
-
-    # Gasto do dia a dia: argumento > salvo no plano > histórico dos últimos 3 meses > perguntar (FR-067).
-    if gasto_dia_a_dia is not None:
-        gasto_dia_eff = max(float(gasto_dia_a_dia), 0.0)
-        gasto_dia_origem = "informado"
-        precisa_perguntar = False
-    elif plano.get("gasto_dia_a_dia") is not None:
-        gasto_dia_eff = max(float(plano["gasto_dia_a_dia"]), 0.0)
-        gasto_dia_origem = "plano"
-        precisa_perguntar = False
-    elif media_hist is not None:
-        gasto_dia_eff = media_hist
-        gasto_dia_origem = "historico"
-        precisa_perguntar = False
-    else:
-        gasto_dia_eff = 0.0
-        gasto_dia_origem = "sem_historico"
-        precisa_perguntar = True
-    # O que o dono protegeu nunca fica de fora da conta, mesmo que o gasto informado seja menor.
-    gasto_dia_eff = max(gasto_dia_eff, piso)
-
-    folga_eff = (
-        float(folga)
-        if folga is not None
-        else (float(plano["folga_mensal"]) if plano.get("folga_mensal") is not None else None)
-    )
-
-    capacidade = calcular_o_que_cabe(
-        renda=renda_eff,
-        contas_fixas=fixas_eff,
-        parcelas_obrigatorias=parcelas_obrig,
-        gasto_dia_a_dia=gasto_dia_eff,
-        folga=folga_eff,
-        folga_pct=DEFAULT_FOLGA_PCT,
-    )
+    gasto_dia_eff, gasto_dia_origem = capacidade["gasto_dia_a_dia"], capacidade["gasto_origem"]
+    precisa_perguntar = gasto_dia_origem == "sem_historico"
     ritmos_info = montar_ritmos(
         dividas=coletado["do_plano"],
         capacidade=capacidade,
@@ -1983,7 +2008,7 @@ def simulate_debt_plan(
         "status": "ok",
         "capacidade": capacidade,
         "gasto_dia_a_dia_origem": gasto_dia_origem,
-        "meses_historico": meses_hist,
+        "meses_historico": capacidade["meses_media"],
         "precisa_gasto_dia_a_dia": precisa_perguntar,
         "modo_mes_atual": mes_state["modo"],
         "quanto_ja_diminuiu": quanto_ja_diminuiu,
@@ -2071,14 +2096,7 @@ def save_debt_plan(
         if not norm:
             return erro("invalid", "Não há dívidas ativas para montar um plano agora.")
 
-        renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
         media_hist, _ = _estimar_gasto_dia_a_dia(cur, today)
-        desconto_folha = sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"])
-        parcelas_obrig = (
-            sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
-            + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
-        )
-
         gasto_dia_novo = (
             round(float(gasto_dia_a_dia), 2)
             if gasto_dia_a_dia is not None
@@ -2089,14 +2107,7 @@ def save_debt_plan(
             if folga_mensal is not None
             else (float(antes["folga_mensal"]) if antes.get("folga_mensal") is not None else None)
         )
-        capacidade = calcular_o_que_cabe(
-            renda=max(renda_cad - desconto_folha, 0.0),
-            contas_fixas=fixas_cad,
-            parcelas_obrigatorias=parcelas_obrig,
-            gasto_dia_a_dia=max(gasto_dia_novo or 0.0, piso_protegido(cur)),
-            folga=folga_nova,
-            folga_pct=DEFAULT_FOLGA_PCT,
-        )
+        capacidade = capacidade_on_cursor(cur, today, antes, coletado, gasto=gasto_dia_novo, folga=folga_nova)
 
         if ritmo == "personalizado":
             if extra_mensal is None or float(extra_mensal) < 0:
@@ -2276,6 +2287,7 @@ def pay_debt_plan_part(
     data: str = "",
     from_account: str = "",
     lanca_despesa: bool = False,
+    vencimento: str = "",
 ) -> dict:
     """Registrar o pagamento da parte do mês de uma dívida (delta R$ 0 no "livre", com Desfazer).
 
@@ -2299,6 +2311,8 @@ def pay_debt_plan_part(
         data: Data do pagamento ``AAAA-MM-DD`` (vazio = hoje em São Paulo).
         from_account: Conta de origem (opcional; usa a vinculada ao cartão/empréstimo).
         lanca_despesa: Só para ``"pessoa"`` — se True, lança Despesa na conta.
+        vencimento: Só para ``"emprestimo"`` e ``"pessoa"``: o vencimento ``AAAA-MM-DD`` que foi mostrado. Paga só ele; se já
+            estava pago, devolve ``already: True`` e não lança. Vazio = a parcela cobrada mais antiga.
 
     Returns:
         Dicionário com ``status``, ``undo_token``, ``saldo_restante``, ``quitou``,
@@ -2311,14 +2325,15 @@ def pay_debt_plan_part(
     pay_date_str = data or _today()
     try:
         pay_date = date.fromisoformat(pay_date_str)
+        due = date.fromisoformat(vencimento) if vencimento else None
     except ValueError:
         return erro("invalid", "data deve estar no formato AAAA-MM-DD")
     mes_key = _mes_str(pay_date)
 
     with cursor_dict() as cur:
         if tipo == "emprestimo":
-            res = register_loan_payment_on_cursor(cur, loan_id=debt_id, data=pay_date_str, valor=valor, source="plano_dividas")
-            if res.get("status") != "ok":
+            res = register_loan_payment_on_cursor(cur, loan_id=debt_id, data=pay_date_str, valor=valor, source="plano_dividas", vencimento=due)
+            if res.get("status") != "ok" or res.get("already"):
                 return res
             if res.get("quitou"):
                 plano = _ler_plano(cur)
@@ -2339,9 +2354,9 @@ def pay_debt_plan_part(
 
         if tipo == "pessoa":
             res = register_personal_loan_payment_on_cursor(
-                cur, id=debt_id, valor=valor, data=pay_date_str, lanca_despesa=lanca_despesa, conta=from_account,
+                cur, id=debt_id, valor=valor, data=pay_date_str, lanca_despesa=lanca_despesa, conta=from_account, vencimento=due,
             )
-            if res.get("status") != "ok":
+            if res.get("status") != "ok" or res.get("already"):
                 return res
             if res.get("quitou"):
                 plano = _ler_plano(cur)
@@ -2588,9 +2603,7 @@ def compare_renegotiation_offer(
     with cursor_dict() as cur:
         plano = _ler_plano(cur)
         coletado = _coletar_dividas(cur, today, plano)
-        renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
-        media_hist, _ = _estimar_gasto_dia_a_dia(cur, today)
-        piso = piso_protegido(cur)
+        capacidade = capacidade_on_cursor(cur, today, plano, coletado)
 
     norm = coletado["normalizadas"]
     if debt_ids:
@@ -2611,21 +2624,6 @@ def compare_renegotiation_offer(
         if not alvo:
             return erro("invalid", "Não há dívidas ativas para comparar com a proposta.")
 
-    desconto_folha = sum(e["valor_por_mes"] for e in coletado["emprestimos"] if e["desconto_folha"])
-    parcelas_obrig = (
-        sum(e["valor_por_mes"] for e in coletado["emprestimos"] if not e["desconto_folha"])
-        + sum(p["valor_por_mes"] for p in coletado["pessoas"] if p["tem_agenda"])
-    )
-    gasto_dia = float(plano["gasto_dia_a_dia"]) if plano.get("gasto_dia_a_dia") is not None else (media_hist or 0.0)
-    folga = float(plano["folga_mensal"]) if plano.get("folga_mensal") is not None else None
-    capacidade = calcular_o_que_cabe(
-        renda=max(renda_cad - desconto_folha, 0.0),
-        contas_fixas=fixas_cad,
-        parcelas_obrigatorias=parcelas_obrig,
-        gasto_dia_a_dia=max(gasto_dia, piso),
-        folga=folga,
-    )
-
     extra_atual = (
         float(plano["extra_mensal"] or 0.0)
         if plano.get("ativo")
@@ -2637,7 +2635,7 @@ def compare_renegotiation_offer(
         proposta_valor_parcela=proposta_valor_parcela,
         extra_atual=extra_atual,
         ordem=plano.get("ordem") or ORDEM_PADRAO,
-        capacidade_extra=capacidade["cabe_extra_positivo"] if renda_cad > 0 else None,
+        capacidade_extra=capacidade["cabe_extra_positivo"] if capacidade["renda_cadastrada"] > 0 else None,
         hoje=today,
     )
     return {

@@ -23,6 +23,7 @@ import { friendly } from './lib/errors'
 import { partOf, type GuidePart, type PartId, type Spot } from './lib/guide'
 import { MAIN, NAV, SCREENS as MENU } from './lib/menu'
 import { VIEW_HASH, viewFromHash } from './lib/routes'
+import { ALREADY_PAID } from './lib/pay'
 import { useUndo } from './lib/undo'
 import { useTour } from './lib/useTour'
 import { deletedTransaction, submitEntry, updateEntry } from './lib/submit'
@@ -83,6 +84,7 @@ export function NamiShell() {
   const { offer: offerUndo, noUndo, settled: undoSettled, last: lastUndo, undoLatest, letGo: letGoUndo } = useUndo(namiApi, undone)
   const payDebt = useCallback<NamiCtx['payDebt']>(async (body, name) => {
     const r = await namiApi.payDebt(body)
+    if (r.already) { toast(ALREADY_PAID); reload(); return }
     offerUndo(r.quitou ? `Quitada: ${name}` : `Pago: ${name}`, { type: 'debt', token: r.undo_token })
     // Sobra a parcela que a dívida cobrava por mês, também quando ela zera por um pagamento extra. No cartão não há
     // parcela a passar: o valor extra do plano já segue sozinho para a próxima.
