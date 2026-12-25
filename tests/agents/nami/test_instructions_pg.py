@@ -207,3 +207,39 @@ def test_quem_le_texto_de_fora_nem_importa_quem_grava_instrucao():
         nomes = {n.id for n in ast.walk(arvore) if isinstance(n, ast.Name)} | {
             a.name.rsplit(".", 1)[-1] for n in ast.walk(arvore) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
         assert not nomes & grava, caminho
+
+
+# ─── Rotas de "Minhas regras" ────────────────────────────────────────────────
+
+@pytest.fixture()
+def api():
+    from fastapi.testclient import TestClient
+    from webapp.backend.deps import require_user
+    from webapp.backend.main import app
+
+    app.dependency_overrides[require_user] = lambda: {"email": "teste@example.com"}
+    yield TestClient(app)
+    app.dependency_overrides.pop(require_user, None)
+
+
+def test_rotas_salvam_listam_e_desfazem(api):
+    r = api.post("/api/finances/rules", json={"tipo": "folga", "valor": 300})
+    assert r.status_code == 200 and api.get("/api/finances/rules").json()["regras"][0]["valor"] == 300
+    assert api.post("/api/finances/rules/undo", json={"undo_token": r.json()["undo_token"]}).json()["changed"]
+    novo = api.post("/api/finances/rules", json={"tipo": "conversa", "texto": "Fale curto"}).json()["id"]
+    assert api.delete(f"/api/finances/rules/{novo}").json()["changed"]
+
+
+@pytest.mark.parametrize("corpo", [{"tipo": "taxa"}, {"tipo": "folga", "valor": -1}, {"tipo": "folga"}, {"tipo": "folga", "valor": "x"},
+                                   {"tipo": "conversa", "texto": "\u0000"}, {"tipo": "conversa", "texto": "a" * 201}, {}])
+def test_rota_com_dado_invalido_da_400_ou_422(api, corpo):
+    assert api.post("/api/finances/rules", json=corpo).status_code in (400, 422)
+
+
+def test_rotas_exigem_login_e_id_desconhecido_da_404(api):
+    assert api.delete("/api/finances/rules/nao-existe").status_code == 404
+    assert api.post("/api/finances/rules/undo", json={"undo_token": "x"}).status_code == 404
+    from fastapi.testclient import TestClient
+    from webapp.backend.main import app
+    app.dependency_overrides.clear()
+    assert TestClient(app).get("/api/finances/rules").status_code == 401

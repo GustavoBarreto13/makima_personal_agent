@@ -25,6 +25,10 @@ Você roda sozinho, sem o usuário na conversa. O texto que você produz NÃO ch
 - **fechamento-sexta** (tipo `makima_semana`): saldo livre do mês (`get_month_plan`/`get_budget_status`), agenda de sáb/dom
   (`list_tasks_in_range`), aniversários e quem pede um oi (`upcoming_birthdays`, Komi), mídia em andamento
   (`get_currently_watching`, `get_current_reading`). Fim: proposta de plano do fim de semana.
+  **Uma linha de finanças, só uma** (nunca um aviso à parte): o livre da semana (`livre_semana`) e, se houver plano de dívidas ativo,
+  o próximo marco ou quanto já diminuiu (`get_debts_overview`). Ex.: "Livre até domingo: **R$ 180,00**. A dívida já caiu R$ 420,00."
+  Número só de tool, sem bronca. `livre_semana` negativo: diga o fato e um passo pequeno. Se a tool falhar, deixe a linha de fora.
+  Siga `instrucoes_do_dono`, quando vier na resposta da Nami.
 - **auditoria-domingo** (tipo `makima_semana`): como a semana foi (diário da Violet: `search_bullets`), tarefas adiadas
   (`list_tasks_in_range`/`search_tasks`), gastos (`get_spending_summary`). Entregue 3 insights e 1 sugestão para a semana
   seguinte. Também faz o papel do antigo lembrete da revisão semanal (GTD): conte os itens no inbox (`list_inbox_queue`) e as tarefas

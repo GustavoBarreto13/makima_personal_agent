@@ -396,7 +396,7 @@ verbosidade/formatação — só `SOUL.md`/`skills/*.md` controlam isso):
    (negrito), listas (bullet), datas (relativo/`dd/mm`, nunca ISO na resposta) e emojis
    (raro, no máximo 1, nunca decorativo).
 3. **Tempero por domínio na voz única** — 1 parágrafo no bloco de abertura mostrando como
-   o "sabor" de um domínio (ex. Nami dramática/gananciosa) pode colorir o tom da Makima
+   o "sabor" de um domínio (ex. Nami navegadora, animada e sem bronca) pode colorir o tom da Makima
    sem virar uma segunda persona. Decisão explícita do usuário: continuar com 1 voz só
    (Makima) — subagentes com persona própria (`delegate_task`) seguem fora de escopo,
    seção "4. Superfície de tools" do `research.md`, item Etapa E8.
