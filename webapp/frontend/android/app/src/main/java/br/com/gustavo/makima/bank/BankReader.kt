@@ -39,8 +39,9 @@ object BankStore {
 
     fun pending(ctx: Context): Int = read(ctx).size
     fun next(ctx: Context) = read(ctx).peek()
-    fun refused(ctx: Context): List<String> = read(ctx).refusedTexts()
-    fun clearRefused(ctx: Context) = change(ctx) { it.clearRefused() }
+    fun refused(ctx: Context): List<Pair<String, String>> = read(ctx).refusedItems()
+    fun dismissRefused(ctx: Context, id: String) = change(ctx) { it.dismissRefused(id) }
+    fun restoreRefused(ctx: Context, id: String) = change(ctx) { it.restoreRefused(id) }
 
     @Synchronized
     private fun read(ctx: Context) = BankQueue(prefs(ctx).getString("queue", null))
@@ -134,6 +135,7 @@ class BankSendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 SendResult.WAIT_LOGIN -> return Result.success()
             }
         }
-        return Result.success()
+        // Interrompido pelo Android com compras ainda na fila: volta depois.
+        return if (isStopped) Result.retry() else Result.success()
     }
 }

@@ -60,8 +60,8 @@ def leitor(api, n, quando=None, texto=TEXTO, pacote=NU, titulo="Compra aprovada"
     assert r.status_code == 202 and r.json() == {"status": "accepted"}
 
 
-def macrodroid(api, quando=None, texto=TEXTO):
-    corpo = {"app": NU, "titulo": "Compra aprovada", "texto": texto, "quando": quando and quando.isoformat()}
+def macrodroid(api, quando=None, texto=TEXTO, titulo="Compra aprovada"):
+    corpo = {"app": NU, "titulo": titulo, "texto": texto, "quando": quando and quando.isoformat()}
     assert api.post("/api/hooks/banco", json=corpo, headers={"X-Hook-Token": "segredo"}).status_code == 202
 
 
@@ -83,7 +83,6 @@ def test_reenvio_entra_uma_vez_dois_cafes_sao_dois_e_a_hora_e_a_da_compra(api):
 
 @pytest.mark.parametrize("ordem,com_hora,no_app,no_hook", [
     ("app antes", True, TEXTO, TEXTO + " "), ("hook antes", False, TEXTO, TEXTO), ("juntos", True, TEXTO, TEXTO),
-    ("hook antes", True, TEXTO, TEXTO + ". Toque para ver mais"),      # um leu a versão curta, o outro a longa
     ("app antes", False, SEM_LOJA.format("XYZ"), SEM_LOJA.format("xyz ")),
 ])
 def test_macrodroid_e_leitor_ligados_juntos_nao_duplicam(api, ordem, com_hora, no_app, no_hook):
@@ -103,8 +102,17 @@ def test_compras_diferentes_com_o_mesmo_valor_nunca_se_fundem(api):
     assert total() == 2
     macrodroid(api, AGORA, SEM_LOJA.format("QWE")); leitor(api, 2, AGORA + timedelta(seconds=10), SEM_LOJA.format("RTY"))
     assert total() == 4
+    for no_app, no_hook in ((("Compra na Padaria", "Valor de R$ 50,00 no débito"), ("Compra na Farmácia", "Valor de R$ 50,00 no débito")),
+                            (("Compra", "R$ 50,00"), ("Compra", "Compra de R$ 50,00 em Padaria")),
+                            (("Compra", "Compra de R$ 50,00 em Bar"), ("Compra", "Compra de R$ 50,00 em Barbearia"))):
+        for app_antes in (True, False):
+            run_dml("DELETE FROM nami_bank_arrivals"); run_dml("DELETE FROM nami_inbox")
+            passos = [lambda: leitor(api, f"{no_app}{app_antes}", texto=no_app[1], titulo=no_app[0]), lambda: macrodroid(api, AGORA, no_hook[1], no_hook[0])]
+            for f in passos if app_antes else reversed(passos):
+                f()
+            assert total() == 2, (no_app, app_antes)
     leitor(api, 3); macrodroid(api); leitor(api, 4, AGORA + timedelta(seconds=30)); macrodroid(api); macrodroid(api)
-    assert total() == 6                                                # dois cafés iguais, pelos dois caminhos e com reenvio
+    assert total() == 4                                                # mais dois cafés iguais, pelos dois caminhos e com reenvio
 
 
 def test_leitor_tem_os_mesmos_limites_dos_hooks(api, monkeypatch):

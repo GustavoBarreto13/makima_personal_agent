@@ -44,6 +44,8 @@ class NamiReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NamiWidget()
     override fun onEnabled(context: Context) = WidgetUpdater.schedule(context)
     override fun onDeleted(context: Context, appWidgetIds: IntArray) = appWidgetIds.forEach { WidgetStore.deleteConfig(context, it) }
+    /** Tirou o último widget da Nami: o valor guardado para ele sai do aparelho. */
+    override fun onDisabled(context: Context) = WidgetStore.pruneCache(context, WidgetStore.cacheKeys(context).filterNot { it.startsWith("nami") }.toSet())
 }
 
 @Composable

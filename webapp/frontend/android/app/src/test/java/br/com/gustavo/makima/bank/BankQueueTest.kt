@@ -55,11 +55,18 @@ class BankQueueTest {
     fun recusadaOuSemEspacoNaoSomeCaladaNemTravaAFila() {
         val q = BankQueue()
         for (i in 1..BankQueue.MAX_ITEMS + 1) assertTrue(q.add("k$i", nu, "Compra", "R$ $i,00", i * 60_000L))
-        assertEquals(listOf("R$ 1,00"), q.refusedTexts())         // não coube: sai da fila, mas fica à vista
+        assertEquals(listOf("R$ 1,00"), q.refusedItems().map { it.second })         // não coube: sai da fila, mas fica à vista
         for (i in 1..BankQueue.MAX_ITEMS + 1) assertFalse(q.add("k$i", nu, "Compra", "R$ $i,00", i * 60_000L))
         q.refuse(q.peek()!!.getString("id"))
         val depois = BankQueue(q.toJson())
-        assertEquals(listOf("R$ 2,00", "R$ 1,00"), depois.refusedTexts())
+        assertEquals(listOf("R$ 2,00", "R$ 1,00"), depois.refusedItems().map { it.second })
+        // "Já lancei" tira só aquele, e o Desfazer o traz de volta, mesmo depois de reabrir o app.
+        val id = depois.refusedItems().first().first
+        depois.dismissRefused(id)
+        val reaberto = BankQueue(depois.toJson())
+        assertEquals(listOf("R$ 1,00"), reaberto.refusedItems().map { it.second })
+        reaberto.restoreRefused(id)
+        assertEquals(listOf("R$ 2,00", "R$ 1,00"), reaberto.refusedItems().map { it.second })
         assertEquals("R$ 3,00", depois.peek()!!.getString("texto"))
     }
 

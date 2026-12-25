@@ -36,6 +36,7 @@ from agents.db import get_conn, run_select
 from agents.nami.schema import ensure_schema
 from agents.nami.tools import _today_date, pay_subscription, vencimento_a_lancar
 from agents.nami.tools_ritual import (
+    antes_do_recomeco,
     chave_do_aviso,
     concluir,
     itens_a_pagar,
@@ -137,7 +138,7 @@ def process() -> dict:
         if days_until <= 0:
             # Só o vencimento atual: meses esquecidos não são lançados nem lembrados.
             next_billing = vencimento_a_lancar(sub, today)
-            if next_billing is None or (desde and next_billing < desde):
+            if next_billing is None or antes_do_recomeco(next_billing, desde):
                 continue
             valor = valor_esperado(sub, next_billing)
             if sub["auto_lancar"]:
@@ -159,7 +160,8 @@ def process() -> dict:
 
     # Parcela de empréstimo segue a mesma regra da conta fixa.
     vencendo += [{"tipo": tipo, "id": id_, "name": item["name"], "due": date.fromisoformat(vence), "valor": float(item["valor"]), "renda": False}
-                 for (tipo, id_, vence), item in itens_a_pagar().items() if tipo == "emprestimo"]
+                 for (tipo, id_, vence), item in itens_a_pagar().items()
+                 if tipo == "emprestimo" and not antes_do_recomeco(date.fromisoformat(vence), desde)]
 
     perguntas = _separar(vencendo, linhas, today)
     linhas += [{"key": f"lancado:{t['id']}", "bloco": "lancado", "texto": f"• <b>{t['name']}</b> — R${float(t['valor']):.2f}"}

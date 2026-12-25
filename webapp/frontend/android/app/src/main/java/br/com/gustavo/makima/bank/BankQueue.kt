@@ -103,14 +103,22 @@ class BankQueue(json: String? = null) {
 
     private fun keepRefused(item: JSONObject) {
         refused.add(item)
-        while (refused.size > MAX_REFUSED) refused.removeAt(0)
+        // Cheia: sai primeiro o que a pessoa já disse que lançou; o que ela ainda não viu, só em último caso.
+        while (refused.size > MAX_REFUSED) refused.remove(refused.firstOrNull { it.has(SEEN_AT) } ?: refused.first())
     }
 
-    /** Textos dos recusados, do mais novo para o mais antigo. */
-    fun refusedTexts(): List<String> = refused.reversed().map { it.optString("texto").ifBlank { it.optString("titulo") } }
+    /** Os recusados que ainda esperam a pessoa, do mais novo para o mais antigo: número próprio e texto. */
+    fun refusedItems(): List<Pair<String, String>> =
+        refused.reversed().filter { !it.has(SEEN_AT) }.map { it.getString("id") to it.optString("texto").ifBlank { it.optString("titulo") } }
 
-    /** A pessoa já viu os recusados. */
-    fun clearRefused() = refused.clear()
+    /** "Já lancei" de UM item. Ele fica guardado por um dia, para o Desfazer trazer de volta. */
+    fun dismissRefused(id: String, now: Long = System.currentTimeMillis()) {
+        refused.removeAll { it.has(SEEN_AT) && now - it.optLong(SEEN_AT) > UNDO_MS }
+        refused.filter { it.optString("id") == id }.forEach { it.put(SEEN_AT, now) }
+    }
+
+    /** Desfazer do "Já lancei". */
+    fun restoreRefused(id: String) = refused.filter { it.optString("id") == id }.forEach { it.remove(SEEN_AT) }
 
     fun toJson(): String = JSONObject().put("items", JSONArray(items)).put("seen", JSONArray(seen)).put("refused", JSONArray(refused)).toString()
 
@@ -118,7 +126,9 @@ class BankQueue(json: String? = null) {
         const val UPDATE_MS = 10_000L
         const val MAX_ITEMS = 500
         const val MAX_SEEN = 1_000
-        const val MAX_REFUSED = 50
+        const val MAX_REFUSED = 500
+        const val UNDO_MS = 86_400_000L
+        private const val SEEN_AT = "lancado_em"
     }
 }
 

@@ -24,7 +24,11 @@ public class BankReaderPlugin extends Plugin {
         r.put("on", BankStore.INSTANCE.isOn(getContext()));
         r.put("permission", BankStore.INSTANCE.hasPermission(getContext()));
         r.put("pending", BankStore.INSTANCE.pending(getContext()));
-        r.put("refused", new JSArray(BankStore.INSTANCE.refused(getContext())));
+        JSArray refused = new JSArray();
+        for (kotlin.Pair<String, String> item : BankStore.INSTANCE.refused(getContext())) {
+            refused.put(new JSObject().put("id", item.getFirst()).put("text", item.getSecond()));
+        }
+        r.put("refused", refused);
         r.put("lastSentAt", BankStore.INSTANCE.lastSentAt(getContext()));
         call.resolve(r);
     }
@@ -41,10 +45,17 @@ public class BankReaderPlugin extends Plugin {
         status(call);
     }
 
-    /** A pessoa já viu o que não foi aceito: apaga do aparelho. */
+    /** "Já lancei" de um aviso não aceito: só ele sai da lista. */
     @PluginMethod
-    public void clearRefused(PluginCall call) {
-        BankStore.INSTANCE.clearRefused(getContext());
+    public void dismissRefused(PluginCall call) {
+        BankStore.INSTANCE.dismissRefused(getContext(), call.getString("id", ""));
+        status(call);
+    }
+
+    /** Desfazer do "Já lancei". */
+    @PluginMethod
+    public void restoreRefused(PluginCall call) {
+        BankStore.INSTANCE.restoreRefused(getContext(), call.getString("id", ""));
         status(call);
     }
 

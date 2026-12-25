@@ -10,10 +10,10 @@ import { __resetToasts } from '../../design/headless/toast'
 
 vi.mock('./namiApi', async () => ({ namiApi: (await import('./testApi')).makeApi() }))
 vi.mock('./ritualApi', () => ({ ritualApi: { getReview: vi.fn(), setReview: vi.fn(), getPayment: vi.fn() } }))
-vi.mock('../../native/bankReader', () => ({ bankReaderStatus: vi.fn(), setBankReader: vi.fn(), openBankReaderSettings: vi.fn(async () => {}), clearRefusedNotices: vi.fn() }))
+vi.mock('../../native/bankReader', () => ({ bankReaderStatus: vi.fn(), setBankReader: vi.fn(), openBankReaderSettings: vi.fn(async () => {}), dismissRefusedNotice: vi.fn(), restoreRefusedNotice: vi.fn() }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 
-import { bankReaderStatus, clearRefusedNotices, setBankReader } from '../../native/bankReader'
+import { bankReaderStatus, dismissRefusedNotice, restoreRefusedNotice, setBankReader } from '../../native/bankReader'
 import { NamiShell } from './NamiShell'
 import { namiApi } from './namiApi'
 import { ritualApi } from './ritualApi'
@@ -67,12 +67,17 @@ it('desligar o leitor: apagar compras pergunta antes e não promete Desfazer; se
   await waitFor(() => expect(setOn.mock.calls.at(-1)).toEqual([true]))
 })
 
-it('compra que o servidor não aceitou fica à vista até a pessoa dizer que lançou', async () => {
-  status.mockResolvedValue(reader({ on: true, permission: true, refused: ['Compra A', 'Compra B', 'Compra C', 'Compra D'] }))
-  vi.mocked(clearRefusedNotices).mockResolvedValue(reader({ on: true, permission: true, refused: [] }))
+it('compra não aceita: "Já lancei" tira só aquela, a escondida aparece, e o Desfazer traz de volta', async () => {
+  const todas = ['A', 'B', 'C', 'D'].map((x) => ({ id: x, text: `Compra ${x}` }))
+  let fora: string[] = []
+  const agora = () => reader({ on: true, permission: true, refused: todas.filter((r) => !fora.includes(r.id)) })
+  status.mockImplementation(async () => agora())
+  vi.mocked(dismissRefusedNotice).mockImplementation(async (id) => { fora = [...fora, id]; return agora() })
+  vi.mocked(restoreRefusedNotice).mockImplementation(async (id) => { fora = fora.filter((x) => x !== id); return agora() })
+  const vistas = () => screen.queryAllByText(/^Compra [A-D]$/).map((e) => e.textContent)
   const user = open('avisos')
-  expect(await screen.findByText(/4 avisos do banco não entraram/)).toBeTruthy()
-  await user.click(screen.getByRole('button', { name: 'Já lancei' }))
-  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Já lancei' }))
-  await waitFor(() => expect(screen.queryByText('Compra A')).toBeNull())
+  await user.click(await screen.findByRole('button', { name: 'Já lancei: Compra B' }))
+  await waitFor(() => expect(vistas()).toEqual(['Compra A', 'Compra C', 'Compra D']))
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(vistas()).toEqual(['Compra A', 'Compra B', 'Compra C']))
 })

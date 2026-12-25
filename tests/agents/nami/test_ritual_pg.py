@@ -232,6 +232,9 @@ def test_teto_de_tres_perguntas_vale_para_o_dia_inteiro(hoje, pushes, monkeypatc
         assert job.main() == 1
     for _ in range(3):
         assert job.main() == 0                                         # a que falhou volta; vaga nova não abre
+    assert ritual.ja_avisados(["x"]) == set()
+    run_dml("INSERT INTO nami_notice_log (key, day, status, attempts) VALUES ('x', '2026-12-27', 'failed', 6)")
+    assert ritual.ja_avisados(["x"]) == {"x"}                          # esgotou as tentativas: não ocupa a vaga de outra conta
     assert len(perguntas(pushes)) == 3 and len({p["body"] for p in pushes}) == 4     # a quarta foi uma linha do resumo
 
 
@@ -286,9 +289,15 @@ def test_lancamento_automatico_e_paguei_no_app_ao_mesmo_tempo_lancam_uma_vez(hoj
 
 
 def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes):
-    cria(vence="2026-12-26"); cria("fixa", "Aluguel", 1500, "2026-12-26", auto=True)
-    run_dml("UPDATE nami_settings SET tracking_since = '2026-12-27'")
-    assert job.main() == 0 and pushes == [] and pagos() == []
+    cria(vence="2026-12-26"); cria("fixa", "Aluguel", 1500, "2026-12-26", auto=True); emprestimo("2026-12-26")
+    # No mesmo dia, na virada do mês e no dia 1: o plano trata esses recomeços de outro jeito, mas a regra é uma só.
+    for recomeco, dia in ((date(2026, 12, 27), date(2026, 12, 27)), (date(2026, 12, 28), date(2026, 12, 28)),
+                          (date(2026, 12, 31), date(2027, 1, 1)), (date(2027, 1, 1), date(2027, 1, 1))):
+        run_dml("UPDATE loans SET primeiro_vencimento = %(v)s", {"v": min(recomeco - timedelta(days=1), date(2026, 12, 30))})
+        run_dml("UPDATE nami_settings SET tracking_since = %(d)s", {"d": recomeco})
+        hoje(dia)
+        assert job.main() == 0 and pushes == [] and pagos() == [], recomeco
+        assert ritual.texto_da_semana(tools_plan.get_month_plan(), dia, set()) is None, recomeco
 
 
 def test_valor_do_mes_vale_na_pergunta_no_automatico_e_no_paguei(hoje, pushes, api, monkeypatch):

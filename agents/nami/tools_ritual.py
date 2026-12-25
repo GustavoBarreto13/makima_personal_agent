@@ -136,8 +136,9 @@ def concluir(keys: list[str], status: str) -> None:
 
 
 def ja_avisados(keys: list[str]) -> set[str]:
-    """Dizer quais avisos já saíram, foram respondidos ou estão em dúvida; os que falharam ficam de fora"""
-    linhas = run_select("SELECT key FROM nami_notice_log WHERE key = ANY(%(k)s) AND status <> 'failed'", {"k": keys})
+    """Dizer quais avisos já saíram, foram respondidos, estão em dúvida ou esgotaram as tentativas; os que falharam ficam de fora"""
+    linhas = run_select("SELECT key FROM nami_notice_log WHERE key = ANY(%(k)s) AND (status <> 'failed' OR attempts >= %(max)s)",
+                        {"k": keys, "max": TENTATIVAS})
     return {r["key"] for r in linhas}
 
 
@@ -198,7 +199,8 @@ def texto_da_semana(plano: dict, hoje: date, automaticas: set[str]) -> str | Non
     """
     limite = (hoje + timedelta(days=VENCENDO_DIAS - 1)).isoformat()
     conferir = plano["inbox_count"]
-    pagar = sum(1 for a in plano["a_pagar"] if a["due"] <= limite and a["id"] not in automaticas)
+    pagar = sum(1 for a in plano["a_pagar"] if a["due"] <= limite and a["id"] not in automaticas
+                and not antes_do_recomeco(date.fromisoformat(a["due"]), plano.get("tracking_since")))
     if not conferir and not pagar:
         return None
     partes = [f"{conferir} pra conferir"] if conferir else []
@@ -277,6 +279,16 @@ def itens_a_pagar() -> dict[tuple[str, str, str], dict]:
     itens = plano.get("a_pagar", []) if plano.get("status") == "ok" else []
     return {("emprestimo" if a["kind"] == "emprestimo" else "conta", a["id"], a["due"]): a
             for a in itens if a["kind"] in ("conta", "assinatura", "emprestimo")}
+
+
+def antes_do_recomeco(due: date, desde: date | str | None) -> bool:
+    """Dizer se um vencimento é anterior ao "Recomeçar de hoje": conta fixa ou empréstimo, ele não é mais cobrado (FR-022)
+
+    Example:
+        >>> [antes_do_recomeco(date(2026, 12, 30), d) for d in (None, "2026-12-30", date(2027, 1, 1))]
+        [False, False, True]
+    """
+    return desde is not None and due.isoformat() < str(desde)
 
 
 def valores_do_mes(dia: date) -> dict[str, float]:

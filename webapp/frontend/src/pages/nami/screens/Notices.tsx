@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, ErrorState, LoadingState, Page, SectionHeader, Select, SettingRow, StatusChip, Toggle } from '../../../design'
-import { bankReaderStatus, clearRefusedNotices, openBankReaderSettings, setBankReader, type BankReaderStatus } from '../../../native/bankReader'
+import { bankReaderStatus, dismissRefusedNotice, openBankReaderSettings, restoreRefusedNotice, setBankReader, type BankReaderStatus } from '../../../native/bankReader'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
 import { useLoad } from '../lib/useLoad'
@@ -104,10 +104,13 @@ function BankSection() {
     } catch { toast('Não deu agora. Tente de novo.', { tone: 'error' }) }
   }
 
-  const dismissRefused = async () => {
-    const ok = await confirm({ title: 'Já lançou essas compras?', confirmLabel: 'Já lancei', body: 'Elas saem desta lista. Isso não tem volta.' })
-    if (!ok) return
-    try { setReader(await clearRefusedNotices()) } catch { toast('Não deu agora. Tente de novo.', { tone: 'error' }) }
+  // Um por vez: só sai da lista a compra que a pessoa está vendo, e o Desfazer a traz de volta.
+  const dismissRefused = async (id: string) => {
+    const failed = () => toast('Não deu agora. Tente de novo.', { tone: 'error' })
+    try {
+      setReader(await dismissRefusedNotice(id))
+      toast('Saiu da lista', { tone: 'success', undo: () => { restoreRefusedNotice(id).then(setReader).catch(failed) } })
+    } catch { failed() }
   }
 
   if (reader === undefined) return null
@@ -131,9 +134,13 @@ function BankSection() {
         {refused.length > 0 && (
           <>
             <p>{refused.length === 1 ? 'Um aviso do banco não entrou' : `${refused.length} avisos do banco não entraram`}. Lance à mão:</p>
-            {/* No máximo 3 à vista; o texto vem do banco e é só texto. */}
-            <ul className="nm-refused">{refused.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul>
-            <Button onClick={() => void dismissRefused()}>Já lancei</Button>
+            {/* No máximo 3 à vista; resolvida uma, a seguinte aparece. O texto vem do banco e é só texto. */}
+            <ul className="nm-refused">
+              {refused.slice(0, 3).map((r) => (
+                <li key={r.id}><span>{r.text}</span><Button size="sm" aria-label={`Já lancei: ${r.text}`} onClick={() => void dismissRefused(r.id)}>Já lancei</Button></li>
+              ))}
+            </ul>
+            {refused.length > 3 && <p className="nm-note">As outras aparecem aqui depois destas.</p>}
           </>
         )}
         {reader?.on && <Button onClick={() => void turn(false)}>Desligar</Button>}

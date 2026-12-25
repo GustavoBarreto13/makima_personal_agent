@@ -14,7 +14,6 @@ Usage:
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -23,22 +22,7 @@ CANAIS = ("hook", "app")
 JANELA = timedelta(minutes=2)
 
 
-def mesmo_texto(a: str | None, b: str | None) -> bool:
-    """Dizer se dois textos são a mesma notificação: iguais sem ligar para espaços e maiúsculas, ou um dentro do outro
-
-    Um caminho pode ler a versão curta e o outro a longa ("... Toque para ver mais") da mesma notificação.
-
-    Example:
-        >>> mesmo_texto("Compra de R$ 8,50 em Café", "compra de  R$ 8,50 em café. Limite R$ 900,00")
-        True
-        >>> mesmo_texto("Compra de R$ 8,50 em Café", "Compra de R$ 8,50 em Padaria"), mesmo_texto("", "")
-        (False, False)
-    """
-    curto, longo = sorted((re.sub(r"\s+", " ", t or "").strip().lower() for t in (a, b)), key=len)
-    return "r$" in curto and curto in longo
-
-
-def ja_chegou(cur: Any, *, canal: str, evento: str | None, app: str, lido: dict, texto: str, fingerprint: str,
+def ja_chegou(cur: Any, *, canal: str, evento: str | None, fingerprint: str,
               ocorreu: datetime, tem_hora: bool) -> bool:
     """Dizer se este aviso já virou pendência, casando com o outro caminho quando for o caso
 
@@ -46,35 +30,28 @@ def ja_chegou(cur: Any, *, canal: str, evento: str | None, app: str, lido: dict,
         cur: Cursor de dicionários da transação de quem vai gravar.
         canal: ``"hook"`` ou ``"app"``.
         evento: Número próprio da notificação (só o app manda).
-        app: Pacote do app do banco.
-        lido: O que o leitor entendeu (`kind`, `valor`, ...).
-        texto: Corpo da notificação.
-        fingerprint: Impressão digital de app + título + texto.
+        fingerprint: Impressão digital de app + título + texto, sem ligar para espaços e maiúsculas.
         ocorreu: Hora da compra.
         tem_hora: Se a hora veio do celular.
 
     Returns:
         True quando não deve nascer outra pendência.
     """
-    # Trava por app + valor: os textos dos dois caminhos podem diferir em um espaço, então só a do texto não bastaria.
-    cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"nami:chegada:{app}:{lido['valor']}",))
     if evento:
         cur.execute("SELECT 1 FROM nami_bank_arrivals WHERE event_id = %s", (evento,))
         if cur.fetchone():
             return True             # o celular reenviou porque não recebeu a resposta
-    # 1) Já veio pelo OUTRO caminho e ainda está sem par? Valor e hora não bastam, nem o nome da loja, que o leitor pode
-    #    errar: a prova é o texto. Dúvida vira duas pendências, porque uma compra repetida a pessoa vê; uma perdida, não.
+    # 1) Já veio pelo OUTRO caminho e ainda está sem par? Só é a mesma com título E texto iguais. Valor, hora e loja não
+    #    provam nada, e um texto dentro do outro também não ("em Bar" cabe em "em Barbearia"). Dúvida vira duas pendências:
+    #    uma compra repetida a pessoa vê; uma perdida, não. Quem chama já travou por esta impressão digital.
     cur.execute(
-        """SELECT i.id, i.fingerprint, i.raw_text FROM nami_inbox i
-            WHERE i.source = 'banco' AND i.app_package = %(app)s AND i.kind = %(kind)s
-              AND i.valor IS NOT DISTINCT FROM %(valor)s::numeric
-              AND i.occurred_at BETWEEN %(de)s AND %(ate)s
+        """SELECT i.id FROM nami_inbox i
+            WHERE i.source = 'banco' AND i.fingerprint = %(fp)s AND i.occurred_at BETWEEN %(de)s AND %(ate)s
               AND NOT EXISTS (SELECT 1 FROM nami_bank_arrivals a WHERE a.inbox_id = i.id AND a.canal = %(canal)s)
               AND (%(canal)s = 'app' OR EXISTS (SELECT 1 FROM nami_bank_arrivals a WHERE a.inbox_id = i.id AND a.canal = 'app'))
-            ORDER BY ABS(EXTRACT(EPOCH FROM i.occurred_at - %(em)s)), i.created_at""",
-        {"app": app, "kind": lido["kind"], "valor": lido["valor"], "canal": canal,
-         "de": ocorreu - JANELA, "ate": ocorreu + JANELA, "em": ocorreu})
-    if par := next((r for r in cur.fetchall() if r["fingerprint"] == fingerprint or mesmo_texto(r["raw_text"], texto)), None):
+            ORDER BY ABS(EXTRACT(EPOCH FROM i.occurred_at - %(em)s)), i.created_at LIMIT 1""",
+        {"fp": fingerprint, "canal": canal, "de": ocorreu - JANELA, "ate": ocorreu + JANELA, "em": ocorreu})
+    if par := cur.fetchone():
         anotar(cur, par["id"], canal, evento)
         return True
     # 2) O próprio app já separa cada notificação com um número; só o webhook precisa adivinhar repetição.
