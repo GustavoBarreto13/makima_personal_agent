@@ -88,6 +88,12 @@ public class MakimaMessagingService extends MessagingService {
         for (String acao : dados.getString("actions", "").split(",")) {
             String rotulo = rotulo(acao);
             if (rotulo == null || token.isEmpty()) continue;
+            if ("nami_fix".equals(acao)) {
+                // "Corrigir" abre a tela do lançamento: precisa ser o próprio botão a abrir (o Android 12+ não deixa um
+                // receptor abrir telas).
+                b.addAction(0, rotulo, aoTocar);
+                continue;
+            }
             Intent it = new Intent(ctx, PushActionReceiver.class);
             // Endereço único por notificação e botão: senão o Android reaproveitaria o PendingIntent de outra.
             it.setData(Uri.parse("makima-push://" + id + "/" + acao));
@@ -109,6 +115,9 @@ public class MakimaMessagingService extends MessagingService {
             case "nami_accept": return "Tá certo";
             case "nami_ignore": return "Ignorar";
             case "nami_undo": return "Desfazer";
+            case "nami_paid": return "Paguei";
+            case "nami_not_yet": return "Ainda não";
+            case "nami_fix": return "Corrigir";
             default: return null;
         }
     }

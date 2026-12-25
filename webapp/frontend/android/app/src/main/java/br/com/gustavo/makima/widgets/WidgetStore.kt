@@ -99,6 +99,7 @@ object SourceKey {
         KIND_TASKS -> "tasks|" + cfg.optString("source", "view:myday")
         KIND_AGENDA -> "agenda|" + cfg.optInt("days", DEFAULT_AGENDA_DAYS) + "|" + cfg.optString("sources", "") + "|" + if (cfg.optBoolean("overdue", true)) "1" else "0"
         KIND_HABITS -> "habits"
+        KIND_NAMI -> "nami"
         else -> null
     }
 
@@ -108,6 +109,7 @@ object SourceKey {
         return when (parts[0]) {
             "tasks" -> "/api/widgets/tasks?source=" + java.net.URLEncoder.encode(parts[1], "UTF-8")
             "agenda" -> "/api/widgets/agenda?days=${parts[1]}" + (if (parts[2].isBlank()) "" else "&sources=${parts[2]}") + (if (parts.getOrNull(3) == "0") "&overdue=false" else "")
+            "nami" -> "/api/widgets/nami"
             else -> "/api/widgets/habits"
         }
     }
@@ -115,6 +117,7 @@ object SourceKey {
     const val KIND_TASKS = "tasks"
     const val KIND_AGENDA = "agenda"
     const val KIND_HABITS = "habits"
+    const val KIND_NAMI = "nami"
     /** Agenda sem `sources` = tudo que o Calendário da Kaguya mostra (as fontes que o usuário não ocultou lá). */
     const val DEFAULT_AGENDA_DAYS = 30
 }

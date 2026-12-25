@@ -115,3 +115,15 @@ fun parseHabits(o: JSONObject): HabitsPayload {
 
 /** `optString` devolve "null" para JSON null; aqui null vira null de verdade. */
 fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name) || !has(name)) null else getString(name).ifBlank { null }
+
+// ── Nami (spec 092) ───────────────────────────────────────────────────────────────────────────────────
+
+/** `value` e `label` chegam prontos ("R$ 210,00", "livre esta semana"); `inbox` = compras esperando na caixa. */
+data class NamiPayload(val value: String, val label: String, val inbox: Int)
+
+fun parseNami(o: JSONObject) = NamiPayload(o.optString("value", "—"), o.optString("label"), o.optInt("inbox"))
+
+/** Modo discreto: o dinheiro some da tela inicial, a contagem fica. */
+fun shownValue(p: NamiPayload, discreet: Boolean): String = if (discreet) "R$ •••••" else p.value
+
+fun inboxLabel(n: Int): String? = if (n > 0) "$n pra conferir" else null

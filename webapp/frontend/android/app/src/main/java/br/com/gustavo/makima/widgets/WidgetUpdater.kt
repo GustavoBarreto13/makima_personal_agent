@@ -32,6 +32,7 @@ object WidgetUpdater {
         Provider(AgendaReceiver::class.java, SourceKey.KIND_AGENDA, AgendaWidget()),
         Provider(HabitsReceiver::class.java, SourceKey.KIND_HABITS, HabitsWidget()),
         Provider(HabitReceiver::class.java, SourceKey.KIND_HABITS, HabitWidget()),
+        Provider(NamiReceiver::class.java, SourceKey.KIND_NAMI, NamiWidget()),
     )
 
     /** Liga a atualização periódica (idempotente: chamar de novo não reinicia o relógio). */

@@ -89,6 +89,7 @@ class WidgetConfigActivity : ComponentActivity() {
             provider.endsWith("TasksReceiver") -> SourceKey.KIND_TASKS
             provider.endsWith("AgendaReceiver") -> SourceKey.KIND_AGENDA
             provider.endsWith("HabitReceiver") -> "habit"
+            provider.endsWith("NamiReceiver") -> SourceKey.KIND_NAMI
             else -> SourceKey.KIND_HABITS
         }
         val initial = WidgetStore.config(this, widgetId)
@@ -195,10 +196,11 @@ class WidgetConfigActivity : ComponentActivity() {
                     if (habits.isEmpty()) Text("Carregando os hábitos…", style = MaterialTheme.typography.bodySmall)
                     for ((id, name) in habits) ChoiceRow(name, id == habitId) { habitId = id }
                 }
+                SourceKey.KIND_NAMI -> Text("Mostra quanto está livre, quantas compras há pra conferir e um botão para lançar um gasto.", style = MaterialTheme.typography.bodyMedium)
                 else -> Text("Mostra a semana dos seus hábitos. Um toque na bolinha de hoje marca o hábito.", style = MaterialTheme.typography.bodyMedium)
             }
             SwitchRow("Modo discreto", discreet) { discreet = it }
-            Text("Esconde títulos e nomes; mostra só contagens.", style = MaterialTheme.typography.bodySmall)
+            Text(if (kind == SourceKey.KIND_NAMI) "Esconde o valor; mostra só a contagem." else "Esconde títulos e nomes; mostra só contagens.", style = MaterialTheme.typography.bodySmall)
             colorFor?.let { src ->
                 AlertDialog(
                     onDismissRequest = { colorFor = null },
