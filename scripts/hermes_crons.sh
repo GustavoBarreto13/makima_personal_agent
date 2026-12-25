@@ -55,6 +55,9 @@ sincronizar_scripts
 # Copia a skill das regras comuns dos crons para o volume (os jobs a anexam com --skill).
 docker cp "$RAIZ/hermes/skills/rotinas-makima" "$CONTAINER:/opt/data/skills/"
 docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/rotinas-makima
+# Skill nova da spec 092 (conversa sobre dívidas). A `nami-financas` não é copiada: a do volume pode ter ajustes feitos lá.
+docker cp "$RAIZ/hermes/skills/plano-dividas" "$CONTAINER:/opt/data/skills/"
+docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/plano-dividas
 
 # Opções comuns da Fase 3: só entrega local (o aviso sai por enviar_aviso), skill de regras e memória só leitura.
 COMUNS=(--skill rotinas-makima --script memoria_leitura.py)
