@@ -314,11 +314,12 @@ class RegisterLoanBody(BaseModel):
 
 
 class UpdateLoanBody(BaseModel):
-    """Corpo da requisição para editar um empréstimo/financiamento (spec 046)."""
+    """Corpo da requisição para editar um empréstimo/financiamento (spec 046 / 092)."""
     name: str = ""
     notes: str = ""
     status: str = ""                        # "ativo" ou "quitado"
     parcelas_pagas: Optional[int] = None
+    desconto_folha: Optional[bool] = None   # True = já sai direto do salário (FR-050)
 
 
 class RegisterLoanPaymentBody(BaseModel):
@@ -1560,6 +1561,7 @@ def update_loan_endpoint(
     return _check_result(update_loan(
         loan_id=loan_id, name=body.name, notes=body.notes,
         status=body.status, parcelas_pagas=body.parcelas_pagas,
+        desconto_folha=body.desconto_folha,
     ))
 
 

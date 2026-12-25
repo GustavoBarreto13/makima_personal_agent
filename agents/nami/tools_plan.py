@@ -151,10 +151,20 @@ def _expected_recurring(items: list[dict], year: int, month: int) -> tuple[float
     return despesas, rendas
 
 
-def _a_pagar(recurring_items: list[dict], today: date, since: date | None = None) -> list[dict]:
-    """Contas fixas, assinaturas e faturas a pagar nos próximos dias; o que venceu antes de `since` fica fora."""
+def _a_pagar(
+    recurring_items: list[dict],
+    today: date,
+    since: date | None = None,
+    cartoes_no_plano: set[str] | None = None,
+) -> list[dict]:
+    """Contas fixas, assinaturas e faturas a pagar nos próximos dias; o que venceu antes de `since` fica fora.
+
+    Cartões em ``cartoes_no_plano`` (congelados num plano de dívidas ativo) não listam aqui a
+    fatura atrasada inteira — a parte combinada do mês entra por ``debt_plan_month_effect``.
+    """
     # Limite da janela: só entra o que vence até essa data (atrasados entram sempre).
     horizonte = today + timedelta(days=A_PAGAR_DIAS)
+    ignorados = cartoes_no_plano or set()
     out: list[dict] = []
 
     # 1) Contas fixas e assinaturas: ignora renda e o que já está pago/agendado.
@@ -176,6 +186,8 @@ def _a_pagar(recurring_items: list[dict], today: date, since: date | None = None
     from agents.nami.tools_credit_cards import get_card_invoices
 
     for card in run_select("SELECT id, name FROM credit_cards WHERE status = 'ativo' ORDER BY name"):
+        if card["id"] in ignorados:
+            continue
         res = get_card_invoices(card["id"], months=0)
         # Falha em um cartão não derruba a lista dos outros.
         if res.get("status") != "ok":
@@ -280,6 +292,26 @@ def get_month_plan(month: str = "") -> dict:
         agendado = float(tot["agendado"])
         estorno = float(tot.get("estorno", 0))
 
+        # Empréstimos, dívidas com pessoas agendadas e parte do plano de dívidas do mês (US 10).
+        emprestimos_pendentes = 0.0
+        desconto_folha = 0.0
+        dividas_plano_mes = 0.0
+        tem_divida_atrasada = False
+        tem_parcela_divida_mes = False
+        cartoes_no_plano: set[str] = set()
+        a_pagar_dividas: list[dict] = []
+        if estado.get("has_debts"):
+            from agents.nami.tools_debts import debt_plan_month_effect
+
+            efeito_dividas = debt_plan_month_effect(year, m, today, since if estimativa else None, estimativa)
+            emprestimos_pendentes = efeito_dividas["emprestimos_pendentes"]
+            desconto_folha = efeito_dividas["desconto_folha"]
+            dividas_plano_mes = efeito_dividas["dividas_plano_mes"]
+            tem_divida_atrasada = efeito_dividas["tem_divida_atrasada"]
+            tem_parcela_divida_mes = efeito_dividas["tem_parcela_divida_mes"]
+            cartoes_no_plano = efeito_dividas.get("cartoes_no_plano") or set()
+            a_pagar_dividas = efeito_dividas["a_pagar"]
+
         pendente = 0.0
         a_pagar: list[dict] = []
         # Mês corrente: usa o status REAL (pago/pendente/atrasado) de cada recorrência.
@@ -299,7 +331,9 @@ def get_month_plan(month: str = "") -> dict:
                     pendente += float(it["valor"])
             if not estimativa:
                 renda_pendente += float(status.get("renda_pendente", 0))
-            a_pagar = _a_pagar(status["items"], today, since)
+            a_pagar = _a_pagar(status["items"], today, since, cartoes_no_plano=cartoes_no_plano)
+            if a_pagar_dividas:
+                a_pagar = sorted([*a_pagar, *a_pagar_dividas], key=lambda x: (x["due"], x["name"]))
         # Mês futuro: ainda não há status; estima pelas recorrências ativas.
         elif is_future:
             subs = list_subscriptions(status="ativa")
@@ -311,24 +345,6 @@ def get_month_plan(month: str = "") -> dict:
                 "AND subscription_due BETWEEN %(start)s AND %(end)s", {"start": start, "end": end})}
             desp, rend = _expected_recurring([s for s in subs["subscriptions"] if s["id"] not in pagas], year, m)
             pendente, renda_pendente = pendente + desp, renda_pendente + rend
-
-        # Empréstimos, dívidas com pessoas agendadas e parte do plano de dívidas do mês (US 10).
-        emprestimos_pendentes = 0.0
-        desconto_folha = 0.0
-        dividas_plano_mes = 0.0
-        tem_divida_atrasada = False
-        tem_parcela_divida_mes = False
-        if estado.get("has_debts"):
-            from agents.nami.tools_debts import debt_plan_month_effect
-
-            efeito_dividas = debt_plan_month_effect(year, m, today, since if estimativa else None, estimativa)
-            emprestimos_pendentes = efeito_dividas["emprestimos_pendentes"]
-            desconto_folha = efeito_dividas["desconto_folha"]
-            dividas_plano_mes = efeito_dividas["dividas_plano_mes"]
-            tem_divida_atrasada = efeito_dividas["tem_divida_atrasada"]
-            tem_parcela_divida_mes = efeito_dividas["tem_parcela_divida_mes"]
-            if efeito_dividas["a_pagar"]:
-                a_pagar = sorted([*a_pagar, *efeito_dividas["a_pagar"]], key=lambda x: (x["due"], x["name"]))
 
         # Conta o dia de hoje (+1); só faz sentido no mês corrente.
         dias_restantes = (end - today).days + 1 if is_current else 0
