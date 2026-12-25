@@ -195,3 +195,6 @@
   .nm-debts .ds-hero-p { display: none; }
   .nm-debts .ds-hero { min-height: 0; }
 }
+
+/* ─── Minhas regras (spec 092, US 12) ─── */
+.nm-rules-empty { color: var(--ds-ink-2); }
