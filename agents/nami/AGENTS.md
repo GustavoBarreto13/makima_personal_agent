@@ -260,7 +260,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `compare_payoff_priority` | Ordena dívidas (cartões + empréstimos) por `mais_cara`/`avalanche` (padrão) ou `menor_primeiro`/`snowball` |
 | `register_loan_payment` | Incrementa `parcelas_pagas`, cria transação Despesa ligada (`loan_id`/`loan_due`) e devolve `undo_token` (delta R$ 0 no livre) |
 | `undo_loan_payment` | Desfaz um pagamento de parcela de empréstimo (idempotente — spec 092) |
-| `update_loan` | Edita nome/notas/status/parcelas_pagas/desconto_folha/conta (com Desfazer) |
+| `update_loan` | Edita nome/notas/status/parcelas_pagas/desconto_folha/conta (com Desfazer só do que mudou; ao sair da folha, parcelas vencidas viram pagas) |
 | `delete_loan` | Soft delete — marca `deleted=TRUE` |
 
 ### Minhas dívidas e plano de quitação — `tools_debts.py` e `debt_math.py` (spec 092, US 10)

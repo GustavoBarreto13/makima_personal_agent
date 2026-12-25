@@ -62,7 +62,15 @@ from agents.nami.tools import (
     _touch_calendar,
     create_transaction_on_cursor,
 )
-from agents.nami.tools_credit_cards import _add_months, _clamp_day, _card_debt, get_card_invoices
+from agents.nami.tools_credit_cards import (
+    _add_months,
+    _card_debt,
+    _clamp_day,
+    _invoice_dates,
+    _invoice_key,
+    build_invoices,
+    get_card_invoices,
+)
 from agents.nami.tools_inbox import cursor_dict
 from agents.nami.tools_installments import create_installment_on_cursor
 from agents.nami.tools_loans import (
@@ -70,8 +78,10 @@ from agents.nami.tools_loans import (
     loan_due_for_month,
     loan_installment_value,
     loan_next_due_date,
+    loan_em_dia,
     register_loan_payment_on_cursor,
     undo_loan_payment_on_cursor,
+    undo_loan_update_on_cursor,
 )
 from agents.nami.tools_personal_loans import (
     personal_loan_due_for_month,
@@ -111,28 +121,132 @@ def _ler_mes(cur: Any, month: str) -> dict:
     return {"month": month, "modo": "normal", "pagamentos": []}
 
 
+def _razao_cartao_congelado(cur: Any, card_id: str, congelado: dict) -> dict:
+    """Separar o que pagou a dívida congelada do que pagou as faturas novas de um cartão no plano (FR-071).
+
+    O cartão no plano tem duas contas: a dívida de antes do plano (``saldo_inicial``, congelada) e as
+    compras feitas depois dele, que viram faturas normais e precisam ser pagas inteiras todo mês. O banco
+    abate os pagamentos da fatura mais antiga para a mais nova, mas aqui cada pagamento vai para o lado certo:
+
+      * pagamento feito pelo plano (parte do mês) e parcelamento de fatura antiga abatem a dívida congelada;
+      * outro pagamento (tela Cartões, caixa "Pra conferir") quita antes as faturas novas já fechadas e só
+        o que passar delas abate a dívida congelada;
+      * o que passar do lado escolhido vai para o outro (nunca some dinheiro).
+
+    Compra nova é a datada depois do congelamento ou lançada depois dele (``congelado_em``); as parcelas
+    futuras de compras antigas também, porque não estavam na dívida congelada.
+
+    Args:
+        cur: Cursor ativo (RealDictCursor).
+        card_id: ID do cartão.
+        congelado: Entrada do cartão em ``nami_debt_plan.cartoes_congelados``.
+
+    Returns:
+        ``pago_congelado`` (tudo que abateu a dívida congelada), ``pago_congelado_mes`` (``AAAA-MM`` → valor,
+        sem o ajuste de parcelamento de fatura) e ``faturas_novas`` (faturas só das compras novas, no formato
+        de ``build_invoices``, já com os pagamentos que foram para elas).
+    """
+    today = _today_date()
+    cur.execute("SELECT closing_day, due_day FROM credit_cards WHERE id = %s", (card_id,))
+    card = cur.fetchone()
+    if not card:
+        return {"pago_congelado": 0.0, "pago_congelado_mes": {}, "faturas_novas": []}
+    closing_day, due_day = int(card["closing_day"]), int(card["due_day"])
+
+    # Dia e momento do congelamento (planos gravados antes deste campo usam o início do plano).
+    congelado_data = None
+    if congelado.get("congelado_data"):
+        congelado_data = date.fromisoformat(str(congelado["congelado_data"])[:10])
+    else:
+        cur.execute("SELECT started_at FROM nami_debt_plan WHERE id = 1")
+        row_plano = cur.fetchone()
+        congelado_data = (row_plano or {}).get("started_at") or today
+    congelado_em = congelado.get("congelado_em")
+
+    cur.execute(
+        """
+        SELECT id, name, valor, tipo, data, transfer_id, source, installment_group_id,
+               (%s::timestamptz IS NOT NULL AND COALESCE(created_at > %s::timestamptz, FALSE)) AS lancada_depois
+          FROM transactions
+         WHERE card_id = %s AND deleted = FALSE AND tipo IN ('Despesa', 'Transferencia')
+         ORDER BY data, created_at, id
+        """,
+        (congelado_em, congelado_em, card_id),
+    )
+    rows = cur.fetchall()
+    compras_novas = [
+        {**r, "valor": float(r["valor"])} for r in rows
+        if r["tipo"] == "Despesa" and (r["data"] > congelado_data or r["lancada_depois"])
+    ]
+    if "baseline_tx_ids" in congelado:
+        baseline = set(congelado.get("baseline_tx_ids") or [])
+        pagamentos = [r for r in rows if r["tipo"] == "Transferencia" and r["id"] not in baseline]
+    else:
+        pagamentos = [r for r in rows if r["tipo"] == "Transferencia" and r["data"] > congelado_data]
+
+    # Pagamentos feitos pela parte do mês do plano (qualquer mês) e ajustes de parcelamento de fatura antiga.
+    cur.execute(
+        """
+        SELECT DISTINCT p ->> 'transfer_id' AS transfer_id
+          FROM nami_debt_plan_months m, jsonb_array_elements(m.pagamentos) p
+         WHERE p ->> 'tipo' = 'cartao' AND p ->> 'debt_id' = %s AND p ->> 'transfer_id' IS NOT NULL
+        """,
+        (card_id,),
+    )
+    do_plano = {r["transfer_id"] for r in cur.fetchall()}
+    cur.execute("SELECT settlement_tx_id, invoice_id FROM card_invoice_plans WHERE card_id = %s", (card_id,))
+    fatura_antiga = set()
+    for r in cur.fetchall():
+        try:
+            fecha = _invoice_dates((int(r["invoice_id"][:4]), int(r["invoice_id"][5:7])), closing_day, due_day)[1]
+        except (TypeError, ValueError):
+            continue
+        if fecha <= congelado_data:
+            fatura_antiga.add(r["settlement_tx_id"])
+
+    # Fechamento da fatura de cada compra nova, para saber o que já estava fechado no dia de cada pagamento.
+    fechamento = [
+        (_invoice_dates(_invoice_key(c["data"], closing_day), closing_day, due_day)[1], c["valor"])
+        for c in compras_novas
+    ]
+    resta_congelado = max(float(congelado.get("saldo_inicial") or 0.0), 0.0)
+    pago_novas = 0.0
+    pago_congelado = 0.0
+    pago_congelado_mes: dict[str, float] = {}
+    for pg in pagamentos:
+        valor = float(pg["valor"])
+        if pg["transfer_id"] in do_plano or pg["id"] in fatura_antiga:
+            para_congelado = min(valor, resta_congelado)
+        else:
+            fechadas = sum(v for fecha, v in fechamento if fecha < pg["data"])
+            para_novas = min(valor, max(fechadas - pago_novas, 0.0))
+            para_congelado = min(valor - para_novas, resta_congelado)
+        resta_congelado -= para_congelado
+        pago_novas += valor - para_congelado
+        pago_congelado += para_congelado
+        if para_congelado > 0 and (pg.get("source") or "") != "parcelamento_fatura":
+            chave = _mes_str(pg["data"])
+            pago_congelado_mes[chave] = _moeda(pago_congelado_mes.get(chave, 0.0) + para_congelado)
+
+    faturas_novas = build_invoices(compras_novas, pago_novas, closing_day, due_day, today, months_ahead=0)
+    return {
+        "pago_congelado": _moeda(pago_congelado),
+        "pago_congelado_mes": pago_congelado_mes,
+        "faturas_novas": faturas_novas,
+    }
+
+
 def _saldo_congelado_atual(cur: Any, card_id: str, congelado: dict, divida_real: float) -> float:
     """Calcular o saldo congelado vivo de um cartão a partir das transferências não apagadas.
 
     Como o saldo é derivado das transferências que nasceram depois do congelamento
     (``baseline_tx_ids``) e limitado a ``divida_real``, desfazer pagamentos fora de ordem
-    ou pagar direto na tela Cartões mantém o valor sempre exato (FR-071).
+    ou pagar direto na tela Cartões mantém o valor sempre exato (FR-071). Pagamento que quitou
+    fatura de compra nova não abate a dívida congelada (``_razao_cartao_congelado``).
     """
     saldo_inicial = max(float(congelado.get("saldo_inicial") or 0.0), 0.0)
     if "baseline_tx_ids" in congelado:
-        baseline = list(congelado.get("baseline_tx_ids") or [])
-        cur.execute(
-            """
-            SELECT COALESCE(SUM(valor), 0) AS pago
-              FROM transactions
-             WHERE card_id = %s
-               AND tipo = 'Transferencia'
-               AND deleted = FALSE
-               AND NOT (id = ANY(%s))
-            """,
-            (card_id, baseline),
-        )
-        pago = float(cur.fetchone()["pago"] or 0.0)
+        pago = _razao_cartao_congelado(cur, card_id, congelado)["pago_congelado"]
         saldo_calc = max(saldo_inicial - pago, 0.0)
     else:
         saldo_calc = max(float(congelado.get("saldo_atual") or 0.0), 0.0)
@@ -167,8 +281,12 @@ def _somar_custo_atraso_faturas(atrasadas: list[dict]) -> dict | None:
     }
 
 
-def _pagamentos_do_mes(cur: Any, year: int, month: int, mes_state: dict) -> dict:
-    """Consolidar tudo o que já foi pago para dívidas num mês (plano, Cartões, empréstimos e pessoas)."""
+def _pagamentos_do_mes(cur: Any, year: int, month: int, mes_state: dict, plano: dict | None = None) -> dict:
+    """Consolidar tudo o que já foi pago para dívidas num mês (plano, Cartões, empréstimos e pessoas).
+
+    Com ``plano`` ativo, o pago no mês de um cartão congelado é só o que abateu a dívida congelada:
+    pagar a fatura das compras novas não conta como parte do mês do plano (FR-071).
+    """
     inicio = date(year, month, 1)
     fim = date(year, month, monthrange(year, month)[1])
 
@@ -210,6 +328,13 @@ def _pagamentos_do_mes(cur: Any, year: int, month: int, mes_state: dict) -> dict
         (inicio, fim),
     )
     cartao_total: dict[str, float] = {r["card_id"]: _moeda(r["total"]) for r in cur.fetchall() if float(r["total"] or 0) > 0}
+    congelados = (plano.get("cartoes_congelados") or {}) if (plano and plano.get("ativo")) else {}
+    for cid, info_c in congelados.items():
+        pago_c = _razao_cartao_congelado(cur, cid, info_c)["pago_congelado_mes"].get(f"{year}-{month:02d}", 0.0)
+        if pago_c > 0:
+            cartao_total[cid] = _moeda(pago_c)
+        else:
+            cartao_total.pop(cid, None)
     cartao_fora_plano: dict[str, float] = {
         cid: _moeda(max(tot - cartao_via_plano.get(cid, 0.0), 0.0))
         for cid, tot in cartao_total.items()
@@ -418,6 +543,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
 
     emprestimos_out: list[dict] = []
     for l in loans_rows:
+        # Folha: as parcelas vencidas já saíram do salário, então saldo, término e próxima parcela andam pela data.
+        l = loan_em_dia(dict(l), today)
         saldo = loan_balance_value(l)
         if saldo <= 0.01:
             continue
@@ -752,7 +879,10 @@ def debt_plan_month_effect(
       * Dívida com pessoa agendada entra em ``emprestimos_pendentes`` e ``a_pagar``; extra em pessoa
         pago com Despesa solta a reserva extra na mesma medida (delta R$ 0).
       * Cartão congelado no plano ativo sai da fatura cheia em ``a_pagar`` e entra só com a parte
-        restante do mês do plano (delta R$ 0 ao pagar).
+        restante do mês do plano (delta R$ 0 ao pagar). As faturas das compras feitas depois do
+        congelamento voltam em ``faturas_fora_do_plano`` para "A pagar" listar como conta normal.
+      * Empréstimo que saiu da folha neste mês (``folha_ate``) segue descontando da renda a parcela
+        que já tinha saído do salário.
 
     Args:
         year: Ano do plano.
@@ -763,7 +893,7 @@ def debt_plan_month_effect(
 
     Returns:
         Dicionário com ``emprestimos_pendentes``, ``desconto_folha``, ``dividas_plano_mes``,
-        ``a_pagar``, ``cartoes_no_plano``, ``tem_divida_atrasada``, ``tem_parcela_divida_mes``.
+        ``a_pagar``, ``cartoes_no_plano``, ``faturas_fora_do_plano``, ``tem_divida_atrasada``, ``tem_parcela_divida_mes``.
     """
     ensure_schema()
     is_current = (year, month) == (today.year, today.month)
@@ -775,6 +905,7 @@ def debt_plan_month_effect(
             "dividas_plano_mes": 0.0,
             "a_pagar": [],
             "cartoes_no_plano": set(),
+            "faturas_fora_do_plano": {},
             "tem_divida_atrasada": False,
             "tem_parcela_divida_mes": False,
         }
@@ -787,13 +918,14 @@ def debt_plan_month_effect(
     dividas_plano_mes = 0.0
     a_pagar: list[dict] = []
     cartoes_no_plano: set[str] = set()
+    faturas_fora_do_plano: dict[str, list[dict]] = {}
     tem_atrasada = False
     tem_parcela_mes = False
 
     with cursor_dict() as cur:
         plano = _ler_plano(cur)
         mes_state = _ler_mes(cur, mes_key)
-        pag_mes = _pagamentos_do_mes(cur, year, month, mes_state)
+        pag_mes = _pagamentos_do_mes(cur, year, month, mes_state, plano)
         cartao_total = pag_mes["cartao_total"]
         cartao_via_plano = pag_mes["cartao_via_plano"]
         emp_extra_pagos = pag_mes["emp_extra"]
@@ -805,7 +937,7 @@ def debt_plan_month_effect(
             SELECT id, name, tipo, sistema_amortizacao, valor_original, taxa_juros_mensal,
                    num_parcelas_total, parcelas_pagas, valor_parcela,
                    COALESCE(amortizacao_extra, 0) AS amortizacao_extra,
-                   primeiro_vencimento, desconto_folha, status
+                   primeiro_vencimento, desconto_folha, status, folha_ate
               FROM loans
              WHERE status = 'ativo' AND COALESCE(deleted, FALSE) = FALSE
             """
@@ -824,18 +956,31 @@ def debt_plan_month_effect(
             paid_dues_loan.setdefault(r["loan_id"], set()).add(r["loan_due"])
 
         for l in loans_rows:
-            saldo = loan_balance_value(l)
-            if saldo <= 0.01:
-                continue
             pv = l.get("primeiro_vencimento")
             n = int(l.get("num_parcelas_total") or 0)
             k = int(l.get("parcelas_pagas") or 0)
+            pagos_deste = paid_dues_loan.get(l["id"], set())
+            folha_ate = l.get("folha_ate")
+            if not l.get("desconto_folha") and folha_ate is not None and pv is not None and n > 0:
+                # Mês da troca de folha para conta: a parcela deste mês que já saiu do salário continua
+                # descontando a renda, então trocar a forma de pagar não mexe no "livre".
+                achado_f = loan_due_for_month(l, year, month)
+                if (
+                    achado_f is not None and achado_f[0] < k and achado_f[1] <= folha_ate
+                    and achado_f[1] not in pagos_deste and not (estimativa and since and achado_f[1] < since)
+                ):
+                    pmt_f = loan_installment_value({**l, "parcelas_pagas": achado_f[0]})
+                    if pmt_f > 0:
+                        tem_parcela_mes = True
+                        desconto_folha_total += pmt_f
+            saldo = loan_balance_value(l)
+            if saldo <= 0.01:
+                continue
             if pv is None or n <= 0:
                 continue
             pmt = loan_installment_value(l)
             if pmt <= 0:
                 continue
-            pagos_deste = paid_dues_loan.get(l["id"], set())
 
             if l.get("desconto_folha") or is_future:
                 # Desconto em folha ou mês futuro: considera só a parcela que vence neste mês.
@@ -951,6 +1096,12 @@ def debt_plan_month_effect(
                 tem_atrasada = True
             congelados = plano.get("cartoes_congelados") or {}
             cartoes_no_plano = set(congelados.keys())
+            # Faturas das compras feitas depois do congelamento: são contas normais e voltam para "A pagar".
+            for cid, info_c in congelados.items():
+                novas = _razao_cartao_congelado(cur, cid, info_c)["faturas_novas"]
+                faturas_fora_do_plano[cid] = novas
+                if is_current and any(i["status"] == "atrasada" and i["restante"] > 0 for i in novas):
+                    tem_atrasada = True
             norm_inicio = _montar_norm_inicio(cur, plano, coletado, pag_mes)
 
             if norm_inicio:
@@ -993,7 +1144,10 @@ def debt_plan_month_effect(
                         c_info = cartao_por_id.get(item_c["id"])
                         due_dia = _clamp_day(year, month, int(c_info["due_day"])) if c_info else fim_mes
                         atrasada_c = bool(c_info and c_info["atrasada"])
-                        inv_id = c_info["faturas_atrasadas"][0]["invoice_id"] if (c_info and c_info["faturas_atrasadas"]) else mes_key
+                        inv_id = (
+                            c_info["faturas_atrasadas"][0]["invoice_id"]
+                            if (c_info and c_info["faturas_atrasadas"]) else f"plano-{mes_key}"
+                        )
                         a_pagar.append({
                             "kind": "fatura",
                             "id": item_c["id"],
@@ -1021,6 +1175,7 @@ def debt_plan_month_effect(
         "dividas_plano_mes": _moeda(dividas_plano_mes),
         "a_pagar": a_pagar,
         "cartoes_no_plano": cartoes_no_plano,
+        "faturas_fora_do_plano": faturas_fora_do_plano,
         "tem_divida_atrasada": tem_atrasada,
         "tem_parcela_divida_mes": tem_parcela_mes,
     }
@@ -1046,7 +1201,7 @@ def get_debts_overview() -> dict:
         plano = _ler_plano(cur)
         mes_state = _ler_mes(cur, mes_key)
         coletado = _coletar_dividas(cur, today, plano)
-        pag_mes = _pagamentos_do_mes(cur, today.year, today.month, mes_state)
+        pag_mes = _pagamentos_do_mes(cur, today.year, today.month, mes_state, plano)
         norm_inicio = _montar_norm_inicio(cur, plano, coletado, pag_mes) if plano.get("ativo") else coletado["normalizadas"]
 
     cartoes = coletado["cartoes"]
@@ -1600,8 +1755,11 @@ def save_debt_plan(
                 "se não couber hoje, vale renegociar antes de travar o plano.",
             )
 
-        # Congela os cartões no início do plano (FR-071) guardando baseline_tx_ids das transferências já existentes.
+        # Congela os cartões no início do plano (FR-071) guardando baseline_tx_ids das transferências já existentes,
+        # o dia e o momento do congelamento (o que for comprado ou lançado depois vira fatura normal, fora do plano).
         congelados = dict(antes.get("cartoes_congelados") or {}) if antes.get("ativo") else {}
+        cur.execute("SELECT NOW() AS agora")
+        congelado_em = cur.fetchone()["agora"].isoformat()
         for c in coletado["cartoes"]:
             if c["id"] not in congelados and c["saldo_divida_atual"] > 0.01:
                 cur.execute(
@@ -1615,6 +1773,8 @@ def save_debt_plan(
                     "saldo_atual": _moeda(c["saldo_divida_atual"]),
                     "taxa_juros_mensal": c["taxa_juros_mensal"],
                     "baseline_tx_ids": baseline,
+                    "congelado_data": today.isoformat(),
+                    "congelado_em": congelado_em,
                 }
             elif c["id"] in congelados:
                 # Mantém saldo_atual sincronizado para leitura direta do JSONB.
@@ -1946,7 +2106,7 @@ def pay_debt_plan_part(
                 # Valor liberado mensal do cartão é a parte mensal combinada no plano ativo (nunca o último pagamento inteiro).
                 if plano.get("ativo") and debt_id in congelados:
                     mes_state_pay = _ler_mes(cur, mes_key)
-                    pag_mes_pay = _pagamentos_do_mes(cur, pay_date.year, pay_date.month, mes_state_pay)
+                    pag_mes_pay = _pagamentos_do_mes(cur, pay_date.year, pay_date.month, mes_state_pay, plano)
                     norm_ini_pay = _montar_norm_inicio(cur, plano, coletado, pag_mes_pay)
                     sim_ini_pay = simular_quitacao(
                         norm_ini_pay,
@@ -2546,19 +2706,8 @@ def undo_debt_action(undo_token: str) -> dict:
         elif act == "loan_pay":
             undo_loan_payment_on_cursor(cur, p["loan_id"], p["transaction_id"])
         elif act == "loan_update":
-            a = p["antes"]
-            cur.execute(
-                """
-                UPDATE loans
-                   SET name = %s, notes = %s, status = %s, parcelas_pagas = %s,
-                       desconto_folha = %s, conta = %s, account_id = %s, updated_at = NOW()
-                 WHERE id = %s
-                """,
-                (
-                    a["name"], a["notes"], a["status"], a["parcelas_pagas"],
-                    a["desconto_folha"], a["conta"], a["account_id"], p["loan_id"],
-                ),
-            )
+            # Só os campos que a edição mudou; o contador volta pela diferença (preserva parcela paga depois).
+            undo_loan_update_on_cursor(cur, p)
         elif act == "personal_loan_pay":
             if p.get("transaction_id"):
                 cur.execute(

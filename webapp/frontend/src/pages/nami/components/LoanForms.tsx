@@ -19,7 +19,7 @@ export const LOAN_TYPES: Record<string, string> = { veiculo: 'Veículo', consign
 interface LoanDraft { nome: string; tipo: string; sistema: 'PRICE' | 'SAC'; original: number | null; parcela: number | null; prazo: number; pagas: number; taxa: number; conta: string; folha: boolean }
 type LoanErrors = Partial<Record<keyof LoanDraft, string>>
 
-/** Formulário de empréstimo bancário (PRICE ou SAC): cria um novo ou edita só o nome e as parcelas pagas de um existente. */
+/** Formulário de empréstimo bancário (PRICE ou SAC): cria um novo ou edita o nome, as parcelas pagas e de onde sai a parcela de um existente. */
 export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: () => void }) {
   const nami = useNami()  // contexto da Nami: contas, formatação de dinheiro e reload dos dados
   // Só contas correntes podem pagar parcela (cartões ficam de fora da lista).
@@ -28,10 +28,10 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     folha: loan?.desconto_folha ?? false,   // true = a parcela já sai do salário antes de ele cair (FR-050)
     nome: loan?.name ?? '', tipo: loan?.tipo ?? 'pessoal', sistema: loan?.sistema_amortizacao ?? 'PRICE', original: loan?.valor_original ?? null,
     parcela: loan?.valor_parcela ?? null, prazo: loan?.num_parcelas_total ?? 12, pagas: loan?.parcelas_pagas ?? 0,
-    taxa: loan ? Math.round(loan.taxa_juros_mensal * 10000) / 100 : 1.5, conta: loan?.conta ?? accounts[0]?.name ?? '',
+    // Contrato cadastrado na folha não tem conta: ao passar para "Sai da conta", a pessoa escolhe de qual sai.
+    taxa: loan ? Math.round(loan.taxa_juros_mensal * 10000) / 100 : 1.5,
+    conta: loan ? (accounts.some((a) => a.name === loan.conta) ? loan.conta ?? '' : '') : accounts[0]?.name ?? '',
   }))
-  // Cadastrado direto na folha, o contrato não tem conta: voltar para "Sai da conta" deixaria a parcela sem de onde sair.
-  const noAccount = loan !== null && loan.desconto_folha && !accounts.some((a) => a.name === loan.conta)
   const [errors, setErrors] = useState<LoanErrors>({})
   const [saving, setSaving] = useState(false)
   // dirty: o usuário mexeu em algo? O Modal usa isso para avisar antes de descartar alterações.
@@ -39,7 +39,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   // Atualiza o rascunho, marca como alterado e limpa os erros antigos.
   const set = (patch: Partial<LoanDraft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
 
-  // Ao criar, todos os valores financeiros são exigidos; ao editar só nome e parcelas pagas contam (o resto do contrato é imutável).
+  // Ao criar, todos os valores financeiros são exigidos; ao editar, nome, parcelas pagas e de onde sai (folha ou conta); o resto do contrato é imutável.
   const save = async () => {
     const e: LoanErrors = {}
     if (!d.nome.trim()) e.nome = 'Dê um nome (ex.: Carro Onix).'
@@ -49,14 +49,23 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       if (!(d.prazo >= 1)) e.prazo = 'Informe o número de parcelas.'
       if (d.pagas < 0 || d.pagas > d.prazo) e.pagas = 'Entre 0 e o total de parcelas.'
       if (!d.folha && !d.conta) e.conta = 'Escolha a conta que paga.'
-    } else if (d.pagas < 0 || d.pagas > loan.num_parcelas_total) e.pagas = 'Entre 0 e o total de parcelas.'
+    } else {
+      if (d.pagas < 0 || d.pagas > loan.num_parcelas_total) e.pagas = 'Entre 0 e o total de parcelas.'
+      if (!d.folha && !d.conta) e.conta = 'Escolha a conta que paga.'
+    }
     if (Object.keys(e).length) { setErrors(e); return }
     setSaving(true)
     try {
       const message = loan ? 'Empréstimo atualizado' : `${d.nome.trim()} cadastrado`
       if (loan) {
-        await namiApi.updateLoan(loan.id, { name: d.nome.trim(), parcelas_pagas: d.pagas, ...(noAccount ? {} : { desconto_folha: d.folha }) })
-        nami.offerUndo(message, { type: 'loan-edited', id: loan.id, body: { name: loan.name, parcelas_pagas: loan.parcelas_pagas, desconto_folha: loan.desconto_folha } })
+        // A conta só vai quando muda (ou quando o contrato sai da folha); o servidor recusa sair da folha sem conta.
+        const r = await namiApi.updateLoan(loan.id, {
+          name: d.nome.trim(), parcelas_pagas: d.pagas, desconto_folha: d.folha, ...(!d.folha && d.conta !== loan.conta ? { conta: d.conta } : {}),
+        })
+        // O Desfazer do servidor volta só o que esta edição mudou: uma parcela paga depois continua contada.
+        nami.offerUndo(message, r.undo_token
+          ? { type: 'debt', token: r.undo_token }
+          : { type: 'loan-edited', id: loan.id, body: { name: loan.name, parcelas_pagas: loan.parcelas_pagas, desconto_folha: loan.desconto_folha } })
       } else {
         const r = await namiApi.registerLoan({
           desconto_folha: d.folha, nome: d.nome.trim(), tipo: d.tipo, sistema: d.sistema, valor_original: d.original as number, taxa_juros_mensal: d.taxa / 100,
@@ -98,11 +107,11 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
       <Field label="Nome" error={errors.nome}>{(a) => <Input {...a} data-autofocus="" value={d.nome} placeholder="Ex.: Carro Onix" autoComplete="off" onChange={(e) => set({ nome: e.target.value })} />}</Field>
       <div className="ds-field">
         <span className="ds-lbl-f">Como paga</span>
-        {noAccount
-          ? <p className="nm-note">Já sai do salário. Para passar a sair de uma conta, cadastre o contrato de novo com ela.</p>
-          : <SegmentedControl label="Como paga" value={d.folha ? 'salary' : 'account'} onChange={(v) => set({ folha: v === 'salary' })} options={[{ value: 'account', label: 'Sai da conta' }, { value: 'salary', label: 'Já sai do salário' }]} />}
-        {d.folha && !noAccount && <p className="nm-note">A parcela já vem descontada da renda. A Nami não pede para pagar.</p>}
+        <SegmentedControl label="Como paga" value={d.folha ? 'salary' : 'account'} onChange={(v) => set({ folha: v === 'salary' })} options={[{ value: 'account', label: 'Sai da conta' }, { value: 'salary', label: 'Já sai do salário' }]} />
+        {d.folha && <p className="nm-note">A parcela já vem descontada da renda. A Nami não pede para pagar.</p>}
+        {loan?.desconto_folha && !d.folha && <p className="nm-note">As parcelas que já saíram do salário contam como pagas.</p>}
       </div>
+      {loan && !d.folha && <Field label="Conta que paga" error={errors.conta}>{(a) => <Select {...a} value={d.conta} onChange={(e) => set({ conta: e.target.value })}>{d.conta === '' && <option value="">Escolha a conta</option>}{accounts.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}</Select>}</Field>}
       {!loan && (
         <>
           <div className="ds-cols2" style={{ gap: 12 }}>

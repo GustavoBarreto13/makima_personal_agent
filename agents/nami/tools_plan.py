@@ -156,15 +156,18 @@ def _a_pagar(
     today: date,
     since: date | None = None,
     cartoes_no_plano: set[str] | None = None,
+    faturas_fora_do_plano: dict[str, list[dict]] | None = None,
 ) -> list[dict]:
     """Contas fixas, assinaturas e faturas a pagar nos próximos dias; o que venceu antes de `since` fica fora.
 
     Cartões em ``cartoes_no_plano`` (congelados num plano de dívidas ativo) não listam aqui a
-    fatura atrasada inteira — a parte combinada do mês entra por ``debt_plan_month_effect``.
+    fatura atrasada inteira — a parte combinada do mês entra por ``debt_plan_month_effect``. As faturas
+    das compras feitas depois do congelamento (``faturas_fora_do_plano``) entram como conta normal.
     """
     # Limite da janela: só entra o que vence até essa data (atrasados entram sempre).
     horizonte = today + timedelta(days=A_PAGAR_DIAS)
     ignorados = cartoes_no_plano or set()
+    fora_do_plano = faturas_fora_do_plano or {}
     out: list[dict] = []
 
     # 1) Contas fixas e assinaturas: ignora renda e o que já está pago/agendado.
@@ -187,12 +190,15 @@ def _a_pagar(
 
     for card in run_select("SELECT id, name FROM credit_cards WHERE status = 'ativo' ORDER BY name"):
         if card["id"] in ignorados:
-            continue
-        res = get_card_invoices(card["id"], months=0)
-        # Falha em um cartão não derruba a lista dos outros.
-        if res.get("status") != "ok":
-            continue
-        for inv in res["invoices"]:
+            # Cartão no plano: só as faturas das compras novas (a dívida congelada vem pela parte do mês).
+            invoices = fora_do_plano.get(card["id"], [])
+        else:
+            res = get_card_invoices(card["id"], months=0)
+            # Falha em um cartão não derruba a lista dos outros.
+            if res.get("status") != "ok":
+                continue
+            invoices = res["invoices"]
+        for inv in invoices:
             # Só fatura fechada/atrasada e com saldo a pagar.
             if inv["status"] not in ("fechada", "atrasada") or inv["restante"] <= 0:
                 continue
@@ -299,6 +305,7 @@ def get_month_plan(month: str = "") -> dict:
         tem_divida_atrasada = False
         tem_parcela_divida_mes = False
         cartoes_no_plano: set[str] = set()
+        faturas_fora_do_plano: dict[str, list[dict]] = {}
         a_pagar_dividas: list[dict] = []
         if estado.get("has_debts"):
             from agents.nami.tools_debts import debt_plan_month_effect
@@ -310,6 +317,7 @@ def get_month_plan(month: str = "") -> dict:
             tem_divida_atrasada = efeito_dividas["tem_divida_atrasada"]
             tem_parcela_divida_mes = efeito_dividas["tem_parcela_divida_mes"]
             cartoes_no_plano = efeito_dividas.get("cartoes_no_plano") or set()
+            faturas_fora_do_plano = efeito_dividas.get("faturas_fora_do_plano") or {}
             a_pagar_dividas = efeito_dividas["a_pagar"]
 
         pendente = 0.0
@@ -331,7 +339,10 @@ def get_month_plan(month: str = "") -> dict:
                     pendente += float(it["valor"])
             if not estimativa:
                 renda_pendente += float(status.get("renda_pendente", 0))
-            a_pagar = _a_pagar(status["items"], today, since, cartoes_no_plano=cartoes_no_plano)
+            a_pagar = _a_pagar(
+                status["items"], today, since,
+                cartoes_no_plano=cartoes_no_plano, faturas_fora_do_plano=faturas_fora_do_plano,
+            )
             if a_pagar_dividas:
                 a_pagar = sorted([*a_pagar, *a_pagar_dividas], key=lambda x: (x["due"], x["name"]))
         # Mês futuro: ainda não há status; estima pelas recorrências ativas.

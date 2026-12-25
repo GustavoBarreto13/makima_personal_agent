@@ -294,9 +294,10 @@ export const namiApi = {
   }): Promise<{ status: string; id: string }> =>
     api.post('/api/finances/loans', body),
 
+  /** Edita o contrato. `conta` tira da folha (obrigatória se ele não tinha conta); o `undo_token` desfaz só o que mudou. */
   updateLoan: (id: string, body: {
-    name?: string; notes?: string; status?: string; parcelas_pagas?: number; desconto_folha?: boolean;
-  }): Promise<{ status: string }> =>
+    name?: string; notes?: string; status?: string; parcelas_pagas?: number; desconto_folha?: boolean; conta?: string;
+  }): Promise<{ status: string; undo_token?: string; conta?: string; account_id?: string | null; desconto_folha?: boolean; parcelas_pagas?: number }> =>
     api.patch(`/api/finances/loans/${id}`, body),
 
   deleteLoan: (id: string): Promise<{ status: string }> =>

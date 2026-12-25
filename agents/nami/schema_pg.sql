@@ -287,6 +287,9 @@ CREATE INDEX IF NOT EXISTS idx_transactions_personal_loan ON transactions(person
 
 -- Amortização extraordinária acumulada no empréstimo (paga via plano de dívidas ou extra).
 ALTER TABLE loans ADD COLUMN IF NOT EXISTS amortizacao_extra NUMERIC NOT NULL DEFAULT 0;
+-- Até que dia as parcelas saíram do salário, gravado ao trocar de folha para conta. Mantém no "livre" do mês da troca a
+-- parcela que já tinha sido descontada da renda (spec 092, FR-050).
+ALTER TABLE loans ADD COLUMN IF NOT EXISTS folha_ate DATE;
 
 -- Garante que `personal_loans` (antes só em scripts/migrate_nami_webapp.py) exista num banco criado por este arquivo,
 -- e adiciona data/valor mensal opcionais (FR-055) e status/valor já pago.

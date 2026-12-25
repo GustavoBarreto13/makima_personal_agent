@@ -183,6 +183,52 @@ def loan_due_for_month(loan: dict, year: int, month: int) -> tuple[int, date] | 
     return None
 
 
+def loan_vencimentos_ate(loan: dict, ate: date) -> int:
+    """Contar quantas parcelas do contrato venceram até ``ate`` (inclusive), no máximo ``num_parcelas_total``.
+
+    Args:
+        loan: Linha de ``loans``.
+        ate: Data limite.
+
+    Returns:
+        Número de vencimentos de ``primeiro_vencimento`` até ``ate``.
+    """
+    pv = _parse_date(loan.get("primeiro_vencimento"))
+    n = int(loan.get("num_parcelas_total") or 0)
+    if pv is None or n <= 0 or ate < pv:
+        return 0
+    meses = (ate.year - pv.year) * 12 + (ate.month - pv.month)
+    # A parcela do próprio mês de `ate` só conta se o dia dela já chegou.
+    venceu_no_mes = _clamp_day(ate.year, ate.month, pv.day) <= ate
+    return min(meses + (1 if venceu_no_mes else 0), n)
+
+
+def loan_parcelas_pagas_efetivas(loan: dict, today: date) -> int:
+    """Parcelas pagas de verdade: no desconto em folha, toda parcela vencida já saiu do salário (FR-050).
+
+    Empréstimo em folha não tem "Paguei" nem rotina mensal, então o contador gravado fica parado. Aqui ele
+    anda sozinho pela data, e o saldo, o término e a próxima parcela acompanham o contrato.
+
+    Args:
+        loan: Linha de ``loans``.
+        today: Data atual em America/Sao_Paulo.
+
+    Returns:
+        O maior entre o contador gravado e os vencimentos até hoje (só para folha).
+    """
+    k = int(loan.get("parcelas_pagas") or 0)
+    if not loan.get("desconto_folha"):
+        return k
+    return max(k, loan_vencimentos_ate(loan, today))
+
+
+def loan_em_dia(loan: dict, today: date) -> dict:
+    """Cópia da linha com ``parcelas_pagas`` efetivas (folha anda pela data); fora da folha, igual."""
+    if not loan.get("desconto_folha"):
+        return loan
+    return {**loan, "parcelas_pagas": loan_parcelas_pagas_efetivas(loan, today)}
+
+
 def loan_next_due_date(loan: dict, paid_dues: set[date] | None = None) -> date | None:
     """Descobrir a data de vencimento da próxima parcela ainda não paga do empréstimo.
 
@@ -359,8 +405,11 @@ def list_loans(status: str = "ativo") -> dict:
 
     try:
         rows = run_select(sql, params)
+        hoje = _today_date()
 
         for loan in rows:
+            # Folha: as parcelas vencidas já saíram do salário, então o contador anda pela data.
+            loan["parcelas_pagas"] = loan_parcelas_pagas_efetivas(loan, hoje)
             loan["saldo_devedor"] = loan_balance_value(loan)
             loan["proxima_parcela"] = loan_installment_value(loan)
             n = int(loan.get("num_parcelas_total") or 0)
@@ -390,7 +439,7 @@ def get_loan_balance(loan_id: str) -> dict:
         if not rows:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
-        loan = rows[0]
+        loan = loan_em_dia(rows[0], _today_date())
         n = int(loan["num_parcelas_total"] or 0)
         k = int(loan["parcelas_pagas"] or 0)
         saldo = loan_balance_value(loan)
@@ -469,7 +518,7 @@ def simulate_amortization(loan_id: str, extra_value: float) -> dict:
         if not rows:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
-        loan = rows[0]
+        loan = loan_em_dia(rows[0], _today_date())
         i = float(loan["taxa_juros_mensal"] or 0.0)
         pmt = loan_installment_value(loan) or float(loan["valor_parcela"] or 0.0)
         saldo_atual = loan_balance_value(loan)
@@ -515,7 +564,7 @@ def simulate_accelerated_payment(loan_id: str, extra_monthly: float) -> dict:
         if not rows:
             return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
 
-        loan = rows[0]
+        loan = loan_em_dia(rows[0], _today_date())
         i = float(loan["taxa_juros_mensal"] or 0.0)
         pmt = loan_installment_value(loan) or float(loan["valor_parcela"] or 0.0)
         saldo = loan_balance_value(loan)
@@ -564,13 +613,14 @@ def compare_payoff_priority(strategy: str = "avalanche") -> dict:
     sql = """
         SELECT id, name, tipo, taxa_juros_mensal, valor_original,
                num_parcelas_total, parcelas_pagas, sistema_amortizacao, valor_parcela,
-               COALESCE(amortizacao_extra, 0) AS amortizacao_extra, desconto_folha
+               COALESCE(amortizacao_extra, 0) AS amortizacao_extra, desconto_folha, primeiro_vencimento
         FROM loans
         WHERE status = 'ativo' AND (deleted = FALSE OR deleted IS NULL)
     """
 
     try:
-        loans = run_select(sql)
+        hoje = _today_date()
+        loans = [loan_em_dia(row, hoje) for row in run_select(sql)]
         card_summary = get_card_debt_summary()
 
         priority = []
@@ -645,6 +695,10 @@ def update_loan(
     cadastrado em folha (sem conta) volte para débito em conta informando a conta de débito, e
     que tudo possa ser desfeito via ``undo_debt_action(undo_token)``.
 
+    Ao sair da folha, as parcelas vencidas até hoje contam como pagas (já saíram do salário) e
+    ``folha_ate`` guarda o dia da troca, para o livre do mês seguir descontando a parcela que já saiu
+    da renda. O Desfazer volta só os campos mudados, e o contador pela diferença.
+
     Args:
         loan_id: ID do empréstimo.
         name: Novo nome (opcional).
@@ -677,7 +731,8 @@ def update_loan(
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
                 """
-                SELECT id, name, notes, status, parcelas_pagas, desconto_folha, conta, account_id
+                SELECT id, name, notes, status, parcelas_pagas, desconto_folha, conta, account_id, folha_ate,
+                       primeiro_vencimento, num_parcelas_total
                   FROM loans
                  WHERE id = %s AND (deleted = FALSE OR deleted IS NULL)
                    FOR UPDATE
@@ -688,28 +743,20 @@ def update_loan(
             if not antes:
                 return erro("not_found", f"Empréstimo não encontrado: {loan_id}")
 
-            novo_folha = bool(desconto_folha) if desconto_folha is not None else bool(antes["desconto_folha"])
-            sets = ["updated_at = NOW()"]
-            params: list[Any] = []
-
-            if name:
-                sets.append("name = %s")
-                params.append(name)
-            if notes:
-                sets.append("notes = %s")
-                params.append(notes)
-            if status:
-                sets.append("status = %s")
-                params.append(status)
-            if parcelas_pagas is not None:
-                sets.append("parcelas_pagas = %s")
-                params.append(int(parcelas_pagas))
-            if desconto_folha is not None:
-                sets.append("desconto_folha = %s")
-                params.append(novo_folha)
-
-            conta_final = antes["conta"]
-            acc_id_final = antes["account_id"]
+            hoje = _today_date()
+            folha_antes = bool(antes["desconto_folha"])
+            novo_folha = bool(desconto_folha) if desconto_folha is not None else folha_antes
+            # Valores finais de cada campo; só os que mudarem de verdade entram no Desfazer.
+            depois: dict[str, Any] = {
+                "name": name or antes["name"],
+                "notes": notes or antes["notes"],
+                "status": status or antes["status"],
+                "parcelas_pagas": int(parcelas_pagas) if parcelas_pagas is not None else int(antes["parcelas_pagas"] or 0),
+                "desconto_folha": novo_folha,
+                "conta": antes["conta"],
+                "account_id": antes["account_id"],
+                "folha_ate": _data_iso(antes["folha_ate"]),
+            }
 
             if conta is not None:
                 conta_limpa = conta.strip()
@@ -719,8 +766,7 @@ def update_loan(
                             "invalid",
                             "Escolha a conta de débito para tirar o empréstimo do desconto em folha.",
                         )
-                    conta_final = "Folha de pagamento"
-                    acc_id_final = None
+                    depois["conta"], depois["account_id"] = "Folha de pagamento", None
                 else:
                     acc_obj = _resolve_account(conta_limpa)
                     if acc_obj is None:
@@ -728,12 +774,7 @@ def update_loan(
                             "invalid",
                             f"Conta não encontrada: '{conta}'. Use list_accounts() para ver as contas disponíveis.",
                         )
-                    conta_final = acc_obj["name"]
-                    acc_id_final = acc_obj["id"]
-                sets.append("conta = %s")
-                params.append(conta_final)
-                sets.append("account_id = %s")
-                params.append(acc_id_final)
+                    depois["conta"], depois["account_id"] = acc_obj["name"], acc_obj["id"]
             elif desconto_folha is False and not antes.get("account_id"):
                 # Contrato criado em folha sem conta precisa escolher conta ao voltar para débito em conta.
                 acc_legado = _resolve_account(antes["conta"]) if antes.get("conta") else None
@@ -742,30 +783,40 @@ def update_loan(
                         "invalid",
                         "Escolha a conta de débito para tirar o empréstimo do desconto em folha.",
                     )
-                conta_final = acc_legado["name"]
-                acc_id_final = acc_legado["id"]
-                sets.append("conta = %s")
-                params.append(conta_final)
-                sets.append("account_id = %s")
-                params.append(acc_id_final)
+                depois["conta"], depois["account_id"] = acc_legado["name"], acc_legado["id"]
 
-            params.append(loan_id)
-            cur.execute(f"UPDATE loans SET {', '.join(sets)} WHERE id = %s", params)
+            if folha_antes and not novo_folha:
+                # Saiu da folha: as parcelas vencidas até hoje já foram descontadas do salário, então contam como pagas
+                # (sem isso viravam todas "atrasadas" de uma vez). `folha_ate` mantém no livre deste mês a parcela que
+                # já saiu da renda. Contador informado junto na mesma edição vale mais que a conta pela data.
+                if parcelas_pagas is None:
+                    depois["parcelas_pagas"] = loan_parcelas_pagas_efetivas(antes, hoje)
+                depois["folha_ate"] = hoje.isoformat()
+            elif novo_folha and not folha_antes:
+                # Voltou para a folha: daqui em diante o contador anda pela data de novo.
+                depois["folha_ate"] = None
+
+            # Só grava (e só guarda no Desfazer) o que mudou de verdade.
+            atual = {**{c: antes[c] for c in depois if c != "folha_ate"}, "folha_ate": _data_iso(antes["folha_ate"])}
+            atual["parcelas_pagas"] = int(atual["parcelas_pagas"] or 0)
+            atual["desconto_folha"] = folha_antes
+            campos = [c for c in _CAMPOS_EDITAVEIS if depois[c] != atual[c]]
+
+            if campos:
+                sets = ", ".join(f"{c} = %s" for c in campos)
+                cur.execute(
+                    f"UPDATE loans SET {sets}, updated_at = NOW() WHERE id = %s",
+                    [*(depois[c] for c in campos), loan_id],
+                )
 
             undo_token = str(uuid.uuid4())
             cur.execute(
                 "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'loan_update', %s)",
                 (undo_token, psycopg2.extras.Json({
                     "loan_id": loan_id,
-                    "antes": {
-                        "name": antes["name"],
-                        "notes": antes["notes"],
-                        "status": antes["status"],
-                        "parcelas_pagas": int(antes["parcelas_pagas"] or 0),
-                        "desconto_folha": bool(antes["desconto_folha"]),
-                        "conta": antes["conta"],
-                        "account_id": antes["account_id"],
-                    },
+                    "campos": campos,
+                    "antes": {c: atual[c] for c in campos},
+                    "depois": {c: depois[c] for c in campos},
                 })),
             )
 
@@ -774,10 +825,72 @@ def update_loan(
         "status": "ok",
         "message": "Empréstimo atualizado",
         "undo_token": undo_token,
-        "conta": conta_final,
-        "account_id": acc_id_final,
+        "conta": depois["conta"],
+        "account_id": depois["account_id"],
         "desconto_folha": novo_folha,
+        "parcelas_pagas": depois["parcelas_pagas"],
     }
+
+
+# Campos que a edição pode mudar, na ordem em que são gravados e desfeitos.
+_CAMPOS_EDITAVEIS = ("name", "notes", "status", "parcelas_pagas", "desconto_folha", "conta", "account_id", "folha_ate")
+# Como pagar a parcela: mudam juntos, então o Desfazer volta os quatro ou nenhum.
+_CAMPOS_COMO_PAGA = ("desconto_folha", "conta", "account_id", "folha_ate")
+
+
+def _data_iso(valor: Any) -> str | None:
+    """Data em texto ``AAAA-MM-DD`` (ou None), para comparar e guardar no Desfazer em JSON."""
+    d = _parse_date(valor)
+    return d.isoformat() if d else None
+
+
+def undo_loan_update_on_cursor(cur: Any, payload: dict) -> None:
+    """Desfazer uma edição de empréstimo sem apagar o que aconteceu depois dela (FR-077).
+
+    Volta só os campos que a edição mudou. ``parcelas_pagas`` volta pela diferença, então uma parcela paga
+    depois da edição continua contada. Os outros campos só voltam se ainda estão como a edição deixou; se
+    outra ação já os mudou, fica a mudança mais nova.
+
+    Args:
+        cur: Cursor ativo (RealDictCursor) dentro de uma transação.
+        payload: Conteúdo gravado por ``update_loan`` em ``nami_undo``.
+    """
+    loan_id = payload["loan_id"]
+    cur.execute(
+        "SELECT name, notes, status, parcelas_pagas, desconto_folha, conta, account_id, folha_ate "
+        "FROM loans WHERE id = %s FOR UPDATE",
+        (loan_id,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return
+    atual = {**row, "parcelas_pagas": int(row["parcelas_pagas"] or 0), "desconto_folha": bool(row["desconto_folha"]),
+             "folha_ate": _data_iso(row["folha_ate"])}
+    antes = payload.get("antes") or {}
+
+    if "campos" not in payload:
+        # Recibo antigo (só o retrato de antes): volta os dados, mas nunca o contador, que pode ter andado depois.
+        campos = [c for c in antes if c in _CAMPOS_EDITAVEIS and c not in ("parcelas_pagas", "folha_ate")]
+        novos = {c: antes[c] for c in campos}
+    else:
+        campos = list(payload["campos"])
+        depois = payload.get("depois") or {}
+        novos = {}
+        for c in campos:
+            if c == "parcelas_pagas":
+                delta = int(depois[c]) - int(antes[c])
+                novos[c] = max(atual[c] - delta, 0)
+            elif c in _CAMPOS_COMO_PAGA:
+                continue
+            elif atual[c] == depois[c]:
+                novos[c] = antes[c]
+        como_paga = [c for c in campos if c in _CAMPOS_COMO_PAGA]
+        if como_paga and all(atual[c] == depois[c] for c in como_paga):
+            novos.update({c: antes[c] for c in como_paga})
+
+    if novos:
+        sets = ", ".join(f"{c} = %s" for c in novos)
+        cur.execute(f"UPDATE loans SET {sets}, updated_at = NOW() WHERE id = %s", [*novos.values(), loan_id])
 
 
 def delete_loan(loan_id: str) -> dict:

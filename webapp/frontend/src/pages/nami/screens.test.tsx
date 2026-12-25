@@ -340,4 +340,26 @@ describe('Desconto em folha (FR-050)', () => {
     await user.click(within(d).getByRole('button', { name: 'Já sai do salário' }))
     expect(within(d).queryByLabelText(/Conta que paga/)).toBeNull()
   })
+
+  it('na edição, sai da folha escolhendo a conta e o Desfazer usa o recibo do servidor', async () => {
+    const { loans } = (await (api.getLoans as unknown as () => Promise<unknown>)()) as { loans: BankLoan[] }
+    vi.mocked(api.getLoans).mockResolvedValue({ loans: [{ ...loans[0], desconto_folha: true, conta: 'Folha de pagamento' }] } as never)
+    vi.mocked(api.updateLoan).mockResolvedValue({ status: 'ok', undo_token: 'tok-l' } as never)
+    const user = open('#emprestimos')
+    await user.click(await screen.findByRole('button', { name: 'Editar Carro Onix' }))
+    const d = await dialog('Editar empréstimo')
+    expect(within(d).queryByLabelText(/Conta que paga/)).toBeNull()
+    await user.click(within(d).getByRole('button', { name: 'Sai da conta' }))
+    expect(within(d).getByText('As parcelas que já saíram do salário contam como pagas.')).toBeTruthy()
+    // Contrato sem conta: precisa escolher de qual conta a parcela sai.
+    await user.click(within(d).getByRole('button', { name: 'Salvar' }))
+    expect(await within(d).findByText('Escolha a conta que paga.')).toBeTruthy()
+    expect(api.updateLoan).not.toHaveBeenCalled()
+    await user.selectOptions(within(d).getByLabelText(/Conta que paga/), 'Itaú')
+    await user.click(within(d).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('l1', expect.objectContaining({ desconto_folha: false, conta: 'Itaú' })))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.undoDebt).toHaveBeenCalledWith('tok-l'))
+    expect(api.updateLoan).toHaveBeenCalledTimes(1)
+  })
 })
