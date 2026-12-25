@@ -107,8 +107,8 @@ def test_compra_em_moeda_estrangeira_pede_o_valor():
     assert lido["kind"] == "nao_entendi" and lido["valor"] is None and lido["merchant"] == "STEAM"
 
 
-@pytest.mark.parametrize("app", ["com.itau", "com.whatsapp", "", None, "com.nu.production.falso"])
-def test_so_o_nubank_e_lido(app):
+@pytest.mark.parametrize("app", ["com.whatsapp", "", None, "com.nu.production.falso"])
+def test_so_nubank_e_itau_sao_lidos(app):
     assert parse_notification(app, "Compra aprovada", "Compra de R$ 40,00 em IFOOD") is None
 
 

@@ -355,3 +355,65 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
     pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo: 'pessoa', debt_id, valor, valor_previsto, transaction_id, data, ativo}]
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+
+-- ─── Entradas: e-mail, boletos e importação (spec 092, US 2, 9 e 11) ─────────────────────────
+-- Comprovante: cada aviso, e-mail ou linha de arquivo que a Nami já leu, e a que gasto ele se refere. A chave
+-- (source, ref) é o que impede o mesmo e-mail ou a mesma linha de entrar duas vezes.
+CREATE TABLE IF NOT EXISTS nami_comprovantes (
+    id             TEXT PRIMARY KEY,
+    source         TEXT NOT NULL,              -- banco | email | import
+    ref            TEXT NOT NULL,              -- id do e-mail ou impressão digital da linha do arquivo
+    inbox_id       TEXT,                       -- pendência a que se refere (ou que nasceu dele)
+    transaction_id TEXT,                       -- ou lançamento digitado a que se refere
+    criou          BOOLEAN NOT NULL DEFAULT FALSE,   -- foi ele que criou a pendência
+    batch_id       TEXT,                       -- importação de que faz parte
+    data           DATE,
+    valor          NUMERIC,
+    merchant       TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (source, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_nami_comprovantes_inbox ON nami_comprovantes(inbox_id)       WHERE inbox_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_nami_comprovantes_tx    ON nami_comprovantes(transaction_id) WHERE transaction_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_nami_comprovantes_batch ON nami_comprovantes(batch_id)       WHERE batch_id IS NOT NULL;
+
+-- "Talvez seja o mesmo que...": {kind: inbox|transaction, id}. É só a pergunta; nada é juntado sozinho.
+ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS talvez_de JSONB;
+CREATE INDEX IF NOT EXISTS idx_nami_inbox_data ON nami_inbox(data);
+
+-- Valor que a conta fixa vai ter SÓ naquele mês (a conta de luz que chegou). O valor cadastrado não muda.
+CREATE TABLE IF NOT EXISTS nami_valores_esperados (
+    subscription_id TEXT NOT NULL,
+    mes             DATE NOT NULL,             -- primeiro dia do mês do vencimento
+    valor           NUMERIC NOT NULL CHECK (valor > 0),
+    origem          TEXT,                      -- de onde veio: "email:<id>" ou "boleto:<id>"
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (subscription_id, mes)
+);
+
+-- Boletos que chegaram por e-mail. O PDF fica aqui; só vai ao Drive depois do toque e se não for de saúde.
+CREATE TABLE IF NOT EXISTS nami_boletos (
+    id              TEXT PRIMARY KEY,
+    chave           TEXT NOT NULL UNIQUE,      -- linha digitável ou resumo do PDF: o mesmo boleto reenviado não repete
+    email_ref       TEXT,
+    cobrador        TEXT,
+    valor           NUMERIC,
+    vencimento      DATE,
+    linha           TEXT,                      -- linha digitável, só dígitos e já conferida
+    saude           TEXT NOT NULL DEFAULT 'duvida' CHECK (saude IN ('sim', 'nao', 'duvida')),   -- dúvida vale como saúde
+    subscription_id TEXT,                      -- conta fixa que ele paga
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'ignored')),
+    pdf             BYTEA,
+    pdf_nome        TEXT,
+    drive_status    TEXT NOT NULL DEFAULT 'nao_enviado',   -- nao_enviado | desligado | saude | enviado | falhou | sem_pdf
+    drive_file_id   TEXT,
+    drive_link      TEXT,
+    task_id         BIGINT,                    -- lembrete na Kaguya
+    task_nossa      BOOLEAN NOT NULL DEFAULT FALSE,        -- o lembrete foi criado aqui (o Desfazer pode apagar)
+    pago_por        TEXT,                      -- pendência do banco que pagou o boleto e fechou o lembrete
+    valor_antes     JSONB,                     -- valor esperado da conta antes do aceite, para o Desfazer
+    action_seq      INTEGER NOT NULL DEFAULT 0,
+    resolved_at     TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS idx_nami_boletos_status ON nami_boletos(status, vencimento);
