@@ -118,12 +118,17 @@ fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name) || !has
 
 // ── Nami (spec 092) ───────────────────────────────────────────────────────────────────────────────────
 
-/** `value` e `label` chegam prontos ("R$ 210,00", "livre esta semana"); `inbox` = compras esperando na caixa. */
-data class NamiPayload(val value: String, val label: String, val inbox: Int)
+/** `value` e `label` chegam prontos ("R$ 210,50", "livre esta semana") ou nulos no modo discreto; `inbox` = compras na caixa. */
+data class NamiPayload(val value: String?, val label: String?, val inbox: Int)
 
-fun parseNami(o: JSONObject) = NamiPayload(o.optString("value", "—"), o.optString("label"), o.optInt("inbox"))
+fun parseNami(o: JSONObject) = NamiPayload(o.optStringOrNull("value"), o.optStringOrNull("label"), o.optInt("inbox"))
 
-/** Modo discreto: o dinheiro some da tela inicial, a contagem fica. */
-fun shownValue(p: NamiPayload, discreet: Boolean): String = if (discreet) "R$ •••••" else p.value
+/** Modo discreto: o dinheiro e o rótulo ("passou do que entra") somem da tela inicial; a contagem fica. */
+fun discreetNami(p: NamiPayload, discreet: Boolean): NamiPayload = if (discreet) p.copy(value = null, label = null) else p
+
+const val HIDDEN_VALUE = "R$ •••••"
 
 fun inboxLabel(n: Int): String? = if (n > 0) "$n pra conferir" else null
+
+/** Lançar um gasto funciona sem internet (o app guarda e envia depois): o botão só some quando falta entrar na conta. */
+fun canAddExpense(load: Load<*>): Boolean = load != Load.NeedsLogin

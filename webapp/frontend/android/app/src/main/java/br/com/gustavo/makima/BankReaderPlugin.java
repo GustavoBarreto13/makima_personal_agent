@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService;
 import br.com.gustavo.makima.bank.BankNotificationListener;
 import br.com.gustavo.makima.bank.BankSender;
 import br.com.gustavo.makima.bank.BankStore;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -23,6 +24,7 @@ public class BankReaderPlugin extends Plugin {
         r.put("on", BankStore.INSTANCE.isOn(getContext()));
         r.put("permission", BankStore.INSTANCE.hasPermission(getContext()));
         r.put("pending", BankStore.INSTANCE.pending(getContext()));
+        r.put("refused", new JSArray(BankStore.INSTANCE.refused(getContext())));
         r.put("lastSentAt", BankStore.INSTANCE.lastSentAt(getContext()));
         call.resolve(r);
     }
@@ -36,6 +38,13 @@ public class BankReaderPlugin extends Plugin {
             // Pede ao Android para reconectar o serviço, que então confere o que está na tela agora.
             NotificationListenerService.requestRebind(BankNotificationListener.Companion.component(getContext()));
         }
+        status(call);
+    }
+
+    /** A pessoa já viu o que não foi aceito: apaga do aparelho. */
+    @PluginMethod
+    public void clearRefused(PluginCall call) {
+        BankStore.INSTANCE.clearRefused(getContext());
         status(call);
     }
 

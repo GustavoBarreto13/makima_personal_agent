@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { Button, ErrorState, LoadingState, Page, SectionHeader, Select, SettingRow, StatusChip, Toggle } from '../../../design'
-import { bankReaderStatus, openBankReaderSettings, setBankReader, type BankReaderStatus } from '../../../native/bankReader'
+import { bankReaderStatus, clearRefusedNotices, openBankReaderSettings, setBankReader, type BankReaderStatus } from '../../../native/bankReader'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
 import { useLoad } from '../lib/useLoad'
@@ -84,10 +84,13 @@ function BankSection() {
 
   const turn = async (on: boolean) => {
     // Desligar apaga a fila do aparelho: isso não tem volta, então pergunta antes.
-    if (!on && reader && reader.pending > 0) {
+    const waiting = reader?.pending ?? 0
+    const refused = reader?.refused?.length ?? 0
+    const erases = !on && waiting + refused > 0
+    if (erases) {
       const ok = await confirm({
         title: 'Desligar agora?', confirmLabel: 'Desligar', danger: true,
-        body: `${reader.pending === 1 ? 'Uma compra ainda não foi enviada e será apagada' : `${reader.pending} compras ainda não foram enviadas e serão apagadas`} deste celular. Isso não tem volta.`,
+        body: `${waiting + refused === 1 ? 'Uma compra ainda não foi enviada e será apagada' : `${waiting + refused} compras ainda não foram enviadas e serão apagadas`} deste celular. Isso não tem volta.`,
       })
       if (!ok) return
     }
@@ -95,11 +98,20 @@ function BankSection() {
       const now = await setBankReader(on)
       setReader(now)
       if (on && !now.permission) { await openBankReaderSettings(); return }
-      toast(on ? 'Leitura ligada' : 'Leitura desligada', { tone: 'success', undo: () => { void setBankReader(!on).then(setReader) } })
+      // Religar não traz as compras apagadas de volta: nesse caso, nada de prometer Desfazer.
+      const undo = erases ? undefined : () => { void setBankReader(!on).then(setReader) }
+      toast(on ? 'Leitura ligada' : 'Leitura desligada', { tone: 'success', undo })
     } catch { toast('Não deu agora. Tente de novo.', { tone: 'error' }) }
   }
 
+  const dismissRefused = async () => {
+    const ok = await confirm({ title: 'Já lançou essas compras?', confirmLabel: 'Já lancei', body: 'Elas saem desta lista. Isso não tem volta.' })
+    if (!ok) return
+    try { setReader(await clearRefusedNotices()) } catch { toast('Não deu agora. Tente de novo.', { tone: 'error' }) }
+  }
+
   if (reader === undefined) return null
+  const refused = reader?.refused ?? []
   const active = reader?.on && reader.permission
   return (
     <section>
@@ -116,6 +128,14 @@ function BankSection() {
           </>
         )}
         {active && reader.pending > 0 && <p className="nm-note">{reader.pending === 1 ? '1 compra esperando' : `${reader.pending} compras esperando`} a internet. Vai sozinho.</p>}
+        {refused.length > 0 && (
+          <>
+            <p>{refused.length === 1 ? 'Um aviso do banco não entrou' : `${refused.length} avisos do banco não entraram`}. Lance à mão:</p>
+            {/* No máximo 3 à vista; o texto vem do banco e é só texto. */}
+            <ul className="nm-refused">{refused.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul>
+            <Button onClick={() => void dismissRefused()}>Já lancei</Button>
+          </>
+        )}
         {reader?.on && <Button onClick={() => void turn(false)}>Desligar</Button>}
       </div>
     </section>

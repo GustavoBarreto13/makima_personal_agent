@@ -13,6 +13,8 @@ export interface BankReaderStatus {
   permission: boolean
   /** Compras guardadas no aparelho esperando internet. */
   pending: number
+  /** Textos que o servidor não aceitou, do mais novo para o mais antigo: a pessoa lança à mão. */
+  refused?: string[]
   /** Último envio (ms), 0 = nenhum ainda. */
   lastSentAt: number
 }
@@ -20,6 +22,7 @@ export interface BankReaderStatus {
 interface BankReaderPlugin {
   status(): Promise<BankReaderStatus>
   setOn(options: { on: boolean }): Promise<BankReaderStatus>
+  clearRefused(): Promise<BankReaderStatus>
   openSettings(): Promise<void>
 }
 
@@ -33,6 +36,9 @@ export async function bankReaderStatus(): Promise<BankReaderStatus | null> {
 
 /** Liga ou desliga; desligar apaga o que esperava envio. */
 export const setBankReader = (on: boolean): Promise<BankReaderStatus> => BankReader.setOn({ on })
+
+/** Apaga do aparelho os avisos não aceitos, depois que a pessoa viu. */
+export const clearRefusedNotices = (): Promise<BankReaderStatus> => BankReader.clearRefused()
 
 /** Abre a tela do Android em que a permissão é dada ou tirada. */
 export const openBankReaderSettings = (): Promise<void> => BankReader.openSettings()

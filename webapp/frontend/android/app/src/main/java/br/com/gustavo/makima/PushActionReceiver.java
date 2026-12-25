@@ -27,7 +27,8 @@ import org.json.JSONObject;
  *   <li>Tarefa: deu certo, fecha a notificação; deu errado, troca por um aviso "toque para abrir".
  *   <li>Compra: a mesma notificação vira "Lançado" ou "Ignorado" com "Desfazer". Sem rede, ela fica como estava,
  *       com os botões, e diz que não deu.
- *   <li>Conta vencendo: "Paguei" vira "Lançado" com "Desfazer" e "Corrigir"; "Ainda não" só fecha o aviso, sem internet.
+ *   <li>Conta vencendo: "Paguei" vira "Lançado" com "Desfazer" e "Corrigir"; "Ainda não"
+ *       fecha o aviso na hora e conta ao servidor quando houver internet.
  * </ul>
  */
 public class PushActionReceiver extends BroadcastReceiver {
@@ -55,6 +56,8 @@ public class PushActionReceiver extends BroadcastReceiver {
 
         if ("nami_not_yet".equals(acao)) {
             NotificationManagerCompat.from(ctx).cancel(MakimaMessagingService.numero(dados));
+            // O servidor precisa saber, para não perguntar de novo. Sem internet, a resposta vai quando ela voltar.
+            PushReplyWorker.enqueue(ctx.getApplicationContext(), dados.getString("token"), acao);
             return;
         }
 
@@ -142,7 +145,7 @@ public class PushActionReceiver extends BroadcastReceiver {
     }
 
     /** Faz o POST e devolve a resposta, com sucesso ou com erro. */
-    private static Resposta enviar(String token, String acao) throws Exception {
+    static Resposta enviar(String token, String acao) throws Exception {
         URL url = new URL(BuildConfig.API_BASE_URL + "/api/push/action");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         try {

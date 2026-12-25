@@ -2,7 +2,7 @@
 // Avisos da Nami: escolher dia e hora do aviso da semana, o leitor do banco e o "Corrigir" que vem do aviso.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, configure, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ShellRouter } from '../../design/test-router'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
@@ -11,10 +11,10 @@ import { ApiError } from '../../lib/api'
 
 vi.mock('./namiApi', async () => ({ namiApi: (await import('./testApi')).makeApi() }))
 vi.mock('./ritualApi', () => ({ ritualApi: { getReview: vi.fn(), setReview: vi.fn(), getPayment: vi.fn() } }))
-vi.mock('../../native/bankReader', () => ({ bankReaderStatus: vi.fn(), setBankReader: vi.fn(), openBankReaderSettings: vi.fn(async () => {}) }))
+vi.mock('../../native/bankReader', () => ({ bankReaderStatus: vi.fn(), setBankReader: vi.fn(), openBankReaderSettings: vi.fn(async () => {}), clearRefusedNotices: vi.fn() }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 
-import { bankReaderStatus, openBankReaderSettings, setBankReader } from '../../native/bankReader'
+import { bankReaderStatus, clearRefusedNotices, openBankReaderSettings, setBankReader } from '../../native/bankReader'
 import { NamiShell } from './NamiShell'
 import { namiApi } from './namiApi'
 import { ritualApi } from './ritualApi'
@@ -85,6 +85,30 @@ describe('compras do banco', () => {
     await user.click(await screen.findByRole('button', { name: 'Desligar' }))
     expect(await screen.findByText(/2 compras ainda não foram enviadas/)).toBeTruthy()
     expect(setOn).not.toHaveBeenCalled()
+    // Confirmou: as compras foram apagadas, então não há Desfazer a oferecer.
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Desligar' }))
+    expect(await screen.findByText('Leitura desligada')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull()
+  })
+
+  it('desligar sem nada esperando tem Desfazer de verdade', async () => {
+    status.mockResolvedValue(reader({ on: true, permission: true })); setOn.mockResolvedValue(reader({ permission: true }))
+    const user = open('avisos')
+    await user.click(await screen.findByRole('button', { name: 'Desligar' }))
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+    expect(setOn.mock.calls).toEqual([[false], [true]])
+  })
+
+  it('aviso que o servidor não aceitou aparece para lançar à mão, no máximo 3', async () => {
+    status.mockResolvedValue(reader({ on: true, permission: true, refused: ['Compra A', 'Compra B', 'Compra C', 'Compra D'] }))
+    vi.mocked(clearRefusedNotices).mockResolvedValue(reader({ on: true, permission: true, refused: [] }))
+    const user = open('avisos')
+    expect(await screen.findByText(/4 avisos do banco não entraram/)).toBeTruthy()
+    expect(screen.queryByText('Compra C')).toBeTruthy()
+    expect(screen.queryByText('Compra D')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Já lancei' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Já lancei' }))
+    await waitFor(() => expect(screen.queryByText('Compra A')).toBeNull())
   })
 })
 

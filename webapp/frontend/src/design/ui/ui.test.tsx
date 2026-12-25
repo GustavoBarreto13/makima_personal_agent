@@ -174,6 +174,12 @@ describe('PersonPicker (smart-match da Komi)', () => {
 // ── camadas e feedback ───────────────────────────────────────────────────────
 
 describe('Toast e desfazer', () => {
+  it.each([['à vista', '', true], ['escondido pela página', 'none', false]])('com o "+" %s, o aviso só sobe quando precisa', (_, display, sobe) => {
+    render(<div data-ds><button type="button" className="ds-fab" style={{ display }}>+</button><ToastHost /></div>)
+    act(() => { toast('Salvo') })
+    expect(document.querySelector('.ds-toasts')!.hasAttribute('data-over-fab')).toBe(sobe)
+  })
+
   it('mostra, desfaz pelo botão e some', async () => {
     const undo = vi.fn()
     render(<ToastHost />)

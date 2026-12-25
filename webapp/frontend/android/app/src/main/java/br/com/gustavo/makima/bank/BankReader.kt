@@ -16,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import br.com.gustavo.makima.widgets.ApiResult
 import br.com.gustavo.makima.widgets.WidgetApi
+import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
 /** Estado do leitor no aparelho: ligado ou não, e a fila do que falta enviar. Arquivo privado do app. */
@@ -38,6 +39,8 @@ object BankStore {
 
     fun pending(ctx: Context): Int = read(ctx).size
     fun next(ctx: Context) = read(ctx).peek()
+    fun refused(ctx: Context): List<String> = read(ctx).refusedTexts()
+    fun clearRefused(ctx: Context) = change(ctx) { it.clearRefused() }
 
     @Synchronized
     private fun read(ctx: Context) = BankQueue(prefs(ctx).getString("queue", null))
@@ -101,11 +104,11 @@ object BankSender {
         if (!BankStore.isOn(ctx) || BankStore.pending(ctx) == 0) return
         val req = OneTimeWorkRequestBuilder<BankSendWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            // Linear: a espera cresce devagar, para a compra não ficar horas parada depois de uma falha curta.
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             .build()
-        // REPLACE recomeça pelo primeiro da fila. Se um envio for cortado no meio, ele é repetido com o mesmo número, e o
-        // servidor sabe que é o mesmo.
-        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, req)
+        // APPEND: uma compra nova espera a vez em vez de cortar o envio que está em curso.
+        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 }
 
@@ -122,6 +125,10 @@ class BankSendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             }
             when (afterSend(code)) {
                 SendResult.REMOVE -> { BankStore.change(ctx) { it.done(item.getString("id")) }; BankStore.markSent(ctx) }
+                // Sai da fila para não travar as próximas, mas fica guardado e aparece na tela Avisos.
+                SendResult.REFUSE -> BankStore.change(ctx) { it.refuse(item.getString("id")) }
+                // Muitas de uma vez (voltou a internet): espera o minuto virar e continua de onde parou.
+                SendResult.SLOW_DOWN -> delay(61_000)
                 SendResult.RETRY_LATER -> return Result.retry()
                 // Sem sessão, insistir gasta bateria à toa: a fila fica guardada e segue quando o app for aberto.
                 SendResult.WAIT_LOGIN -> return Result.success()

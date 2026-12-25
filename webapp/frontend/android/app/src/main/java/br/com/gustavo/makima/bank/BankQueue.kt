@@ -47,19 +47,22 @@ fun pickText(app: String, title: String?, text: String?, bigText: String?): Pair
 }
 
 /**
- * A fila, guardada como um JSON só: `items` (o que falta enviar, em ordem) e `seen` (o que já passou por aqui).
- *
- * `seen` guarda só impressões digitais, nunca texto.
+ * A fila, guardada como um JSON só:
+ *  - `items`: o que falta enviar, em ordem;
+ *  - `seen`: impressões digitais do que já passou por aqui (nunca texto);
+ *  - `refused`: o que o servidor não aceitou ou não coube na fila. Nada some calado: a tela mostra e a pessoa decide.
  */
 class BankQueue(json: String? = null) {
     private val items = mutableListOf<JSONObject>()
     private val seen = mutableListOf<JSONObject>()
+    private val refused = mutableListOf<JSONObject>()
 
     init {
         // Arquivo estragado não pode derrubar o serviço: começa vazio.
         val o = runCatching { JSONObject(json ?: "{}") }.getOrDefault(JSONObject())
-        o.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(items::add) }
-        o.optJSONArray("seen")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(seen::add) }
+        for ((name, list) in listOf("items" to items, "seen" to seen, "refused" to refused)) {
+            o.optJSONArray(name)?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(list::add) }
+        }
     }
 
     val size: Int get() = items.size
@@ -68,19 +71,21 @@ class BankQueue(json: String? = null) {
      * Põe uma notificação no fim da fila.
      *
      * @param key Identidade que o Android dá à notificação na tela.
-     * @param postedAt Hora em que ela apareceu.
+     * @param postedAt Hora em que ela apareceu; relógio errado (zero ou negativo) vira [now].
      * @return `false` se ela já tinha passado por aqui.
      */
-    fun add(key: String, app: String, title: String, text: String, postedAt: Long): Boolean {
+    fun add(key: String, app: String, title: String, text: String, postedAt: Long, now: Long = System.currentTimeMillis()): Boolean {
         val same = sha256("$key\n$title\n$text")
         val id = sha256("$same\n$postedAt")
         // O Android entrega de novo a MESMA notificação quando o banco só a atualiza (mesma identidade, segundos depois) e
         // quando o serviço reconecta (mesma hora). Duas compras iguais têm identidade ou hora diferentes, e as duas ficam.
         if (seen.any { it.optString("id") == id || (it.optString("same") == same && kotlin.math.abs(it.optLong("at") - postedAt) < UPDATE_MS) }) return false
         seen.add(JSONObject().put("id", id).put("same", same).put("at", postedAt))
+        items.add(BankEvent(id, app, title, text, if (postedAt > 0) postedAt else now).toJson())
+        // Cheia (meses sem internet): a mais antiga sai da fila, mas fica à vista entre as recusadas.
+        while (items.size > MAX_ITEMS) keepRefused(items.removeAt(0))
+        // `seen` é sempre maior que a fila: o que ainda espera envio nunca é esquecido, senão entraria de novo.
         while (seen.size > MAX_SEEN) seen.removeAt(0)
-        items.add(BankEvent(id, app, title, text, postedAt).toJson())
-        while (items.size > MAX_ITEMS) items.removeAt(0)
         return true
     }
 
@@ -90,25 +95,42 @@ class BankQueue(json: String? = null) {
     /** Tira da fila só o item que o servidor confirmou. */
     fun done(id: String) { items.removeAll { it.optString("id") == id } }
 
-    /** Desligou o leitor: some tudo o que esperava envio. */
-    fun clear() { items.clear(); seen.clear() }
+    /** O servidor não aceitou este item, e insistir não mudaria nada: sai da fila e fica guardado para a pessoa ver. */
+    fun refuse(id: String) {
+        items.filter { it.optString("id") == id }.forEach(::keepRefused)
+        done(id)
+    }
 
-    fun toJson(): String = JSONObject().put("items", JSONArray(items)).put("seen", JSONArray(seen)).toString()
+    private fun keepRefused(item: JSONObject) {
+        refused.add(item)
+        while (refused.size > MAX_REFUSED) refused.removeAt(0)
+    }
+
+    /** Textos dos recusados, do mais novo para o mais antigo. */
+    fun refusedTexts(): List<String> = refused.reversed().map { it.optString("texto").ifBlank { it.optString("titulo") } }
+
+    /** A pessoa já viu os recusados. */
+    fun clearRefused() = refused.clear()
+
+    fun toJson(): String = JSONObject().put("items", JSONArray(items)).put("seen", JSONArray(seen)).put("refused", JSONArray(refused)).toString()
 
     companion object {
         const val UPDATE_MS = 10_000L
-        const val MAX_SEEN = 300
         const val MAX_ITEMS = 500
+        const val MAX_SEEN = 1_000
+        const val MAX_REFUSED = 50
     }
 }
 
 /** O que fazer com o item depois da resposta do servidor. */
-enum class SendResult { REMOVE, RETRY_LATER, WAIT_LOGIN }
+enum class SendResult { REMOVE, REFUSE, SLOW_DOWN, RETRY_LATER, WAIT_LOGIN }
 
-/** Decide pelo código HTTP; `null` = sem rede. Só sai da fila o que foi aceito ou o que nunca seria aceito (dado inválido). */
+/** Decide pelo código HTTP; `null` = sem rede. Só some da fila sozinho o que foi aceito. */
 fun afterSend(code: Int?): SendResult = when (code) {
     null -> SendResult.RETRY_LATER
-    in 200..299, 400, 413, 422 -> SendResult.REMOVE
+    in 200..299 -> SendResult.REMOVE
+    400, 413, 422 -> SendResult.REFUSE
+    429 -> SendResult.SLOW_DOWN
     401, 403 -> SendResult.WAIT_LOGIN
     else -> SendResult.RETRY_LATER
 }

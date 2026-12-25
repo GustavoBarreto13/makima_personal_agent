@@ -67,8 +67,6 @@ class BankQueueTest {
         assertTrue(id.matches(Regex("^[a-f0-9]{16,64}$")))
         q.done(id)
         assertFalse(q.toJson().contains("Caf"))
-        q.clear()
-        assertEquals(0, q.size)
     }
 
     @Test
@@ -79,8 +77,43 @@ class BankQueueTest {
 
     @Test
     fun respostaDoServidorDecideOQueFazerComOItem() {
-        for (c in listOf(200, 202, 400, 413, 422)) assertEquals(SendResult.REMOVE, afterSend(c))
-        for (c in listOf(null, 404, 408, 429, 500, 503)) assertEquals(SendResult.RETRY_LATER, afterSend(c))
+        for (c in listOf(200, 202)) assertEquals(SendResult.REMOVE, afterSend(c))
+        for (c in listOf(400, 413, 422)) assertEquals(SendResult.REFUSE, afterSend(c))
+        for (c in listOf(null, 404, 408, 500, 503)) assertEquals(SendResult.RETRY_LATER, afterSend(c))
         for (c in listOf(401, 403)) assertEquals(SendResult.WAIT_LOGIN, afterSend(c))
+        assertEquals(SendResult.SLOW_DOWN, afterSend(429))          // muitas de uma vez: espera, nunca joga fora
+    }
+
+    @Test
+    fun recusadaPeloServidorSaiDaFilaMasNaoSomeCalada() {
+        var q = BankQueue()
+        q.add("k1", nu, "Compra", compra, 60_000L)
+        q.add("k2", nu, "Compra", "Compra de R$ 9,00 aprovada em Bar", 120_000L)
+        q.refuse(q.peek()!!.getString("id"))
+        q = BankQueue(q.toJson())
+        assertEquals("Compra de R$ 9,00 aprovada em Bar", q.peek()!!.getString("texto"))   // não travou a próxima
+        assertEquals(listOf(compra), q.refusedTexts())
+        q.clearRefused()
+        assertEquals(0, BankQueue(q.toJson()).refusedTexts().size)
+    }
+
+    @Test
+    fun filaCheiaNaoPerdeNemRepete() {
+        val q = BankQueue()
+        for (i in 1..BankQueue.MAX_ITEMS + 1) assertTrue(q.add("k$i", nu, "Compra", compra, i * 60_000L))
+        assertEquals(BankQueue.MAX_ITEMS, q.size)
+        assertEquals(1, q.refusedTexts().size)                      // a que não coube fica à vista
+        for (i in 1..BankQueue.MAX_ITEMS + 1) assertFalse(q.add("k$i", nu, "Compra", compra, i * 60_000L))   // o serviço reconectou
+        assertEquals(BankQueue.MAX_ITEMS, q.size)
+    }
+
+    @Test
+    fun relogioErradoViraAHoraDeAgora() {
+        for (errado in listOf(-5L, 0L)) {
+            val q = BankQueue()
+            q.add("k", nu, "Compra", compra, errado, now = 1_796_223_600_000L)
+            assertEquals(1_796_223_600_000L, q.peek()!!.getLong("quando"))
+            assertFalse(q.add("k", nu, "Compra", compra, errado, now = 1_796_223_700_000L))
+        }
     }
 }

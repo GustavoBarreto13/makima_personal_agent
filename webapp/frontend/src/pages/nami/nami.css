@@ -200,5 +200,6 @@
 .nm-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-3); padding: var(--ds-space-4); }
 .nm-notice > .ds-setrow { width: 100%; }
 .nm-notice p { margin: 0; }
+.nm-refused { margin: 0; padding-left: var(--ds-space-4); overflow-wrap: anywhere; }
 .nm-when { display: flex; gap: var(--ds-space-2); }
 .nm-when > .ds-select { width: auto; }
