@@ -20,8 +20,9 @@ MAX_PALAVRAS = 350
 #: RRF: constante k e candidatos por ramo (vetor / texto).
 RRF_K = 60
 CANDIDATOS_POR_RAMO = 40
-#: Tamanho do lote enviado ao makima-embed.
-LOTE_EMBED = 64
+#: Tamanho do lote enviado ao makima-embed. O serviço atende um pedido por vez: com 64 trechos, a indexação segurava a
+#: fila por mais que os 10 s que uma pergunta espera, e a busca caía para só palavras (``motor: fts``).
+LOTE_EMBED = 8
 #: Limite de remoções por domínio num único ciclo (trava anti-catástrofe).
 PRUNE_LIMITE = 0.5
 #: Corte do texto de cada trecho devolvido pelas portas externas.

@@ -189,6 +189,9 @@ mcp_servers:
         - get_recurring_status
         - get_debts_overview
         - list_instructions
+        # Não mudam conta, plano nem instrução: a dica só aparece no app e a sugestão espera o ok do dono.
+        - preparar_dicas
+        - salvar_dicas
   kaguya:
     url: "http://makima-mcp:8090/mcp/kaguya"
     headers: *mcp_auth

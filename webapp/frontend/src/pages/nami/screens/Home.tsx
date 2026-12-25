@@ -12,6 +12,7 @@ import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
 import { NextDue } from '../components/NextDue'
 import { SetupWizard } from '../components/SetupWizard'
+import { TipSuggestionCard } from '../components/TipSuggestionCard'
 import { useNami } from '../context'
 import { freeView, type Span } from '../lib/free'
 import { payableKey } from '../lib/pay'
@@ -102,6 +103,7 @@ export function Home() {
           <span className="ds-sr-only" aria-live="polite">{said}</span>
           {last && <Button className="nm-undo" variant="ghost" size="sm" icon="undo" onClick={() => { used.current = 'undo'; nami.undoLatest() }}>{`Desfazer · ${last.message}`}</Button>}
           <DebtCheerCard />
+          <TipSuggestionCard />
           <Inbox inbox={inbox} today={today} />
           {next && <NextDue item={next} itemKey={payableKey(next)} today={today} stale={plan.stale} asked={asked.get(next.id)} onTouch={() => { used.current = 'pay' }} onPaid={() => plan.drop(payableKey(next))} />}
           {/* Só aparece quando há o que ver lá (FR-059). A frase não fala em atraso como falha: só diz onde está a ajuda. */}

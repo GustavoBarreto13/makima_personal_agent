@@ -198,3 +198,5 @@
 
 /* ─── Minhas regras (spec 092, US 12) ─── */
 .nm-rules-empty { color: var(--ds-ink-2); }
+.nm-rules-history .ds-list { margin-top: var(--ds-space-3); }
+.nm-tip-from { color: var(--ds-ink-2); font-size: var(--ds-text-sm); overflow-wrap: anywhere; }

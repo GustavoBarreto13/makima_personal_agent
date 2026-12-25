@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 
 from agents.kurisu.rag_local import config, querylog, search
@@ -20,6 +21,40 @@ logger = logging.getLogger("kurisu.rag_local.facade")
 def _top_n() -> int:
     """Quantos trechos devolver no fim (``KURISU_TOP_N_NARROW``, padrão 5)."""
     return int(os.environ.get("KURISU_TOP_N_NARROW", "5"))
+
+
+#: Quanto a documentação da própria Makima perde de ``score`` quando a pergunta não é sobre a Makima.
+DESCONTO_DOCUMENTACAO = 0.05
+PASTA_DOCUMENTACAO = "kurisu://70 Documentação/"
+_SOBRE_A_MAKIMA = re.compile(r"\b(makima|nami|kaguya|kurisu|frieren|akane|marin|mai|komi|violet|maomao|yato|lucy|futaba|hermes|caderno|app|"
+                             r"aplicativo|tela|atalho|manual|documenta\w+)\b", re.IGNORECASE)
+
+
+def rebaixar_documentacao(query: str, trechos: list[dict]) -> list[dict]:
+    """Deixar as aulas e notas na frente do manual da Makima quando a pergunta é sobre outro assunto
+
+    O manual fala de dinheiro, livros e filmes com as mesmas palavras das notas e ganhava delas por pouco. O trecho
+    continua na lista: se só ele responde, ainda aparece.
+
+    Args:
+        query: Pergunta do usuário.
+        trechos: Trechos no contrato de ``search.montar_trecho`` (usa ``score`` e ``uri``).
+
+    Returns:
+        Os trechos em ordem de ``score`` já com o desconto; a mesma lista se a pergunta cita a Makima.
+
+    Example:
+        >>> t = [{"uri": "kurisu://70 Documentação/Nami.md#0", "score": 0.84}, {"uri": "kurisu://40 Biblioteca/Aula.md#0", "score": 0.82}]
+        >>> [x["uri"][9:11] for x in rebaixar_documentacao("como sair das dívidas", t)]
+        ['40', '70']
+        >>> [x["uri"][9:11] for x in rebaixar_documentacao("como uso a Nami", t)]
+        ['70', '40']
+    """
+    if _SOBRE_A_MAKIMA.search(query):
+        return trechos
+    ajustados = [{**t, "score": (t.get("score") or 0.0) - DESCONTO_DOCUMENTACAO}
+                 if (t.get("uri") or "").startswith(PASTA_DOCUMENTACAO) else t for t in trechos]
+    return sorted(ajustados, key=lambda t: t.get("score") or 0.0, reverse=True)
 
 
 def _resultado_local(query: str, fn: str, top_n: int) -> tuple[dict, dict]:
@@ -34,7 +69,7 @@ def _resultado_local(query: str, fn: str, top_n: int) -> tuple[dict, dict]:
     bruto = search.buscar(query, corpora=corpora, limite=max(15, top_n * 3))
     if bruto["status"] != "ok":
         return {"status": bruto["status"], "trechos": [], "mensagem": bruto["mensagem"]}, bruto
-    ordenados = aplicar_recencia(bruto["trechos"])
+    ordenados = aplicar_recencia(rebaixar_documentacao(query, bruto["trechos"]))
     # Na busca combinada reserva um lugar para a wiki: a memória operacional é sempre recente e expulsaria a wiki do corte.
     trechos = garantir_slot_wiki(ordenados, top_n) if fn == "base" else ordenados[:top_n]
     return {"status": "ok", "trechos": trechos, "mensagem": None}, bruto

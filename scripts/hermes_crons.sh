@@ -60,6 +60,9 @@ docker exec "$CONTAINER" chown -R hermes:hermes /opt/data/skills/rotinas-makima
 COMUNS=(--skill rotinas-makima --script memoria_leitura.py)
 
 # Fase 3 — crons novos. Horários em America/Sao_Paulo (o Hermes lê `timezone` do config.yaml).
+# Dicas de dinheiro da base (spec 092, US 13): uma hora antes do fechamento, que pode citar o resultado. Não manda aviso.
+recriar_job dicas-nami "0 17 * * 5" \
+  "Execute o job dicas-nami seguindo a skill rotinas-makima. Este job não envia aviso." "${COMUNS[@]}"
 recriar_job fechamento-sexta "0 18 * * 5" \
   "Execute o job fechamento-sexta (tipo de aviso: makima_semana) seguindo a skill rotinas-makima." "${COMUNS[@]}"
 recriar_job auditoria-domingo "0 19 * * 0" \

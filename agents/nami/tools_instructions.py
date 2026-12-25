@@ -295,24 +295,28 @@ def remove_instruction(instruction_id: str) -> dict:
 
 @com_banco
 def undo_instruction(undo_token: str) -> dict:
-    """Desfaz uma mudança de regra ou instrução, em qualquer ordem. Repetir não muda nada.
+    """Desfaz uma mudança de regra, instrução, dica ou sugestão, em qualquer ordem. Repetir não muda nada.
 
     Args:
-        undo_token: Token devolvido por save_instruction ou remove_instruction.
+        undo_token: Token devolvido por save_instruction, remove_instruction, remove_tip, pause_tips ou answer_tip_suggestion.
 
     Returns:
         {"status": "ok", "changed"}: `changed: false` se já estava desfeito ou se uma mudança mais nova continua valendo.
     """
+    from agents.nami.tools_tips import ACOES, desfazer_dica_on_cursor  # lá dentro usa este módulo: importar no topo daria volta
+
     with cursor_dict() as cur:
         travar_plano(cur)
-        cur.execute("SELECT * FROM nami_undo WHERE token = %s AND (action = 'instruction' OR (action = 'debt_plan' AND payload ? 'campos')) "
-                    "FOR UPDATE", (_texto_limpo(undo_token),))
+        cur.execute("SELECT * FROM nami_undo WHERE token = %s AND (action = ANY(%s) OR (action = 'debt_plan' AND payload ? 'campos')) "
+                    "FOR UPDATE", (_texto_limpo(undo_token), ["instruction", *ACOES]))
         acao = cur.fetchone()
         if acao is None:
             return erro("not_found", "Não achei o que desfazer.")
         if acao["undone_at"]:
             return {"status": "ok", "changed": False}
         cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (acao["token"],))
+        if acao["action"] in ACOES:
+            return {"status": "ok", "changed": desfazer_dica_on_cursor(cur, acao)}
         if acao["action"] == "debt_plan":
             cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1")
             antes = dict(cur.fetchone())

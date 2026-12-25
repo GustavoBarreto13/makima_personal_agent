@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Button, Collapse, ErrorState, Field, IconButton, Input, LoadingState, Modal, MoneyInput, Page, SectionHeader, SegmentedControl, Textarea } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
+import { TipList } from '../components/TipList'
 import { useNami } from '../context'
 import { friendly } from '../lib/errors'
 import { useLoad } from '../lib/useLoad'
@@ -86,7 +87,6 @@ export function Rules() {
                 <span className="nm-wrap">{typeof r.valor === 'number' ? `${nami.money(r.valor)} por mês` : r.texto}{r.padrao && ' · escolha da Nami'}</span>
               </span>
               <IconButton icon="edit" label={`Mudar ${r.nome}`} onClick={() => setForm({ rule: r })} />
-              {!r.padrao && <IconButton icon="undo" label={`Voltar ${r.nome} para a escolha da Nami`} disabled={busy} onClick={() => void remove(r.id, `${r.nome}: de volta ao padrão`)} />}
             </div>
           ))}
         </div>
@@ -97,8 +97,9 @@ export function Rules() {
           ? <p className="nm-rules-empty">Diga o que não cortar ou como prefere conversar. Ex.: “Me mostre só uma ação por vez”.</p>
           : <div className="ds-list">{[...protegidos, ...conversa].map(instruction)}</div>}
       </section>
+      <TipList busy={busy} run={run} saved={saved} />
       {historico.length > 0 && (
-        <div>
+        <div className="nm-rules-history">
           <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls="nm-historico" onClick={() => setOpen(!open)}>{open ? 'Esconder mudanças' : 'Últimas mudanças'}</Button>
           <Collapse open={open} id="nm-historico">
             <div className="ds-list">
@@ -106,7 +107,7 @@ export function Rules() {
                 <div key={h.undo_token} className="ds-lrow nm-act">
                   <span className="ds-t">
                     <b className="nm-wrap">{h.nome}</b>
-                    <span className="nm-wrap">{masked(`${h.antes ?? 'nada'} → ${h.depois ?? 'tirada'}`)}</span>
+                    <span className="nm-wrap">{masked(h.antes === null ? `Nova: ${h.depois}` : h.depois === null ? `Tirada: ${h.antes}` : `${h.antes} → ${h.depois}`)}</span>
                   </span>
                   <Button size="sm" icon="undo" disabled={busy} aria-label={`Desfazer: ${h.nome}, ${h.depois ?? 'tirada'}`} onClick={() => void undoOld(h.undo_token)}>Desfazer</Button>
                 </div>
@@ -131,6 +132,17 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  /** Grava e fecha; com erro, o formulário fica aberto e o que foi escrito não se perde. */
+  const send = async (message: string, action: () => Promise<RuleSaved>) => {
+    setSaving(true)
+    try {
+      onSaved(message, await action())
+      onClose()
+    } catch (e) {
+      setError(friendly(e, 'Não consegui salvar. Tente de novo.'))
+      setSaving(false)
+    }
+  }
   const save = async () => {
     if (saving) return
     if (rule && !choices && value === null) { setError('Diga um valor. Pode ser zero.'); return }
@@ -138,15 +150,7 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
     const body: RuleBody = rule
       ? { tipo: rule.id, ...(choices ? { texto: text } : { valor: value }) }
       : { tipo: kind, texto: text.trim(), id: item?.id ?? '', ...(kind === 'gasto_protegido' ? { valor: value } : {}) }
-    setSaving(true)
-    try {
-      const r = await rulesApi.save(body)
-      onSaved(rule ? `${rule.nome}: regra salva` : 'Instrução salva', r)
-      onClose()
-    } catch (e) {
-      setError(friendly(e, 'Não consegui salvar. Tente de novo.'))
-      setSaving(false)
-    }
+    await send(rule ? `${rule.nome}: regra salva` : 'Instrução salva', () => rulesApi.save(body))
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
@@ -162,6 +166,7 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
           {(a) => <MoneyInput {...a} value={value} onChange={(v) => { setValue(v); setError(null) }} />}
         </Field>
       )}
+      {rule && !rule.padrao && <Button variant="ghost" disabled={saving} onClick={() => void send(`${rule.nome}: escolha da Nami`, () => rulesApi.remove(rule.id))}>Deixar a Nami escolher</Button>}
       {!rule && (
         <>
           {!item && <SegmentedControl label="Tipo de instrução" value={kind} options={[...KINDS]} onChange={(v) => { setKind(v); setError(null) }} />}

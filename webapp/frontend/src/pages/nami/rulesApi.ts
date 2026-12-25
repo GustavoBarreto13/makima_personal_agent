@@ -35,3 +35,20 @@ export const rulesApi = {
   remove: (id: string): Promise<RuleSaved> => api.del(`/api/finances/rules/${encodeURIComponent(id)}`),
   undo: (undoToken: string): Promise<{ changed: boolean }> => api.post('/api/finances/rules/undo', { undo_token: undoToken }),
 }
+
+// ─── Dicas da base e sugestão da semana (US 13) ───
+
+export interface Tip { id: string; texto: string; situacao: string; fonte: string; data: string }
+
+/** No máximo uma por semana. `efeito` já vem escrito e calculado pela Nami. */
+export interface TipSuggestion { id: string; texto: string; motivo: string; fonte: string; efeito: string[] }
+
+export interface Tips { pausado: boolean; dicas: Tip[]; sugestao: TipSuggestion | null }
+
+/** O Desfazer destas ações é o mesmo das regras: `rulesApi.undo`. */
+export const tipsApi = {
+  list: (): Promise<Tips> => api.get('/api/finances/tips'),
+  pause: (pausar: boolean): Promise<RuleSaved> => api.post('/api/finances/tips/pause', { pausar }),
+  remove: (id: string): Promise<RuleSaved> => api.del(`/api/finances/tips/${encodeURIComponent(id)}`),
+  answer: (id: string, aplicar: boolean): Promise<RuleSaved> => api.post(`/api/finances/tips/suggestion/${encodeURIComponent(id)}`, { aplicar }),
+}

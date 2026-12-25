@@ -11,15 +11,16 @@ import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
 import { ApiError } from '../../lib/api'
 
 vi.mock('./namiApi', async () => ({ namiApi: (await import('./testApi')).makeApi() }))
-vi.mock('./rulesApi', () => ({ rulesApi: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), undo: vi.fn() } }))
+vi.mock('./rulesApi', () => ({ rulesApi: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), undo: vi.fn() }, tipsApi: { list: vi.fn(), pause: vi.fn(), remove: vi.fn(), answer: vi.fn() } }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 
 import { NamiShell } from './NamiShell'
 import { namiApi } from './namiApi'
-import { rulesApi, type Rules } from './rulesApi'
+import { rulesApi, tipsApi, type Rules, type Tips } from './rulesApi'
 import { resetApi, type TestApi } from './testApi'
 
 const api = vi.mocked(rulesApi)
+const tips = vi.mocked(tipsApi)
 configure({ asyncUtilTimeout: 5000 })
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -35,18 +36,26 @@ const RULES: Rules = {
   historico: [{ undo_token: 'tok-velho', nome: 'Folga por mês', antes: '10% da renda', depois: 'R$ 300,00 por mês', quando: '2026-12-20T10:00:00-03:00' }],
 }
 
+const TIPS: Tips = {
+  pausado: false,
+  dicas: [1, 2, 3, 4].map((n) => ({ id: `d${n}`, texto: `Dica ${n}`, situacao: 'mês apertado', fonte: `Aula ${n}`, data: '2026-12-18T17:00:00-03:00' })),
+  sugestao: { id: 's1', texto: 'Ritmo: Leve', motivo: 'Comece com um valor que cabe.', fonte: 'Aula 1', efeito: ['Extra para as dívidas: de R$ 480,00 para R$ 300,00 por mês'] },
+}
+
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => {
   resetApi(namiApi as unknown as TestApi)
   api.list.mockReset().mockResolvedValue(RULES)
   api.save.mockReset().mockResolvedValue({ changed: true, undo_token: 'tok-1' })
   api.remove.mockReset().mockResolvedValue({ changed: true, undo_token: 'tok-2' })
+  tips.list.mockReset().mockResolvedValue(TIPS)
+  for (const f of [tips.pause, tips.remove, tips.answer]) f.mockReset().mockResolvedValue({ changed: true, undo_token: 'tok-3' })
   api.undo.mockReset().mockResolvedValue({ changed: true })
 })
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear() })
 
-const start = () => {
-  window.location.hash = '#minhas-regras'
+const start = (hash = '#minhas-regras') => {
+  window.location.hash = hash
   const user = userEvent.setup()
   render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>)
   return user
@@ -86,12 +95,11 @@ describe('Minhas regras', () => {
     expect(api.save).toHaveBeenCalledTimes(2)
   })
 
-  it('tira uma instrução e oferece desfazer; só regra mudada volta ao padrão', async () => {
+  it('tira uma instrução e oferece desfazer', async () => {
     const user = start()
     await user.click(await screen.findByRole('button', { name: 'Tirar: Academia' }))
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('p1'))
     expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: /para a escolha da Nami$/ })).toHaveLength(1)
   })
 
   it('o histórico começa recolhido e desfaz uma mudança antiga', async () => {
@@ -106,5 +114,45 @@ describe('Minhas regras', () => {
     const user = start()
     await user.click(await screen.findByRole('button', { name: /tentar/i }))
     expect(await screen.findByRole('button', { name: 'Mudar Folga por mês' })).toBeTruthy()
+  })
+
+  it('volta uma regra à escolha da Nami pelo formulário, só quando a pessoa tinha escolhido', async () => {
+    const user = start()
+    await user.click(await screen.findByRole('button', { name: 'Mudar Ordem das dívidas' }))
+    expect(screen.queryByRole('button', { name: 'Deixar a Nami escolher' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await user.click(await screen.findByRole('button', { name: 'Mudar Folga por mês' }))
+    await user.click(screen.getByRole('button', { name: 'Deixar a Nami escolher' }))
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith('folga'))
+  })
+})
+
+describe('Dicas e sugestão da semana', () => {
+  it('mostra três dicas com a fonte, tira uma com Desfazer e pausa a leitura', async () => {
+    const user = start()
+    expect(await screen.findByText('Dica 3')).toBeTruthy()
+    expect(screen.queryByText('Dica 4')).toBeNull()
+    expect(screen.getByText(/da nota “Aula 1”/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Tirar dica: Dica 1' }))
+    await waitFor(() => expect(tips.remove).toHaveBeenCalledWith('d1'))
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('tok-3'))
+    await user.click(screen.getByRole('switch', { name: 'Procurar dicas toda semana' }))
+    await waitFor(() => expect(tips.pause).toHaveBeenCalledWith(true))
+  })
+
+  it('no Início, um cartão com o efeito; só "Aplicar" aplica', async () => {
+    const user = start('#inicio')
+    expect(await screen.findByText(/de R\$ 480,00 para R\$ 300,00/)).toBeTruthy()
+    expect(tips.answer).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }))
+    await waitFor(() => expect(tips.answer).toHaveBeenCalledWith('s1', true))
+  })
+
+  it('sem sugestão, ou com erro ao buscar, o Início não mostra o cartão', async () => {
+    tips.list.mockRejectedValue(new Error('x'))
+    start('#inicio')
+    expect(await screen.findByRole('heading', { name: 'Lançar' })).toBeTruthy()
+    expect(screen.queryByText('Uma ideia para esta semana')).toBeNull()
   })
 })
