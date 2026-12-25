@@ -28,6 +28,7 @@ nami_agent (Agent ADK — singleton)
     ├── tools_credit_cards.py → cartões de crédito
     ├── tools_loans.py        → empréstimos e financiamentos bancários (PRICE/SAC + 6 simuladores + desfazer parcela)
     ├── tools_personal_loans.py → empréstimos pessoa-a-pessoa (specs 046 e 092 — data/valor mensal opcionais e resolver por fora)
+    ├── card_ledger.py        → conta única do cartão que está no plano de dívidas (funções puras, spec 092, FR-071)
     ├── debt_math.py          → motor puro de cálculo de dívidas, atraso, ritmos, bola de neve e renegociação (spec 092, US 10)
     ├── tools_debts.py        → visão única "Minhas dívidas", plano de quitação, parcelamento de fatura e Desfazer (spec 092, US 10)
     ├── tools_budgets.py      → orçamento por categoria
@@ -277,6 +278,17 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `create_invoice_installment_plan` | Registra parcelamento de fatura: tira do atraso sem mexer na conta nem no livre atual e joga as parcelas nos próximos meses, com `undo_token` |
 | `undo_debt_action` | Desfazer idempotente de qualquer ação gravada em Minhas dívidas (`undo_token`) |
 
+- **Conta única do cartão no plano (`card_ledger.py`, FR-071):** Início, Minhas dívidas e Cartões usam a mesma função. Não criar outra conta de saldo nem
+  guardar saldo no plano: ele guarda só o **corte** (`congelado_data`, `congelado_em`). Regra-mãe, testada por sorteio:
+  `dívida antiga + faturas novas - crédito = Despesa - Receita - Transferência` até hoje.
+  - Estorno abate faturas novas, depois a dívida antiga. Pagamento do plano (`source='plano_dividas'`) abate a antiga, depois as novas. Outro pagamento
+    abate as faturas novas já fechadas, depois a antiga, depois a aberta.
+  - Pagamento de cartão e extra de empréstimo ficam só em `transactions`; `nami_debt_plan_months` guarda o modo do mês e os pagamentos a pessoa.
+  - Com plano ativo, só cartão com corte entra na reserva. Compra deste mês já está no gasto, então a reserva cobre só dívida de meses anteriores.
+  - Salvar com tudo do plano já pago começa outro: os cortes que existem ficam, e só ganha corte novo o cartão com dívida que não recebeu pagamento do
+    plano neste mês. Limites conhecidos: tarefas #1180 e #1181 da Kaguya.
+- **Apagar no extrato desfaz o pagamento:** `delete_transaction` de parcela, extra ou pagamento a pessoa volta também o saldo da dívida, uma vez só.
+- **Desfazer com edição mais nova:** responde `changed: false` (ou desfaz em parte) com mensagem, sem sobrescrever a mudança mais nova.
 - **Regras de dinheiro (US 10):** saldo total nunca sai do "livre", só a parte do mês; parcela de empréstimo e débito automático (`maybe_loan` em `tools_inbox.py` / `pareamento.py`) nunca contam duas vezes; pagar a parte do mês (cartão, empréstimo ou pessoa agendada) muda o "livre" em R$ 0; financiamento `imobiliario` recebe só a parcela normal; juros de cartão respeitam teto legal de 100% do principal congelado (Lei 14.690/2023) e taxa desconhecida usa a média BCB (`14,5% a.m.`) marcada como estimativa.
 
 Agora também exposto ao webapp via `/loans/*` (edição, registrar parcela, os 3 simuladores

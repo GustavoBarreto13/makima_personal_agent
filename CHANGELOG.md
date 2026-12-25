@@ -11,6 +11,15 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Nami, "Minhas dívidas" (spec 092, US 10):** cartões, empréstimos e dívidas com pessoas numa tela só, com total, valor por mês e custo estimado do atraso; plano de quitação em 3 ritmos, "Este mês só o mínimo", comparação de renegociação e Desfazer em tudo. Parcelas e a parte do mês já saem do "livre".
+
+### Changed
+- **Nami sem bronca (spec 092, US 6):** mensagens em todos os canais dizem o fato e um passo pequeno, sem ironia nem cobrança.
+
+### Fixed
+- **Nami, extrato (spec 092):** apagar o pagamento de uma parcela, de um extra ou de uma dívida com pessoa devolve também o saldo da dívida.
+
 ## [0.84.0] - 2026-12-24
 
 ### Changed

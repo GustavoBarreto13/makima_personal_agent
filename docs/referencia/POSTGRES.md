@@ -520,7 +520,7 @@ Plano de quitação de dívidas ativo: sempre uma linha só (`id = 1`).
 | `folga_mensal` | NUMERIC | SIM | — | Folga fixa em reais; NULL usa o padrão (10% da renda). |
 | `gasto_dia_a_dia` | NUMERIC | SIM | — | Gasto mensal do dia a dia informado quando não há histórico. |
 | `divida_inicial_total` | NUMERIC | NÃO | `0` | Total devido no início do plano (calcula quanto já diminuiu — FR-073). |
-| `cartoes_congelados` | JSONB | NÃO | `'{}'` | Dívida anterior congelada por cartão (`{card_id: {name, saldo_inicial, saldo_atual, taxa_juros_mensal}}` — FR-071). |
+| `cartoes_congelados` | JSONB | NÃO | `'{}'` | Corte por cartão, nunca um saldo (`{card_id: {name, taxa_juros_mensal, congelado_data, congelado_em}}` — FR-071). A dívida antiga é recalculada dos lançamentos vivos (`agents/nami/card_ledger.py`). |
 | `origem_perguntada` | BOOLEAN | NÃO | `FALSE` | Se a pergunta única da FR-074 já foi feita. |
 | `origem_nota` | TEXT | SIM | — | Anotação opcional sobre o que levou à dívida. |
 | `started_at` | DATE | SIM | — | Dia de início do plano (America/Sao_Paulo). |
@@ -534,7 +534,7 @@ Situação mensal do plano de dívidas: modo "Este mês só o mínimo" e pagamen
 |---|---|---|---|---|
 | `month` | TEXT | PK | — | Mês `AAAA-MM`. |
 | `modo` | TEXT | NÃO | `'normal'` | `normal` \| `minimo` (CHECK). |
-| `pagamentos` | JSONB | NÃO | `'[]'` | Lista de pagamentos feitos para a parte do mês (mantém a reserva do cartão em delta R$ 0 e permite Desfazer). |
+| `pagamentos` | JSONB | NÃO | `'[]'` | Só pagamentos a pessoas, com ou sem despesa. Pagamento de cartão e extra de empréstimo ficam em `transactions` (`source='plano_dividas'`). |
 | `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Última alteração. |
 
 ---
