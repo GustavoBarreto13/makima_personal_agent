@@ -21,11 +21,14 @@ from typing import Any
 
 import psycopg2.extras
 
-from agents.nami.pareamento import JANELA_DIAS, conciliar
+from agents.nami.boleto import tipo_de_conta
+from agents.nami.pareamento import JANELA_DIAS, conciliar, parecidos, tem_o_nome
 from agents.nami.schema import com_banco, erro
-from agents.nami.tools import _norm, _touch_calendar
+from agents.nami.schema import com_banco, erro
+from agents.nami.tools import _cycle_due_date, _norm, _touch_calendar
 from agents.nami.tools_inbox import (
-    _LANCAMENTOS, _SELECT, _texto_limpo, cursor_dict, banco_da, inserir_pendencia, _sugerir_origem,
+    _LANCAMENTOS, _SELECT, _recorrencias, _sugerir_origem, _texto_limpo, banco_da, cursor_dict,
+    inserir_pendencia,
 )
 
 Candidatos = dict[Decimal, list[dict]]
@@ -85,20 +88,21 @@ def carregar_candidatos(cur: Any, de: date, ate: date, refs_do_arquivo: set[str]
 
 
 def guardar_comprovante(cur: Any, source: str, ref: str, *, inbox_id: str | None = None, transaction_id: str | None = None,
-                        criou: bool = False, batch_id: str | None = None, mov: dict | None = None) -> None:
+                        criou: bool = False, batch_id: str | None = None, mov: dict | None = None, outro: str | None = None) -> None:
     """Anotar que este aviso, e-mail ou linha já foi lido, e a que gasto se refere"""
     mov = mov or {}
     cur.execute(
-        """INSERT INTO nami_comprovantes (id, source, ref, inbox_id, transaction_id, criou, batch_id, data, valor, merchant)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source, ref) DO UPDATE
-             SET inbox_id = EXCLUDED.inbox_id, transaction_id = EXCLUDED.transaction_id, criou = EXCLUDED.criou, batch_id = EXCLUDED.batch_id""",
-        (str(uuid.uuid4()), source, ref, inbox_id, transaction_id, criou, batch_id, mov.get("data"), mov.get("valor"), mov.get("merchant")))
+        """INSERT INTO nami_comprovantes (id, source, ref, inbox_id, transaction_id, criou, batch_id, data, valor, merchant, outro)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source, ref) DO UPDATE
+             SET inbox_id = EXCLUDED.inbox_id, transaction_id = EXCLUDED.transaction_id, criou = EXCLUDED.criou, batch_id = EXCLUDED.batch_id,
+                 outro = EXCLUDED.outro""",
+        (str(uuid.uuid4()), source, ref, inbox_id, transaction_id, criou, batch_id, mov.get("data"), mov.get("valor"), mov.get("merchant"), outro))
 
 
 def ja_lido(cur: Any, source: str, ref: str) -> bool:
     """Dizer se este e-mail ou esta linha já passou por aqui; comprovante de algo que não existe mais não conta"""
     cur.execute("SELECT 1 FROM nami_comprovantes c WHERE source = %s AND ref = %s "
-                "AND (EXISTS (SELECT 1 FROM nami_inbox i WHERE i.id = c.inbox_id) "
+                "AND (c.outro IS NOT NULL OR EXISTS (SELECT 1 FROM nami_inbox i WHERE i.id = c.inbox_id) "
                 "OR EXISTS (SELECT 1 FROM transactions t WHERE t.id = c.transaction_id))", (source, ref))
     return cur.fetchone() is not None
 
@@ -170,3 +174,140 @@ def registrar_movimento(cur: Any, lido: dict, *, source: str, ref: str, ocorreu:
         # As próximas linhas do mesmo arquivo já enxergam esta.
         candidatos.setdefault(mov["valor"], []).append({**mov, "tipo": "inbox", "id": novo, "status": "pending", "fontes": {source}})
     return {"veredito": veredito, "id": novo}
+
+
+# ─── Conta que chegou: o valor só deste mês ──────────────────────────────────
+
+# A conta varia, mas não tanto: acima disto, é mais provável um e-mail estranho do que uma conta. Aí a Nami não muda nada.
+MAIOR_VARIACAO = 3
+DIAS_ATE_VENCER = 40
+
+
+def achar_conta_fixa(cur: Any, nomes: list[str | None], vencimento: date | None, chegou: date) -> tuple[dict, date] | None:
+    """Achar a conta fixa cadastrada que esta cobrança paga, e o mês dela
+
+    Args:
+        cur: Cursor da transação.
+        nomes: Quem cobra, o assunto do e-mail... "Enel" também combina com uma conta chamada "Luz".
+        vencimento: Vencimento lido, se houver.
+        chegou: Dia em que a cobrança chegou.
+
+    Returns:
+        ``(recorrência, vencimento cadastrado)`` só quando há UMA conta possível; na dúvida, None.
+    """
+    subs, pagos = _recorrencias(cur)
+    achadas = []
+    for sub in subs:
+        if sub["kind"] == "renda" or not any(
+                tem_o_nome(n, sub["name"]) or parecidos(n, sub["name"]) or (tipo_de_conta(n) and tipo_de_conta(n) == tipo_de_conta(sub["name"]))
+                for n in nomes if n):
+            continue
+        # O vencimento em aberto mais perto da data lida; sem ela, o primeiro que ainda vai chegar.
+        alvo = vencimento or chegou
+        primeiro = alvo.replace(day=1)
+        meses = ((primeiro - timedelta(days=1)).replace(day=1), primeiro, (primeiro + timedelta(days=32)).replace(day=1))
+        dias = [d for m in meses if (d := _cycle_due_date(sub, m)) and (sub["id"], d.replace(day=1)) not in pagos
+                and (abs((d - vencimento).days) <= 15 if vencimento else -5 <= (d - chegou).days <= DIAS_ATE_VENCER)]
+        if dias:
+            achadas.append((sub, min(dias, key=lambda d: abs((d - alvo).days))))
+    return achadas[0] if len(achadas) == 1 else None
+
+
+def guardar_undo(cur: Any, action: str, payload: dict) -> str:
+    """Guardar o que é preciso para desfazer e devolver o recibo"""
+    token = str(uuid.uuid4())
+    cur.execute("INSERT INTO nami_undo (token, action, payload) VALUES (%s, %s, %s)", (token, action, psycopg2.extras.Json(payload)))
+    return token
+
+
+def definir_valor_esperado(cur: Any, sub_id: str, mes: date, valor: Decimal | None, origem: str | None) -> dict | None:
+    """Trocar o valor de uma conta só naquele mês e devolver como estava (None = usava o cadastrado)
+
+    Args:
+        cur: Cursor da transação.
+        sub_id: Recorrência.
+        mes: Primeiro dia do mês do vencimento.
+        valor: Valor novo, ou None para voltar ao cadastrado.
+        origem: De onde veio.
+    """
+    # Trava a recorrência: dois pedidos juntos não podem guardar o mesmo "antes".
+    cur.execute("SELECT 1 FROM subscriptions WHERE id = %s FOR UPDATE", (sub_id,))
+    cur.execute("SELECT valor, origem FROM nami_valores_esperados WHERE subscription_id = %s AND mes = %s", (sub_id, mes))
+    antes = cur.fetchone()
+    if valor is None:
+        cur.execute("DELETE FROM nami_valores_esperados WHERE subscription_id = %s AND mes = %s", (sub_id, mes))
+    else:
+        cur.execute("INSERT INTO nami_valores_esperados (subscription_id, mes, valor, origem) VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT (subscription_id, mes) DO UPDATE SET valor = EXCLUDED.valor, origem = EXCLUDED.origem, "
+                    "updated_at = clock_timestamp()", (sub_id, mes, valor, origem))
+    return {"valor": str(antes["valor"]), "origem": antes["origem"]} if antes else None
+
+
+def voltar_valor_esperado(cur: Any, sub_id: str, mes: date, origem: str, antes: dict | None) -> bool:
+    """Devolver o valor de antes, só se ninguém o mudou depois; devolve se mudou algo"""
+    cur.execute("SELECT origem FROM nami_valores_esperados WHERE subscription_id = %s AND mes = %s FOR UPDATE", (sub_id, mes))
+    atual = cur.fetchone()
+    if not atual or atual["origem"] != origem:
+        return False
+    definir_valor_esperado(cur, sub_id, mes, Decimal(antes["valor"]) if antes else None, antes["origem"] if antes else None)
+    return True
+
+
+def registrar_conta(cur: Any, ref: str, cobrador: str | None, assunto: str, valor: float, vencimento: date | None, chegou: date) -> str:
+    """Atualizar o valor deste mês da conta fixa que chegou por e-mail (FR-019); nunca cria gasto
+
+    Returns:
+        "conta" (atualizou), "duvida" (não mexeu em nada), "nova" (não é conta cadastrada) ou "repetido".
+    """
+    travar_entradas(cur)
+    if ja_lido(cur, "email", ref):
+        return "repetido"
+    achada = achar_conta_fixa(cur, [cobrador, assunto], vencimento, chegou)
+    if achada is None:
+        return "nova"
+    sub, vence = achada
+    novo, mes, mov = centavos(valor), vence.replace(day=1), {"data": vence, "valor": centavos(valor), "merchant": sub["name"]}
+    if novo > sub["valor"] * MAIOR_VARIACAO:
+        guardar_comprovante(cur, "email", ref, mov=mov, outro=f"duvida:{sub['id']}")
+        return "duvida"
+    origem = f"email:{ref}"
+    antes = definir_valor_esperado(cur, sub["id"], mes, novo, origem)
+    guardar_undo(cur, "valor_esperado", {"sub": sub["id"], "mes": mes.isoformat(), "origem": origem, "antes": antes, "name": sub["name"], "valor": str(novo)})
+    guardar_comprovante(cur, "email", ref, mov=mov, outro=f"conta:{sub['id']}")
+    return "conta"
+
+
+@com_banco
+def desfazer_entrada(undo_token: str) -> dict:
+    """Desfaz uma ação das entradas: valor de conta atualizado, importação de arquivo ou "ignorar as antigas".
+
+    Args:
+        undo_token: O recibo devolvido pela ação, sem mudar.
+
+    Returns:
+        {"status": "ok", "changed": bool, "message"}. Repetir não muda nada.
+    """
+    with cursor_dict() as cur:
+        travar_entradas(cur)
+        cur.execute("SELECT action, payload, undone_at FROM nami_undo WHERE token = %s AND action = ANY(%s) FOR UPDATE",
+                    (_texto_limpo(undo_token), list(_DESFAZER)))
+        feito = cur.fetchone()
+        if feito is None:
+            return erro("not_found", "Não achei o que desfazer.")
+        if feito["undone_at"]:
+            return {"status": "ok", "changed": False, "message": "Isso já tinha sido desfeito."}
+        mudou, mensagem = _DESFAZER[feito["action"]](cur, feito["payload"])
+        cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (_texto_limpo(undo_token),))
+    _touch_calendar()
+    return {"status": "ok", "changed": mudou, "message": mensagem}
+
+
+def _desfazer_valor(cur: Any, p: dict) -> tuple[bool, str]:
+    """Voltar o valor de uma conta ao que era"""
+    if voltar_valor_esperado(cur, p["sub"], date.fromisoformat(p["mes"]), p["origem"], p["antes"]):
+        return True, f"{p['name']} voltou ao valor de antes."
+    return False, f"O valor de {p['name']} já mudou depois disso, então deixei como está."
+
+
+# Ação gravada em `nami_undo` -> como desfazer.
+_DESFAZER = {"valor_esperado": _desfazer_valor}

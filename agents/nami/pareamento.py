@@ -310,10 +310,12 @@ def parear_recorrencias(itens: list[dict], recorrencias: list[dict], pagos: set[
             # A distância é até o vencimento mais perto: aluguel atrasado, pago perto do próximo, ainda parece aluguel.
             perto = vencimento_mais_perto(sub, item["data"], pagos) or vence
             dias = min(abs((d - item["data"]).days) for d in (vence, perto))
-            tipo = _combina(item, sub["name"], sub["kind"], [sub["valor"]], dias)
+            # A conta deste mês já chegou com o valor certo? Ele vale no lugar do cadastrado (FR-019).
+            valor = sub.get("esperados", {}).get(vence.replace(day=1), sub["valor"])
+            tipo = _combina(item, sub["name"], sub["kind"], [valor], dias)
             if tipo:
-                nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(sub["valor"]))
-                candidatas.append((item["id"] in repetidas, tipo != "forte", dias, not nome, falta, ordem, item["id"], sub["id"], vence, sub))
+                nome, falta = tem_o_nome(item["merchant"], sub["name"]), abs(float(item["valor"] or 0) - float(valor))
+                candidatas.append((item["id"] in repetidas, tipo != "forte", dias, not nome, falta, ordem, item["id"], sub["id"], vence, {**sub, "valor": valor}))
     ligacoes: dict[str, dict] = {}
     usadas: set[str] = set()
     for _, fraco, dias, *_, item_id, sub_id, vence, sub in sorted(candidatas, key=lambda c: c[:8]):

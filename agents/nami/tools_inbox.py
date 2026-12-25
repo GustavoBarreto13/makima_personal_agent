@@ -81,7 +81,7 @@ SELECT i.*, c.name AS card_name, a.name AS account_name, (t.id IS NOT NULL AND N
 # Lançamentos que não nasceram de pendência, para achar o "parece repetido". Compra parcelada vira uma linha só, com o
 # total e a 1ª parcela, e pode combinar pela data da parcela ou pelo dia em que foi cadastrada.
 _LANCAMENTOS = """
-SELECT t.id, t.name, t.tipo, t.data, t.account_id, t.card_id, COALESCE(g.total_valor, t.valor) AS valor, COALESCE(g.num_parcelas, 1) AS parcelas,
+SELECT t.id, t.name, t.tipo, t.data, t.source, t.account_id, t.card_id, COALESCE(g.total_valor, t.valor) AS valor, COALESCE(g.num_parcelas, 1) AS parcelas,
        CASE WHEN g.id IS NOT NULL THEN (g.created_at AT TIME ZONE 'America/Sao_Paulo')::date END AS criado,
        COALESCE(g.created_at, t.created_at) AS lanc_criado,
        s.name AS sub_name, s.valor AS sub_valor, s.kind AS sub_kind, COALESCE(t.subscription_due, t.data) AS quitado
@@ -500,6 +500,10 @@ def _anexar_sugestoes(cur: Any, rows: list[dict]) -> list[dict]:
         lancamentos = cur.fetchall()
         pares = parear_repetidos(itens, lancamentos)
         _juntar_talvez(pares, itens, lancamentos)
+        # Import aqui dentro: `tools_boletos` usa este módulo.
+        from agents.nami.tools_boletos import parear_boletos_pagos
+
+        parear_boletos_pagos(cur, [i for i in itens if i["status"] == "pending"], lancamentos, pares)
         recorrencias, pagos = _recorrencias(cur)
         abertas = [i for i in itens if i["status"] == "pending"]
         ligacoes = parear_recorrencias(abertas, recorrencias, pagos, set(pares))
@@ -534,6 +538,13 @@ def _recorrencias(cur: Any, id: str | None = None) -> tuple[list[dict], set[tupl
                 + (" AND id = %(id)s FOR UPDATE" if id else " ORDER BY created_at, id"), {"id": id})
     subs = [{**s, "kind": s["kind"] or "assinatura", "vence": s["next_billing"],
              "next_billing": s["next_billing"].isoformat() if s["next_billing"] else None} for s in cur.fetchall()]
+    # Valor próprio de cada mês (a conta que já chegou): vale no lugar do cadastrado, só naquele mês.
+    cur.execute("SELECT subscription_id, mes, valor FROM nami_valores_esperados")
+    esperados: dict[str, dict] = {}
+    for e in cur.fetchall():
+        esperados.setdefault(e["subscription_id"], {})[e["mes"]] = e["valor"]
+    for s in subs:
+        s["esperados"] = esperados.get(s["id"], {})
     # O mês pago é o do vencimento a que o lançamento se refere; lançamento antigo, sem ele, vale pela data.
     cur.execute("SELECT DISTINCT subscription_id AS id, DATE_TRUNC('month', COALESCE(subscription_due, data))::date AS mes "
                 "FROM transactions WHERE deleted = FALSE AND subscription_id IS NOT NULL")
@@ -918,6 +929,9 @@ def accept_inbox(
                     if feito.get("status") == "error":
                         failed.append({"id": id, "message": feito["message"]})
                     else:
+                        from agents.nami.tools_boletos import fechar_boleto_pago
+
+                        fechar_boleto_pago(cur, row)     # se era um boleto com lembrete, o lembrete se conclui junto
                         accepted.append({"id": id, "transaction_id": feito["transaction_id"]})
                         recibos[id] = _recibo(id, row["action_seq"] + 1)
         except Exception as exc:  # noqa: BLE001 — a transação já voltou atrás; as outras pendências seguem
@@ -973,7 +987,9 @@ def restore_inbox(ids: list[str]) -> dict:
     todos = _ids(ids)
     if len(todos) > MAX_IDS:
         return erro("invalid", f"No máximo {MAX_IDS} por vez.")
-    restored = []
+    from agents.nami.tools_boletos import soltar_boleto
+
+    restored, lembretes = [], []
     for pedido in todos:
         id, tem_recibo, seq = pedido.partition("~")
         with cursor_dict() as cur:
@@ -981,6 +997,7 @@ def restore_inbox(ids: list[str]) -> dict:
             if row is None or (tem_recibo and seq != str(row["action_seq"])):
                 continue
             if row["status"] != "pending":
+                lembretes += soltar_boleto(cur, id)
                 if row["transaction_id"]:
                     cur.execute("SELECT subscription_id, loan_id FROM transactions WHERE id = %s", (row["transaction_id"],))
                     ligado = cur.fetchone()
@@ -1026,6 +1043,11 @@ def restore_inbox(ids: list[str]) -> dict:
                     _atualizar_regra(cur, row["merchant_norm"])
                 row = _completa(cur, id)
             restored.append(_item(row))
+    if lembretes:
+        from agents.kaguya.tools_tasks import reopen_task
+
+        for tarefa in lembretes:
+            reopen_task(tarefa)      # o boleto voltou a estar por pagar
     if restored:
         _touch_calendar()
     return {"status": "ok", "restored": restored}

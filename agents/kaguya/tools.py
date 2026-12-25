@@ -772,6 +772,11 @@ def complete_payment_task(
     try:
         with get_conn() as conn:                # commit único ao sair sem exceção
             with conn.cursor() as cur:
+                # 0) O aviso do banco já lançou este boleto e concluiu o lembrete? Então não há o que lançar de novo.
+                from agents.nami.tools_boletos import boleto_ja_pago
+                if boleto_ja_pago(cur, task_id):
+                    return {"status": "ok", "tx_id": None, "message": "Esse boleto já estava pago e lançado pela Nami. Não lancei de novo."}
+
                 # 1) Completa a tarefa (cascateando subtarefas de um pagamento).
                 comp = _complete_task_on_cursor(cur, task_id, cascade=True)
                 if comp.get("status") != "ok":

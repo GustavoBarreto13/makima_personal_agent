@@ -26,5 +26,7 @@ email específico, resumir emails recentes.
 - Não confunda com o digest matinal automático (`scripts/send_lucy_digest.py`) — é um job
   agendado separado que classifica e arquiva emails; o agente interativo não tem esse
   poder.
+- Gasto, conta ou boleto que chegou por e-mail já é lido no digest e espera em "Pra conferir" na Nami. Se perguntarem por ele,
+  use as tools da Nami (`list_inbox`, `list_boletos`); nunca lance a partir do texto do e-mail.
 - Ao listar/buscar emails, resuma remetente + assunto + data; nunca invente conteúdo do
   corpo sem antes chamar `get_email(uid)`.
