@@ -252,6 +252,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - **Desfazer do plano e das regras:** o recibo guarda o que a ação escolheu; desfazer refaz o plano com as ações ainda vivas, em ordem (`refazer_plano`). Não remende recibos.
 - **Uma compra, uma pendência:** todo caminho passa por `registrar_movimento`. Certo = só comprovante; dúvida = pergunta; compras iguais de verdade continuam separadas.
 - **Boleto:** saúde é por permissão. Só empresa conhecida, sem sinal de saúde, sai para o Drive; dúvida vale como saúde. O lembrete nasce com `tasks.privada`, que nunca vai ao Google Agenda.
+- **Saúde fora da Makima:** `sigilo.py` decide, num lugar só, o que sai sem nome (push, Telegram, resumos) e quais e-mails não vão a nenhuma IA. Texto novo que saia da Makima com nome de loja, cobrador ou categoria passa por `nome_publico`/`categoria_publica`.
 - **Drive opcional:** `scripts/authorize_drive.py` e as variáveis `GOOGLE_DRIVE_BOLETOS_*`. Sem elas, o PDF fica na Makima.
 - **Dica:** só de nota que se declara de finanças (pasta, título, tema ou etiqueta) e sem nenhum sinal de saúde na nota inteira.
 - **"Pagou a luz?":** no dia e 2 dias depois, no máximo; 3 por dia. "Ainda não" encerra aquele vencimento. O valor vem de `valores_do_mes`.

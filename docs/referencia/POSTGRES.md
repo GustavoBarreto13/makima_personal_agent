@@ -2531,6 +2531,7 @@ de storage em relação ao script base do n8n (que era stateless).
 | `action` | `TEXT` | `arquivar` \| `responder` \| `ler` \| `agir` \| `ignorar`. |
 | `received_date` | `DATE` | Data local (`America/Sao_Paulo`) de recebimento. |
 | `classified_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Momento da classificação; atualizado no upsert. |
+| `reservado` | `BOOLEAN` | E-mail de saúde, ou que pode ser: não vai ao Gemini, e o Hermes só recebe a contagem (spec 092). |
 
 **Índice:** `idx_lucy_emails_cat_date (category, received_date DESC)` — consulta por
 categoria/período.

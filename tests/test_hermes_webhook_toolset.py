@@ -70,8 +70,10 @@ def test_canal_restrito_mantem_o_caderno_e_o_aviso(canal):
 
 def test_cron_nao_perde_nenhum_outro_dominio():
     config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-    # `kurisu` e `nami` completos ficam fora: o cron usa as entradas reduzidas dos dois.
-    assert set(_alcance("cron")) == set(config["mcp_servers"]) - {"kurisu", "nami"}
+    # `kurisu`, `nami` e `lucy` completos ficam fora: o cron usa as entradas reduzidas dos três.
+    assert set(_alcance("cron")) == set(config["mcp_servers"]) - {"kurisu", "nami", "lucy"}
+    # Rotina não abre o conteúdo de e-mail nenhum: ler um de saúde é só na conversa, quando o dono pede (spec 092).
+    assert "get_email" not in _alcance("cron")["lucy_rotina"]
 
 
 def test_demais_canais_continuam_com_o_kurisu_completo():

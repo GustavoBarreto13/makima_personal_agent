@@ -139,7 +139,7 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
   escrita de cards ficar alcançável. Canais sem nome de servidor MCP na lista (chats e `api_server`) enxergam as
   duas entradas.
 - **Toolset do cron** (`platform_toolsets.cron`): mesma técnica; lista todos os servidores um a um, com
-  `kurisu_caderno` no lugar de `kurisu` e `nami_rotina` no lugar de `nami` (só leituras e o par das dicas: texto de fora não
+  `kurisu_caderno` no lugar de `kurisu`, `lucy_rotina` no lugar de `lucy` (sem `get_email`: rotina não abre e-mail) e `nami_rotina` no lugar de `nami` (só leituras e o par das dicas: texto de fora não
   muda gasto, plano nem instrução; tool da Nami que um cron precise entra no `include` dela). **Servidor MCP novo precisa ser acrescentado aqui.** Um job com
   `enabled_toolsets` próprio e sem nome de servidor voltaria a enxergar todos: não usar.
 - **Ligar a escrita de flashcards (nesta ordem):** (1) atualizar o Hermes (deploy recriando o `makima-hermes`);

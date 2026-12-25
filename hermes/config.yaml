@@ -220,6 +220,17 @@ mcp_servers:
     url: "http://makima-mcp:8090/mcp/lucy"
     headers: *mcp_auth
     tools: *mcp_only_tools
+  # Mesmo endereço do `lucy`, sem `get_email`: rotina nenhuma abre o conteúdo de um e-mail. As listas já escondem os de
+  # saúde; ler um deles é só na conversa, quando o dono pede (spec 092).
+  lucy_rotina:
+    url: "http://makima-mcp:8090/mcp/lucy"
+    headers: *mcp_auth
+    tools:
+      <<: *mcp_only_tools
+      include:
+        - fetch_recent_emails
+        - search_emails
+        - preparar_digest_lucy
   kurisu:
     url: "http://makima-mcp:8090/mcp/kurisu"
     headers: *mcp_auth
@@ -318,9 +329,10 @@ platform_toolsets:
   api_server: [web, vision, skills, memory, session_search]
   # Mantidos explícitos para nunca cair no padrão (que inclui terminal).
   # O cron também lê conteúdo de fora (e-mail, extratos): lista os servidores um a um para usar o
-  # `kurisu_caderno` no lugar do `kurisu` (sem escrita de flashcards) e o `nami_rotina` no lugar do `nami`
-  # (texto de fora não muda gasto, plano nem instrução). Servidor MCP novo entra aqui à mão.
-  cron: [web, vision, skills, session_search, nami_rotina, kaguya, frieren, akane, komi, marin, mai, lucy, kurisu_caderno, journal, yato, futaba, maomao, calendar, avisos]
+  # `kurisu_caderno` no lugar do `kurisu` (sem escrita de flashcards), o `nami_rotina` no lugar do `nami`
+  # (texto de fora não muda gasto, plano nem instrução) e o `lucy_rotina` no lugar do `lucy` (não abre e-mail).
+  # Servidor MCP novo entra aqui à mão.
+  cron: [web, vision, skills, session_search, nami_rotina, kaguya, frieren, akane, komi, marin, mai, lucy_rotina, kurisu_caderno, journal, yato, futaba, maomao, calendar, avisos]
   # Webhook = conteúdo de FORA (texto de banco, newsletter, alerta). Por isso a lista de servidores MCP é
   # fechada: só `avisos` (mandar aviso) e `kurisu_caderno` (Caderno, só acrescenta). Nenhum acesso de
   # escrita a flashcards, Nami/Kaguya/Lucy: uma notificação maliciosa não consegue lançar gasto nem criar tarefa. (Um nome de

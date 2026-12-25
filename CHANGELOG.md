@@ -22,6 +22,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ### Changed
 - **Nami, "livre" com metas (spec 092):** o que está reservado para as metas da semana sai do livre da semana e do mês.
 - **Avisos de conta (spec 092):** no máximo 2 por vencimento; "Ainda não" encerra.
+- **Saúde fica na Makima:** o Hermes recebe só a contagem dos e-mails de saúde, que também não vão mais ao Gemini, e os avisos no celular e no Telegram saem sem o nome da farmácia, do convênio ou da clínica. No app, tudo continua visível.
 
 ### Fixed
 - **Kaguya:** concluir de novo uma tarefa de pagamento já paga não lança o gasto em dobro.
