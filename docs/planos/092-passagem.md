@@ -14,11 +14,25 @@ Fazer a spec 092 inteira, em blocos. As dívidas (bloco 2) foram publicadas; o p
   `v0.84.1` (Minhas dívidas e tom sem bronca).
 - Manual do Obsidian: 8 notas editadas no cofre, **sem commit**. Commit e push só com ok do Gustavo.
 
-## Próximo passo
+## Em andamento (25/12/2026): o resto da spec, em paralelo
 
-- **Bloco 3:** e-mail, boletos, Itaú, importação (#933, #940).
-- Bloco 4: metas, instruções, ritual, guia (#936, #938, #939).
-- Bloco 5: base de conhecimento, Hermes, banco. Pesquisa em `092-open-finance.md`; o Gustavo ainda não decidiu sobre o Pluggy.
+Pedido do Gustavo: implementar tudo; Claude constrói, Neon só revisa; 2 etapas; paralelizar; validar telas no servidor.
+
+**Etapa 1**, 4 workers Opus no Orca (run `run_1f27d2cfab9b`), cada um na própria worktree e branch, tarefas em `092-frentes/`:
+
+| Frente | Branch | O que faz | Dispatch |
+|---|---|---|---|
+| A | `092-a-entradas` | e-mail, boletos, importação, Itaú (US 2, 9, 11) | `ctx_9666767548df` |
+| B | `092-b-metas` | metas (US 5) | `ctx_10e511c18a58` |
+| C | `092-c-instrucoes` | instruções, Hermes, dicas (US 12, 13, 14) | `ctx_2fee99e6f52e` |
+| D | `092-d-celular` | ritual, "Paguei" no aviso, widget, leitor nativo (US 7) | `ctx_51d46a0b220d` |
+
+Ao terminar cada uma: Neon revisa (até 2 rodadas); a Coordenação junta na branch `092-nami-sem-esforco`.
+
+**Etapa 2**, depois de juntar: guia no app e nas docs (US 8, #939), sobras pequenas (#1156), prova das quatro frentes juntas,
+gate completo, revisão final do Neon, CHANGELOG, docs, Kaguya. Publicar só com ok.
+
+Fora, esperando o Gustavo: Open Finance (`092-open-finance.md`), autorização do Drive, testes no celular real.
 
 ## Sobras
 

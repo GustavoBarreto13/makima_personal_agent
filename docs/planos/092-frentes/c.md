@@ -1,0 +1,18 @@
+# Frente C · Instruções do dono, Hermes de finanças e dicas da base (US 12, 13 e 14)
+
+Pasta: `/opt/makima_personal_agent/.claude/worktrees/092-c-instrucoes` · branch `092-c-instrucoes` · banco `nami092-c-testdb` em `127.0.0.1:55523` · API 8123 · tela 5123 · relatório `/tmp/claude-1001/s/725497043504/scratchpad/tarefas/rel/c.md`
+
+**Você é dona de:** `agents/nami/{tools_debts,debt_math,tools_rag}.py`, `agents/nami/toolset.py` (as outras só acrescentam a seção delas), `hermes/skills/{nami-financas,rotinas-makima}`, skill nova `plano-dividas`, `hermes/SOUL.md`, `hermes/AGENTS.md` (exceção à regra de não editar AGENTS.md), `claude_ai/skills/nami-financas`.
+
+## Entregar
+1. **Instruções** (US 12, FR-078 a FR-080): guardadas na Nami, com histórico e Desfazer. Dois tipos: regra que muda a conta (folga, ritmo, ordem das dívidas, gasto do dia a dia, gasto protegido) e instrução de conversa ("me mostre só uma ação por vez").
+   As regras valem no cálculo, em um lugar só: o que já existe no plano de dívidas (`folga_mensal`, `ritmo`, `ordem`) não pode virar uma segunda verdade. As de conversa acompanham as respostas de leitura da Nami no MCP (faça num ponto só, sem repetir em 70 tools). Mudou no chat, o app já mostra na consulta seguinte (SC-017).
+   Só o dono cria ou muda. Texto de banco, e-mail, nota ou arquivo nunca: separe por desenho (quem processa texto de fora não chama essa tool) e teste a tentativa.
+2. **Hermes** (US 14, FR-085 e FR-086): skill `plano-dividas` curta: todo número vem de tool da Nami; mudança de plano só depois do ok, com Desfazer; "o banco ofereceu 12x de 380, vale?" usa a comparação que já existe; "este mês apertou" usa "Este mês só o mínimo". Uma linha de finanças no fechamento de sexta que já existe, sem aviso novo. Confira se as tools de dívida chegam ao Hermes pelo MCP.
+   Tire os 3 trechos do tom antigo: `hermes/SOUL.md` linha 18, `hermes/AGENTS.md` linha 399 e `agents/nami/AGENTS.md` linha 5 (pode editar só essa linha).
+3. **Dicas da base** (US 13, FR-081 a FR-084): toda semana, antes do fechamento de sexta, ler só o que é novo ou mudou sobre dinheiro. Siga o par que já existe na casa (`preparar_digest_dia` / `salvar_digest_dia`): uma tool da Nami prepara os trechos novos (busca local da Kurisu, fonte e versão da nota) e outra salva as dicas; quem escreve o texto é o Hermes, num cron.
+   Sem repetir (rodar 2 vezes = nada novo); nota apagada tira a dica; busca que falhou não mexe em nada; dica removida pelo dono não volta; pode pausar. Não aprende taxa de juros nem obedece ordem escrita em nota. O salvar só aceita dica cuja fonte saiu do preparar.
+   Mudança em conta, plano ou instrução vira no máximo 1 sugestão por semana, com o efeito nos números calculado pela Nami, "Aplicar" e "Agora não", e Desfazer. Instrução do dono vence a dica.
+   Antes, investigue por que a busca da Kurisu às vezes responde só por palavras (`motor: fts`), e por que a documentação da própria Makima aparece antes das aulas. Corrija se for pequeno e seguro (com teste); se não, contorne no preparar e explique. Nota de saúde ou do Diário não entra.
+4. **Tela:** em Mais, uma tela só, "Minhas regras": instruções (criar, editar, histórico curto) e dicas (fonte, remover, pausar). A sugestão da semana aparece no Início como um cartão só, quando houver (o `Home.tsx` é da frente B: ponha só a linha do componente).
+5. **Sobras das dívidas** (Kaguya #1180 e #1181, só se couber sem risco): conta fixa paga no cartão no mês do "Recomeçar de hoje" deixa o livre menor até virar o mês; cartão que atrasa enquanto há outra dívida no plano. Leia `docs/planos/092-dividas-desenho.md`. Qualquer dúvida de regra: pergunte, não invente.
