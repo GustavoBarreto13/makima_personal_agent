@@ -1,0 +1,1 @@
+A proposta do Mobile Rework está em [spec.md](spec.md). Mantenha na Kaguya os títulos das subtarefas numerados de 1 a 16 (do 1 ao 4, o número é o da entrega da spec 097). Preserve a privacidade nas superfícies do Android e o Desfazer entre sessões. Acompanhe o andamento em Mobile Rework, na lista Makima Project.
