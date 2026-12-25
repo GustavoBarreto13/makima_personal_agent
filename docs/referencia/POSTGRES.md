@@ -49,7 +49,7 @@ diferentes.
 
 | Domínio / Bloco | Onde | Tabelas |
 |---|---|---|
-| **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `card_invoice_plans`, `nami_debt_plan`, `nami_debt_plan_months`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
+| **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `card_invoice_plans`, `nami_debt_plan`, `nami_debt_plan_months`, `nami_goals`, `nami_goal_entries`, `nami_instructions`, `nami_tip_sources`, `nami_tips`, `nami_tip_suggestions`, `nami_comprovantes`, `nami_valores_esperados`, `nami_boletos`, `nami_notice_log`, `nami_bank_arrivals`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
 | **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
@@ -470,6 +470,8 @@ Preferências da Nami: sempre uma linha só (`id = 1`).
 | `tracking_since` | DATE | SIM | — | Começo ou último "Recomeçar de hoje". |
 | `setup_done` | BOOLEAN | NÃO | `FALSE` | O começo em 3 passos foi concluído. |
 | `setup_skipped` | BOOLEAN | NÃO | `FALSE` | O dono tocou em "Pular por agora". |
+| `dicas_pausadas` | BOOLEAN | NÃO | `FALSE` | Leitura semanal da base pausada pelo dono. |
+| `review_on` / `review_dow` / `review_time` / `review_changed_at` | — | — | ligado, domingo, 19h | Aviso da semana: se está ligado, dia (0 = segunda), hora e última mudança. |
 
 ### `nami_undo` *(spec 092)*
 
@@ -536,6 +538,204 @@ Situação mensal do plano de dívidas: modo "Este mês só o mínimo" e pagamen
 | `modo` | TEXT | NÃO | `'normal'` | `normal` \| `minimo` (CHECK). |
 | `pagamentos` | JSONB | NÃO | `'[]'` | Só pagamentos a pessoas, com ou sem despesa. Pagamento de cartão e extra de empréstimo ficam em `transactions` (`source='plano_dividas'`). |
 | `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | Última alteração. |
+
+### `nami_goals` *(spec 092, US 5)*
+
+Metas de juntar, comprar e quitar dívida. O que já foi guardado sai sempre da soma de `nami_goal_entries`.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `seq` | BIGSERIAL | NÃO | — | Ordem de criação (desempata metas com a mesma data). |
+| `tipo` | TEXT | NÃO | — | CHECK `tipo IN ('juntar', 'comprar', 'divida')`. |
+| `name` | TEXT | NÃO | — | — |
+| `icon` | TEXT | NÃO | `'goal'` | — |
+| `valor` | NUMERIC(12, 2) | NÃO | — | Na dívida: quanto se devia ao criar a meta. CHECK `valor > 0`. |
+| `data_alvo` | DATE | SIM | — | Com data, ela manda no valor da semana. |
+| `valor_semanal` | NUMERIC(12, 2) | SIM | — | Só vale sem data; NULL = separa quando der. |
+| `parcelas` | INTEGER | SIM | — | Compra: em quantas vezes a loja divide (para comparar). |
+| `valor_parcela` | NUMERIC(12, 2) | SIM | — | — |
+| `divida_tipo` | TEXT | SIM | — | CHECK `divida_tipo IN ('cartao', 'emprestimo', 'pessoa')`. |
+| `divida_id` | TEXT | SIM | — | — |
+| `divida_corte` | JSONB | SIM | — | Cartão: dia e momento do corte, no formato de `cartoes_congelados`. |
+| `trip_id` | TEXT | SIM | — | Viagem da Yato que deu origem à meta. |
+| `archived_at` | TIMESTAMPTZ | SIM | — | — |
+| `celebrated_at` | TIMESTAMPTZ | SIM | — | A comemoração aparece uma vez só. |
+| `deleted` | BOOLEAN | NÃO | `FALSE` | Criação desfeita. |
+| `request_id` | TEXT | SIM | — | Toque duplo ou reenvio não cria duas. Único. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+**Índices:** `idx_nami_goals_trip` em `(trip_id)`; `idx_nami_goals_divida` em `(divida_tipo, divida_id)`.
+
+### `nami_goal_entries` *(spec 092, US 5)*
+
+Dinheiro separado, devolvido ou usado numa compra. Separar e devolver não existem em `transactions`.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `goal_id` | TEXT | NÃO | — | — |
+| `tipo` | TEXT | NÃO | — | CHECK `tipo IN ('separar', 'devolver', 'usar')`. |
+| `valor` | NUMERIC(12, 2) | NÃO | — | — |
+| `data` | DATE | NÃO | — | — |
+| `transaction_id` | TEXT | SIM | — | O gasto do "Usei o dinheiro da meta". |
+| `deleted` | BOOLEAN | NÃO | `FALSE` | — |
+| `request_id` | TEXT | SIM | — | Único. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+**Índices:** `idx_nami_goal_entries_goal` em `(goal_id, data)`.
+
+### `nami_instructions` *(spec 092, US 12)*
+
+Instruções de conversa e gastos protegidos. Folga, ritmo, ordem e gasto do dia a dia ficam só em `nami_debt_plan`.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `tipo` | TEXT | NÃO | — | CHECK `tipo IN ('conversa', 'gasto_protegido')`. |
+| `texto` | TEXT | NÃO | — | A instrução, ou o nome do gasto protegido. |
+| `valor` | NUMERIC(14, 2) | SIM | — | Gasto protegido: quanto por mês (opcional). CHECK `valor IS NULL OR valor > 0`. |
+| `ativa` | BOOLEAN | NÃO | `TRUE` | — |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+| `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_tip_sources` *(spec 092, US 13)*
+
+Notas da Kurisu já entregues ao Hermes, e em que versão.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `source_ref` | TEXT | PK | — | Identidade da nota no índice da Kurisu ('note:<id>'). |
+| `versao` | TEXT | NÃO | — | Resumo do conteúdo da nota quando foi entregue. |
+| `fonte` | TEXT | NÃO | — | Título para mostrar. |
+| `lote` | TEXT | NÃO | — | Qual preparo entregou: o salvar só aceita o mesmo lote. |
+| `lida` | BOOLEAN | NÃO | `FALSE` | — |
+| `prepared_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_tips` *(spec 092, US 13)*
+
+Dicas da base, no máximo uma por nota. A removida pelo dono não volta.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `source_ref` | TEXT | NÃO | — | Único. |
+| `versao` | TEXT | NÃO | — | — |
+| `fonte` | TEXT | NÃO | — | — |
+| `texto` | TEXT | NÃO | — | — |
+| `situacao` | TEXT | NÃO | `''` | Quando a dica ajuda ("mês apertado"). |
+| `status` | TEXT | NÃO | `'ativa'` | CHECK `status IN ('ativa', 'removida')`. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+| `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_tip_suggestions` *(spec 092, US 13)*
+
+Sugestão da semana, no máximo uma.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `semana` | DATE | NÃO | — | Único. |
+| `source_ref` | TEXT | NÃO | — | — |
+| `fonte` | TEXT | NÃO | — | — |
+| `motivo` | TEXT | NÃO | — | O texto da dica que levou à sugestão. |
+| `regra` | TEXT | NÃO | — | CHECK `regra IN ('folga', 'ritmo', 'ordem')`. |
+| `valor` | TEXT | NÃO | — | — |
+| `status` | TEXT | NÃO | `'aberta'` | CHECK `status IN ('aberta', 'aplicada', 'dispensada')`. |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_comprovantes` *(spec 092, US 2 e 9)*
+
+Cada aviso, e-mail ou linha de arquivo já lido e o gasto a que se refere. Impede a mesma fonte de entrar duas vezes.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `source` | TEXT | NÃO | — | Banco \| email \| import. |
+| `ref` | TEXT | NÃO | — | Id do e-mail ou impressão digital da linha do arquivo. |
+| `inbox_id` | TEXT | SIM | — | Pendência a que se refere (ou que nasceu dele). |
+| `transaction_id` | TEXT | SIM | — | Ou lançamento digitado a que se refere. |
+| `criou` | BOOLEAN | NÃO | `FALSE` | Foi ele que criou a pendência. |
+| `batch_id` | TEXT | SIM | — | Importação de que faz parte. |
+| `outro` | TEXT | SIM | — | Quando não é gasto: "conta:<recorrência>" ou "boleto:<id>". |
+| `parcela` | INTEGER | SIM | — | A linha era "Loja 3/12": qual parcela da compra ela comprova. |
+| `data` | DATE | SIM | — | — |
+| `valor` | NUMERIC | SIM | — | — |
+| `merchant` | TEXT | SIM | — | — |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+**Índices:** `idx_nami_comprovantes_inbox` em `(inbox_id)`; `idx_nami_comprovantes_tx` em `(transaction_id)`; `idx_nami_comprovantes_batch` em `(batch_id)`.
+
+### `nami_valores_esperados` *(spec 092, US 2)*
+
+Valor de uma conta fixa só naquele mês (a conta que chegou). O cadastrado não muda.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `subscription_id` | TEXT | PK | — | — |
+| `mes` | DATE | PK | — | Primeiro dia do mês do vencimento. |
+| `valor` | NUMERIC | NÃO | — | CHECK `valor > 0`. |
+| `origem` | TEXT | SIM | — | De onde veio: "email:<id>" ou "boleto:<id>". |
+| `updated_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_boletos` *(spec 092, US 11)*
+
+Boletos do e-mail. O PDF fica aqui; só vai ao Drive com o toque do dono e se não for de saúde nem dúvida.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `id` | TEXT | PK | — | — |
+| `chave` | TEXT | NÃO | — | Linha digitável ou resumo do PDF: o mesmo boleto reenviado não repete. Único. |
+| `email_ref` | TEXT | SIM | — | — |
+| `cobrador` | TEXT | SIM | — | — |
+| `valor` | NUMERIC | SIM | — | — |
+| `vencimento` | DATE | SIM | — | — |
+| `linha` | TEXT | SIM | — | Linha digitável, só dígitos e já conferida. |
+| `saude` | TEXT | NÃO | `'duvida'` | Dúvida vale como saúde. CHECK `saude IN ('sim', 'nao', 'duvida')`. |
+| `saude_dono` | BOOLEAN | NÃO | `FALSE` | Foi o dono quem respondeu; só isso libera um nome desconhecido. |
+| `suspeita` | BOOLEAN | NÃO | `TRUE` | O texto do boleto sugere saúde, ou não deu para ler. |
+| `subscription_id` | TEXT | SIM | — | Conta fixa que ele paga. |
+| `status` | TEXT | NÃO | `'pending'` | CHECK `status IN ('pending', 'accepted', 'ignored')`. |
+| `pdf` | BYTEA | SIM | — | — |
+| `pdf_nome` | TEXT | SIM | — | — |
+| `drive_status` | TEXT | NÃO | `'nao_enviado'` | Nao_enviado \| desligado \| saude \| enviado \| falhou \| sem_pdf. |
+| `drive_file_id` | TEXT | SIM | — | — |
+| `drive_link` | TEXT | SIM | — | — |
+| `task_id` | BIGINT | SIM | — | Lembrete na Kaguya. |
+| `task_nossa` | BOOLEAN | NÃO | `FALSE` | O lembrete foi criado aqui (o Desfazer pode apagar). |
+| `pago_por` | TEXT | SIM | — | Pendência do banco que pagou o boleto e fechou o lembrete. |
+| `valor_antes` | JSONB | SIM | — | Valor esperado da conta antes do aceite, para o Desfazer. |
+| `action_seq` | INTEGER | NÃO | `0` | — |
+| `resolved_at` | TIMESTAMPTZ | SIM | — | — |
+| `created_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+**Índices:** `idx_nami_boletos_status` em `(status, vencimento)`.
+
+### `nami_notice_log` *(spec 092, US 7)*
+
+Reserva de cada aviso, para dois agendadores ou uma queda não repetirem.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `key` | TEXT | PK | — | 'semana:<dia>T<hora>', 'vence:<tipo>:<id>:<vencimento>:<1\|2\|resposta>', 'lancado:<id>'…. |
+| `form` | TEXT | NÃO | `'push'` | 'push' (pergunta com botões), 'resumo' (linha do resumo), 'semana', 'resposta'. |
+| `day` | DATE | NÃO | — | Dia em São Paulo: é por ele que se conta o limite de perguntas do dia. |
+| `status` | TEXT | NÃO | `'sending'` | CHECK `status IN ('sending', 'sent', 'none', 'failed')`. |
+| `attempts` | INTEGER | NÃO | `1` | — |
+| `claimed_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+### `nami_bank_arrivals` *(spec 092, US 1)*
+
+Por onde cada pendência do banco chegou (MacroDroid ou leitor do app). Impede a compra de entrar duas vezes.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `inbox_id` | TEXT | PK | — | — |
+| `canal` | TEXT | PK | — | CHECK `canal IN ('hook', 'app')`. |
+| `event_id` | TEXT | SIM | — | Número próprio que o app dá a cada notificação. |
+| `arrived_at` | TIMESTAMPTZ | NÃO | `clock_timestamp()` | — |
+
+**Índices:** `idx_nami_bank_arrivals_event` em `(event_id)`.
 
 ---
 

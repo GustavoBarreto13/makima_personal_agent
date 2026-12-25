@@ -41,6 +41,15 @@ nami_agent (Agent ADK — singleton)
     ├── pareamento.py         → parece repetido? parece conta cadastrada? (função pura, um para um)
     ├── bank_parse.py         → lê o texto da notificação do Nubank (função pura, sem banco nem IA)
     ├── schema.py             → `ensure_schema()`: cria as tabelas da spec 092 num banco antigo
+    ├── goal_math.py / tools_goals.py → metas; a conta do livre com metas está no topo do módulo (spec 092, US 5)
+    ├── tools_instructions.py → "Minhas regras": folga, ritmo, ordem, gasto protegido e instruções de conversa (US 12)
+    ├── tools_tips.py         → dicas da base e a sugestão da semana; só o par `preparar_dicas`/`salvar_dicas` é da rotina (US 13)
+    ├── tools_entradas.py     → conciliação de aviso, e-mail e arquivo; valor da conta só do mês (US 2)
+    ├── tools_email.py / email_parse.py → e-mails financeiros do digest, bancos conhecidos sem IA (US 2)
+    ├── tools_boletos.py / boleto.py / pdf_texto.py / drive_boletos.py → boletos do e-mail, lembrete e Drive opcional (US 11)
+    ├── tools_importar.py / extrato.py → importar CSV e OFX (US 9)
+    ├── tools_ritual.py       → aviso da semana e "Pagou a luz?" com Paguei no celular (US 7)
+    ├── arrivals.py           → par entre MacroDroid e leitor do app: uma compra, uma pendência (US 1)
     ├── tools_stats.py        → retrospectiva no contrato StatsPayload do Design System (spec 071, só webapp)
     └── tools_rag.py          → consult_financial_knowledge() — stub NÃO registrado (ponto de extensão; ver "Tools públicas")
         ↓ (todos)
@@ -77,6 +86,10 @@ Banco compartilhado do projeto (schema completo em `agents/nami/schema_pg.sql`; 
 | `nami_merchant_rules` | Categoria e origem aprendidas por loja; recalculada, nunca editada à mão |
 | `nami_settings` / `nami_undo` | Início da contagem e memória do Desfazer (começo, recomeço, "Paguei", dívidas e plano) |
 | `card_invoice_plans` | Parcelamentos de fatura de cartão (spec 092, FR-054) |
+| `nami_goals` / `nami_goal_entries` | Metas e o que foi separado, devolvido ou usado (US 5) |
+| `nami_instructions` / `nami_tip*` | Instruções do dono; notas lidas, dicas e sugestão da semana (US 12 e 13) |
+| `nami_comprovantes` / `nami_valores_esperados` / `nami_boletos` | O que já foi lido de cada fonte; valor da conta no mês; boletos (US 2, 9 e 11) |
+| `nami_notice_log` / `nami_bank_arrivals` | Reserva de cada aviso; caminho por onde a compra chegou (US 7 e US 1) |
 | `nami_debt_plan` / `nami_debt_plan_months` | Plano de quitação de dívidas (dívida congelada do cartão, ritmo, ordem) e modo/pagamentos do mês (spec 092, US 10) |
 
 ### Conexão
@@ -143,7 +156,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 
 ---
 
-## Tools públicas (86 no agente/MCP)
+## Tools públicas (115 no agente/MCP)
 
 > As tabelas abaixo listam as principais. Além delas, cada módulo tem o CRUD complementar
 > (`update_*` / `delete_*` de contas, cartões, empréstimos, parcelamentos, orçamentos e
@@ -182,7 +195,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `delete_subscription` | remove a recorrência (soft delete) |
 | `update_subscription` | Pausa, cancela, atualiza valor ou reclassifica (`kind`/`auto_lancar`) |
 | `get_recurring_status` | Enriquece cada recorrência com `cycle_status` (paga/pendente/atrasada/agendada) + custo fixo mensal + pendências de despesa + `renda_pendente` (renda fica fora do custo e das pendências — spec 044/071) |
-| `get_month_plan` | **"Livre esta semana" e plano do mês**: renda (já sem `desconto_folha`) − gasto − parcelas agendadas − pendentes (contas fixas + parcelas de empréstimo + dívidas com pessoa agendadas) − parte do plano de dívidas (`dividas_plano_mes`) − pendências da caixa, `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana` (0 por enquanto), `a_pagar` (contas, faturas fechadas, empréstimos e dívidas com pessoa agendadas), `tem_divida_atrasada`, `tem_parcela_divida_mes`, `loans_fora_do_livre: False`, top categorias (specs 071 e 092). No mês estourado (`livre < 0`), `livre_semana` devolve o `livre` inteiro do mês sem dividir pelas semanas; fora do mês corrente, os campos semanais e diários vêm `None` |
+| `get_month_plan` | **"Livre esta semana" e plano do mês**: renda (já sem `desconto_folha`) − gasto − parcelas agendadas − pendentes (contas fixas + parcelas de empréstimo + dívidas com pessoa agendadas) − parte do plano de dívidas (`dividas_plano_mes`) − pendências da caixa, `livre`, `livre_por_dia`, `livre_semana`, `semanas_restantes`, `reservado_metas_semana`, `a_pagar` (contas, faturas fechadas, empréstimos e dívidas com pessoa agendadas), `tem_divida_atrasada`, `tem_parcela_divida_mes`, `loans_fora_do_livre: False`, top categorias (specs 071 e 092). No mês estourado (`livre < 0`), `livre_semana` devolve o `livre` inteiro do mês sem dividir pelas semanas; fora do mês corrente, os campos semanais e diários vêm `None` |
 | `mark_subscription_paid` | Confirma pagamento de conta fixa com o valor REAL — cria a despesa vinculada e rola `next_billing` **atomicamente** via `get_conn()` (spec 044). Em `kind='renda'` grava **Receita** ("recebi"). O dia de vencimento é preservado (`_roll_billing_date`: dia 31 volta ao 31 nos meses que têm) |
 | `skip_subscription_cycle` | Rola `next_billing` sem lançar despesa — mês sem fatura (spec 044) |
 | `undo_subscription_payment` | Desfaz um "Paguei": apaga o lançamento e devolve o vencimento anterior, em qualquer ordem (spec 092) |
@@ -221,6 +234,26 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).
 - **"Livre esta semana" (`get_month_plan`, US 4):** no mês corrente, `semanas_restantes = max(ceil(dias_restantes / 7), 1)` e `reservado_metas_semana = 0.0` (já subtraído na fórmula quando no azul). Com `livre >= 0`, `livre_semana = round(max(livre * min(7, dias_restantes) / dias_restantes - reservado_metas_semana, 0.0), 2)` — fecha com `livre_por_dia` sem saltos entre dias e nunca fica negativo com `estourou = False`. No mês estourado (`livre < 0`), `livre_semana` devolve o próprio `livre` inteiro do mês, sem dividir. `livre` é arredondado em 2 casas (sem `-0.0`) antes de avaliar `estourou`. Fora do mês corrente, todos os campos novos vêm `None`.
+
+### Metas, regras, entradas e avisos (spec 092)
+
+| Módulo | Tools |
+|---|---|
+| `tools_goals.py` | `list_goals`, `get_goal`, `simulate_goal`, `create_goal`, `add_to_goal` ("guardei 200 pra viagem"), `use_goal_money` (comprou com o dinheiro da meta: **não** chamar `create_transaction` junto), `take_from_goal`, `update_goal`, `archive_goal`, `undo_goal_action` |
+| `tools_instructions.py` | `list_instructions`, `save_instruction`, `remove_instruction`, `undo_instruction` |
+| `tools_tips.py` | `preparar_dicas`, `salvar_dicas` (só a rotina de sexta), `list_tips`, `remove_tip`, `pause_tips`, `answer_tip_suggestion` |
+| `tools_boletos.py`, `tools_importar.py`, `tools_entradas.py` | `list_boletos`, `edit_boleto`, `accept_boleto`, `ignore_boleto`, `undo_boleto`, `ignore_old_inbox`, `desfazer_entrada` |
+| `tools_ritual.py` | `get_weekly_review`, `set_weekly_review` (desfaz com `undo_setup`) |
+
+- **Metas e livre:** a reserva da semana baixa o livre da semana e o do mês. Separar o valor sugerido ou usar o dinheiro da meta não muda nenhum dos dois. Início, Hub, widget e Metas mostram o mesmo número.
+- **`needs_choice`:** o nome serve para mais de uma meta. Pergunte qual; nada foi gravado.
+- **Só o dono muda regra.** Quem lê texto de fora (aviso, e-mail, arquivo, nota) não importa a gravação, e o cron do Hermes usa `nami_rotina`, só leitura. `instrucoes_do_dono` acompanha as leituras da Nami no MCP, num ponto só (`mcp_servers/makima/registry.py`).
+- **Desfazer do plano e das regras:** o recibo guarda o que a ação escolheu; desfazer refaz o plano com as ações ainda vivas, em ordem (`refazer_plano`). Não remende recibos.
+- **Uma compra, uma pendência:** todo caminho passa por `registrar_movimento`. Certo = só comprovante; dúvida = pergunta; compras iguais de verdade continuam separadas.
+- **Boleto:** saúde é por permissão. Só empresa conhecida, sem sinal de saúde, sai para o Drive; dúvida vale como saúde. O lembrete nasce com `tasks.privada`, que nunca vai ao Google Agenda.
+- **Drive opcional:** `scripts/authorize_drive.py` e as variáveis `GOOGLE_DRIVE_BOLETOS_*`. Sem elas, o PDF fica na Makima.
+- **Dica:** só de nota que se declara de finanças (pasta, título, tema ou etiqueta) e sem nenhum sinal de saúde na nota inteira.
+- **"Pagou a luz?":** no dia e 2 dias depois, no máximo; 3 por dia. "Ainda não" encerra aquele vencimento. O valor vem de `valores_do_mes`.
 
 ### Parcelas — `tools_installments.py`
 

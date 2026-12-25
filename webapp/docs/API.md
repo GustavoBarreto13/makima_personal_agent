@@ -339,6 +339,69 @@ Regras de dinheiro e contrato da US 10:
 - **Dívidas com pessoas (`personal_loans`)**: `POST`/`PATCH /api/finances/personal-loans` aceitam `due_date`, `monthly_amount` e `clear_schedule`; com data ou valor mensal (`direction='borrowed'`), entram em `a_pagar` (`kind: "pessoa"`) e no `livre`; sem agenda, ficam só na lista (`entra_no_livre: false`). Extra do plano pago com `lanca_despesa=true` solta a reserva extra na mesma medida (**delta R$ 0**).
 - **Padrões ainda pendentes de confirmação do dono** (fáceis de mudar em `agents/nami/debt_math.py`): folga padrão `10%` da renda; ritmos `30%` / `60%` / `90%` do que cabe, com `equilibrado` marcado; teto legal de juros do rotativo em `100%` do principal congelado (Lei 14.690/2023) e taxa média BCB `14,5% a.m.` quando o cartão não tem taxa cadastrada (sempre `estimativa: true`).
 
+### Metas (spec 092, US 5)
+
+Router `webapp/backend/routers/goals.py`. Corpo e resposta: docstring e modelos de cada rota.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/finances/goals` | Listar as metas com os dois livres e o que costuma sobrar. |
+| `POST` | `/api/finances/goals` | Criar uma meta. |
+| `POST` | `/api/finances/goals/simulate` | Simular uma meta sem gravar. |
+| `POST` | `/api/finances/goals/undo` | Desfazer qualquer ação de metas. |
+| `POST` | `/api/finances/goals/restore-purchase` | Desfazer o "Excluir" de uma compra feita com dinheiro de meta. |
+| `GET` | `/api/finances/goals/{goal_id}` | Mostrar uma meta com os últimos movimentos. |
+| `PATCH` | `/api/finances/goals/{goal_id}` | Editar só os campos enviados. |
+| `POST` | `/api/finances/goals/{goal_id}/entries` | Registrar "Separei". |
+| `POST` | `/api/finances/goals/{goal_id}/use` | Registrar "Usei o dinheiro da meta": gasto e retirada de uma vez. |
+| `POST` | `/api/finances/goals/{goal_id}/take` | Tirar dinheiro da meta e devolver ao livre. |
+| `POST` | `/api/finances/goals/{goal_id}/archive` | Arquivar ou trazer de volta. |
+| `POST` | `/api/finances/goals/{goal_id}/celebrated` | Marcar que a comemoração já apareceu. |
+
+### Boletos, conta que chegou e importação (spec 092, US 2, 9 e 11)
+
+Router `webapp/backend/routers/nami_entradas.py`. Corpo e resposta: docstring e modelos de cada rota.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/finances/entradas` | Boletos esperando e contas que ganharam o valor deste mês. |
+| `POST` | `/api/finances/entradas/undo` | Desfazer valor de conta, importação ou "ignorar as antigas"; repetir não muda nada. |
+| `POST` | `/api/finances/boletos/undo` | Desfazer "Criar lembrete" ou "Ignorar"; repetir não muda nada. |
+| `GET` | `/api/finances/boletos` | Boletos por situação; a tela usa os aceitos para abrir o PDF na hora de pagar. |
+| `PATCH` | `/api/finances/boletos/{boleto_id}` | Completar ou corrigir um boleto antes de aceitar. |
+| `POST` | `/api/finances/boletos/{boleto_id}/accept` | "Criar lembrete": guarda o PDF e lembra; se é conta fixa, só atualiza o valor do mês. |
+| `POST` | `/api/finances/boletos/{boleto_id}/ignore` | Tirar o boleto da caixa. |
+| `GET` | `/api/finances/boletos/{boleto_id}/pdf` | Baixar o PDF guardado na Makima. |
+| `POST` | `/api/finances/importar` | Prévia ou importação de uma fatura ou extrato em CSV/OFX. |
+| `POST` | `/api/finances/inbox/ignore-old` | Ignorar de uma vez as pendências antigas. |
+
+### Minhas regras e dicas (spec 092, US 12 e 13)
+
+Router `webapp/backend/routers/nami_rules.py`. Corpo e resposta: docstring e modelos de cada rota.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/finances/rules` | Listar regras, gastos protegidos, instruções de conversa e as últimas mudanças. |
+| `POST` | `/api/finances/rules` | Criar ou mudar uma regra (com Desfazer). |
+| `POST` | `/api/finances/rules/undo` | Desfazer uma mudança em "Minhas regras". |
+| `DELETE` | `/api/finances/rules/{instruction_id}` | Tirar uma instrução, ou voltar uma regra ao padrão (com Desfazer). |
+| `GET` | `/api/finances/tips` | Listar as dicas, se a leitura está pausada e a sugestão desta semana. |
+| `POST` | `/api/finances/tips/pause` | Pausar ou retomar a leitura semanal. |
+| `POST` | `/api/finances/tips/suggestion/{suggestion_id}` | Aplicar ou dispensar a sugestão da semana. |
+| `DELETE` | `/api/finances/tips/{tip_id}` | Tirar uma dica; ela não volta. |
+
+### Aviso da semana e correção do "Paguei" (spec 092, US 7)
+
+Router `webapp/backend/routers/nami_ritual.py`. Corpo e resposta: docstring e modelos de cada rota.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/finances/review` | Ler o dia e a hora do aviso semanal. |
+| `PATCH` | `/api/finances/review` | Mudar o aviso semanal; devolve `undo_token`. |
+| `GET` | `/api/finances/payments/{transaction_id}` | Ler um lançamento pelo id (404 se ele não existe mais). |
+- Fora do `/api/finances`: `GET /api/widgets/nami[?discreet=true]` e `POST /api/widgets/bank-notifications` (token de widget; 30 por minuto, 32 KB), e as ações `nami_due` e `nami_due_undo` em `POST /api/push/action`.
+- **`get_month_plan`:** a reserva das metas baixa o livre da semana e o do mês; tocar em "Separei" no valor sugerido não muda nenhum dos dois.
+
 ### Orçamentos
 
 | Método | Caminho | Descrição | Body / Query |
