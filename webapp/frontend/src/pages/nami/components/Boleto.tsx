@@ -10,13 +10,13 @@ import { friendly } from '../lib/errors'
 
 const OFFLINE = 'Não consegui enviar agora. Nada se perdeu: confira a internet e tente de novo.'
 
-export function Boleto({ boleto, today, onDone }: { boleto: BoletoData; today: string; onDone: () => void }) {
+/** `drive`: a pasta do Drive está ligada? Sem ela, não se fala em Drive antes da hora. */
+export function Boleto({ boleto, today, drive, onDone }: { boleto: BoletoData; today: string; drive: boolean; onDone: () => void }) {
   const nami = useNami()
   const [b, setB] = useState(boleto)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
-  // Sem vencimento não há como lembrar: o formulário já abre.
-  const [form, setForm] = useState(boleto.vencimento === null)
+  const [form, setForm] = useState(false)
   const [draft, setDraft] = useState({ cobrador: boleto.cobrador ?? '', valor: boleto.valor, vencimento: boleto.vencimento ?? '' })
   const name = b.cobrador ?? 'Boleto'
 
@@ -53,7 +53,7 @@ export function Boleto({ boleto, today, onDone }: { boleto: BoletoData; today: s
       <p className="nm-pend-top"><b>{name}</b><span className="nm-amt">{b.valor === null ? 'sem valor' : nami.money(b.valor)}</span></p>
       <div className="nm-pend-mid">
         <span className="nm-note">Boleto do e-mail · {b.vencimento ? `vence ${fmtRelative(b.vencimento, today)}` : 'não achei o vencimento'}</span>
-        {!form && <Chip className="ds-dim" aria-label={`Corrigir ${name}`} aria-pressed={undefined} disabled={busy} onClick={() => setForm(true)}>corrigir</Chip>}
+        {!form && b.vencimento && <Chip className="ds-dim" aria-label={`Corrigir ${name}`} aria-pressed={undefined} disabled={busy} onClick={() => setForm(true)}>corrigir</Chip>}
       </div>
       {form ? (
         <form className="nm-pend-panel" noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
@@ -62,13 +62,13 @@ export function Boleto({ boleto, today, onDone }: { boleto: BoletoData; today: s
           <Field label="Vence em">{(a) => <DatePicker {...a} value={draft.vencimento} onChange={(v) => setDraft({ ...draft, vencimento: v ?? '' })} />}</Field>
           <div className="nm-two">
             <Button type="submit" variant="primary" disabled={busy} aria-label={`Salvar: ${name}`}>{busy ? 'Salvando…' : 'Salvar'}</Button>
-            {b.vencimento ? <Button disabled={busy} onClick={() => setForm(false)}>Voltar</Button> : <Button disabled={busy} onClick={() => void ignore()}>Ignorar</Button>}
+            <Button disabled={busy} onClick={() => { setNote(null); setForm(false) }}>Voltar</Button>
           </div>
         </form>
       ) : (
         <>
           {b.conta_fixa && <p className="nm-dup">É a sua conta {b.conta_fixa.name}. Só o valor deste mês muda, sem outro lembrete.</p>}
-          {!b.conta_fixa && b.tem_pdf && b.saude !== 'sim' && (
+          {!b.conta_fixa && b.tem_pdf && (b.saude === 'duvida' || (b.saude === 'nao' && drive)) && (
             <div className="nm-pend-mid">
               <span className="nm-note">{b.saude === 'nao' ? 'O PDF pode ir para a sua pasta do Drive.' : b.aviso}</span>
               <Chip className="ds-dim" aria-pressed={undefined} disabled={busy} onClick={() => void act(() => edit({ saude: b.saude === 'nao' ? 'sim' : 'nao' }))}>
@@ -78,9 +78,10 @@ export function Boleto({ boleto, today, onDone }: { boleto: BoletoData; today: s
           )}
           {b.saude === 'sim' && b.aviso && <p className="nm-note">{b.aviso}</p>}
           <div className="nm-two">
-            <Button variant="primary" disabled={busy} aria-label={`${b.conta_fixa ? 'Usar este valor' : 'Criar lembrete'}: ${name}`} onClick={() => void accept()}>
+            {/* Sem vencimento não há como lembrar: primeiro completa. */}
+            {!b.vencimento ? <Button variant="primary" disabled={busy} aria-label={`Completar: ${name}`} onClick={() => setForm(true)}>Completar</Button> : <Button variant="primary" disabled={busy} aria-label={`${b.conta_fixa ? 'Usar este valor' : 'Criar lembrete'}: ${name}`} onClick={() => void accept()}>
               {busy ? 'Enviando…' : b.conta_fixa ? 'Usar este valor' : 'Criar lembrete'}
-            </Button>
+            </Button>}
             <Button disabled={busy} aria-label={`Ignorar: ${name}`} onClick={() => void ignore()}>Ignorar</Button>
           </div>
         </>

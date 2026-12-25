@@ -21,6 +21,7 @@ export type BoletoPatch = Partial<Pick<Boleto, 'cobrador' | 'valor' | 'venciment
 export interface Entradas {
   boletos: Boleto[]
   boletos_total: number
+  drive_ligado: boolean
   /** Contas fixas que ganharam o valor deste mês, com o recibo para voltar atrás. */
   contas: { name: string; valor: number; mes: string; undo_token: string }[]
 }
@@ -43,6 +44,17 @@ export const entradasApi = {
   acceptBoleto: (id: string): Promise<{ message: string; undo_id: string }> => api.post(`${BASE}/boletos/${id}/accept`, {}),
   ignoreBoleto: (id: string): Promise<{ undo_id: string }> => api.post(`${BASE}/boletos/${id}/ignore`, {}),
   undoBoleto: (undo_token: string): Promise<{ changed: boolean }> => api.post(`${BASE}/boletos/undo`, { undo_token }),
+  /** Os que já foram aceitos e ainda não venceram há muito, os mais próximos primeiro. */
+  savedBoletos: (): Promise<{ items: Boleto[] }> => api.get(`${BASE}/boletos?limit=3`),
+  /** Baixa pelo mesmo caminho autenticado do resto: um link comum não levaria o login do app no celular. */
+  downloadPdf: async (id: string): Promise<void> => {
+    const res = await authFetch(`${BASE}/boletos/${id}/pdf`)
+    if (!res.ok) throw await errorFromResponse(res)
+    const url = URL.createObjectURL(await res.blob())
+    const link = Object.assign(document.createElement('a'), { href: url, download: 'boleto.pdf' })
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  },
   /** Valor de conta, importação ou "ignorar as antigas". */
   undo: (undo_token: string): Promise<{ changed: boolean; message: string }> => api.post(`${BASE}/entradas/undo`, { undo_token }),
   ignoreOld: (antes_de: string): Promise<{ ignored: number; undo_token: string | null }> => api.post(`${BASE}/inbox/ignore-old`, { antes_de }),

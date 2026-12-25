@@ -4,6 +4,7 @@ Mesmo prefixo das outras rotas da Nami (`/api/finances`). Toda a regra e todo o 
 
     GET   /entradas                     boletos esperando e contas com o valor deste mês
     POST  /entradas/undo                desfaz valor de conta, importação ou "ignorar as antigas"
+    GET   /boletos                      boletos aceitos, para abrir o PDF
     PATCH /boletos/{id}                 completa ou corrige um boleto
     POST  /boletos/{id}/accept|ignore   "Criar lembrete" e "Ignorar"
     POST  /boletos/undo                 desfaz um dos dois
@@ -80,6 +81,13 @@ def entradas_undo_endpoint(body: UndoBody, user: dict = Depends(require_user)) -
 def boleto_undo_endpoint(body: UndoBody, user: dict = Depends(require_user)) -> dict:
     """Desfazer "Criar lembrete" ou "Ignorar"; repetir não muda nada"""
     return _check_result(undo_boleto(body.undo_token))
+
+
+@router.get("/boletos")
+def boletos_endpoint(status: Literal["pending", "accepted", "ignored"] = "accepted", limit: int = Query(default=3, ge=1, le=50),
+                     user: dict = Depends(require_user)) -> dict:
+    """Boletos por situação; a tela usa os aceitos para abrir o PDF na hora de pagar"""
+    return _check_result(list_boletos(status, limit))
 
 
 @router.patch("/boletos/{boleto_id}")

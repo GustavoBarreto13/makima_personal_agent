@@ -283,7 +283,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
         : <p className="ds-card nm-pend">Nada pra conferir agora. As próximas compras do banco aparecem aqui.</p>
     }
     return <ul className="nm-inbox" aria-labelledby="nm-conferir">
-      {boletos.map((b) => <Boleto key={b.id} boleto={b} today={today} onDone={() => { entradas.drop(b.id); goFocus(() => listRef.current) }} />)}
+      {boletos.map((b) => <Boleto key={b.id} boleto={b} today={today} drive={!!entradas.data?.drive_ligado} onDone={() => { entradas.drop(b.id); goFocus(() => listRef.current) }} />)}
       {shown.map((i) => row(i))}
     </ul>
   }

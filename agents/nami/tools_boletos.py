@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import uuid
 from datetime import date, timedelta
@@ -41,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 DIAS_GUARDADO = 30       # o PDF de um boleto ignorado sai da Makima depois disto
 _CAMPOS = ("b.id, b.cobrador, b.valor, b.vencimento, b.saude, b.status, b.subscription_id, b.drive_status, b.drive_link, b.drive_file_id, "
-           "b.task_id, b.task_nossa, b.pago_por, b.valor_antes, b.action_seq, b.pdf_nome, (b.pdf IS NOT NULL) AS tem_pdf, s.name AS conta_nome")
+           "b.linha, b.task_id, b.task_nossa, b.pago_por, b.valor_antes, b.action_seq, b.pdf_nome, (b.pdf IS NOT NULL) AS tem_pdf, s.name AS conta_nome")
 _SELECT = f"SELECT {_CAMPOS} FROM nami_boletos b LEFT JOIN subscriptions s ON s.id = b.subscription_id "
 
 
@@ -134,7 +135,9 @@ def list_boletos(status: str = "pending", limit: int = 3) -> dict:
     if status not in ("pending", "accepted", "ignored"):
         return erro("invalid", "Escolha pending, accepted ou ignored.")
     with cursor_dict() as cur:
-        cur.execute(_SELECT + "WHERE b.status = %s ORDER BY b.vencimento NULLS LAST, b.created_at, b.id", (status,))
+        # Aceito que já foi pago, ou venceu há mais de um mês, não ajuda mais ninguém: sai da lista (o registro continua).
+        cur.execute(_SELECT + "WHERE b.status = %s AND (b.status <> 'accepted' OR (b.pago_por IS NULL AND b.vencimento >= %s)) ORDER BY b.vencimento NULLS LAST, b.created_at, b.id",
+                    (status, _agora().date() - timedelta(days=DIAS_GUARDADO)))
         linhas = cur.fetchall()
     return {"status": "ok", "items": [_item(b) for b in linhas[:max(1, min(int(limit), 50))]], "total": len(linhas),
             "drive_ligado": drive_boletos.ligado()}
@@ -214,7 +217,13 @@ def _criar_lembrete(b: dict, link: str | None) -> dict:
 
     marca = f"Boleto {b['id'][:8]}"      # reconhece o nosso lembrete se a primeira tentativa caiu no meio
     publico = b["saude"] == "nao"
-    onde = f"PDF: {link}" if link else "O PDF está na Nami, em Boletos." if b["tem_pdf"] else ""
+    # Sem Drive, o link é o da própria Makima, que pede login. Com ele a pessoa abre o PDF na hora de pagar.
+    site = os.environ.get("WEBAPP_PUBLIC_URL", "").rstrip("/")
+    if not link and b["tem_pdf"] and site.startswith("https://"):
+        link = f"{site}/api/finances/boletos/{b['id']}/pdf"
+    onde = f"PDF: {link}" if link else "O PDF está na Nami, em Importar fatura." if b["tem_pdf"] else ""
+    if publico and b["linha"]:
+        onde = f"Linha digitável: {b['linha']}\n{onde}".strip()
     r = create_expense_reminder(
         title=f"Pagar {b['cobrador'] or 'boleto'}" if publico else f"Pagar boleto guardado na Nami ({b['id'][:4]})", due_date=b["vencimento"].isoformat(),
         amount=float(b["valor"]) if b["valor"] and publico else 0.0, description=f"{marca}. {onde}".strip())

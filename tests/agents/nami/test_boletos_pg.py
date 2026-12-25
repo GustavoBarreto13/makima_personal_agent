@@ -126,12 +126,21 @@ def test_drive_fora_do_ar_nao_impede_o_lembrete_nem_o_desfazer(drive):
     assert "continua no Drive" in bol.undo_boleto(r["undo_id"])["message"]
 
 
+def test_lembrete_leva_o_link_da_makima_e_a_linha_digitavel(monkeypatch):
+    monkeypatch.setattr(drive_boletos, "cliente", lambda: None)
+    monkeypatch.setenv("WEBAPP_PUBLIC_URL", "https://makima.exemplo/")
+    _, [b] = chega()
+    bol.accept_boleto(b["id"])
+    texto = tarefas()[0]["description"]
+    assert f"https://makima.exemplo/api/finances/boletos/{b['id']}/pdf" in texto and linha47() in texto
+
+
 @pytest.mark.parametrize("saude", ["sim", "duvida"])
 def test_saude_ou_duvida_nunca_vai_ao_drive_nem_no_titulo(drive, saude):
     _, [b] = chega(cobrador="Clinica Gastro", saude=saude)
     bol.accept_boleto(b["id"])
     [t] = tarefas()
-    assert not drive.arquivos and "Gastro" not in f"{t['title']}{t['description']}" and "287" not in t["description"]
+    assert not drive.arquivos and linha47() not in t["description"] and "Gastro" not in f"{t['title']}{t['description']}" and "287" not in t["description"]
 
 
 def test_pessoa_corrige_que_nao_e_saude_e_desfaz_a_edicao(drive):
@@ -215,6 +224,7 @@ def test_aviso_do_banco_fecha_o_lembrete_e_pagar_de_novo_nao_lanca():
     r = inbox.accept_inbox([id])
     [t] = tarefas()
     assert t["completed_at"] and despesas() == [287.45]
+    assert bol.list_boletos("accepted")["total"] == 0      # pago: sai dos guardados
     assert kaguya.complete_payment_task(t["id"], 287.45, "Moradia", "Itau")["tx_id"] is None and despesas() == [287.45]
     inbox.restore_inbox(r["undo_ids"])
     assert not tarefas()[0]["completed_at"] and despesas() == []

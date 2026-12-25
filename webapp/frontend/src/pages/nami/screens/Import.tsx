@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react'
 import { fmtRelative, todayISO } from '../../../design/core/format'
 import { Button, Field, Page, SectionHeader, Select } from '../../../design'
+import { SavedBoletos } from '../components/SavedBoletos'
 import { useNami } from '../context'
 import { entradasApi, type ImportResult } from '../entradasApi'
 import { friendly } from '../lib/errors'
@@ -102,6 +103,7 @@ export function Import() {
           </div>
         </section>
       )}
+      <SavedBoletos today={today} />
     </Page>
   )
 }

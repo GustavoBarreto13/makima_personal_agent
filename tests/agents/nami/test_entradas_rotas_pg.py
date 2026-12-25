@@ -64,6 +64,7 @@ def test_boleto_pela_tela(http):
     pdf = http.get(f"{API}/boletos/{id}/pdf")
     assert pdf.content == b"%PDF-1 x" and pdf.headers["content-disposition"].startswith("attachment")
     r = http.post(f"{API}/boletos/{id}/accept").json()
+    assert http.get(f"{API}/boletos").json()["items"][0]["id"] == id and http.get(f"{API}/boletos?status=x").status_code == 422
     assert "ainda não está ligado" in r["message"] and http.get(f"{API}/entradas").json()["boletos"] == []
     assert http.post(f"{API}/boletos/undo", json={"undo_token": r["undo_id"]}).json()["changed"]
 

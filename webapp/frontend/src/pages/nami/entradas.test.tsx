@@ -11,7 +11,7 @@ import { ApiError } from '../../lib/api'
 vi.mock('./namiApi', async () => ({ namiApi: (await import('./testApi')).makeApi() }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 vi.mock('./entradasApi', () => ({
-  entradasApi: Object.fromEntries(['get', 'editBoleto', 'acceptBoleto', 'ignoreBoleto', 'undoBoleto', 'undo', 'ignoreOld', 'importar'].map((k) => [k, vi.fn()])),
+  entradasApi: Object.fromEntries(['get', 'editBoleto', 'acceptBoleto', 'ignoreBoleto', 'undoBoleto', 'undo', 'ignoreOld', 'importar', 'savedBoletos', 'downloadPdf'].map((k) => [k, vi.fn()])),
 }))
 
 import { SETTLE_MS } from './lib/useTapLock'
@@ -27,11 +27,11 @@ configure({ asyncUtilTimeout: 15_000 })
 vi.setConfig({ testTimeout: 60_000 })
 
 const BOLETO = { id: 'b1', cobrador: 'Condomínio Sol', valor: 287.45, vencimento: '2026-12-28', saude: 'nao', conta_fixa: null, tem_pdf: true, aviso: null }
-const entradas = (patch: object) => ent.get.mockResolvedValue({ boletos: [], boletos_total: 0, contas: [], ...patch })
+const entradas = (patch: object) => ent.get.mockResolvedValue({ boletos: [], boletos_total: 0, drive_ligado: true, contas: [], ...patch })
 const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 1, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], undo_token: null }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
-beforeEach(() => { resetApi(api); Object.values(ent).forEach((f) => f.mockReset()); entradas({}); window.location.hash = '' })
+beforeEach(() => { resetApi(api); Object.values(ent).forEach((f) => f.mockReset()); ent.savedBoletos.mockResolvedValue({ items: [] }); entradas({}); window.location.hash = '' })
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); sessionStorage.clear(); setMockWidth(1200) })
 
 const mount = (hash = '') => { window.location.hash = hash; return render(<ShellRouter base="/nami"><NamiShell /></ShellRouter>) }
@@ -61,6 +61,8 @@ describe('Boletos em Pra conferir', () => {
   it('sem vencimento, pede para completar antes de lembrar', async () => {
     entradas({ boletos: [{ ...BOLETO, vencimento: null, valor: null }], boletos_total: 1 })
     mount()
+    expect(screen.queryByLabelText('Quem cobra')).toBeNull()
+    await click('Completar: Condomínio Sol')
     await click('Salvar: Condomínio Sol')
     expect(await screen.findByText('Falta dizer quando vence.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Criar lembrete/ })).toBeNull()
@@ -74,6 +76,13 @@ describe('Boletos em Pra conferir', () => {
     await click('não é de saúde')
     await waitFor(() => expect(ent.editBoleto).toHaveBeenCalledWith('b1', { saude: 'nao' }))
     expect(await screen.findByText(/pode ir para a sua pasta do Drive/)).toBeTruthy()
+  })
+
+  it('com o Drive desligado, não promete o Drive', async () => {
+    entradas({ boletos: [BOLETO], boletos_total: 1, drive_ligado: false })
+    mount()
+    await screen.findByRole('button', { name: 'Criar lembrete: Condomínio Sol' })
+    expect(screen.queryByText(/Drive/)).toBeNull()
   })
 
   it('sem internet, o boleto fica e a linha explica', async () => {
@@ -157,6 +166,16 @@ describe('Importar fatura', () => {
     await click('Ver o que vai entrar')
     expect(await screen.findByText('Tudo isso já estava na Nami.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Pôr em Pra conferir' })).toBeNull()
+  })
+
+  it('mostra os boletos guardados e baixa o PDF; se falhar, explica', async () => {
+    ent.savedBoletos.mockResolvedValue({ items: [BOLETO] })
+    ent.downloadPdf.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(undefined)
+    mount('importar')
+    await click('Baixar o PDF: Condomínio Sol')
+    expect(await screen.findByText(/Não consegui abrir o PDF/)).toBeTruthy()
+    await click('Baixar o PDF: Condomínio Sol')
+    await waitFor(() => expect(ent.downloadPdf).toHaveBeenCalledTimes(2))
   })
 
   it('escreve o resumo no singular e no plural', () => {
