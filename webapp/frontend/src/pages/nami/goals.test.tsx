@@ -9,12 +9,13 @@ import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import { ApiError } from '../../lib/api'
+import { todayISO } from '../../design/core/format'
 
 vi.mock('./namiApi', async () => ({ namiApi: (await import('./testApi')).makeApi() }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
 vi.mock('./goalsApi', async (original) => ({
   ...(await original<typeof import('./goalsApi')>()),
-  goalsApi: Object.fromEntries(['list', 'get', 'create', 'update', 'save', 'take', 'archive', 'celebrated', 'undo'].map((k) => [k, vi.fn()])),
+  goalsApi: Object.fromEntries(['list', 'get', 'create', 'update', 'save', 'use', 'restorePurchase', 'take', 'archive', 'celebrated', 'undo'].map((k) => [k, vi.fn()])),
 }))
 
 import { NamiShell } from './NamiShell'
@@ -29,7 +30,7 @@ configure({ asyncUtilTimeout: 5000 })
 vi.setConfig({ testTimeout: 30_000 })
 
 const goal = (patch: Partial<Goal> = {}): Goal => ({
-  id: 'g1', tipo: 'juntar', name: 'Viagem', icon: 'trip', valor: 6000, data_alvo: '2027-07-01', valor_semanal: null, trip_id: null, guardado: 1500, falta: 4500,
+  id: 'g1', tipo: 'juntar', name: 'Viagem', icon: 'trip', valor: 6000, data_alvo: '2027-07-01', valor_semanal: null, trip_id: null, guardado: 1500, usado: 0, falta: 4500,
   pct: 25, situacao: 'andando', comemorar: false, arquivada: false, sugestao_semana: 160, por_semana: 160, por_mes: 693.34, cabe_por_semana: 300, cabe: true,
   data_estimada: '2027-07-04', saidas: null, compra: null, divida: null, ...patch,
 })
@@ -122,6 +123,58 @@ describe('Metas', () => {
     expect(screen.queryByText(/você chegou lá!/)).toBeNull()
   })
 
+  it('sem data, pergunta quanto por semana; com data, o campo some', async () => {
+    const user = open('metas')
+    await user.click(await button('Nova meta'))
+    await user.type(await screen.findByLabelText('Nome'), 'Moto')
+    await user.type(screen.getByLabelText('Quanto'), '900')
+    await user.type(screen.getByLabelText('Quanto por semana? (opcional)'), '50')
+    await user.click(await button('Criar meta'))
+    await waitFor(() => expect(goals.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ valor_semanal: 50, data_alvo: null })))
+    cleanup()
+    const again = open('metas')
+    await again.click(await button(/Viagem/))
+    await again.click(await button('Editar'))
+    await screen.findByRole('dialog', { name: 'Editar meta' })
+    expect(screen.queryByLabelText('Quanto por semana? (opcional)')).toBeNull()
+    await again.click(await button('Tirar a data'))
+    expect(screen.getByLabelText('Quanto por semana? (opcional)')).toBeTruthy()
+  })
+
+  it('"Usei o dinheiro" manda gasto e retirada juntos, com a conta de sempre', async () => {
+    show(goal({ guardado: 6000, falta: 0, pct: 100, situacao: 'pronta', sugestao_semana: 0 }))
+    const user = open('metas')
+    await user.click(await button(/Viagem/))
+    await user.click(await button('Usei o dinheiro'))
+    const form = await screen.findByRole('dialog', { name: 'Usei o dinheiro da meta' })
+    expect((within(form).getByLabelText('Saiu de') as HTMLSelectElement).selectedOptions[0].text).toBe('Itaú')
+    await user.click(within(form).getByRole('button', { name: 'Lançar compra' }))
+    await waitFor(() => expect(goals.use).toHaveBeenCalledExactlyOnceWith('g1', { valor: 6000, conta: 'Itaú', encerrar: true, request_id: expect.any(String) }))
+    expect(goals.take).not.toHaveBeenCalled()
+  })
+
+  it('Desfazer recusado porque o dinheiro já saiu explica e continua disponível', async () => {
+    goals.undo.mockRejectedValue(new ApiError('Esse dinheiro já saiu da meta. Desfaça antes a retirada de R$ 160,00 do dia 25/12.', 409))
+    const user = open('metas')
+    await user.click(await button(/Viagem/))
+    await user.click(await button(/^Separei/))
+    await user.click((await screen.findAllByRole('button', { name: /Desfazer/ }))[0])
+    expect(await screen.findByText(/Desfaça antes a retirada/)).toBeTruthy()
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('nami:desfazer') ?? '[]')).toHaveLength(1))
+  })
+
+  it('excluir do extrato a compra de uma meta: o Desfazer traz a mesma compra, sem criar outra', async () => {
+    api.listTransactions.mockResolvedValue({ transactions: [{ id: 'tx9', name: 'Notebook', valor: 700, tipo: 'Despesa', categoria: 'Inbox', conta: 'Itaú', data: todayISO(), source: 'meta' }], total: 700, count: 1, has_more: false })
+    goals.restorePurchase.mockResolvedValue({ changed: true })
+    const user = open('lancamentos')
+    await user.click(await button(/Notebook/))
+    await user.click(await button(/^Excluir/))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
+    await user.click((await screen.findAllByRole('button', { name: /Desfazer/ }))[0])
+    await waitFor(() => expect(goals.restorePurchase).toHaveBeenCalledExactlyOnceWith('tx9'))
+    expect(api.createTransaction).not.toHaveBeenCalled()
+  })
+
   it('data que passou só pergunta por outra, sem falar em atraso', () => {
     const line = goalLine(goal({ situacao: 'escolher_data' }), String)
     expect(line).toBe('Vamos escolher uma nova data?')
@@ -142,6 +195,14 @@ describe('Início', () => {
     await user.dblClick(await button(/para Meta 1$/))
     await waitFor(() => expect(goals.save).toHaveBeenCalledExactlyOnceWith('g1', 51, expect.any(String)))
     expect((await screen.findAllByRole('button', { name: /Desfazer/ })).length).toBeGreaterThan(0)
+  })
+
+  it('os detalhes do mês mostram a parte das metas separada do que ainda vai sair', async () => {
+    api.getPlan.mockResolvedValue({ ...DATA.plan, metas_mes: { guardado: 306, saiu: 90 } })
+    const user = open('')
+    await user.click(await button('Ver detalhes do mês'))
+    expect((await screen.findByText('Para as metas', { exact: false, selector: 'li' })).textContent).toMatch(/306,00/)
+    expect(screen.getByText(/mais .*90,00 que vieram das metas/)).toBeTruthy()
   })
 
   it('falha de rede avisa e reenvia o mesmo pedido; sem metas, nada aparece', async () => {

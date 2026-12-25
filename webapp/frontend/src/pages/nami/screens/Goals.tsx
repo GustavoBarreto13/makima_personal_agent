@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fmtDate } from '../../../design/core/format'
 import { Button, Collapse, EmptyState, ErrorState, Icon, InfoRow, LoadingState, Page, ProgressBar, SectionHeader, type IconName } from '../../../design'
 import { ApiError } from '../../../lib/api'
-import { GoalForm, GoalMoneyForm } from '../components/GoalForms'
+import { GoalForm, GoalMoneyForm, GoalUseForm } from '../components/GoalForms'
 import { useNami } from '../context'
 import { goalsApi, newRequestId, type Goal, type GoalAction, type GoalPatch } from '../goalsApi'
 import { friendly } from '../lib/errors'
@@ -14,6 +14,7 @@ import { ScreenMoved, useScreenGuard, useTapLock } from '../lib/useTapLock'
 
 /** Quantas metas ficam à vista; o resto fica recolhido. */
 const VISIBLE = 3
+const MOVES = { separar: 'Separado', devolver: 'Voltou para o livre', usar: 'Usado na compra' }
 
 export function Goals() {
   const nami = useNami()
@@ -54,7 +55,7 @@ function GoalCard({ goal: g, onOpen }: { goal: Goal; onOpen: () => void }) {
     <button type="button" className="ds-card nm-pend nm-goal" onClick={onOpen}>
       <span className="nm-goal-top"><Icon name={g.icon as IconName} size={20} /><b>{g.name}</b><Icon name="right" size={16} /></span>
       <ProgressBar value={g.pct} label={`${g.name}: ${g.pct}%`} />
-      <span className="nm-goal-nums"><span>{money(g.guardado)} de {money(g.valor)}</span><span>{g.arquivada ? 'Arquivada' : goalLine(g, money)}</span></span>
+      <span className="nm-goal-nums"><span>{money(g.guardado + g.usado)} de {money(g.valor)}</span><span>{g.arquivada ? 'Arquivada' : goalLine(g, money)}</span></span>
     </button>
   )
 }
@@ -67,7 +68,7 @@ function GoalDetail({ id, onBack }: { id: string; onBack: () => void }) {
     if (e instanceof ApiError && e.status === 404) onBack()
     throw e
   }), id, nami.rev)
-  const [form, setForm] = useState<'edit' | 'save' | 'take' | null>(null)
+  const [form, setForm] = useState<'edit' | 'save' | 'take' | 'use' | null>(null)
   const [history, setHistory] = useState(false)
   const [note, setNote] = useState('')
   const [cheer, setCheer] = useState(false)
@@ -109,12 +110,13 @@ function GoalDetail({ id, onBack }: { id: string; onBack: () => void }) {
           <section className="ds-card nm-pend" aria-labelledby="nm-meta">
             <h2 id="nm-meta" className="nm-goal-top"><Icon name={g.icon as IconName} size={22} /><span>{g.name}</span></h2>
             <ProgressBar value={g.pct} label={`${g.pct}%`} />
-            <p className="nm-goal-nums"><span>{money(g.guardado)} de {money(g.valor)}</span><span>{ready ? 'Completa' : `Faltam ${money(g.falta)}`}</span></p>
+            <p className="nm-goal-nums"><span>{money(g.guardado + g.usado)} de {money(g.valor)}</span><span>{ready ? 'Completa' : `Faltam ${money(g.falta)}`}</span></p>
+            {g.usado > 0 && <p className="nm-note">{g.guardado > 0 ? `${money(g.usado)} já usados, ${money(g.guardado)} ainda guardados` : `${money(g.usado)} já usados`}</p>}
             {!isDebt && g.por_semana > 0 && <p className="nm-note">{money(g.por_semana)} por semana, cerca de {money(g.por_mes)} por mês{g.data_alvo ? `, até ${dayOf(g.data_alvo)}` : g.data_estimada ? `. Fica pronta perto de ${dayOf(g.data_estimada)}` : ''}</p>}
             {(isDebt || g.por_semana === 0) && !ready && <p className="nm-note">{goalLine(g, money)}</p>}
             <div className="nm-two">
             {g.arquivada ? <Button variant="primary" disabled={sending} onClick={() => act(`${g.name} de volta`, () => goalsApi.archive(id, false))}>Trazer de volta</Button>
-              : ready ? (isDebt ? <Button disabled={sending} onClick={() => act(`${g.name} arquivada`, () => goalsApi.archive(id, true))}>Arquivar</Button> : <Button variant="primary" onClick={() => setForm('take')}>Usar o dinheiro</Button>)
+              : ready ? (isDebt || g.guardado === 0 ? <Button disabled={sending} onClick={() => act(`${g.name} arquivada`, () => goalsApi.archive(id, true))}>Arquivar</Button> : <Button variant="primary" onClick={() => setForm('use')}>Usei o dinheiro</Button>)
                 : isDebt ? <Button variant="primary" onClick={() => nami.goto('debts')}>Ver Minhas dívidas</Button>
                   : g.situacao === 'escolher_data' ? <Button variant="primary" onClick={() => setForm('edit')}>Escolher nova data</Button>
                     : (
@@ -166,19 +168,21 @@ function GoalDetail({ id, onBack }: { id: string; onBack: () => void }) {
           {view.data.movimentos.length > 0 && (
             <div>
               <Button block variant="ghost" iconRight={history ? 'up' : 'down'} aria-expanded={history} aria-controls="nm-movs" onClick={() => setHistory(!history)}>{history ? 'Esconder o que já separei' : 'Ver o que já separei'}</Button>
-              <Collapse open={history} id="nm-movs"><div className="ds-list">{view.data.movimentos.map((m) => <InfoRow key={m.id} title={m.valor > 0 ? 'Separado' : 'Tirado'} detail={fmtDate(m.data)} value={money(Math.abs(m.valor))} />)}</div></Collapse>
+              <Collapse open={history} id="nm-movs"><div className="ds-list">{view.data.movimentos.map((m) => <InfoRow key={m.id} title={MOVES[m.tipo]} detail={fmtDate(m.data)} value={money(Math.abs(m.valor))} />)}</div></Collapse>
             </div>
           )}
 
           {!g.arquivada && (
             <div className="nm-goal-more">
               <Button variant="ghost" size="sm" onClick={() => setForm('edit')}>Editar</Button>
-              {!isDebt && !ready && g.guardado > 0 && <Button variant="ghost" size="sm" onClick={() => setForm('take')}>Tirar dinheiro</Button>}
-              {!(isDebt && ready) && <Button variant="ghost" size="sm" disabled={sending} onClick={() => act(`${g.name} arquivada`, () => goalsApi.archive(id, true))}>Arquivar</Button>}
+              {!isDebt && !ready && g.guardado > 0 && <Button variant="ghost" size="sm" onClick={() => setForm('use')}>Usei o dinheiro</Button>}
+              {!isDebt && g.guardado > 0 && <Button variant="ghost" size="sm" onClick={() => setForm('take')}>Tirar dinheiro</Button>}
+              {!(ready && (isDebt || g.guardado === 0)) && <Button variant="ghost" size="sm" disabled={sending} onClick={() => act(`${g.name} arquivada`, () => goalsApi.archive(id, true))}>Arquivar</Button>}
             </div>
           )}
         </div>
         {form === 'edit' && <GoalForm goal={g} onClose={() => setForm(null)} />}
+        {form === 'use' && <GoalUseForm goal={g} onClose={() => setForm(null)} />}
         {(form === 'save' || form === 'take') && <GoalMoneyForm goal={g} taking={form === 'take'} onClose={() => setForm(null)} />}
       </Page>
     </ScreenMoved.Provider>

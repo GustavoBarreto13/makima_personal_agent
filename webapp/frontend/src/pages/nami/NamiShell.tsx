@@ -171,7 +171,8 @@ export function NamiShell() {
         } else { noUndo(); toast('Transferência excluída') }
       } else {
         await namiApi.deleteTransaction(tx.id)
-        offerUndo(`Excluído: ${tx.name}`, deletedTransaction(tx))
+        // Compra paga com dinheiro de meta volta pelo mesmo registro: recriada, ela perderia a ligação e pesaria no livre.
+        offerUndo(`Excluído: ${tx.name}`, tx.source === 'meta' ? { type: 'goal-purchase-deleted', id: tx.id } : deletedTransaction(tx))
       }
       reload()
       return true

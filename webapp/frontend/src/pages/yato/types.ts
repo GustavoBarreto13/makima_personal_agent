@@ -192,7 +192,7 @@ export interface BudgetResponse {
   total_actual: number
   total_balance: number
   /** Meta da Nami ligada a esta viagem (spec 092): quanto já foi juntado. */
-  meta?: { id: string; name: string; valor: number; guardado: number; falta: number; pct: number } | null
+  meta?: { id: string; name: string; valor: number; juntado: number; falta: number; pct: number } | null
 }
 
 // Gasto real de viagem vinculado a uma transação da Nami.

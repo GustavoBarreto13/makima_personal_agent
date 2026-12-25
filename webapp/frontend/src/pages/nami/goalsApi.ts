@@ -33,7 +33,10 @@ export interface Goal extends GoalFit {
   data_alvo: string | null
   valor_semanal: number | null
   trip_id: string | null
+  /** O que está na meta agora. */
   guardado: number
+  /** O que já virou compra: continua contando como caminho andado. */
+  usado: number
   falta: number
   pct: number
   /** escolher_data: a data passou, e a tela só pergunta por outra. sem_ritmo: sem data nem valor por semana. */
@@ -47,13 +50,15 @@ export interface Goal extends GoalFit {
 }
 
 export interface GoalsView { metas: Goal[]; sobra: { valor: number; por_semana: number; origem: 'historico' | 'cadastro'; meses: number }; livre_semana: number | null; livre_mes: number }
-export interface GoalDetailView { meta: Goal; movimentos: { id: string; valor: number; data: string }[]; orcamento_viagem: number | null }
+export interface GoalDetailView { meta: Goal; movimentos: { id: string; tipo: 'separar' | 'devolver' | 'usar'; valor: number; data: string }[]; orcamento_viagem: number | null }
 /** Resposta de toda ação que grava. `meta` vem vazia se só a releitura falhou: já está gravado. */
 export interface GoalAction { undo_token: string; message: string; meta: Goal | null }
 export interface NewGoal {
   name?: string; valor?: number; tipo?: GoalKind; data_alvo?: string | null; valor_semanal?: number; parcelas?: number; valor_parcela?: number
   divida?: string; trip_id?: string; request_id: string
 }
+/** "Usei o dinheiro da meta": o gasto e a retirada vão juntos. `conta` é o nome; no crédito vai `card_id`. */
+export interface GoalPurchase { valor: number; conta?: string; card_id?: string; encerrar: boolean; request_id: string }
 export type GoalPatch = Partial<{ name: string; valor: number; data_alvo: string | null; valor_semanal: number; parcelas: number; valor_parcela: number }>
 
 const BASE = '/api/finances/goals'
@@ -65,9 +70,12 @@ export const goalsApi = {
   create: (body: NewGoal): Promise<GoalAction> => api.post(BASE, body),
   update: (id: string, body: GoalPatch): Promise<GoalAction> => api.patch(at(id), body),
   save: (id: string, valor: number, request_id: string): Promise<GoalAction> => api.post(`${at(id)}/entries`, { valor, request_id }),
-  take: (id: string, valor: number, encerrar: boolean, request_id: string): Promise<GoalAction> => api.post(`${at(id)}/take`, { valor, encerrar, request_id }),
+  use: (id: string, body: GoalPurchase): Promise<GoalAction> => api.post(`${at(id)}/use`, body),
+  take: (id: string, valor: number, request_id: string): Promise<GoalAction> => api.post(`${at(id)}/take`, { valor, request_id }),
   archive: (id: string, arquivar: boolean): Promise<GoalAction> => api.post(`${at(id)}/archive`, { arquivar }),
   celebrated: (id: string): Promise<{ primeira: boolean }> => api.post(`${at(id)}/celebrated`, {}),
+  /** Desfaz o "Excluir" de uma compra feita com dinheiro de meta, sem perder a ligação com ela. */
+  restorePurchase: (transaction_id: string): Promise<{ changed: boolean }> => api.post(`${BASE}/restore-purchase`, { transaction_id }),
   undo: (undo_token: string): Promise<{ changed: boolean }> => api.post(`${BASE}/undo`, { undo_token }),
 }
 

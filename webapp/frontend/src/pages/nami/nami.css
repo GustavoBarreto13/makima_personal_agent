@@ -11,6 +11,7 @@
 .nm-seg { min-width: 0; height: 100%; }
 .nm-seg-gasto { background: var(--ds-accent); }
 .nm-seg-asair { background: var(--ds-warn); }
+.nm-seg-metas { background: var(--ds-info); }
 .nm-seg-livre { background: var(--ds-success); }
 
 .nm-legend {

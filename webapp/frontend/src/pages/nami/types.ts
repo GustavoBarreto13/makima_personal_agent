@@ -30,6 +30,7 @@ export interface Transaction {
   card_id?: string    // preenchido quando a transação é de cartão
   transfer_id?: string | null  // liga as duas pontas de uma transferência / pagamento de fatura (spec 071)
   people?: { id: string; name: string }[]  // pessoas vinculadas (spec 014/047)
+  source?: string     // de onde veio o registro; "meta" = compra paga com dinheiro de uma meta (spec 092)
 }
 
 // ── Conta ─────────────────────────────────────────────────────────────────────
@@ -291,7 +292,8 @@ export interface Plan {
   // Só no mês corrente (fora dele vêm nulos), spec 092 US 4:
   semanas_restantes: number | null
   reservado_metas_semana: number | null   // o que as metas pedem nesta semana; já descontado dos dois livres
-  metas_separado_mes?: number             // separado para metas neste mês; idem
+  metas_separado_mes?: number             // separado para metas neste mês, menos o que voltou; idem
+  metas_mes?: { guardado: number; saiu: number }   // renda_total + saiu = gasto + a_sair + guardado + livre
   metas_semana?: { id: string; name: string; icon: string; valor: number }[]
   livre_semana: number | null             // pode ser negativo
   dias_restantes: number

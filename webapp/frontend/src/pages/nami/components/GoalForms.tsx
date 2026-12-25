@@ -1,4 +1,4 @@
-// Janelas das metas: criar (tipo, nome, valor e data opcional), editar, separar e tirar dinheiro.
+// Janelas das metas: criar (tipo, nome, valor e data opcional), editar, separar, usar numa compra e tirar dinheiro.
 
 import { useState } from 'react'
 import { todayISO } from '../../../design/core/format'
@@ -6,6 +6,7 @@ import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { Button, Chip, DatePicker, ErrorState, Field, Input, LoadingState, Modal, MoneyInput, NumberInput, SegmentedControl, Select } from '../../../design'
 import { useNami } from '../context'
 import { goalsApi, newRequestId, type Goal, type GoalAction, type GoalKind, type GoalPatch } from '../goalsApi'
+import { keyOf } from '../lib/entry'
 import { friendly } from '../lib/errors'
 import { useKeep } from '../lib/useKeep'
 import { useTapLock } from '../lib/useTapLock'
@@ -96,8 +97,9 @@ export function GoalForm({ goal, onClose, onDone }: { goal?: Goal; onClose: () =
           {!isDebt && <>
             <Field label={kind === 'comprar' ? 'Preço à vista' : 'Quanto'}>{(a) => <MoneyInput {...a} value={value} onChange={(v) => { setValue(v); setError(null) }} />}</Field>
             <Field label="Para quando (opcional)">{(a) => <DatePicker {...a} value={date} onChange={(d) => { setDate(d); setError(null) }} />}</Field>
+            {/* Com data, a Nami calcula o valor da semana; sem data, só ela sabe quanto consegue. Nunca os dois. */}
             {date ? <Button variant="ghost" size="sm" onClick={() => setDate('')}>Tirar a data</Button>
-              : goal && <Field label="Quanto por semana (opcional)">{(a) => <MoneyInput {...a} value={weekly} onChange={setWeekly} />}</Field>}
+              : <Field label="Quanto por semana? (opcional)">{(a) => <MoneyInput {...a} value={weekly} onChange={setWeekly} />}</Field>}
             {kind === 'comprar' && <div><Chip on={compare} onClick={() => setCompare(!compare)}>Comparar com parcelado</Chip></div>}
             {kind === 'comprar' && compare && (
               <div className="nm-two">
@@ -113,25 +115,56 @@ export function GoalForm({ goal, onClose, onDone }: { goal?: Goal; onClose: () =
   )
 }
 
-/** "Separei" com outro valor, ou tirar dinheiro da meta (usou na compra ou precisou dele). */
+/** "Separei" com outro valor, ou devolver dinheiro da meta para o livre. */
 export function GoalMoneyForm({ goal, taking, onClose }: { goal: Goal; taking: boolean; onClose: () => void }) {
   const nami = useNami()
   const [requestId] = useState(newRequestId)
   const [value, setValue] = useState<number | null>(taking ? goal.guardado : goal.sugestao_semana || null)
-  const [finish, setFinish] = useState(taking && goal.situacao === 'pronta')
   const { sending, error, setError, send } = useSend(onClose)
   const save = () => {
     if (value === null || !(value > 0)) { setError('Ponha o valor.'); return }
     if (taking && value > goal.guardado) { setError(`Há ${nami.money(goal.guardado)} guardados nesta meta.`); return }
-    if (taking) send(`${nami.money(value)} tirados de ${goal.name}`, () => goalsApi.take(goal.id, value, finish, requestId))
+    if (taking) send(`${nami.money(value)} tirados de ${goal.name}`, () => goalsApi.take(goal.id, value, requestId))
     else send(`${nami.money(value)} separados para ${goal.name}`, () => goalsApi.save(goal.id, value, requestId))
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); save() } }])
   return (
-    <Modal size="sm" title={taking ? 'Usar o dinheiro' : 'Separar dinheiro'} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={sending} onClick={save}>{sending ? 'Guardando…' : taking ? 'Tirar da meta' : 'Separei'}</Button></>}>
-      <p className="nm-note">{taking ? 'O valor volta para o livre. Se foi uma compra, lance o gasto também.' : 'Não é gasto: o dinheiro continua seu, só sai do livre.'}</p>
+    <Modal size="sm" title={taking ? 'Tirar dinheiro' : 'Separar dinheiro'} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={sending} onClick={save}>{sending ? 'Guardando…' : taking ? 'Tirar da meta' : 'Separei'}</Button></>}>
+      <p className="nm-note">{taking ? 'O valor volta para o livre do mês. Se foi para comprar, escolha “Usei o dinheiro”.' : 'Não é gasto: o dinheiro continua seu, só sai do livre.'}</p>
       <Field label="Quanto" error={error}>{(a) => <MoneyInput {...a} data-autofocus="" value={value} onChange={(v) => { setValue(v); setError(null) }} />}</Field>
-      {taking && <div><Chip on={finish} onClick={() => setFinish(!finish)}>Terminei esta meta, pode arquivar</Chip></div>}
+    </Modal>
+  )
+}
+
+/** "Usei o dinheiro da meta": lança o gasto e tira da meta juntos, com um Desfazer só. */
+export function GoalUseForm({ goal, onClose }: { goal: Goal; onClose: () => void }) {
+  const nami = useNami()
+  const [requestId] = useState(newRequestId)
+  const [value, setValue] = useState<number | null>(goal.guardado)
+  const [source, setSource] = useState(keyOf(nami.defaultSource))
+  const [finish, setFinish] = useState(goal.situacao === 'pronta')
+  const { sending, error, setError, send } = useSend(onClose)
+  const from = nami.sources.find((s) => keyOf(s) === source)
+  const cards = nami.sources.filter((s) => s.kind === 'card')
+  const save = () => {
+    if (value === null || !(value > 0)) { setError('Ponha o valor.'); return }
+    if (value > goal.guardado) { setError(`Há ${nami.money(goal.guardado)} guardados nesta meta. O que passar disso, lance como um gasto comum.`); return }
+    if (!from) { setError('Escolha de onde o dinheiro saiu.'); return }
+    send(`Compra de ${nami.money(value)} com ${goal.name}`, () => goalsApi.use(goal.id, { valor: value, ...(from.kind === 'card' ? { card_id: from.id } : { conta: from.name }), encerrar: finish, request_id: requestId }))
+  }
+  useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); save() } }])
+  return (
+    <Modal size="sm" title="Usei o dinheiro da meta" onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={sending} onClick={save}>{sending ? 'Lançando…' : 'Lançar compra'}</Button></>}>
+      <p className="nm-note">Lança o gasto e tira da meta de uma vez. O seu livre não muda.</p>
+      <Field label="Quanto">{(a) => <MoneyInput {...a} data-autofocus="" value={value} onChange={(v) => { setValue(v); setError(null) }} />}</Field>
+      <Field label="Saiu de">{(a) => (
+        <Select {...a} value={source} onChange={(e) => { setSource(e.target.value); setError(null) }}>
+          <option value="">Escolha</option>
+          <optgroup label="Contas">{nami.sources.filter((s) => s.kind === 'account').map((s) => <option key={s.id} value={keyOf(s)}>{s.name}</option>)}</optgroup>
+          {cards.length > 0 && <optgroup label="Cartões">{cards.map((s) => <option key={s.id} value={keyOf(s)}>{s.name}</option>)}</optgroup>}
+        </Select>)}</Field>
+      <div><Chip on={finish} onClick={() => setFinish(!finish)}>Terminei esta meta, pode arquivar</Chip></div>
+      {error && <p className="nm-pend-note" role="alert">{error}</p>}
     </Modal>
   )
 }
