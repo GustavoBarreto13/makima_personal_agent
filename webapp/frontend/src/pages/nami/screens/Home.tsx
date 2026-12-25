@@ -8,6 +8,7 @@ import { useAutoRefresh } from '../../../design/headless/useAutoRefresh'
 import { Button, Collapse, ErrorState, Hero, LoadingState, Page, SectionHeader, SegmentedControl, Swap } from '../../../design'
 import { DebtCheerCard } from '../components/DebtCheer'
 import { EntryCapture } from '../components/EntryCapture'
+import { GoalNudge } from '../components/GoalNudge'
 import { FETCH, Inbox, VISIBLE } from '../components/Inbox'
 import { MonthDetails } from '../components/MonthDetails'
 import { NextDue } from '../components/NextDue'
@@ -50,7 +51,7 @@ export function Home() {
   const setup = plan.data !== null && (plan.data.needs_setup || wizard)
   const last = nami.lastUndo
   // Quando uma seção encolhe, a de baixo sobe para debaixo do dedo: a tela inteira ignora toques por um instante.
-  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id, nami.cheer?.name].join())
+  const { moved, guard } = useScreenGuard(plan.data === null ? null : [setup, plan.stale, next && payableKey(next), last?.id, nami.cheer?.name, plan.data.metas_semana?.map((m) => m.id).join('+')].join())
 
   // Se a seção usada sumiu (última conta paga, última ação desfeita), o foco vai para a seção que ficou no lugar.
   const used = useRef<'pay' | 'undo' | null>(null)
@@ -117,6 +118,8 @@ export function Home() {
               </div>
             )}
           </section>
+          {/* Depois de "Lançar": as metas não empurram o número nem as ações para fora da primeira tela do celular (FR-037). */}
+          <GoalNudge items={p.metas_semana} />
           <div>
             <Button block iconRight={open ? 'up' : 'down'} aria-expanded={open} aria-controls="nm-detalhes" onClick={() => { setOpen(!open); setOpened(true) }}>{open ? 'Esconder detalhes do mês' : 'Ver detalhes do mês'}</Button>
             <Collapse open={open} id="nm-detalhes">{opened && <MonthDetails current={p} today={today} asked={asked} />}</Collapse>

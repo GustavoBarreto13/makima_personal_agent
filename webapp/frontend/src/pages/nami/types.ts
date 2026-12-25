@@ -290,7 +290,9 @@ export interface Plan {
   livre_por_dia: number | null
   // Só no mês corrente (fora dele vêm nulos), spec 092 US 4:
   semanas_restantes: number | null
-  reservado_metas_semana: number | null   // já descontado de `livre_semana`; 0 até as metas existirem
+  reservado_metas_semana: number | null   // o que as metas pedem nesta semana; já descontado dos dois livres
+  metas_separado_mes?: number             // separado para metas neste mês; idem
+  metas_semana?: { id: string; name: string; icon: string; valor: number }[]
   livre_semana: number | null             // pode ser negativo
   dias_restantes: number
   estourou: boolean

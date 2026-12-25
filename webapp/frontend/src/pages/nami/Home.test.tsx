@@ -287,12 +287,12 @@ describe('Menu enxuto (FR-026)', () => {
   // `inert` = recolhido: fora da vista, do Tab e do leitor de tela.
   const names = () => within(menu()).getAllByRole('button').filter((b) => !b.closest('[inert]')).map((b) => b.getAttribute('title'))
 
-  it('o menu mostra só Início, Lançamentos, Cartões e Mais; "Mais" abre as outras telas', async () => {
+  it('o menu mostra só Início, Lançamentos, Cartões, Metas e Mais; "Mais" abre as outras telas', async () => {
     const user = userEvent.setup(); mount()
     await screen.findByRole('region', { name: 'Livre esta semana' })
-    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais'])
+    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais'])
     await user.click(within(menu()).getByRole('button', { name: 'Mais' }))
-    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais', 'Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras'])
+    expect(names()).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais', 'Minhas dívidas', 'Recorrentes', 'Resumo', 'Contas', 'Parcelamentos', 'Empréstimos', 'Orçamentos', 'Lista de compras'])
     await user.click(within(menu()).getByRole('button', { name: 'Contas' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Contas' })).toBeTruthy()
   })
@@ -330,7 +330,7 @@ describe('Menu enxuto (FR-026)', () => {
     setMockWidth(390)
     const user = userEvent.setup(); mount()
     const bar = await screen.findByRole('navigation', { name: 'Navegação principal' })
-    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Início', 'Lançamentos', 'Cartões', 'Mais'])
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais'])
     await user.click(within(bar).getByRole('button', { name: 'Mais' }))
     expect(names()).toContain('Empréstimos')
   })

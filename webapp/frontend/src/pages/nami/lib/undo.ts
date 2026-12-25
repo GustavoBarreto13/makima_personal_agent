@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dismissToast, setUndoFallback, toast } from '../../../design/headless/toast'
+import { goalsApi } from '../goalsApi'
 import type { namiApi } from '../namiApi'
 import type { InboxPatch } from '../types'
 import { friendly, isRefused } from './errors'
@@ -24,6 +25,7 @@ export type UndoAction =
   | { type: 'transfer'; id: string }                       // pagar fatura
   | { type: 'setup'; token: string }                       // começo, pular, recomeçar
   | { type: 'debt'; token: string }                        // qualquer ação de "Minhas dívidas"
+  | { type: 'goal'; token: string }                        // qualquer ação de Metas
 
   | { type: 'tx-created'; id: string }                     // lançou: apaga
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
@@ -105,6 +107,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'transfer': await api.deleteTransfer(a.id); return true
     case 'setup': await api.undoSetup(a.token); return true
     case 'debt': await api.undoDebt(a.token); return true
+    case 'goal': return (await goalsApi.undo(a.token)).changed
     case 'tx-created': await api.deleteTransaction(a.id); return true
     case 'tx-edited': await api.updateTransaction(a.id, a.body); return true
     case 'tx-deleted': return { from: a.id, to: (await api.createTransaction(a.body, key)).id }
