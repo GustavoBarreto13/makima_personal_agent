@@ -258,6 +258,10 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
     """
     plano_ativo = bool(plano and plano.get("ativo"))
     congelados = (plano.get("cartoes_congelados") or {}) if plano_ativo else {}
+    inicio_mes = date(today.year, today.month, 1)
+    fim_mes = date(today.year, today.month, monthrange(today.year, today.month)[1])
+    devido_mes_atual: dict[str, dict[str, float]] = {"cartoes": {}, "emprestimos": {}, "pessoas": {}}
+    tem_cobranca_pessoa: dict[str, bool] = {}
 
     # 1) Cartões ativos
     cur.execute(
@@ -272,19 +276,20 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
     )
     cards_rows = cur.fetchall()
 
-    # Parcelamentos de fatura ativos e quanto ainda resta de parcelas futuras deles.
+    # Parcelamentos de fatura ativos, saldo futuro e eventual parcela que vence dentro do mês corrente.
     cur.execute(
         """
         SELECT cip.id, cip.card_id, cip.invoice_id, cip.num_parcelas, cip.valor_parcela,
                cip.total_parcelado, cip.taxa_juros_mensal, cip.first_due, cip.installment_group_id,
                COALESCE(SUM(CASE WHEN t.deleted = FALSE AND t.data > %s THEN t.valor ELSE 0 END), 0) AS saldo_futuro,
-               COUNT(CASE WHEN t.deleted = FALSE AND t.data > %s THEN 1 END) AS parcelas_futuras
+               COUNT(CASE WHEN t.deleted = FALSE AND t.data > %s THEN 1 END) AS parcelas_futuras,
+               COALESCE(SUM(CASE WHEN t.deleted = FALSE AND t.data BETWEEN %s AND %s THEN t.valor ELSE 0 END), 0) AS parcela_mes_atual
           FROM card_invoice_plans cip
           LEFT JOIN transactions t ON t.installment_group_id = cip.installment_group_id
          WHERE cip.status = 'ativo'
          GROUP BY cip.id
         """,
-        (today, today),
+        (today, today, inicio_mes, fim_mes),
     )
     planos_fatura_por_card: dict[str, list[dict]] = {}
     for pf in cur.fetchall():
@@ -321,6 +326,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         dias_atraso = max((int(i.get("dias_atraso") or 0) for i in atrasadas), default=0)
         custo_atraso = _somar_custo_atraso_faturas(atrasadas) if atrasadas else None
         parcela_fatura_mes = _moeda(sum(float(pf["valor_parcela"]) for pf in pfs if int(pf["parcelas_futuras"]) > 0))
+        parcela_fatura_neste_mes = _moeda(sum(float(pf["parcela_mes_atual"] or 0.0) for pf in pfs))
+        devido_mes_atual["cartoes"][c["id"]] = parcela_fatura_neste_mes
         situacao = "atrasada" if atrasadas else ("parcelada" if pfs and divida_real <= 0.01 else "em_dia")
 
         # Faturas fechadas/atrasadas ficam disponíveis separadamente; em valor_por_mes só entra o que é mensal
@@ -359,6 +366,7 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
                     "plan_id": pf["id"], "invoice_id": pf["invoice_id"],
                     "num_parcelas": int(pf["num_parcelas"]), "valor_parcela": _moeda(pf["valor_parcela"]),
                     "parcelas_futuras": int(pf["parcelas_futuras"]), "saldo_futuro": _moeda(pf["saldo_futuro"]),
+                    "first_due": pf["first_due"].isoformat() if pf.get("first_due") else None,
                 }
                 for pf in pfs
             ],
@@ -418,6 +426,20 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         k = int(l.get("parcelas_pagas") or 0)
         restantes = max(n - k, 0)
         next_due = loan_next_due_date(l, paid_dues_by_loan.get(l["id"]))
+        # Soma apenas parcelas em aberto vencendo até o fim do mês corrente (inclui atrasadas; nunca inclui mês seguinte).
+        parc_abertas_mes = 0.0
+        pv_loan = l.get("primeiro_vencimento")
+        pagos_deste = paid_dues_by_loan.get(l["id"], set())
+        if not l.get("desconto_folha") and pv_loan is not None and n > 0 and pmt > 0:
+            for idx in range(k, n):
+                y_p, m_p = _add_months(pv_loan.year, pv_loan.month, idx)
+                due_p = _clamp_day(y_p, m_p, pv_loan.day)
+                if due_p > fim_mes:
+                    break
+                if due_p in pagos_deste:
+                    continue
+                parc_abertas_mes += pmt
+        devido_mes_atual["emprestimos"][l["id"]] = _moeda(parc_abertas_mes)
         atrasada = bool(next_due and next_due < today and not l.get("desconto_folha"))
         dias_atraso = (today - next_due).days if atrasada and next_due else 0
         taxa = float(l.get("taxa_juros_mensal") or 0.0)
@@ -480,8 +502,21 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
          ORDER BY created_at DESC
         """
     )
+    pessoas_rows = cur.fetchall()
+    cur.execute(
+        """
+        SELECT personal_loan_id, COALESCE(personal_loan_due, data) AS ref_data
+          FROM transactions
+         WHERE deleted = FALSE AND personal_loan_id IS NOT NULL
+        """
+    )
+    paid_months_pessoa: dict[str, set[tuple[int, int]]] = {}
+    for r in cur.fetchall():
+        if r["ref_data"]:
+            paid_months_pessoa.setdefault(r["personal_loan_id"], set()).add((r["ref_data"].year, r["ref_data"].month))
+
     pessoas_out: list[dict] = []
-    for p in cur.fetchall():
+    for p in pessoas_rows:
         saldo = personal_loan_remaining(p)
         if saldo <= 0.01:
             continue
@@ -494,6 +529,10 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             and int(p.get("installments") or 1) == 1
             and p.get("monthly_amount") is None
         )
+        tem_cobranca = bool(tem_agenda and (due_mes is not None or atrasada))
+        tem_cobranca_pessoa[p["id"]] = tem_cobranca
+        ja_pago_tx = (today.year, today.month) in paid_months_pessoa.get(p["id"], set())
+        devido_mes_atual["pessoas"][p["id"]] = _moeda(valor_mes) if (tem_cobranca and not ja_pago_tx) else 0.0
         dias_atraso = (today - due_fixo).days if atrasada and due_fixo else 0
         termino = None
         if tem_agenda and valor_mes > 0:
@@ -501,6 +540,7 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             y, m = _add_months(today.year, today.month, meses_p)
             termino = f"{y:04d}-{m:02d}"
 
+        prox_venc = due_fixo if atrasada else (due_mes or (due_fixo if due_fixo and due_fixo >= today else None))
         item_pes = {
             "id": p["id"],
             "tipo": "pessoa",
@@ -513,7 +553,7 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
             "entra_no_livre": tem_agenda,
             "due_date": due_fixo.isoformat() if due_fixo else None,
             "next_due_day": p.get("next_due_day"),
-            "proximo_vencimento": (due_fixo if atrasada else due_mes).isoformat() if (due_fixo if atrasada else due_mes) else None,
+            "proximo_vencimento": prox_venc.isoformat() if prox_venc else None,
             "data_termino": termino,
             "situacao": "atrasada" if atrasada else ("em_dia" if tem_agenda else "sem_data"),
             "atrasada": atrasada,
@@ -544,6 +584,8 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         "emprestimos": emprestimos_out,
         "pessoas": pessoas_out,
         "normalizadas": normalizadas,
+        "devido_mes_atual": devido_mes_atual,
+        "tem_cobranca_pessoa": tem_cobranca_pessoa,
     }
 
 
@@ -586,14 +628,18 @@ def _montar_norm_inicio(
         else:
             norm_inicio.append(d)
 
-    # Cartão congelado zerado NESTE mês via plano: mantém a parte do mês reservada em dezembro (SC-016).
+    # Cartão congelado zerado NESTE mês via plano: mantém a parte do mês reservada (SC-016).
     # Se foi quitado inteiro fora do plano (cartao_via_plano == 0), não entra aqui e não segura reserva.
     for cid, pago_plano in cartao_via_plano.items():
         if ("cartao", cid) not in ids_presentes and pago_plano > 0.01:
             info_c = congelados.get(cid) or {}
+            teto = float(info_c["saldo_inicial"]) if "saldo_inicial" in info_c else None
+            saldo_ini = cartao_total.get(cid, pago_plano)
+            if teto is not None:
+                saldo_ini = min(saldo_ini, teto)
             norm_inicio.append({
                 "id": cid, "tipo": "cartao", "subtipo": "cartao", "name": info_c.get("name", "Cartão"),
-                "saldo": _moeda(pago_plano), "parcela_minima": 0.0,
+                "saldo": _moeda(saldo_ini), "parcela_minima": 0.0,
                 "taxa_juros_mensal": float(info_c.get("taxa_juros_mensal") or TAXA_ROTATIVO_MEDIA_BCB),
                 "recebe_extra": True, "desconto_folha": False, "atrasada": False, "dias_atraso": 0,
                 "sistema": "ROTATIVO", "amortizacao_sac": 0.0,
@@ -1042,14 +1088,24 @@ def get_debts_overview() -> dict:
     cron_inicio = {(c["tipo"], c["id"]): c for c in sim_inicio["cronograma_dividas"]}
     cron_atual = {(c["tipo"], c["id"]): c for c in sim_atual["cronograma_dividas"]}
 
-    # Enriquecer cada dívida com o que já foi pago no mês e o que falta pagar neste mês.
+    # Enriquecer cada dívida com o que já foi pago no mês e o que realmente vence/falta NESTE mês.
+    # Parcelas que só vencem a partir do mês seguinte não entram em parte_mes_restante nem em proximo_passo_mes.
+    devido_mes = coletado["devido_mes_atual"]
+    tem_cobranca_pessoa = coletado["tem_cobranca_pessoa"]
     pago_mes_total = 0.0
     parte_mes_restante_total = 0.0
+    restante_parc_loan: dict[str, float] = {}
+    restante_ex_loan: dict[str, float] = {}
+    restante_parc_pessoa: dict[str, float] = {}
 
     for c in cartoes:
         pago_c = _moeda(pag_mes["cartao_total"].get(c["id"], 0.0))
         ci = cron_inicio.get(("cartao", c["id"]))
-        planejado_c = _moeda(ci["total_mes_1"]) if (plano.get("ativo") and ci) else _moeda(c["valor_por_mes"])
+        if plano.get("ativo") and ci:
+            planejado_c = _moeda(ci["total_mes_1"])
+        else:
+            # Fatura recém-parcelada com 1ª parcela no mês seguinte tem devido_mes == 0 neste mês.
+            planejado_c = _moeda(devido_mes["cartoes"].get(c["id"], 0.0))
         restante_c = _moeda(max(planejado_c - pago_c, 0.0))
         c["pago_mes"] = pago_c
         c["parte_mes_plano"] = planejado_c
@@ -1063,11 +1119,19 @@ def get_debts_overview() -> dict:
         pago_ex = _moeda(pag_mes["emp_extra"].get(e["id"], 0.0))
         pago_e = _moeda(pago_parc + pago_ex)
         ci = cron_inicio.get(("emprestimo", e["id"]))
-        planejado_e = (
-            0.0 if e["desconto_folha"]
-            else (_moeda(ci["total_mes_1"]) if (plano.get("ativo") and ci) else _moeda(e["valor_por_mes"]))
-        )
-        restante_e = _moeda(max(planejado_e - pago_e, 0.0))
+        if e["desconto_folha"]:
+            planejado_e = 0.0
+            r_parc = 0.0
+            r_ex = 0.0
+            restante_e = 0.0
+        else:
+            r_parc = _moeda(devido_mes["emprestimos"].get(e["id"], 0.0))
+            extra_plan_e = _moeda(ci["extra_mes_1"]) if (plano.get("ativo") and ci) else 0.0
+            r_ex = _moeda(max(extra_plan_e - pago_ex, 0.0))
+            planejado_e = _moeda(pago_parc + r_parc + extra_plan_e)
+            restante_e = _moeda(r_parc + r_ex)
+        restante_parc_loan[e["id"]] = r_parc
+        restante_ex_loan[e["id"]] = r_ex
         e["pago_mes"] = pago_e
         e["pago_mes_parcela"] = pago_parc
         e["pago_mes_extra"] = pago_ex
@@ -1082,8 +1146,11 @@ def get_debts_overview() -> dict:
         info_p = pag_mes["pessoa"].get(p["id"], {})
         pago_p = _moeda(info_p.get("valor", 0.0))
         ci = cron_inicio.get(("pessoa", p["id"]))
-        planejado_p = _moeda(ci["total_mes_1"]) if (plano.get("ativo") and ci) else _moeda(p["valor_por_mes"])
+        extra_plan_p = _moeda(ci["extra_mes_1"]) if (plano.get("ativo") and ci) else 0.0
+        parc_mes_p = _moeda(p["valor_por_mes"]) if tem_cobranca_pessoa.get(p["id"]) else 0.0
+        planejado_p = _moeda(parc_mes_p + extra_plan_p)
         restante_p = _moeda(max(planejado_p - pago_p, 0.0))
+        restante_parc_pessoa[p["id"]] = _moeda(max(parc_mes_p - pago_p, 0.0))
         p["pago_mes"] = pago_p
         p["parte_mes_plano"] = planejado_p
         p["parte_mes_restante"] = restante_p
@@ -1128,44 +1195,104 @@ def get_debts_overview() -> dict:
         float(c["custo_atraso"]["custo_por_mes"]) for c in cartoes if c.get("custo_atraso")
     ))
 
-    # Próximo passo concreto do mês (para a tela não precisar adivinhar por texto de lançamento).
+    # Próximo passo concreto do mês (nunca inclui parcela que só vence no mês seguinte):
+    # 1) Atrasadas (cartão antes, depois empréstimo, depois pessoa);
+    # 2) Parcelas que vencem dentro deste mês;
+    # 3) Parte/extra restante do plano ativo.
     proximo_passo_mes = None
-    for c in sorted([x for x in cartoes if x["parte_mes_restante"] > 0.01], key=lambda x: (-int(x["atrasada"]), -x["taxa_juros_mensal"])):
-        proximo_passo_mes = {
-            "id": c["id"], "tipo": "cartao", "acao_tipo": "cartao", "name": c["name"],
-            "valor_restante": c["parte_mes_restante"],
-            "motivo": "atrasada" if c["atrasada"] else "plano",
-        }
-        break
-    if proximo_passo_mes is None:
-        for e in sorted([x for x in emprestimos if not x["desconto_folha"] and x["parte_mes_restante"] > 0.01],
-                        key=lambda x: (-int(x["atrasada"]), x["proximo_vencimento"] or "9999-99-99")):
-            falta_parc = _moeda(max(e["valor_por_mes"] - e["pago_mes_parcela"], 0.0))
-            acao = "emprestimo" if falta_parc > 0.01 else "emprestimo_extra"
-            val_acao = falta_parc if acao == "emprestimo" else e["parte_mes_restante"]
+    for c in sorted(
+        [x for x in cartoes if x["atrasada"] and (not plano.get("ativo") or x["parte_mes_restante"] > 0.01)],
+        key=lambda x: -x["taxa_juros_mensal"],
+    ):
+        val_c = c["parte_mes_restante"] if plano.get("ativo") else _moeda(sum(float(f["restante"]) for f in c["faturas_atrasadas"]))
+        if val_c > 0.01:
             proximo_passo_mes = {
-                "id": e["id"], "tipo": "emprestimo", "acao_tipo": acao, "name": e["name"],
-                "valor_restante": val_acao,
-                "motivo": "atrasada" if e["atrasada"] else ("parcela" if acao == "emprestimo" else "plano"),
+                "id": c["id"], "tipo": "cartao", "acao_tipo": "cartao", "name": c["name"],
+                "valor_restante": val_c, "motivo": "atrasada",
             }
             break
     if proximo_passo_mes is None:
-        for p in sorted([x for x in pessoas if x["parte_mes_restante"] > 0.01],
-                        key=lambda x: (-int(x["atrasada"]), x["proximo_vencimento"] or "9999-99-99")):
+        for e in sorted(
+            [x for x in emprestimos if not x["desconto_folha"] and x["atrasada"] and restante_parc_loan[x["id"]] > 0.01],
+            key=lambda x: x["proximo_vencimento"] or "9999-99-99",
+        ):
+            proximo_passo_mes = {
+                "id": e["id"], "tipo": "emprestimo", "acao_tipo": "emprestimo", "name": e["name"],
+                "valor_restante": _moeda(min(restante_parc_loan[e["id"]], e["valor_por_mes"])),
+                "motivo": "atrasada",
+            }
+            break
+    if proximo_passo_mes is None:
+        for p in sorted(
+            [x for x in pessoas if x["atrasada"] and x["parte_mes_restante"] > 0.01],
+            key=lambda x: x["proximo_vencimento"] or "9999-99-99",
+        ):
             proximo_passo_mes = {
                 "id": p["id"], "tipo": "pessoa", "acao_tipo": "pessoa", "name": p["name"],
-                "valor_restante": p["parte_mes_restante"],
-                "motivo": "atrasada" if p["atrasada"] else "parcela",
+                "valor_restante": p["parte_mes_restante"], "motivo": "atrasada",
+            }
+            break
+    if proximo_passo_mes is None:
+        # Parcelas regulares que vencem neste mês (empréstimo ou pessoa).
+        cand_parcelas: list[tuple[str, dict]] = []
+        for e in emprestimos:
+            if not e["desconto_folha"] and restante_parc_loan[e["id"]] > 0.01:
+                cand_parcelas.append((e["proximo_vencimento"] or "9999-99-99", {
+                    "id": e["id"], "tipo": "emprestimo", "acao_tipo": "emprestimo", "name": e["name"],
+                    "valor_restante": _moeda(min(restante_parc_loan[e["id"]], e["valor_por_mes"])),
+                    "motivo": "parcela",
+                }))
+        for p in pessoas:
+            if tem_cobranca_pessoa.get(p["id"]) and restante_parc_pessoa[p["id"]] > 0.01:
+                cand_parcelas.append((p["proximo_vencimento"] or "9999-99-99", {
+                    "id": p["id"], "tipo": "pessoa", "acao_tipo": "pessoa", "name": p["name"],
+                    "valor_restante": restante_parc_pessoa[p["id"]],
+                    "motivo": "parcela",
+                }))
+        if cand_parcelas:
+            cand_parcelas.sort(key=lambda item: item[0])
+            proximo_passo_mes = cand_parcelas[0][1]
+    if proximo_passo_mes is None:
+        for c in sorted([x for x in cartoes if x["parte_mes_restante"] > 0.01], key=lambda x: -x["taxa_juros_mensal"]):
+            proximo_passo_mes = {
+                "id": c["id"], "tipo": "cartao", "acao_tipo": "cartao", "name": c["name"],
+                "valor_restante": c["parte_mes_restante"], "motivo": "plano",
+            }
+            break
+    if proximo_passo_mes is None:
+        for e in sorted(
+            [x for x in emprestimos if not x["desconto_folha"] and restante_ex_loan[x["id"]] > 0.01],
+            key=lambda x: -x["taxa_juros_mensal"],
+        ):
+            proximo_passo_mes = {
+                "id": e["id"], "tipo": "emprestimo", "acao_tipo": "emprestimo_extra", "name": e["name"],
+                "valor_restante": restante_ex_loan[e["id"]], "motivo": "plano",
+            }
+            break
+    if proximo_passo_mes is None:
+        for p in sorted([x for x in pessoas if x["parte_mes_restante"] > 0.01], key=lambda x: x["proximo_vencimento"] or "9999-99-99"):
+            proximo_passo_mes = {
+                "id": p["id"], "tipo": "pessoa", "acao_tipo": "pessoa", "name": p["name"],
+                "valor_restante": p["parte_mes_restante"], "motivo": "plano",
             }
             break
 
-    # Quanto já diminuiu desde o início do plano ativo (FR-073) + pago/restante do mês.
+    # Quanto já diminuiu desde o início do plano ativo (FR-073) + pago/restante real deste mês.
     plano_resumo = None
     if plano.get("ativo"):
         inicial = float(plano.get("divida_inicial_total") or 0.0)
         diminuiu = _moeda(max(inicial - total_devido, 0.0))
-        parte_mes_plano = sim_inicio["parte_mes_total"]
-        parte_mes_restante_plano = _moeda(max(parte_mes_plano - pago_mes_total, 0.0))
+        parte_mes_plano = _moeda(
+            sum(c["parte_mes_plano"] for c in cartoes)
+            + sum(e["parte_mes_plano"] for e in emprestimos if not e["desconto_folha"])
+            + sum(p["parte_mes_plano"] for p in pessoas)
+            + sum(
+                float(ci["total_mes_1"])
+                for (t_k, id_k), ci in cron_inicio.items()
+                if (t_k, id_k) not in ids_ativos
+            )
+        )
+        parte_mes_restante_plano = parte_mes_restante_total
         prox_div = sim_inicio["proxima_divida"]
         if prox_div:
             if prox_div["tipo"] == "cartao":
@@ -1812,10 +1939,28 @@ def pay_debt_plan_part(
             quitou = saldo_restante <= 0.01
             prox = None
             celebracao = None
-            valor_liberado = valor_pago if quitou else 0.0
+            valor_liberado = 0.0
             if quitou:
                 plano["cartoes_congelados"] = congelados
                 coletado = _coletar_dividas(cur, today, plano)
+                # Valor liberado mensal do cartão é a parte mensal combinada no plano ativo (nunca o último pagamento inteiro).
+                if plano.get("ativo") and debt_id in congelados:
+                    mes_state_pay = _ler_mes(cur, mes_key)
+                    pag_mes_pay = _pagamentos_do_mes(cur, pay_date.year, pay_date.month, mes_state_pay)
+                    norm_ini_pay = _montar_norm_inicio(cur, plano, coletado, pag_mes_pay)
+                    sim_ini_pay = simular_quitacao(
+                        norm_ini_pay,
+                        float(plano.get("extra_mensal") or 0.0),
+                        plano.get("ordem") or ORDEM_PADRAO,
+                        today,
+                        apenas_minimo_mes_atual=False,
+                    )
+                    item_c = next(
+                        (x for x in sim_ini_pay["cronograma_dividas"] if x["tipo"] == "cartao" and x["id"] == debt_id),
+                        None,
+                    )
+                    if item_c:
+                        valor_liberado = _moeda(item_c["total_mes_1"])
                 sim = simular_quitacao(
                     coletado["normalizadas"], float(plano.get("extra_mensal") or 0.0),
                     plano.get("ordem") or ORDEM_PADRAO, today,
@@ -2292,6 +2437,7 @@ _DEBT_UNDO_ACTIONS = (
     "debt_pay_card",
     "debt_pay_loan_extra",
     "loan_pay",
+    "loan_update",
     "personal_loan_pay",
     "personal_loan_resolve",
     "invoice_plan",
@@ -2399,6 +2545,20 @@ def undo_debt_action(undo_token: str) -> dict:
             _desativar_pagamento_mes(cur, p.get("month"), p.get("payment_id"))
         elif act == "loan_pay":
             undo_loan_payment_on_cursor(cur, p["loan_id"], p["transaction_id"])
+        elif act == "loan_update":
+            a = p["antes"]
+            cur.execute(
+                """
+                UPDATE loans
+                   SET name = %s, notes = %s, status = %s, parcelas_pagas = %s,
+                       desconto_folha = %s, conta = %s, account_id = %s, updated_at = NOW()
+                 WHERE id = %s
+                """,
+                (
+                    a["name"], a["notes"], a["status"], a["parcelas_pagas"],
+                    a["desconto_folha"], a["conta"], a["account_id"], p["loan_id"],
+                ),
+            )
         elif act == "personal_loan_pay":
             if p.get("transaction_id"):
                 cur.execute(

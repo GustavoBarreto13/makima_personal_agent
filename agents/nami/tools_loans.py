@@ -629,15 +629,21 @@ def compare_payoff_priority(strategy: str = "avalanche") -> dict:
         return {"status": "error", "message": str(e)}
 
 
+@com_banco
 def update_loan(
     loan_id: str,
     name: str = "",
     notes: str = "",
     status: str = "",
-    parcelas_pagas: int = None,
+    parcelas_pagas: int | None = None,
     desconto_folha: bool | None = None,
+    conta: str | None = None,
 ) -> dict:
-    """Atualiza campos editáveis de um empréstimo.
+    """Atualiza campos editáveis de um empréstimo, gravando Desfazer em ``nami_undo`` (FR-050/077).
+
+    Aceita trocar ``desconto_folha`` e ``conta`` juntos ou separados — permitindo que um contrato
+    cadastrado em folha (sem conta) volte para débito em conta informando a conta de débito, e
+    que tudo possa ser desfeito via ``undo_debt_action(undo_token)``.
 
     Args:
         loan_id: ID do empréstimo.
@@ -646,46 +652,132 @@ def update_loan(
         status: Novo status — "ativo" ou "quitado" (opcional).
         parcelas_pagas: Corrige o contador de parcelas pagas (opcional).
         desconto_folha: Muda se a parcela já sai direto do salário (opcional).
+        conta: Conta de débito das parcelas (opcional; vazio ou "Folha de pagamento" só com
+            ``desconto_folha=True``).
 
     Returns:
-        Dicionário com "status": "ok" ou "status": "error".
+        Dicionário com ``"status": "ok"``, ``"undo_token"``, ``"conta"``, ``"account_id"`` e
+        ``"desconto_folha"``, ou ``"status": "error"``.
     """
-    sets = ["updated_at = NOW()"]
-    params: dict[str, Any] = {"id": loan_id}
+    if status and status not in ("ativo", "quitado"):
+        return erro("invalid", "status deve ser 'ativo' ou 'quitado'")
+    if parcelas_pagas is not None and int(parcelas_pagas) < 0:
+        return erro("invalid", "parcelas_pagas não pode ser negativo")
+    if not any([
+        bool(name),
+        bool(notes),
+        bool(status),
+        parcelas_pagas is not None,
+        desconto_folha is not None,
+        conta is not None,
+    ]):
+        return erro("invalid", "Nenhum campo para atualizar")
 
-    if name:
-        sets.append("name = %(name)s")
-        params["name"] = name
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, name, notes, status, parcelas_pagas, desconto_folha, conta, account_id
+                  FROM loans
+                 WHERE id = %s AND (deleted = FALSE OR deleted IS NULL)
+                   FOR UPDATE
+                """,
+                (loan_id,),
+            )
+            antes = cur.fetchone()
+            if not antes:
+                return erro("not_found", f"Empréstimo não encontrado: {loan_id}")
 
-    if notes:
-        sets.append("notes = %(notes)s")
-        params["notes"] = notes
+            novo_folha = bool(desconto_folha) if desconto_folha is not None else bool(antes["desconto_folha"])
+            sets = ["updated_at = NOW()"]
+            params: list[Any] = []
 
-    if status:
-        if status not in ("ativo", "quitado"):
-            return {"status": "error", "message": "status deve ser 'ativo' ou 'quitado'"}
-        sets.append("status = %(status)s")
-        params["status"] = status
+            if name:
+                sets.append("name = %s")
+                params.append(name)
+            if notes:
+                sets.append("notes = %s")
+                params.append(notes)
+            if status:
+                sets.append("status = %s")
+                params.append(status)
+            if parcelas_pagas is not None:
+                sets.append("parcelas_pagas = %s")
+                params.append(int(parcelas_pagas))
+            if desconto_folha is not None:
+                sets.append("desconto_folha = %s")
+                params.append(novo_folha)
 
-    if parcelas_pagas is not None:
-        sets.append("parcelas_pagas = %(parcelas_pagas)s")
-        params["parcelas_pagas"] = int(parcelas_pagas)
+            conta_final = antes["conta"]
+            acc_id_final = antes["account_id"]
 
-    if desconto_folha is not None:
-        sets.append("desconto_folha = %(desconto_folha)s")
-        params["desconto_folha"] = bool(desconto_folha)
+            if conta is not None:
+                conta_limpa = conta.strip()
+                if not conta_limpa or conta_limpa.lower() == "folha de pagamento":
+                    if not novo_folha:
+                        return erro(
+                            "invalid",
+                            "Escolha a conta de débito para tirar o empréstimo do desconto em folha.",
+                        )
+                    conta_final = "Folha de pagamento"
+                    acc_id_final = None
+                else:
+                    acc_obj = _resolve_account(conta_limpa)
+                    if acc_obj is None:
+                        return erro(
+                            "invalid",
+                            f"Conta não encontrada: '{conta}'. Use list_accounts() para ver as contas disponíveis.",
+                        )
+                    conta_final = acc_obj["name"]
+                    acc_id_final = acc_obj["id"]
+                sets.append("conta = %s")
+                params.append(conta_final)
+                sets.append("account_id = %s")
+                params.append(acc_id_final)
+            elif desconto_folha is False and not antes.get("account_id"):
+                # Contrato criado em folha sem conta precisa escolher conta ao voltar para débito em conta.
+                acc_legado = _resolve_account(antes["conta"]) if antes.get("conta") else None
+                if acc_legado is None:
+                    return erro(
+                        "invalid",
+                        "Escolha a conta de débito para tirar o empréstimo do desconto em folha.",
+                    )
+                conta_final = acc_legado["name"]
+                acc_id_final = acc_legado["id"]
+                sets.append("conta = %s")
+                params.append(conta_final)
+                sets.append("account_id = %s")
+                params.append(acc_id_final)
 
-    if len(sets) == 1:
-        return {"status": "error", "message": "Nenhum campo para atualizar"}
+            params.append(loan_id)
+            cur.execute(f"UPDATE loans SET {', '.join(sets)} WHERE id = %s", params)
 
-    sql = f"UPDATE loans SET {', '.join(sets)} WHERE id = %(id)s"
-    try:
-        affected = run_dml(sql, params)
-        if affected == 0:
-            return {"status": "error", "message": f"Empréstimo não encontrado: {loan_id}"}
-        return {"status": "ok", "message": "Empréstimo atualizado"}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+            undo_token = str(uuid.uuid4())
+            cur.execute(
+                "INSERT INTO nami_undo (token, action, payload) VALUES (%s, 'loan_update', %s)",
+                (undo_token, psycopg2.extras.Json({
+                    "loan_id": loan_id,
+                    "antes": {
+                        "name": antes["name"],
+                        "notes": antes["notes"],
+                        "status": antes["status"],
+                        "parcelas_pagas": int(antes["parcelas_pagas"] or 0),
+                        "desconto_folha": bool(antes["desconto_folha"]),
+                        "conta": antes["conta"],
+                        "account_id": antes["account_id"],
+                    },
+                })),
+            )
+
+    _touch_calendar()
+    return {
+        "status": "ok",
+        "message": "Empréstimo atualizado",
+        "undo_token": undo_token,
+        "conta": conta_final,
+        "account_id": acc_id_final,
+        "desconto_folha": novo_folha,
+    }
 
 
 def delete_loan(loan_id: str) -> dict:

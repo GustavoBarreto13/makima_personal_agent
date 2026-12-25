@@ -620,8 +620,8 @@ def test_r2_tela_desconto_folha_sem_conta_patch_folha_e_valor_liberado(api):
     lid_folha = r_new.json()["id"]
     assert plan.get_month_plan()["desconto_folha"] == 325.0
 
-    # PATCH /loans/{id} aceita alterar desconto_folha.
-    assert api.patch(f"{F}/loans/{lid_folha}", json={"desconto_folha": False}).status_code == 200
+    # PATCH /loans/{id} aceita alterar desconto_folha informando a conta de débito.
+    assert api.patch(f"{F}/loans/{lid_folha}", json={"desconto_folha": False, "conta": "Itau"}).status_code == 200
     assert plan.get_month_plan()["desconto_folha"] == 0.0
     assert plan.get_month_plan()["emprestimos_pendentes"] == 325.0
 
@@ -629,3 +629,104 @@ def test_r2_tela_desconto_folha_sem_conta_patch_folha_e_valor_liberado(api):
     lid = _cria_emprestimo(name="Curto", valor_original=600.0, taxa=0.01, num_parcelas=3, valor_parcela=205.0)
     r_q = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=600.0, data="2026-12-15")
     assert r_q["quitou"] is True and r_q["valor_liberado_mensal"] == 205.0
+
+
+def test_r3_proximo_passo_e_parte_mes_ignoram_parcela_mes_seguinte():
+    """(1) proximo_passo_mes e parte_mes_restante não incluem parcela que só vence no mês seguinte."""
+    _setup_base(renda=5000.0)
+    # 1) Empréstimo que só começa em janeiro/2027 (hoje é 2026-12-15).
+    lid_jan = _cria_emprestimo(
+        name="Curso Janeiro", valor_original=3000.0, taxa=0.01, num_parcelas=6,
+        valor_parcela=520.0, primeiro_vencimento="2027-01-10",
+    )
+    # 2) Fatura atrasada recém-parcelada com 1ª parcela em janeiro/2027.
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.12, valor_atrasado=1200.0, data_compra="2026-10-15")
+    invs = cc.get_card_invoices(cid)["invoices"]
+    atrasada = next(i for i in invs if i["status"] == "atrasada")
+    r_parc = debts.create_invoice_installment_plan(
+        cid, atrasada["id"], num_parcelas=4, valor_parcela=330.0, first_due="2027-01-10",
+    )
+    assert r_parc["status"] == "ok"
+    # 3) Dívida com pessoa marcada só para janeiro/2027.
+    pid = ploans.create_personal_loan("borrowed", "Lucas", 400.0, installments=1, due_date="2027-01-15")["id"]
+
+    ov = debts.get_debts_overview()
+    assert ov["parte_mes_restante_total"] == 0.0
+    assert ov["proximo_passo_mes"] is None
+    emp = next(e for e in ov["emprestimos"] if e["id"] == lid_jan)
+    car = next(c for c in ov["cartoes"] if c["id"] == cid)
+    pes = next(p for p in ov["pessoas"] if p["id"] == pid)
+    assert emp["parte_mes_plano"] == 0.0 and emp["parte_mes_restante"] == 0.0
+    assert car["parte_mes_plano"] == 0.0 and car["parte_mes_restante"] == 0.0 and car["valor_por_mes"] == 330.0
+    assert pes["parte_mes_plano"] == 0.0 and pes["parte_mes_restante"] == 0.0 and pes["proximo_vencimento"] == "2027-01-15"
+
+    # Com plano ativo de extra = 0 (só parcelas): ainda não há nada para pagar em dezembro!
+    assert debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=0.0, gasto_dia_a_dia=1000.0)["status"] == "ok"
+    ov_plan = debts.get_debts_overview()
+    assert ov_plan["proximo_passo_mes"] is None
+    assert ov_plan["plano_ativo"]["parte_mes_restante"] == 0.0
+    assert ov_plan["plano_ativo"]["mes_resolvido"] is True
+
+
+def test_r3_patch_emprestimo_conta_folha_para_debito_com_desfazer(api):
+    """(2) PATCH /loans/{id} aceita conta para sair da folha, permite pagar parcela e tem Desfazer."""
+    _setup_base(renda=5000.0)
+    r_new = api.post(f"{F}/loans", json={
+        "nome": "Consignado Banco", "tipo": "consignado", "sistema": "PRICE",
+        "valor_original": 3000.0, "taxa_juros_mensal": 0.015, "prazo_meses": 10,
+        "parcelas_pagas": 0, "valor_parcela": 325.0, "data_inicio": "2026-12-20",
+        "conta": "", "desconto_folha": True,
+    })
+    assert r_new.status_code == 201
+    lid = r_new.json()["id"]
+
+    # Sem conta, voltar para débito em conta deve recusar (400) em vez de deixar contrato quebrado.
+    r_sem_conta = api.patch(f"{F}/loans/{lid}", json={"desconto_folha": False})
+    assert r_sem_conta.status_code == 400
+
+    # Informando a conta, volta para débito em conta e devolve undo_token.
+    r_patch = api.patch(f"{F}/loans/{lid}", json={"desconto_folha": False, "conta": "Itau"})
+    assert r_patch.status_code == 200, r_patch.text
+    body = r_patch.json()
+    assert body["conta"] == "Itau" and body["account_id"] == "acc1" and body["desconto_folha"] is False
+    undo_patch = body["undo_token"]
+    assert undo_patch
+
+    # Agora pagar a parcela funciona (201) na conta Itau (antes dava 400)!
+    r_pay = api.post(f"{F}/loans/{lid}/payment", json={"data": "2026-12-15"})
+    assert r_pay.status_code == 201, r_pay.text
+    assert api.post(f"{F}/loans/{lid}/payment/undo", json={"undo_token": r_pay.json()["undo_token"]}).status_code == 200
+
+    # Desfazer do PATCH devolve exatamente para folha de pagamento sem conta.
+    r_undo = api.post(f"{F}/debts/undo", json={"undo_token": undo_patch})
+    assert r_undo.status_code == 200
+    row = run_select("SELECT desconto_folha, conta, account_id FROM loans WHERE id = %s", (lid,))[0]
+    assert row["desconto_folha"] is True and row["conta"] == "Folha de pagamento" and row["account_id"] is None
+    assert plan.get_month_plan()["desconto_folha"] == 325.0
+
+    # Idempotente ao repetir o Desfazer.
+    assert api.post(f"{F}/debts/undo", json={"undo_token": undo_patch}).status_code == 200
+
+
+def test_r3_valor_liberado_mensal_cartao_usa_parte_mensal_combinada():
+    """(3) Quitar cartão devolve a parte mensal combinada no plano (ou 0 sem plano), nunca o pagamento inteiro."""
+    _setup_base(renda=6000.0)
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.10, valor_atrasado=2000.0, data_compra="2026-10-15")
+    _cria_emprestimo(name="Carro", valor_original=6000.0, taxa=0.015, num_parcelas=12, valor_parcela=550.0)
+
+    r_plan = debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)
+    assert r_plan["status"] == "ok"
+
+    # Paga os R$ 2.000 inteiros de uma vez: quitou, mas o valor mensal liberado é R$ 480 (combinado), não R$ 2.000!
+    r_quit = debts.pay_debt_plan_part("cartao", cid, valor=2000.0, data="2026-12-15")
+    assert r_quit["status"] == "ok" and r_quit["quitou"] is True
+    assert r_quit["valor_liberado_mensal"] == 480.0
+    assert "480.00" in (r_quit["celebracao"] or "")
+    assert "2000.00" not in (r_quit["celebracao"] or "")
+
+    # Desfaz pagamento e desfaz plano -> quitar cartão SEM plano devolve valor_liberado_mensal == 0.0.
+    assert debts.undo_debt_action(r_quit["undo_token"])["status"] == "ok"
+    assert debts.undo_debt_action(r_plan["undo_token"])["status"] == "ok"
+    r_sem_plano = debts.pay_debt_plan_part("cartao", cid, valor=2000.0, data="2026-12-15")
+    assert r_sem_plano["status"] == "ok" and r_sem_plano["quitou"] is True
+    assert r_sem_plano["valor_liberado_mensal"] == 0.0

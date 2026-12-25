@@ -320,6 +320,7 @@ class UpdateLoanBody(BaseModel):
     status: str = ""                        # "ativo" ou "quitado"
     parcelas_pagas: Optional[int] = None
     desconto_folha: Optional[bool] = None   # True = já sai direto do salário (FR-050)
+    conta: Optional[str] = None             # Conta de débito (obrigatória ao sair da folha sem conta)
 
 
 class RegisterLoanPaymentBody(BaseModel):
@@ -1561,7 +1562,7 @@ def update_loan_endpoint(
     return _check_result(update_loan(
         loan_id=loan_id, name=body.name, notes=body.notes,
         status=body.status, parcelas_pagas=body.parcelas_pagas,
-        desconto_folha=body.desconto_folha,
+        desconto_folha=body.desconto_folha, conta=body.conta,
     ))
 
 
