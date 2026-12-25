@@ -21,6 +21,8 @@ from difflib import SequenceMatcher
 
 from agents.nami.tools import PROXIMO_VENCIMENTO_DIAS, VENCIMENTO_DIAS, _norm, vencimento_em_aberto, vencimento_mais_perto
 
+# Fontes que passam por `conciliar` quando chegam; o que é dúvida fica gravado na pendência (`talvez_de`).
+FONTES_CONCILIADAS = {"email", "import"}
 JANELA_DIAS = 2             # diferença máxima de data para parecer repetido
 DIFERENCA_DE_VALOR = 0.20   # com o nome igual: até 20% de diferença (conta de luz varia)
 DIFERENCA_SEM_NOME = 0.05   # sem o nome, o valor precisa ser quase o mesmo
@@ -110,6 +112,15 @@ def _ignorada_antes(item: dict, lanc: dict) -> bool:
     return bool(resolvida and criado and resolvida < criado)
 
 
+def _ja_conciliada(item: dict, lanc: dict) -> bool:
+    """Dizer se o e-mail ou a linha do extrato já foi comparado com este lançamento ao chegar (`conciliar`)
+
+    Só um lançamento digitado DEPOIS da chegada ainda pode ser pergunta nova.
+    """
+    chegou, criado = item.get("created_at"), lanc.get("lanc_criado")
+    return item.get("source") in FONTES_CONCILIADAS and not (chegou and criado and criado > chegou)
+
+
 def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, dict]:
     """Achar, para cada pendência, o lançamento ou a outra pendência que parece ser o mesmo gasto
 
@@ -127,7 +138,7 @@ def parear_repetidos(itens: list[dict], lancamentos: list[dict]) -> dict[str, di
         tipo = "Receita" if item["kind"] in ("entrada", "estorno") else "Despesa"
         if item["valor"] is None or (tipo, item["valor"], item["installments"]) != (lanc["tipo"], lanc["valor"], lanc["parcelas"]):
             return None
-        if _ignorada_antes(item, lanc):
+        if _ignorada_antes(item, lanc) or _ja_conciliada(item, lanc):
             return None
         dias = min(abs((item["data"] - d).days) for d in (lanc["data"], lanc["criado"]) if d)
         return dias if dias <= JANELA_DIAS else None
