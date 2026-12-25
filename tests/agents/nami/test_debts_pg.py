@@ -1541,3 +1541,177 @@ def test_b_com_divida_ainda_no_plano_salvar_nao_recomeca(hoje):
     novo = _salvar(500.0)["plano"]
     assert outro not in ids and set(novo["cartoes_congelados"]) == {quitado}
     assert (novo["started_at"], novo["divida_inicial_total"]) == (primeiro["started_at"], primeiro["divida_inicial_total"])
+
+
+# ─── Rodada 2: recomeçar não esquece o que o plano já pagou; perdão não é desfeito por tabela ───
+
+def _quitar_nubank_com_visa_novo(compra_nubank: float = 0.0) -> tuple[str, str, dict, dict]:
+    """Plano só com o Nubank (R$ 100), quitado em 15/12, e R$ 300 comprados no Visa, que estava zerado."""
+    _setup_base(renda=5000.0)
+    nubank = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=100.0, data_compra="2026-07-15")
+    visa = _segundo_cartao()
+    primeiro = _plano_so_cartao(extra=480.0)
+    _compra(visa, 300.0, "2026-12-15")
+    if compra_nubank:
+        _compra(nubank, compra_nubank, "2026-12-15")
+    pago = debts.pay_debt_plan_part("cartao", nubank, valor=100.0, data="2026-12-15")
+    return nubank, visa, primeiro, pago
+
+
+def test_recomecar_no_mes_da_quitacao_nao_devolve_dinheiro_ja_pago(hoje):
+    nubank, visa, _, _ = _quitar_nubank_com_visa_novo()
+    assert _livre_e_a_pagar()[:2] == (3096.0, 104.0)
+    sim = debts.simulate_debt_plan(extra_mensal=480.0)["personalizado"]
+    salvo = _salvar(480.0)
+    assert sim == salvo["simulacao"] and [d["id"] for d in sim["cronograma_dividas"]] == [visa]
+    cortes = salvo["plano"]["cartoes_congelados"]
+    assert set(cortes) == {nubank, visa} and cortes[nubank]["congelado_em"] < cortes[visa]["congelado_em"]
+    assert salvo["plano"]["divida_inicial_total"] == 300.0
+
+    # 5.000 - 1.500 - 300 do gasto - 100 já pagos - 42 do Visa que ainda não estão no gasto.
+    for dia in ((2026, 12, 15), (2026, 12, 31)):
+        hoje(*dia)
+        assert _livre_e_a_pagar()[:2] == (3058.0, 142.0), dia
+    resumo = debts.get_debts_overview()["plano_ativo"]
+    assert (resumo["parte_mes"], resumo["pago_mes"], resumo["parte_mes_restante"]) == (442.0, 100.0, 342.0)
+    hoje(2027, 1, 1)
+    assert _livre_e_a_pagar()[:2] == (3158.0, 342.0)
+
+
+def test_recomecar_e_pagar_a_parte_do_plano_novo_nao_muda_o_livre():
+    _, visa, _, _ = _quitar_nubank_com_visa_novo()
+    _salvar(480.0)
+    inicio = _livre_e_a_pagar()
+    # Pelo plano ou quitando pela tela Cartões, os R$ 100 do plano anterior continuam contando.
+    r = debts.pay_debt_plan_part("cartao", visa, valor=300.0, data="2026-12-15")
+    assert _livre_e_a_pagar()[:2] == inicio[:2]
+    debts.undo_debt_action(r["undo_token"])
+    assert _livre_e_a_pagar() == inicio
+    cc.register_card_payment(visa, 300.0, data="2026-12-15")
+    assert _livre_e_a_pagar()[:2] == (3100.0, 100.0)
+
+
+def test_recomecar_conta_tambem_o_que_foi_pago_pela_tela_cartoes():
+    _setup_base(renda=5000.0)
+    nubank = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=100.0, data_compra="2026-07-15")
+    visa = _segundo_cartao()
+    _plano_so_cartao(extra=480.0)
+    _compra(visa, 300.0, "2026-12-15")
+    cc.register_card_payment(nubank, 60.0, data="2026-12-15")
+    debts.pay_debt_plan_part("cartao", nubank, valor=40.0, data="2026-12-15")
+    _salvar(480.0)
+    assert _livre_e_a_pagar()[:2] == (3058.0, 142.0)
+
+
+def test_desfazer_pagamento_antigo_depois_do_recomeco_devolve_a_divida_dentro_do_plano():
+    nubank, visa, _, pago = _quitar_nubank_com_visa_novo()
+    _salvar(480.0)
+    assert debts.undo_debt_action(pago["undo_token"])["status"] == "ok"
+    assert _cartao(nubank)["saldo_congelado_plano"] == 100.0 and _cartao(nubank)["parte_mes_plano"] == 104.0
+    livre, reserva, a_pagar = _livre_e_a_pagar()
+    # Mesmo resultado de um plano com os dois cartões: 104 do Nubank + 42 do Visa.
+    assert (livre, reserva) == (3054.0, 146.0)
+    assert [a["valor"] for a in _parte_do_plano({"a_pagar": a_pagar}, nubank)] == [104.0]
+    ids = {d["id"] for d in debts.simulate_debt_plan(extra_mensal=480.0)["personalizado"]["cronograma_dividas"]}
+    assert ids == {nubank, visa}
+
+
+def test_cartao_quitado_neste_mes_com_compra_nova_so_ganha_corte_no_mes_seguinte(hoje):
+    nubank, visa, _, _ = _quitar_nubank_com_visa_novo(compra_nubank=50.0)
+    cortes = _salvar(480.0)["plano"]["cartoes_congelados"]
+    assert cortes[nubank]["congelado_em"] < cortes[visa]["congelado_em"]
+    # A compra de 50 é gasto e fatura normal; não entra na reserva.
+    assert _livre_e_a_pagar()[:2] == (3008.0, 142.0)
+    assert [i["restante"] for i in cc.get_card_invoices(nubank)["invoices"] if i["restante"] > 0] == [50.0]
+    item = _cartao(nubank)
+    assert (item["saldo_congelado_plano"], item["parte_mes_restante"]) == (0.0, 0.0)
+
+
+def test_so_sobrou_compra_nova_em_cartao_quitado_neste_mes_explica_e_espera(hoje):
+    _setup_base(renda=5000.0)
+    nubank = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=100.0, data_compra="2026-07-15")
+    primeiro = _plano_so_cartao(extra=480.0)["plano"]["cartoes_congelados"][nubank]
+    _compra(nubank, 50.0, "2026-12-15")
+    debts.pay_debt_plan_part("cartao", nubank, valor=100.0, data="2026-12-15")
+    antes = _livre_e_a_pagar()
+    r = _salvar(480.0)
+    assert r["status"] == "error" and "faturas normais" in r["message"]
+    assert debts.simulate_debt_plan(extra_mensal=480.0)["personalizado"]["cronograma_dividas"] == []
+    assert _livre_e_a_pagar() == antes
+    # No mês seguinte não há pagamento do plano: agora ganha corte novo.
+    hoje(2027, 1, 20)
+    novo = _salvar(480.0)["plano"]
+    assert novo["cartoes_congelados"][nubank]["congelado_em"] > primeiro["congelado_em"]
+    assert novo["divida_inicial_total"] == 50.0
+
+
+@pytest.mark.parametrize("ordem", list(itertools.permutations(range(3))))
+def test_recomecar_no_mesmo_mes_e_desfazer_os_salvamentos_em_qualquer_ordem(ordem):
+    _, _, primeiro, _ = _quitar_nubank_com_visa_novo()
+    recibos = [primeiro["undo_token"], _salvar(480.0)["undo_token"], _salvar(600.0)["undo_token"]]
+    # Livre com o salvamento mais novo ainda valendo; -1 é sem plano nenhum.
+    livres = {2: 3058.0, 1: 3058.0, 0: 3096.0, -1: 3200.0}
+    valendo = {0, 1, 2}
+    assert _livre_e_a_pagar()[0] == livres[2]
+    for i in ordem:
+        assert debts.undo_debt_action(recibos[i])["status"] == "ok"
+        valendo.discard(i)
+        assert _livre_e_a_pagar()[0] == livres[max(valendo, default=-1)]
+
+
+@pytest.mark.parametrize("como", ["extrato", "desfazer"])
+@pytest.mark.parametrize("parcelas,total", [(5, 1000.0), (1, 200.0)])
+def test_voltar_pagamento_a_pessoa_nao_desfaz_o_perdao(como, parcelas, total):
+    _setup_base(renda=5000.0)
+    pid = ploans.create_personal_loan("borrowed", "Maria", total, installments=parcelas, due_date="2026-12-20")["id"]
+    sql = "SELECT paid_amount, paid_installments, status FROM personal_loans WHERE id = %s"
+    antes = _livre_e_a_pagar()
+
+    def voltar(r: dict) -> None:
+        feito = tools.delete_transaction(r["transaction_id"]) if como == "extrato" else debts.undo_debt_action(r["undo_token"])
+        assert feito["status"] == "ok"
+
+    def estado() -> tuple:
+        row = run_select(sql, (pid,))[0]
+        return float(row["paid_amount"]), row["paid_installments"], row["status"]
+
+    def pagar_e_perdoar() -> tuple[dict, dict]:
+        r = debts.pay_debt_plan_part("pessoa", pid, valor=200.0, data="2026-12-15", from_account="Itau", lanca_despesa=True)
+        p = ploans.resolve_personal_loan(pid, "Perdoado")
+        assert (r["status"], p["status"]) == ("ok", "ok")
+        return r, p
+
+    # Ordem 1: volta o pagamento (o perdão fica) e só depois desfaz o perdão.
+    pagamento, perdao = pagar_e_perdoar()
+    voltar(pagamento)
+    assert estado() == (0.0, 0, "resolvido")
+    assert _livre_e_a_pagar()[0] == 5000.0 and all(a["id"] != pid for a in _livre_e_a_pagar()[2])
+    assert debts.undo_debt_action(perdao["undo_token"])["status"] == "ok"
+    assert estado() == (0.0, 0, "ativo") and _livre_e_a_pagar() == antes
+
+    # Ordem 2: desfaz o perdão e depois volta o pagamento.
+    pagamento, perdao = pagar_e_perdoar()
+    assert debts.undo_debt_action(perdao["undo_token"])["status"] == "ok"
+    assert estado() == (200.0, 1, "quitado" if total == 200.0 else "ativo")
+    voltar(pagamento)
+    assert estado() == (0.0, 0, "ativo") and _livre_e_a_pagar() == antes
+
+
+def test_recomecar_duas_vezes_no_mesmo_mes_soma_tudo_que_foi_pago():
+    nubank, visa, _, pago = _quitar_nubank_com_visa_novo()
+    _salvar(480.0)
+    debts.pay_debt_plan_part("cartao", visa, valor=300.0, data="2026-12-15")
+    elo = _segundo_cartao("Elo")
+    _compra(elo, 200.0, "2026-12-15")
+    segundo = _salvar(480.0)
+    assert set(segundo["plano"]["cartoes_congelados"]) == {nubank, visa, elo}
+    # 3.500 - 500 do gasto - 100 do Nubank - 28 do Elo; os 300 do Visa já estão no gasto.
+    inicio = _livre_e_a_pagar()
+    assert inicio[:2] == (2872.0, 128.0)
+    # Voltar e refazer o pagamento mais antigo cai no mesmo lugar.
+    debts.undo_debt_action(pago["undo_token"])
+    refeito = debts.pay_debt_plan_part("cartao", nubank, valor=100.0, data="2026-12-15")
+    assert refeito["quitou"] is True and _livre_e_a_pagar() == inicio
+    # Desfazer o recomeço: sem o plano do Elo, vale o anterior, com a parte do Visa inteira reservada.
+    debts.undo_debt_action(segundo["undo_token"])
+    assert _livre_e_a_pagar()[:2] == (2858.0, 142.0)

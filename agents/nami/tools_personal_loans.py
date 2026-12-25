@@ -578,6 +578,8 @@ def resolve_personal_loan(id: str, motivo: str = "") -> dict:
                     "personal_loan_id": id,
                     "status_antes": status_antes,
                     "note_antes": nota_antes,
+                    # Se um pagamento for desfeito depois, o Desfazer daqui sabe que precisa refazer o status.
+                    "paid_amount_antes": float(loan.get("paid_amount") or 0.0),
                 })),
             )
     return {
@@ -618,7 +620,7 @@ def undo_personal_loan_payment_on_cursor(cur: Any, payload: dict) -> None:
     if payload.get("transaction_id"):
         cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s", (payload["transaction_id"],))
     cur.execute(
-        "SELECT total_amount, paid_installments, COALESCE(paid_amount, 0) AS paid_amount "
+        "SELECT total_amount, status, paid_installments, COALESCE(paid_amount, 0) AS paid_amount "
         "FROM personal_loans WHERE id = %s FOR UPDATE",
         (payload["personal_loan_id"],),
     )
@@ -626,10 +628,13 @@ def undo_personal_loan_payment_on_cursor(cur: Any, payload: dict) -> None:
     if row:
         novo_pago = round(max(float(row["paid_amount"]) - float(payload["valor_pago"]), 0.0), 2)
         novas_parcelas = max(int(row["paid_installments"] or 0) - int(payload["installment_delta"]), 0)
-        falta = float(row["total_amount"]) - novo_pago
+        novo_status = "ativo" if float(row["total_amount"]) - novo_pago > 0.01 else "quitado"
+        # Dívida perdoada ou acertada por fora depois do pagamento continua assim até desfazer aquela resolução.
+        if row["status"] == "resolvido":
+            novo_status = "resolvido"
         cur.execute(
             "UPDATE personal_loans SET paid_installments = %s, paid_amount = %s, status = %s WHERE id = %s",
-            (novas_parcelas, novo_pago, "ativo" if falta > 0.01 else "quitado", payload["personal_loan_id"]),
+            (novas_parcelas, novo_pago, novo_status, payload["personal_loan_id"]),
         )
     _desativar_pagamento_mes(cur, payload.get("month"), payload.get("payment_id"))
 
