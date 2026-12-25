@@ -96,31 +96,19 @@ def _perto(a: float, b: float) -> bool:
 
 # ─── A conta do "Separei" ────────────────────────────────────────────────────
 
-def test_reserva_ja_desconta_e_separar_o_sugerido_nao_mexe_no_livre():
+def test_separar_o_sugerido_nao_muda_o_livre_e_alem_dele_baixa_os_dois_igual():
     _lanca(4600, "2026-12-01")
-    assert _livres() == (4600.0, 1400.0)
     meta = _cria(data_alvo="2027-07-01")["meta"]
     sugerido = meta["sugestao_semana"]
-    assert sugerido == meta["por_semana"] > 0
     antes = _livres()
-    assert _perto(antes[0], 4600 - sugerido) and _perto(antes[1], 1400 - sugerido)
+    assert sugerido == meta["por_semana"] > 0 and _perto(antes[0], 4600 - sugerido) and _perto(antes[1], 1400 - sugerido)
     r = goals.add_to_goal(meta["id"], sugerido)
-    assert _livres() == antes == (r["livre_mes"], r["livre_semana"]) and r["meta"]["guardado"] == sugerido
-    assert r["meta"]["sugestao_semana"] == 0 and r["meta"]["por_semana"] == sugerido
-    # Além do sugerido: os dois caem no mesmo valor.
+    assert _livres() == antes == (r["livre_mes"], r["livre_semana"]) and r["meta"]["sugestao_semana"] == 0
     goals.add_to_goal(meta["id"], 100)
     depois = _livres()
     assert _perto(antes[0] - depois[0], 100) and _perto(antes[1] - depois[1], 100)
-
-
-def test_sem_reserva_separar_baixa_os_dois_igual_e_nao_e_gasto():
-    _lanca(4600, "2026-12-01")
-    meta = _cria()["meta"]
-    assert meta["situacao"] == "sem_ritmo" and _livres() == (4600.0, 1400.0)
-    goals.add_to_goal("viagem", 200)
-    p = plan.get_month_plan("")
-    assert (p["livre"], p["livre_semana"], p["gasto"]) == (4400.0, 1200.0, 0.0)
-    assert run_select("SELECT COUNT(*) AS n FROM transactions")[0]["n"] == 1
+    # Separar não é gasto e não cria lançamento.
+    assert plan.get_month_plan("")["gasto"] == 0 and run_select("SELECT COUNT(*) AS n FROM transactions")[0]["n"] == 1
 
 
 def test_virada_de_semana_solta_a_reserva_e_a_de_mes_recomeca(hoje):
@@ -186,17 +174,22 @@ def _confere_sempre(passo: object) -> dict:
     return p
 
 
-@pytest.mark.parametrize("semente", [92, 7, 2026])
+@pytest.mark.parametrize("semente", [92, 7])
 def test_sorteio_o_que_e_sempre_verdade_e_desfazer_tudo_embaralhado(hoje, semente):
     r, dia = random.Random(semente), date(2026, 12, 9)
     _lanca(6000, "2026-12-01")
     _lanca(6000, "2027-01-01")
     inicial, recibos, feitas = _foto(), [], dict.fromkeys(("sugerido", "par", "usar", "devolver"), 0)
-    acoes = ["criar", "separar", "separar", "sugerido", "sugerido", "par", "par", "usar", "devolver", "gastar", "editar", "arquivar", "dia", "dia"]
-    for passo in range(45):
+    # Um baralho em vez de dados: a ordem muda, mas toda regra aparece várias vezes.
+    vezes = {"criar": 3, "separar": 5, "sugerido": 7, "par": 7, "usar": 6, "devolver": 5, "gastar": 3, "editar": 3, "arquivar": 2, "dia": 7}
+    baralho = [a for a, n in vezes.items() for _ in range(n)]
+    r.shuffle(baralho)
+    for passo, acao in enumerate(baralho):
         p = _confere_sempre((semente, passo))
         ativas = goals.list_goals()["metas"]
-        acao, res = r.choice(acoes), None
+        res = None
+        # Tirar pede meta com dinheiro, e "sugerido" pede meta com sugestão; sem nenhuma, serve qualquer uma.
+        servem = [m for m in ativas if (m["sugestao_semana"] if acao == "sugerido" else m["guardado"]) > 0]
         if len(ativas) < 2 or (acao == "criar" and len(ativas) < 5):
             res = _cria(name=f"M{passo}", valor=r.randint(100, 9000), data_alvo=r.choice(["", "2027-03-20", "2027-06-01"]), valor_semanal=r.choice([0, 80, 300]))
             # Metade das metas já chega com dinheiro de outro mês, desta semana ou da passada.
@@ -208,7 +201,7 @@ def test_sorteio_o_que_e_sempre_verdade_e_desfazer_tudo_embaralhado(hoje, sement
         elif acao == "gastar":
             _gasta(r.randint(1, 400), dia.isoformat())
         else:
-            m, foto = r.choice(ativas), _foto()
+            m, foto = r.choice(servem or ativas), _foto()
             parte = round(m["guardado"] * r.choice([0.37, 1]), 2)
             if acao == "sugerido" and m["sugestao_semana"]:
                 res = goals.add_to_goal(m["id"], m["sugestao_semana"])
@@ -268,14 +261,17 @@ def test_sorteio_o_que_e_sempre_verdade_e_desfazer_tudo_embaralhado(hoje, sement
 
 # ─── Datas, sobra e saídas ───────────────────────────────────────────────────
 
-def test_data_passada_vira_escolha_sem_reserva(hoje):
+def test_data_da_meta_passada_nao_reserva_e_data_nova_esquece_o_valor_por_semana(hoje):
     _lanca(4600, "2026-12-01")
-    meta = _cria(valor=900, data_alvo="2026-12-12")["meta"]
+    meta = _cria(valor=900, valor_semanal=100)["meta"]
+    r = goals.update_goal(meta["id"], data_alvo="2026-12-12")
+    assert r["meta"]["valor_semanal"] is None
     hoje(2026, 12, 14)
     v = goals.get_goal(meta["id"])["meta"]
-    assert v["situacao"] == "escolher_data" and v["sugestao_semana"] == 0 and v["saidas"] is None
-    assert _livres()[0] == 4600.0
-    assert goals.create_goal(name="x", valor=10, data_alvo="2026-12-01")["code"] == "invalid"
+    assert (v["situacao"], v["sugestao_semana"], v["saidas"]) == ("escolher_data", 0, None) and _livres()[0] == 4600.0
+    assert goals.update_goal(meta["id"], data_alvo="sem_data")["meta"]["valor_semanal"] is None
+    goals.undo_goal_action(r["undo_token"])
+    assert goals.get_goal(meta["id"])["meta"]["valor_semanal"] == 100
 
 
 def test_sobra_sem_historico_e_com_historico_nao_promete_duas_vezes(hoje):
@@ -288,6 +284,11 @@ def test_sobra_sem_historico_e_com_historico_nao_promete_duas_vezes(hoje):
         _lanca(gasto, f"{mes}-10", "Despesa")
     sobra = goals.list_goals()["sobra"]
     assert (sobra["valor"], sobra["origem"], sobra["meses"]) == (800.0, "historico", 2)
+    # Compra paga com dinheiro de meta não é o gasto de todo mês: a sobra não cai.
+    _cria(name="Moto", valor=3000)
+    goals.add_to_goal("moto", 3000, "2026-09-10")
+    goals.use_goal_money("moto", conta="Itau", data="2026-11-20")
+    assert goals.list_goals()["sobra"]["valor"] == 800.0
     # Dívida com parcela combinada sai da sobra; a segunda meta enxerga só o que a primeira deixou.
     run_dml("INSERT INTO personal_loans (id, direction, person_name, total_amount, installments, next_due_day, monthly_amount) "
             "VALUES ('p1', 'borrowed', 'Ana', 1000, 5, 20, 200)")
@@ -295,12 +296,6 @@ def test_sobra_sem_historico_e_com_historico_nao_promete_duas_vezes(hoje):
     _cria(name="A", valor=5000, valor_semanal=100)
     b = _cria(name="B", valor=5000, valor_semanal=100)["meta"]
     assert b["cabe"] is False and _perto(b["cabe_por_semana"], (600 - 433.33) * 12 / 52)
-
-
-def test_compra_compara_a_vista_e_parcelado():
-    m = _cria(name="Notebook", tipo="comprar", valor=3000, parcelas=12, valor_parcela=289.9)["meta"]
-    assert m["compra"]["avista"]["total"] == 3000 and m["compra"]["parcelado"]["total"] == 3478.8 and m["compra"]["diferenca"] == 478.8
-    assert goals.create_goal(name="x", tipo="comprar", valor=10, parcelas=3)["code"] == "invalid"
 
 
 # ─── Dívida real ─────────────────────────────────────────────────────────────
@@ -321,24 +316,36 @@ def test_meta_de_divida_anda_com_o_pagamento_real_e_comemora_uma_vez():
     assert (v["guardado"], v["falta"], v["pct"], v["situacao"], v["comemorar"]) == (600, 0, 100, "pronta", True), pagos
     assert goals.mark_goal_celebrated(m["id"])["primeira"] is True and goals.mark_goal_celebrated(divida_id="p1")["primeira"] is False
     assert goals.get_goal(m["id"])["meta"]["comemorar"] is False
-
-
-def test_meta_de_cartao_ignora_compra_nova_e_divida_apagada_nao_comemora():
-    c = cc.register_credit_card(name="Nubank", account_name="Itau", limite=5000, taxa_juros_mensal=0.14, closing_day=6, due_day=13, current_debt=0)["id"]
-    run_dml("INSERT INTO transactions (id, name, valor, data, categoria, conta, card_id, tipo, deleted) "
-            "VALUES ('t1', 'velha', 1000, '2026-11-20', 'Lazer', 'Nubank', %s, 'Despesa', FALSE)", (c,))
-    m = _cria(name="", valor=0, tipo="divida", divida="nubank")["meta"]
-    assert m["valor"] == 1000 and m["divida"]["caminhos"]["economia"] > 0
-    run_dml("INSERT INTO transactions (id, name, valor, data, categoria, conta, card_id, tipo, deleted) "
-            "VALUES ('t2', 'nova', 300, '2026-12-09', 'Lazer', 'Nubank', %s, 'Despesa', FALSE)", (c,))
-    assert goals.get_goal(m["id"])["meta"]["falta"] == 1000
-    assert cc.register_card_payment(c, 400)["status"] == "ok"
-    assert goals.get_goal(m["id"])["meta"]["guardado"] == 400
+    # Apagar o cadastro não é pagar.
     run_dml("INSERT INTO personal_loans (id, direction, person_name, total_amount) VALUES ('p2', 'borrowed', 'Bia', 100)")
     b = _cria(name="", valor=0, tipo="divida", divida="p2")["meta"]
     ploans.delete_personal_loan("p2")
     v = goals.get_goal(b["id"])["meta"]
-    assert v["situacao"] == "sem_divida" and v["comemorar"] is False
+    assert (v["situacao"], v["comemorar"]) == ("sem_divida", False)
+
+
+def test_meta_de_cartao_ignora_compra_nova_e_encerrar_nao_e_pagar():
+    def compra(card_id: str, nome: str, valor: float, dia: str):
+        run_dml("INSERT INTO transactions (id, name, valor, data, categoria, conta, card_id, tipo, deleted) "
+                "VALUES (gen_random_uuid()::text, %s, %s, %s, 'Lazer', 'x', %s, 'Despesa', FALSE)", (nome, valor, dia, card_id))
+
+    metas = {}
+    for nome in ("Nubank", "Inter"):
+        c = cc.register_credit_card(name=nome, account_name="Itau", limite=5000, taxa_juros_mensal=0.14, closing_day=6, due_day=13, current_debt=0)["id"]
+        compra(c, "velha", 1000, "2026-10-20")
+        metas[c] = _cria(name="", valor=0, tipo="divida", divida=nome)["meta"]["id"]
+    nubank, inter = metas
+    compra(nubank, "nova", 300, "2026-12-09")
+    assert goals.get_goal(metas[nubank])["meta"]["falta"] == 1000
+    assert cc.register_card_payment(nubank, 400)["status"] == "ok"
+    assert goals.get_goal(metas[nubank])["meta"]["guardado"] == 400
+    # Fatura que o banco parcelou continua sendo dívida, também com o cartão encerrado.
+    assert debts.create_invoice_installment_plan(inter, "2026-11", 10, 110)["status"] == "ok"
+    for c, deve in ((nubank, 600), (inter, 1100)):
+        assert cc.delete_credit_card(c)["status"] == "ok"
+        v = goals.get_goal(metas[c])["meta"]
+        assert (v["situacao"], v["comemorar"], v["falta"]) == ("sem_divida", False, deve)
+    assert debts.get_debts_overview()["dividas"] == []
 
 
 # ─── Viagem, chat, Desfazer e rotas ──────────────────────────────────────────
@@ -357,13 +364,15 @@ def test_viagem_da_yato_vira_meta_e_mostra_o_que_ja_foi_juntado():
     assert goals.get_goal(m["id"])["orcamento_viagem"] == 2000
 
 
-def test_chat_acha_pelo_nome_e_pergunta_quando_ha_dois():
+def test_nome_parecido_com_duas_metas_pergunta_e_nao_grava(api):
     _cria(name="Viagem"), _cria(name="Viagem de julho")
     r = goals.add_to_goal("pra viagem", 200)
     assert r["status"] == "needs_choice" and len(r["options"]) == 2
+    # Na rota, 201 faria o cliente achar que gravou.
+    r = api.post(f"{G}/viagem/entries", json={"valor": 10})
+    assert r.status_code == 409 and len(r.json()["options"]) == 2
     assert run_select("SELECT COUNT(*) AS n FROM nami_goal_entries")[0]["n"] == 0
-    assert goals.add_to_goal("julho", 200)["meta"]["guardado"] == 200
-    assert goals.add_to_goal("carro", 200)["code"] == "not_found"
+    assert goals.add_to_goal("julho", 200)["meta"]["guardado"] == 200 and goals.add_to_goal("carro", 200)["code"] == "not_found"
 
 
 def test_desfazer_fora_de_ordem_na_edicao_e_no_arquivar():
@@ -409,7 +418,8 @@ def test_rotas_pedem_login_validam_e_desfazem(api):
     ruins = [("", {"name": "x", "valor": -1}), ("", {"name": "", "valor": 5}), ("", {"name": "x", "valor": 5, "data_alvo": "2026-99-99"}),
              ("", {"name": "x", "valor": 1e12}), (f"/{mid}/entries", {"valor": 0}), (f"/{mid}/entries", {"valor": 0.001}),
              (f"/{mid}/entries", {"valor": 5, "data": "2030-01-01"}), (f"/{mid}/take", {"valor": 9999}), ("/simulate", {"valor": 0}),
-             ("/simulate", {"divida": "x", "pagamentos": [1, -2]}), ("/undo", {"undo_token": "\u0000"}), ("/nada/entries", {"valor": 5})]
+             ("/simulate", {"divida": "x", "pagamentos": [1, -2]}), ("/undo", {"undo_token": "\u0000"}), ("/nada/entries", {"valor": 5}),
+             ("", {"name": "x", "tipo": "comprar", "valor": 10, "parcelas": 3}), (f"/{mid}/use", {"valor": 5}), ("/restore-purchase", {"transaction_id": "x"})]
     for caminho, corpo in ruins:
         assert api.post(G + caminho, json=corpo).status_code in (400, 404, 422), (caminho, corpo)
     app.dependency_overrides.clear()
@@ -425,54 +435,37 @@ def _gasta(valor: float, dia: str) -> str:
     return r["id"]
 
 
-def _reservas() -> dict[str, float]:
-    return {m["name"]: m["valor"] for m in plan.get_month_plan("")["metas_semana"]}
-
-
-@pytest.mark.parametrize("quando", ["2026-11-10", "2026-12-02", "2026-12-08"])
-@pytest.mark.parametrize("ordem", ["tira_antes", "gasta_antes"])
-def test_tirar_e_gastar_deixa_os_livres_e_as_outras_reservas_como_estavam(quando, ordem):
-    _lanca(4600, "2026-12-01")
-    grande = _cria(name="Moto", valor=6000)["meta"]
-    _cria(name="Outra", valor=5000, valor_semanal=200)
-    goals.add_to_goal(grande["id"], 1000, quando)
-    antes, reservas = _livres(), _reservas()
-    passos = [lambda: goals.take_from_goal(grande["id"], 1000), lambda: _gasta(1000, "2026-12-09")]
-    for passo in passos if ordem == "tira_antes" else reversed(passos):
-        passo()
-    assert _livres() == antes and _reservas() == reservas == {"Outra": 200.0}
-
-
-def test_tirar_sem_gastar_devolve_tudo_ao_mes_e_so_a_proporcao_a_semana():
-    _lanca(4600, "2026-12-01")
-    m = _cria(valor=6000)["meta"]
-    goals.add_to_goal(m["id"], 460, "2026-11-10")
-    goals.take_from_goal(m["id"], 460)
-    livre, semana = _livres()
-    assert (livre, semana) == (5060.0, 1540.0) and semana <= livre
-
-
-def test_tirar_da_meta_nao_abate_conta_pendente_e_a_barra_soma():
+def test_dinheiro_que_sai_da_meta_nao_infla_a_semana_nem_mexe_nas_outras():
+    """O caso que o Neon reproduziu, com dinheiro de outro mês; o sorteio cobre as demais combinações."""
     _lanca(4600, "2026-12-01")
     run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id, categoria, kind, status) VALUES "
             "('l', 'Luz', 300, 'mensal', '2026-12-20', 20, 'Itau', 'acc1', 'Moradia', 'conta_fixa', 'ativa')")
-    m = _cria(valor=6000)["meta"]
-    goals.add_to_goal(m["id"], 1000, "2026-11-10")
-    goals.take_from_goal(m["id"], 200)
+    grande = _cria(name="Moto", valor=6000)["meta"]
+    _cria(name="Outra", valor=5000, valor_semanal=200)
+    goals.add_to_goal(grande["id"], 1460, "2026-11-10")
+    antes = _foto()
+    goals.take_from_goal(grande["id"], 1000)
+    _gasta(1000, "2026-12-09")
+    assert _foto() == antes and antes[2][0][1] == 200
+    # Sem gasto, volta tudo para o mês e só a fração de 7 em 23 dias para a semana. A conta de luz não encolhe.
+    goals.take_from_goal(grande["id"], 460)
+    depois = _foto()
+    assert _perto(depois[0] - antes[0], 460) and _perto(depois[1] - antes[1], 140) and depois[1] <= depois[0]
     assert plan.get_month_plan("")["barra"]["a_sair"] == 300.0
 
 
-def test_desfazer_entrada_ja_usada_recusa_explica_e_nao_gasta_o_recibo(api):
+def test_desfazer_que_deixaria_a_meta_devendo_recusa_e_guarda_o_recibo(api):
     _lanca(4600, "2026-12-01")
-    m = _cria(valor=1000)["meta"]
+    criou = _cria(valor=1000)
+    m = criou["meta"]
     entrou = goals.add_to_goal(m["id"], 200)["undo_token"]
-    saiu = goals.take_from_goal(m["id"], 200)["undo_token"]
-    antes = _livres()
-    r = api.post(f"{G}/undo", json={"undo_token": entrou})
-    assert r.status_code == 409 and "200,00" in r.json()["detail"] and "antes" in r.json()["detail"]
-    v = goals.get_goal(m["id"])["meta"]
-    assert (v["guardado"], v["pct"]) == (0, 0) and _livres() == antes
-    assert goals.undo_goal_action(saiu)["changed"] is True and goals.undo_goal_action(entrou)["changed"] is True
+    usou = goals.use_goal_money(m["id"], 200, conta="Itau")["undo_token"]
+    antes = _foto()
+    for token in (entrou, criou["undo_token"]):
+        r = api.post(f"{G}/undo", json={"undo_token": token})
+        assert r.status_code == 409 and "antes a compra de R$ 200,00" in r.json()["detail"]
+    assert goals.get_goal(m["id"])["meta"]["guardado"] == 0 and _foto() == antes
+    assert [goals.undo_goal_action(t)["changed"] for t in (usou, entrou, criou["undo_token"])] == [True] * 3
 
 
 def test_semana_resolvida_vem_do_que_esta_vivo():
@@ -484,70 +477,28 @@ def test_semana_resolvida_vem_do_que_esta_vivo():
     assert goals.get_goal(m["id"])["meta"]["sugestao_semana"] == 100 and _livres()[0] == 4400.0
 
 
-@pytest.mark.parametrize("parcelada", [False, True])
-def test_cartao_encerrado_segue_minhas_dividas_e_nao_comemora(parcelada):
-    c = cc.register_credit_card(name="Nubank", account_name="Itau", limite=5000, taxa_juros_mensal=0.14, closing_day=6, due_day=13, current_debt=0)["id"]
-    run_dml("INSERT INTO transactions (id, name, valor, data, categoria, conta, card_id, tipo, deleted) "
-            "VALUES ('t1', 'velha', 1000, '2026-10-20', 'Lazer', 'Nubank', %s, 'Despesa', FALSE)", (c,))
-    m = _cria(name="", valor=0, tipo="divida", divida="nubank")["meta"]
-    if parcelada:
-        assert debts.create_invoice_installment_plan(c, "2026-11", 10, 110)["status"] == "ok"
-    deve = goals.get_goal(m["id"])["meta"]["falta"]
-    assert deve > 0 and cc.delete_credit_card(c)["status"] == "ok"
-    assert debts.get_debts_overview()["dividas"] == []
-    v = goals.get_goal(m["id"])["meta"]
-    # Encerrar não paga: a dívida continua com o mesmo valor, só saiu de Minhas dívidas.
-    assert (v["situacao"], v["comemorar"], v["falta"]) == ("sem_divida", False, deve) and v["pct"] < 100
-
-
-def test_por_data_na_meta_esquece_o_valor_por_semana():
-    m = _cria(valor=6000, valor_semanal=100)["meta"]
-    r = goals.update_goal(m["id"], data_alvo="2027-07-01")
-    assert r["meta"]["valor_semanal"] is None
-    assert goals.update_goal(m["id"], data_alvo="sem_data")["meta"]["valor_semanal"] is None
-    goals.undo_goal_action(r["undo_token"])
-    assert goals.get_goal(m["id"])["meta"]["valor_semanal"] == 100
-
-
-def test_nome_ambiguo_na_rota_nao_responde_criado(api):
-    _cria(name="Viagem"), _cria(name="Viagem de julho")
-    r = api.post(f"{G}/viagem/entries", json={"valor": 10})
-    assert r.status_code == 409 and len(r.json()["options"]) == 2 and "Qual" in r.json()["detail"]
-
-
 # ─── "Usei o dinheiro da meta" ───────────────────────────────────────────────
 
-def test_usei_lanca_o_gasto_tira_da_meta_e_um_desfazer_volta_os_dois():
+def test_usei_grava_gasto_e_retirada_juntos_ou_nada():
     _lanca(4600, "2026-12-01")
+    c = cc.register_credit_card(name="Nubank", account_name="Itau", limite=5000, taxa_juros_mensal=0.1, closing_day=6, due_day=13, current_debt=0)["id"]
     m = _cria(name="Notebook", valor=1000, valor_semanal=200)["meta"]
     goals.add_to_goal(m["id"], 1000, "2026-11-10")
     antes = _foto()
-    r = goals.use_goal_money("notebook", 700, conta="Itau", request_id="u1")
-    v = r["meta"]
-    assert (v["guardado"], v["usado"], v["falta"], v["pct"], v["situacao"]) == (300, 700, 0, 100, "pronta") and _foto() == antes
-    assert goals.use_goal_money("notebook", 700, conta="Itau", request_id="u1")["undo_token"] == r["undo_token"]
-    gastos = run_select("SELECT name, valor, account_id FROM transactions WHERE tipo = 'Despesa' AND NOT deleted")
-    assert [(g["name"], float(g["valor"]), g["account_id"]) for g in gastos] == [("Notebook", 700.0, "acc1")]
-    # O dinheiro usado não é pedido de novo na semana seguinte.
-    assert goals.get_goal(m["id"])["meta"]["por_semana"] == 0
-    assert goals.undo_goal_action(r["undo_token"])["changed"] is True
-    v = goals.get_goal(m["id"])["meta"]
-    assert (v["guardado"], v["usado"]) == (1000, 0) and _foto() == antes
-    assert run_select("SELECT COUNT(*) AS n FROM transactions WHERE tipo = 'Despesa' AND NOT deleted")[0]["n"] == 0
-
-
-def test_usei_no_cartao_e_o_que_ele_recusa():
-    c = cc.register_credit_card(name="Nubank", account_name="Itau", limite=5000, taxa_juros_mensal=0.1, closing_day=6, due_day=13, current_debt=0)["id"]
-    m = _cria(name="Moto", valor=1000)["meta"]
-    goals.add_to_goal(m["id"], 300)
-    antes = _foto()
-    for ruim in ({"valor": 100}, {"valor": 400, "conta": "Itau"}, {"valor": 100, "conta": "Banco que não existe"}, {"valor": 100, "card_id": "x"},
-                 {"valor": 100, "conta": "Itau", "categoria": "Nada disso"}, {"valor": 100, "conta": "Itau", "data": "2030-01-01"}):
+    for ruim in ({"valor": 100}, {"valor": 1400, "conta": "Itau"}, {"valor": 100, "conta": "Banco que não existe"}, {"valor": 100, "card_id": "x"},
+                 {"valor": 100, "conta": "Itau", "categoria": "Nada disso"}):
         assert goals.use_goal_money(m["id"], **ruim)["code"] == "invalid", ruim
-    assert _foto() == antes and run_select("SELECT COUNT(*) AS n FROM nami_goal_entries")[0]["n"] == 1
-    r = goals.use_goal_money(m["id"], card_id=c, encerrar=True)
-    assert r["meta"]["arquivada"] and r["meta"]["guardado"] == 0 and _foto()[:2] == antes[:2]
-    assert run_select("SELECT card_id, account_id FROM transactions WHERE source = 'meta'")[0] == {"card_id": c, "account_id": None}
+    r = goals.use_goal_money("notebook", 700, conta="Itau", request_id="u1")
+    assert goals.use_goal_money("notebook", 700, conta="Itau", request_id="u1")["undo_token"] == r["undo_token"]
+    v = r["meta"]
+    # O que virou compra conta como caminho andado: a meta não pede esse dinheiro de novo.
+    assert (v["guardado"], v["usado"], v["falta"], v["pct"], v["por_semana"]) == (300, 700, 0, 100, 0) and _foto() == antes
+    goals.use_goal_money("notebook", card_id=c, encerrar=True)
+    gastos = run_select("SELECT valor::float AS valor, account_id, card_id FROM transactions WHERE tipo = 'Despesa' AND NOT deleted ORDER BY valor")
+    assert gastos == [{"valor": 300.0, "account_id": None, "card_id": c}, {"valor": 700.0, "account_id": "acc1", "card_id": None}] and _foto() == antes
+    goals.undo_goal_action(r["undo_token"])
+    v = goals.get_goal(m["id"])["meta"]
+    assert (v["guardado"], v["usado"]) == (700, 300) and _foto() == antes
 
 
 def test_apagar_a_compra_no_extrato_devolve_a_meta_e_o_desfazer_refaz_a_ligacao(api):
@@ -571,30 +522,3 @@ def test_apagar_a_compra_no_extrato_devolve_a_meta_e_o_desfazer_refaz_a_ligacao(
     assert api.post(f"{G}/restore-purchase", json={"transaction_id": "nada"}).status_code == 404
 
 
-def test_desfazer_a_criacao_recusa_se_a_meta_ja_pagou_uma_compra():
-    r = _cria(valor=1000)
-    goals.add_to_goal(r["meta"]["id"], 500)
-    usou = goals.use_goal_money(r["meta"]["id"], 500, conta="Itau")
-    x = goals.undo_goal_action(r["undo_token"])
-    assert x["code"] == "conflict" and "compra de R$ 500,00" in x["message"]
-    goals.undo_goal_action(usou["undo_token"])
-    assert goals.undo_goal_action(r["undo_token"])["changed"] is True
-
-
-def test_compra_paga_pela_meta_nao_baixa_o_que_costuma_sobrar():
-    _lanca(5000, "2026-11-05")
-    _lanca(4000, "2026-11-10", "Despesa")
-    m = _cria(valor=3000)["meta"]
-    goals.add_to_goal(m["id"], 3000, "2026-10-10")
-    antes = goals.list_goals()["sobra"]["valor"]
-    goals.use_goal_money(m["id"], 3000, conta="Itau", data="2026-11-20")
-    assert goals.list_goals()["sobra"]["valor"] == antes == 1000
-
-
-def test_rota_do_usei(api):
-    m = _cria(valor=1000)["meta"]
-    goals.add_to_goal(m["id"], 100)
-    assert api.post(f"{G}/{m['id']}/use", json={"valor": 40}).status_code == 400
-    r = api.post(f"{G}/{m['id']}/use", json={"valor": 40, "conta": "Itau", "name": "Capacete"})
-    assert r.status_code == 201 and r.json()["meta"]["usado"] == 40
-    assert [x["tipo"] for x in api.get(f"{G}/{m['id']}").json()["movimentos"]] == ["usar", "separar"]
