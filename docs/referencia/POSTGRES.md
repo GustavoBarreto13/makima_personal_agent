@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `app_chat_messages`, `app_chat_sessions` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `quick_captures`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -2888,6 +2888,23 @@ Reenvio seguro das escritas feitas offline (`webapp/backend/idempotency.py`).
 | `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Linhas > 30 dias são apagadas no próprio uso. |
 
 **Índice:** `idx_idempotency_keys_created (created_at)`.
+
+#### `quick_captures`
+
+Histórico do painel Registrar (spec 097, `webapp/backend/capture_store.py`; criada também sob demanda). O item em si vive no agente dono.
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `TEXT` | PK. Igual ao `Idempotency-Key` do aparelho: um reenvio encontra a mesma linha. |
+| `email` | `TEXT NOT NULL` | Dono do registro (e-mail da sessão). |
+| `kind` | `TEXT NOT NULL` | `expense` \| `income` \| `task` \| `note`. |
+| `ref_id` | `TEXT` | Id do item criado (`transactions`, `tasks` ou `kurisu_notes`; ligação lógica). `NULL` = gravação não terminou. |
+| `fields` | `JSONB NOT NULL` | Retrato do item como o painel o deixou, para editar e notar mudança posterior. Nota: só título e hash, nunca o texto. |
+| `status` | `TEXT NOT NULL` | `pending` \| `saved` \| `undone`. |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. A lista mostra 30 dias. |
+| `undone_at` | `TIMESTAMPTZ` | Quando foi desfeito. |
+
+**Índice:** `idx_quick_captures_email (email, created_at DESC)`.
 
 #### `app_chat_messages`
 

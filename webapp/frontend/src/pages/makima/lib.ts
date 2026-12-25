@@ -53,13 +53,13 @@ export function moveWidget(prefs: HomePrefs, id: string, dir: -1 | 1): string[] 
 export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: string; href: string }>> = {
   nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami/novo-gasto' },
   kaguya: { label: 'Tarefa', long: 'Nova tarefa', href: '/kaguya/nova' },
-  violet: { label: 'Escrever', long: 'Escrever no diário', href: '/violet' },
-  frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/frieren' },
-  komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/komi' },
-  marin: { label: 'Episódio', long: 'Registrar episódio', href: '/marin' },
-  akane: { label: 'Filme', long: 'Marcar filme', href: '/akane' },
+  violet: { label: 'Escrever', long: 'Escrever no diário', href: '/violet?registrar=1' },
+  frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/frieren?registrar=1' },
+  komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/komi?registrar=1' },
+  marin: { label: 'Episódio', long: 'Registrar episódio', href: '/marin?registrar=1' },
+  akane: { label: 'Filme', long: 'Marcar filme', href: '/akane?registrar=1' },
   futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/futaba/sessao' },
-  mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai' },
+  mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai?registrar=1' },
   yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato' },
 }
 

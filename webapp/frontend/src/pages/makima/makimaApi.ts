@@ -1,15 +1,8 @@
 // Cliente tipado dos endpoints da home (/api/hub/*, /api/chat/*). Os componentes nunca chamam `fetch` direto.
 
 import { api, authFetch, errorFromResponse } from '../../lib/api'
-import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import { parseSse } from './sse'
-import type { CaptureKind, CapturePreview, CaptureUndo, ChatAction, ChatMessage, ChatSession, HubSummary, SearchHit, TodayPayload } from './types'
-
-export interface CommitResult {
-  status: string
-  summary: string
-  undo: CaptureUndo
-}
+import type { ChatAction, ChatMessage, ChatSession, HubSummary, SearchHit, TodayPayload } from './types'
 
 export interface ChatStreamHandlers {
   onDelta: (text: string) => void
@@ -29,16 +22,6 @@ export const makimaApi = {
   today: () => api.get<TodayPayload>('/api/hub/today'),
   /** Dois números reais por agente, para a aba Agentes. */
   summary: () => api.get<HubSummary>('/api/hub/summary'),
-
-  /** Prévia da captura universal — não grava nada. */
-  captureParse: (text: string) => api.post<CapturePreview>('/api/hub/capture/parse', { text }),
-  /**
-   * Grava o que a prévia mostrou. Sem internet o pedido fica na fila do aparelho (`queued: true`, sem Desfazer)
-   * e é enviado quando a conexão volta, sem duplicar (Idempotency-Key da fila).
-   */
-  captureCommit: (kind: CaptureKind, fields: Record<string, unknown>, personIds: string[]): Promise<WriteResult<CommitResult>> =>
-    writeOrQueue<CommitResult>('POST', '/api/hub/capture/commit', { kind, fields, person_ids: personIds }),
-  captureUndo: (undo: CaptureUndo) => api.post<{ status: string }>('/api/hub/capture/undo', undo),
 
   /** Busca por título/nome em todos os agentes (a partir de 2 letras). */
   search: (q: string) => api.get<{ q: string; results: SearchHit[]; errors: string[] }>(`/api/hub/search?q=${encodeURIComponent(q)}`),

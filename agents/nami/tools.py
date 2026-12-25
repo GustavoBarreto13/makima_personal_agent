@@ -146,6 +146,10 @@ def _resolve_account(name: str) -> dict | None:
     """
     norm = _norm(name)
     accounts = _load_accounts()
+    # Nome idêntico vence: "Nubank" não fica ambíguo só porque também existe "Nubank PJ".
+    exact = [a for a in accounts if _norm(a["name"]) == norm]
+    if len(exact) == 1:
+        return exact[0]
     matches = [a for a in accounts if _norm(a["name"]) == norm or _norm(a["name"]).startswith(norm)]
     return matches[0] if len(matches) == 1 else None
 
@@ -505,6 +509,36 @@ def delete_transaction(id: str) -> dict:
 
         _touch_calendar()
         return {"status": "ok", "message": "Transação removida"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+def restore_transaction(id: str) -> dict:
+    """Traz de volta uma transação removida (o Refazer do registro rápido, spec 097).
+
+    Só vale para lançamento simples. O que está ligado a empréstimo, dívida, assinatura, parcela, transferência
+    ou meta mexe em outro saldo e tem o próprio caminho de desfazer; restaurar só a linha deixaria a conta errada.
+
+    Args:
+        id: ID da transação que está na lixeira.
+
+    Returns:
+        `{"status": "ok"}` ou `{"status": "error", "message": ...}` se não houver o que restaurar.
+    """
+    try:
+        # As colunas de dívida nascem com esse schema; garante que elas existam antes de filtrar por elas.
+        from agents.nami.schema import ensure_schema  # noqa: PLC0415
+        ensure_schema()
+        affected = run_dml(
+            "UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE id = %(id)s AND deleted = TRUE "
+            "AND loan_id IS NULL AND personal_loan_id IS NULL AND subscription_id IS NULL "
+            "AND installment_group_id IS NULL AND transfer_id IS NULL AND COALESCE(source, '') <> 'meta'",
+            {"id": id},
+        )
+        if affected == 0:
+            return {"status": "error", "message": "Esse lançamento não pode ser trazido de volta por aqui."}
+        _touch_calendar()
+        return {"status": "ok", "message": "Transação restaurada"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
 

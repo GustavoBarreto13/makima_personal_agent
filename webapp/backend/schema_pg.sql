@@ -77,3 +77,19 @@ CREATE TABLE IF NOT EXISTS app_chat_sessions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS app_chat_sessions_owner ON app_chat_sessions (email, created_at DESC);
+
+-- Registro rápido (spec 097): o que foi salvo pelo painel Registrar, para editar, desfazer e refazer por 30 dias.
+CREATE TABLE IF NOT EXISTS quick_captures (
+    -- Igual ao Idempotency-Key do aparelho: um reenvio encontra a mesma linha.
+    id         TEXT        PRIMARY KEY,
+    email      TEXT        NOT NULL,
+    kind       TEXT        NOT NULL CHECK (kind IN ('expense', 'income', 'task', 'note')),
+    -- Id do item criado no agente. NULL = a gravação ainda não terminou (ou caiu no meio).
+    ref_id     TEXT,
+    -- Retrato do item como o painel o deixou: serve para editar e para notar mudança feita depois. Nota: só título e hash.
+    fields     JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    status     TEXT        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'saved', 'undone')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    undone_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_quick_captures_email ON quick_captures (email, created_at DESC);

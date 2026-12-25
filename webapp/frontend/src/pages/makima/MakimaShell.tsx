@@ -12,7 +12,8 @@ import { ACTIVE_AGENTS, getAgent } from '../../design/core/agents'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
-import { FOCUS_CAPTURE_EVENT } from './components/UniversalCapture'
+import { onQuestion } from '../../quick/actions'
+import { useQuick } from '../../quick/QuickProvider'
 import { WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
 import { DEFAULT_PREFS, greeting, longDate, threadFromHash, type HomePrefs } from './lib'
@@ -96,11 +97,10 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
     [navigate],
   )
 
-  // "Registrar" leva à captura: volta para o Hoje (se preciso) e o campo rola até o centro e ganha foco.
-  const registrar = useCallback(() => {
-    goView('today')
-    setTimeout(() => window.dispatchEvent(new Event(FOCUS_CAPTURE_EVENT)), 60)
-  }, [goView])
+  // "Registrar" abre o mesmo painel das outras telas, por cima da aba em que a pessoa está.
+  const quick = useQuick()
+  // Uma pergunta escrita no painel leva para o Chat, com o texto já na caixa (quem envia é a pessoa).
+  useEffect(() => onQuestion(() => goView('chat')), [goView])
 
   const heading = view === 'today' ? { title: greeting(Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(now))), subtitle: longDate(now) } : STATIC_TITLES[view]
 
@@ -121,7 +121,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
       active={view}
       onNavigate={(id) => goView(id as View)}
       mobileTabs={['today', 'chat', 'agents']}
-      primary={{ label: 'Registrar', icon: 'add', key: 'n', onClick: registrar }}
+      primary={{ label: 'Registrar', icon: 'add', key: 'n', onClick: () => quick.open(), capture: false }}
       title={heading.title}
       subtitle={heading.subtitle}
       onGoAgent={(to) => navigate(to)}

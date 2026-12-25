@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { ApiError, api } from './lib/api'
+import { saveDraft } from './lib/drafts'
 import { openCardsDb } from './pages/kurisu/cards/offline/cardsDb'
 import { fakeIndexedDB } from './pages/kurisu/cards/offline/fakeIdb'
 import { resetOfflineCards } from './pages/kurisu/cards/offline/runtime'
@@ -98,7 +99,9 @@ it('imagem de desenho guardada só no aparelho: sair pergunta antes, manter volt
   await keep()
   sessionStorage.setItem('kurisu:properties:v1:a%40b.c:n1', '{}')
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
+  await screen.findByRole('button', { name: 'Sair do Hub' })
+  saveDraft('quick', { text: 'algo só meu' })
+  fireEvent.click(screen.getByRole('button', { name: 'Sair do Hub' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Manter imagens' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Sair do Hub' }))
   expect(await countKeptImages()).toBe(1)
@@ -106,6 +109,7 @@ it('imagem de desenho guardada só no aparelho: sair pergunta antes, manter volt
   expect(await screen.findByRole('button', { name: 'Entrar com Google' })).toBeTruthy()
   expect(await countKeptImages()).toBe(0)
   expect(sessionStorage.getItem('kurisu:properties:v1:a%40b.c:n1')).toBeNull()
+  expect(JSON.stringify({ ...localStorage })).not.toContain('algo só meu') // rascunho não fica para quem entrar depois
 })
 
 it('sessão expirada não apaga a imagem de desenho guardada no aparelho', async () => {

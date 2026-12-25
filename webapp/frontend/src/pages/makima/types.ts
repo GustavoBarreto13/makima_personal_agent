@@ -53,31 +53,6 @@ export interface TodayPayload {
   numbers: Record<string, Stat | null>
 }
 
-// ── Captura universal ──────────────────────────────────────────────────────
-
-// Tipos de registro suportados pela captura universal.
-export type CaptureKind = 'expense' | 'income' | 'task'
-
-// Prévia interpretada pelo backend antes de confirmar a captura universal.
-export interface CapturePreview {
-  kind: CaptureKind | 'empty'
-  agent: 'nami' | 'kaguya' | null
-  confidence: 'high' | 'low'
-  title: string
-  summary: string
-  fields: Record<string, unknown>
-  people: { id: string; name: string; mention: string }[]
-  warnings: string[]
-  /** Categorias da Nami para o seletor da prévia editável. */
-  options?: { categories: string[] }
-}
-
-// Referência mínima para desfazer uma captura recém-salva.
-export interface CaptureUndo {
-  kind: CaptureKind
-  id: string
-}
-
 // ── Busca global ───────────────────────────────────────────────────────────
 
 // Resultado individual da busca global entre agentes.

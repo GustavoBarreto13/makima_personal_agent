@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import type { MaiView, Tweaks, UpcomingEpisode, MaiStatus } from './types'
 import { maiApi } from './maiApi'
 import { navFromSub, subFromNav } from './lib/routes'
+import { usePublishPrimary } from '../../design/headless/shellPrimary'
 import { useShellRoute } from '../../design/headless/useShellRoute'
 
 // Telas
@@ -133,6 +134,9 @@ export function MaiShell() {
     setLogPreTitle(title ?? null)
     setShowLog(true)
   }
+
+  // A Mai ainda não usa o AppShell: publica a própria ação para `/mai?registrar=1` abrir o registro de episódio.
+  usePublishPrimary({ agent: 'mai', label: 'Logar episódio', icon: 'episode', run: () => openLog() })
 
   // Mostra toast com mensagem
   const showToast = useCallback((msg: string) => {

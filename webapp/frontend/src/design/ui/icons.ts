@@ -6,7 +6,7 @@ import {
   Activity, AlertTriangle, Apple, ArrowLeft, ArrowLeftRight, ArrowRight, AtSign, Award, Banknote, Bell, BookOpen, Brain, Calendar, CalendarDays, CalendarSync, Car, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, Check, CheckCircle2, CircleQuestionMark, Clapperboard, Clock, Command, Copy, CreditCard, Download, Dumbbell, Ellipsis, Eye, EyeOff,
   FlaskConical, Film, Filter, Flag, Flame, Footprints, Gamepad2, Gift, GraduationCap, Grid2x2, HandCoins, Hash, Heart, HeartPulse, House, Inbox, Info, Keyboard, Landmark, Laptop, Layers, LayoutGrid,
-  Leaf, Library, Link, List, ListChecks, Mail, MapPin, Medal, Menu, MessageSquare, Minus, Monitor, Moon, Palette, PawPrint, Pencil, PiggyBank, Pill, Plane, Play, Plus,
+  SquarePen, Leaf, Library, Link, List, ListChecks, Mail, MapPin, Medal, Menu, MessageSquare, Minus, Monitor, Moon, Palette, PawPrint, Pencil, PiggyBank, Pill, Plane, Play, Plus,
   Receipt, RefreshCw, Repeat, Route, Search, Shirt, ShoppingCart, SlidersHorizontal, Smartphone, Sparkles, Star, Sun, Sunrise, Tag, Target, Timer, Trash2, TrendingDown,
   TrendingUp, Trophy, Tv, Undo2, Upload, User, Users, Utensils, Wallet, X, Zap, BarChart3, ArrowUpDown,
   Bookmark, Camera, Droplets, Scale, Globe, Popcorn, RotateCcw, Sofa, Ticket,
@@ -21,7 +21,7 @@ import {
 export const ICONS = {
   // ações
   cards: GalleryVerticalEnd, volume: Volume2, pen: PenLine, import: FileInput, sliders: SlidersHorizontal,
-  add: Plus, close: X, check: Check, edit: Pencil, delete: Trash2, undo: Undo2, copy: Copy, refresh: RefreshCw, download: Download, upload: Upload,
+  add: Plus, close: X, check: Check, edit: Pencil, register: SquarePen, delete: Trash2, undo: Undo2, copy: Copy, refresh: RefreshCw, download: Download, upload: Upload,
   search: Search, filter: Filter, sort: ArrowUpDown, group: Layers, more: Ellipsis, play: Play, link: Link, eye: Eye, 'eye-off': EyeOff, send: SendHorizontal, mic: Mic,
   // navegação
   home: House, back: ArrowLeft, forward: ArrowRight, left: ChevronLeft, right: ChevronRight, up: ChevronUp, down: ChevronDown, menu: Menu,

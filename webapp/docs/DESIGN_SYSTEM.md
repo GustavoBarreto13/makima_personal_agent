@@ -276,7 +276,10 @@ tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é 
   `ReaderFontChoice`, `readerStyle(prefs)` (define `--ds-read-font|size|lh|w`) e `readerClass(prefs)` (`.ds-reader`, `.ds-ruled`).
   Use em qualquer texto longo; as preferências ficam com quem usa (`usePrefs`). *(O `FontPicker` da Violet segue próprio — movê-lo para cá é um follow-up.)*
 - **`Badge`** (`primitives.tsx`): contador (`99+`) ou ponto; some quando `count` é 0. Os itens de nav com `count` numérico ganham o badge também na barra inferior do celular.
-- **`ShellExtrasProvider`** (`shell.tsx`): itens globais da topbar declarados uma vez na raiz do app (hoje, o sino de avisos). O `design/` só os desenha, nunca chama a rede.
+- **`ShellExtrasProvider`** (`shell.tsx`): itens globais declarados uma vez na raiz do app. `extra` vai para a topbar (Registrar e sino) e `layers`, para as camadas por cima da tela (painel Registrar). O `design/` só os desenha, nunca chama a rede.
+- **`primary` do `AppShell`**: a ação principal também fica disponível fora do shell (`useShellPrimary`, em `headless/`) e abre com `?registrar=1`. Use `capture: false` quando ela não for um registro (ex.: "Marcar tudo como lido").
+- **`SegmentedMenu`** (`overlay.tsx`): segmentos no computador e, no celular, um botão com menu. Use em `topbarExtra` para não espremer o título.
+- **`Modal bare`**: janela sem cabeçalho nem moldura interna, para painéis que desenham o próprio topo.
 - **`useAutoRefresh`** (`headless/`): recarga silenciosa ao voltar ao app e a cada N ms (antes vivia em `pages/makima/hooks.ts`, que reexporta).
 
 ## Movimento

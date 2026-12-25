@@ -73,10 +73,13 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
  */
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  /** Quando o servidor manda mais que uma frase (ex.: o que mudou, num conflito 409), o conteúdo inteiro fica aqui. */
+  detail?: unknown
+  constructor(message: string, status: number, detail?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -109,6 +112,7 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
       return new ApiError('O servidor não conseguiu fazer isso agora. Tente de novo mais tarde.', res.status)
     }
     if (msg) return new ApiError(msg, res.status)
+    if (typeof data?.detail?.message === 'string') return new ApiError(data.detail.message, res.status, data.detail)
   } catch {
     // corpo vazio ou não-JSON — usa o fallback genérico abaixo
   }

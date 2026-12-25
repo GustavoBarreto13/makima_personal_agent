@@ -3,6 +3,7 @@
 // ações comuns (abrir a tarefa no painel, concluir com "Desfazer", nova tarefa), que as telas leem pelo contexto.
 
 import { onOfflineSynced } from '../../lib/offlineWrites'
+import { onCaptured } from '../../quick/actions'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
@@ -10,7 +11,7 @@ import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, useShellRoute, Button, SegmentedControl, SettingRow, toast, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, SegmentedMenu, SettingRow, toast, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { kaguyaApi, type Space } from './api'
@@ -80,6 +81,7 @@ export function KaguyaShell() {
   const reload = useCallback(() => setRev((n) => n + 1), [])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
+  useEffect(() => onCaptured(reload), [reload]) // algo registrado pelo painel rápido
   // Espaço global: 'all' vira undefined (sem filtro) para a API.
   const space: Space | undefined = prefs.space === 'all' ? undefined : prefs.space
 
@@ -233,7 +235,7 @@ export function KaguyaShell() {
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
         artValue={prefs.art}
         topbarExtra={
-          <SegmentedControl
+          <SegmentedMenu
             label="Espaço"
             className="ds-seg-compact"
             value={prefs.space}

@@ -547,18 +547,15 @@ descritiva e histórico de experimentos. O botão **Relatório de consulta** mos
 subtítulo a data de hoje; nada disso se repete na página. `Ctrl+K` abre qualquer agente e busca em todos os dados
 (`useGlobalSearch` → `GET /api/hub/search`).
 
-**Hoje** (`screens/Today.tsx`): captura universal no topo (fica sempre no mesmo lugar da árvore, então o texto digitado
+**Hoje** (`screens/Today.tsx`): registro rápido no topo (fica sempre no mesmo lugar da árvore, então o texto digitado
 não se perde quando o painel termina de carregar) + **Agora** (foco ativo com contagem que anda de 1 em 1 s e próximo
 compromisso), **Precisa de você** (selo com a contagem; ícone por tipo — tarefa/conta/aniversário; ação "Ver"/"Abrir",
 nunca "Pagar") e **Seus números** (widgets ocultáveis/reordenáveis pelo botão **Editar** da própria tela ou em
 Preferências; `usePrefs('makima')`). Os dados se renovam **sozinhos** (`useAutoRefresh`, hoje do DS em `design/headless/useAutoRefresh.ts` e reexportado por `makima/hooks.ts`, para o sino de avisos usar o mesmo: ao voltar ao app/aba e
 a cada 60 s só com a tela visível); uma recarga que falha **não troca** o que está na tela por erro.
 
-**Captura** (`components/UniversalCapture.tsx`): Enter entende a frase → prévia **editável** (tipo Tarefa/Gasto/Receita,
-descrição, valor, categoria, data) com foco no **Salvar** → Enter salva, Esc cancela, toda gravação tem **Desfazer**.
-Frase sem gasto nem data entra como Tarefa com aviso. Sem internet: salvar vai para a fila do aparelho
-(`writeOrQueue`, sem Desfazer) e, se nem entender foi possível, oferece "Guardar como tarefa". O botão **Registrar**
-(sidebar/FAB) rola até o campo e abre o teclado.
+**Captura:** o campo do Hoje é o mesmo formulário do painel Registrar (abaixo), em linha (`<CaptureForm inline>`). O botão
+**Registrar** abre o painel.
 
 **Conversar** (`screens/Chat.tsx`, página `fill` do DS): resposta em tempo real (SSE), texto formatado com
 `<RichText>` (negrito, itálico, código, listas, links http(s); nunca HTML), cartões **em português** do que os agentes
@@ -786,6 +783,24 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - **Nota completa** — `components/FullNoteField.tsx` (colapsável, `React.lazy`) + `FullNoteEditor.tsx`: a nota inteira do item, com os cartões ligados, na página do livro (`frieren/screens/BookDetail.tsx`), filme, anime, série e pessoa (aba Anotações da Komi). Carrega por `kurisuApi.openItemNote` + `kurisuApi.get` e grava por `kurisuApi.saveText` (o mesmo `NoteSaver` do Caderno, com `base_hash` e cópia de conflito). `ItemNoteField` ganhou o campo no fim. `lib/itemNoteSync.ts` avisa (`CustomEvent kurisu:item-note-changed`) para o `SectionEditor` e o `FullNoteEditor` da mesma página se manterem em dia — quem grava não se ouve.
 - `scripts/migrate_kurisu_blocks.py` converte as notas existentes para cartões (ver `agents/kurisu/notes/AGENTS.md`).
 - **Mai (shell legado):** `MaiShell` monta o `ToastHost`; `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as variáveis da Mai, porque o tema do DS segue o do sistema e o da Mai é próprio. "Abrir a série" na `EntityBar` cai em `/series` (sem rota por item).
+
+
+## Painel Registrar (`src/quick/`, spec 097)
+
+Abre pelo botão **Registrar** ao lado do sino, em todo `AppShell` (Mai e Yato ainda não têm o botão). Na nota aberta do
+Caderno, que esconde a barra do topo, fica no menu "⋯". No celular é uma barra
+que sobe do pé da tela; no computador, uma janela pequena. `App.tsx` monta o `QuickProvider` uma vez e entrega botão e painel
+ao `ShellExtrasProvider`.
+
+- **Escrever:** a prévia aparece sozinha ao parar de digitar; cada campo é uma etiqueta que se toca para corrigir, e o que a
+  pessoa corrigiu não é trocado pela prévia seguinte (`model.ts::keepHand`). Se falta um dado, pergunta só ele. Enter salva.
+- **Atalhos:** a primeira opção é a ação principal do agente aberto (`useShellPrimary`); depois, até 6 fixados (`catalog.ts`).
+  Atalho para outro agente navega com `?registrar=1`, lido uma vez pelo `AppShell` (e pela Mai).
+- **Recentes** (`Recents.tsx`): 30 dias, com Editar, Desfazer e Refazer. Item que mudou depois (409) mostra a revisão antes.
+- **Sem internet:** vai para a fila do aparelho (`lib/offlineWrites.ts`) e dá para cancelar antes do envio.
+- **Rascunho** (`lib/drafts.ts`): por conta, sobrevive a fechar e recarregar, some ao salvar e ao sair da conta.
+- **Chat:** só com toque, e o texto cai na caixa de mensagem sem ser enviado. Assunto de saúde não oferece o Chat.
+- **Atualizar a tela depois de salvar:** `onCaptured(fn)` em `quick/actions.ts` (usado por Hoje, Nami, Kaguya e Kurisu).
 
 ## Cliente de API
 

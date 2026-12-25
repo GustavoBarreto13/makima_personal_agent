@@ -8,10 +8,11 @@ import { webStorage } from '../../../design/headless/web'
 // (ao voltar ao app e a cada minuto) e a contagem do foco anda sem recarregar.
 // O título ("Boa noite") e a data ficam na barra do topo (AppShell), não repetidos aqui.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, ErrorState, Icon, LoadingState, Modal, Page, SectionHeader, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
-import { UniversalCapture } from '../components/UniversalCapture'
+import { CaptureForm } from '../../../quick/CaptureForm'
+import { onCaptured } from '../../../quick/actions'
 import { WidgetRows } from '../components/WidgetRows'
 import { useAutoRefresh, useFocusCountdown } from '../hooks'
 import { makimaApi } from '../makimaApi'
@@ -27,6 +28,8 @@ export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) =
   const { state, retry, refresh } = useLoad(() => makimaApi.today())
   // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
+  // E na hora em que algo é registrado, corrigido ou desfeito.
+  useEffect(() => onCaptured(refresh), [refresh])
 
   // A captura fica sempre no MESMO lugar da árvore (nunca remonta quando o painel termina de carregar):
   // assim o que o usuário já digitou não se perde, e ela segue disponível se o painel falhar.
@@ -34,7 +37,7 @@ export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) =
     <Page>
       <div className="mk-stack">
         <Favorites prefs={prefs} go={go} />
-        <UniversalCapture onSaved={refresh} />
+        <section className="mk-cap" aria-label="Registrar"><CaptureForm inline name="hoje" onLeave={go} /></section>
         {/* Fica fora do painel: funciona mesmo se o resumo do dia não carregar. */}
         <Button className="mk-light" variant="ghost" size="sm" icon="cards" onClick={() => go('/kurisu/cards/leve')}>Começar leve (5 cards)</Button>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}

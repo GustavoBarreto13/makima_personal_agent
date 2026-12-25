@@ -20,8 +20,10 @@ Usage:
     app.include_router(hub_router.router, prefix="/api/hub", tags=["hub"])
 """
 
-# APIRouter agrupa as rotas; Depends injeta a dependência de autenticação.
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+# APIRouter agrupa as rotas; Depends injeta a dependência de autenticação; Header lê o cabeçalho Idempotency-Key.
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 from pydantic import BaseModel, Field
 
@@ -785,13 +787,13 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
 # Pessoa ambígua ou desconhecida nunca é vinculada sem confirmação: vira aviso na prévia.
 
 class CaptureParseBody(BaseModel):
-    """Corpo para interpretar a captura rápida (texto livre até 500 caracteres)."""
-    text: str = Field(default="", max_length=500)
+    """Corpo para interpretar a captura rápida (texto livre; o limite folgado é para notas)."""
+    text: str = Field(default="", max_length=5000)
 
 
 class CaptureCommitBody(BaseModel):
-    """Corpo para confirmar a captura: tipo (despesa, receita ou tarefa), campos e pessoas."""
-    kind: str = Field(pattern="^(expense|income|task)$")
+    """Corpo para confirmar a captura: tipo (despesa, receita, tarefa ou nota), campos e pessoas."""
+    kind: str = Field(pattern="^(expense|income|task|note)$")
     fields: dict
     person_ids: list[str] = Field(default_factory=list)
 
@@ -800,6 +802,17 @@ class CaptureUndoBody(BaseModel):
     """Corpo para desfazer uma captura já gravada (tipo + id)."""
     kind: str = Field(pattern="^(expense|income|task)$")
     id: str
+
+
+class CaptureEditBody(BaseModel):
+    """Corpo para corrigir um registro; `force` só depois de a pessoa revisar o que mudou."""
+    fields: dict
+    force: bool = False
+
+
+class CaptureForceBody(BaseModel):
+    """Corpo do Desfazer: `force` só depois de a pessoa revisar o que mudou."""
+    force: bool = False
 
 
 def _resolve_mentions(names: list[str]) -> tuple[list[dict], list[str]]:
@@ -834,48 +847,148 @@ def capture_parse(body: CaptureParseBody, user: dict = Depends(require_user)) ->
 
     r = parse_line(body.text, today_sp())
     r["people"], r["warnings"] = _resolve_mentions(r.pop("mentions", []))
-    # Categorias para o seletor da prévia (lista fixa da Nami); sem ela o front só esconde o campo.
+    # Categorias e contas para os seletores da prévia; sem elas o front só esconde o campo.
     try:
         from agents.nami.tools import CATEGORIES
 
-        r["options"] = {"categories": list(CATEGORIES)}
+        r["options"] = {"categories": list(CATEGORIES), "accounts": _capture_accounts()}
     except Exception:  # noqa: BLE001
-        r["options"] = {"categories": []}
+        r["options"] = {"categories": [], "accounts": []}
+    if r["kind"] in ("expense", "income"):
+        try:
+            _suggest_money(r)
+        except Exception:  # noqa: BLE001 — a sugestão é um extra: sem ela a prévia continua valendo
+            pass
     return r
 
 
+def _capture_accounts() -> list[dict]:
+    """Contas e cartões ativos num formato só: `[{"id", "name", "type": "account"|"card"}]`."""
+    from agents.nami.tools import _load_accounts, _load_cards
+
+    return [{"id": a["id"], "name": a["name"], "type": "account"} for a in _load_accounts()] + \
+           [{"id": c["id"], "name": c["name"], "type": "card"} for c in _load_cards()]
+
+
+def _last_account(tipo: str, active: set[str]) -> tuple[str, str] | None:
+    """Conta ou cartão do último lançamento do mesmo tipo, se ainda estiver ativo: `("card_id"|"account_id", id)`."""
+    from agents.db import run_select
+
+    rows = run_select(
+        "SELECT account_id, card_id FROM transactions WHERE deleted = FALSE AND tipo = %(tipo)s "
+        "AND COALESCE(card_id, account_id) IS NOT NULL ORDER BY created_at DESC LIMIT 1", {"tipo": tipo})
+    if not rows:
+        return None
+    key = "card_id" if rows[0]["card_id"] else "account_id"
+    return (key, rows[0][key]) if rows[0][key] in active else None
+
+
+def _suggest_money(r: dict) -> None:
+    """Completar conta e categoria da prévia: primeiro o que a frase diz, depois o último lançamento parecido."""
+    from agents.nami.tools import suggest_entry
+    from webapp.backend.universal_capture import _norm, match_account
+
+    f = r["fields"]
+    name, found = match_account(f["name"], r["options"]["accounts"])
+    if found:
+        f["name"] = r["title"] = name or f["tipo"]
+    # Histórico: só vale quando a descrição aparece como palavra inteira ("bar" não puxa "barbearia").
+    wanted = f" {_norm(f['name'])} "
+    past = next((s for s in suggest_entry(f["name"]).get("suggestions", [])
+                 if s["tipo"] == f["tipo"] and wanted in f" {_norm(s['name'])} "), None)
+    if past and r["kind"] == "expense":
+        f["categoria"] = past["categoria"]
+    past_id = past and (past["card_id"] or past["account_id"])
+    if not found and past_id:
+        found = [a for a in r["options"]["accounts"] if a["id"] == past_id]
+    # "Nubank" pode ser a conta e o cartão: o último uso desempata; sem ele, a pessoa escolhe.
+    if len(found) > 1:
+        found = [a for a in found if a["id"] == past_id] or found
+    if len(found) == 1:
+        f["card_id" if found[0]["type"] == "card" else "account_id"] = found[0]["id"]
+    elif not found:
+        # Nada na frase nem no histórico: a última conta usada entra como sugestão, para corrigir com um toque.
+        last = _last_account(f["tipo"], {a["id"] for a in r["options"]["accounts"]})
+        if last:
+            f[last[0]] = last[1]
+    else:
+        r["warnings"].append(f"Achei mais de uma opção para {found[0]['name'].split()[0]}. Escolha a conta.")
+    # Reconhecer a conta ou o histórico tira a dúvida de "é gasto ou tarefa?".
+    if found or past:
+        r["confidence"], r["choices"] = "high", []
+
+
+def _capture_run(fn, *args):
+    """Rodar uma operação do histórico e traduzir a recusa para resposta HTTP."""
+    from webapp.backend.capture_store import CaptureError
+
+    try:
+        return fn(*args)
+    except CaptureError as e:
+        raise HTTPException(status_code=e.status, detail=e.detail)
+
+
 @router.post("/capture/commit", status_code=201)
-def capture_commit(body: CaptureCommitBody, user: dict = Depends(require_user)) -> dict:
-    """Grava o que a prévia mostrou. Devolve `{status, summary, undo:{kind,id}}`. Aceita `Idempotency-Key`."""
-    f = body.fields
-    people = body.person_ids or None
-    if body.kind in ("expense", "income"):
-        from agents.nami.tools import create_transaction
+def capture_commit(
+    body: CaptureCommitBody, user: dict = Depends(require_user), key: str | None = Header(None, alias="Idempotency-Key", max_length=100),
+) -> dict:
+    """Grava o que a prévia mostrou, uma única vez por `Idempotency-Key`, e guarda no histórico (spec 097).
 
-        try:
-            valor = float(f.get("valor"))
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=400, detail="Valor inválido.")
-        if valor <= 0:
-            raise HTTPException(status_code=400, detail="O valor precisa ser maior que zero.")
-        tipo = "Despesa" if body.kind == "expense" else "Receita"
-        r = create_transaction(
-            name=str(f.get("name") or tipo), valor=valor, tipo=tipo,
-            categoria=str(f.get("categoria") or "Inbox"), data=str(f.get("data") or ""), person_ids=people,
-        )
-        if r.get("status") == "error":
-            raise HTTPException(status_code=400, detail=r.get("message"))
-        return {"status": "ok", "summary": r.get("message", "Lançado."), "undo": {"kind": body.kind, "id": str(r["id"])}}
+    Returns:
+        `{status, summary, undo: {kind, id}, capture_id, href}`. `undo` é o formato antigo, mantido para apps já abertos.
+    """
+    from uuid import uuid4
 
-    from agents.kaguya.tools_tasks import create_task
+    from webapp.backend import capture_store
 
-    title = str(f.get("title") or "").strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="Escreva o que precisa ser feito.")
-    r = create_task(title=title, due_date=f.get("due_date") or None, person_ids=people)
-    if r.get("status") == "error":
-        raise HTTPException(status_code=400, detail=r.get("message"))
-    return {"status": "ok", "summary": f"Tarefa criada: {title}", "undo": {"kind": "task", "id": str(r["id"])}}
+    item = _capture_run(capture_store.create, user["email"], key or str(uuid4()), body.kind, body.fields, body.person_ids or None)
+    done = {"expense": "Gasto salvo", "income": "Receita salva", "task": "Tarefa criada", "note": "Nota criada"}[item["kind"]]
+    summary = f"{done}: " + " · ".join(x for x in (item["label"], item["amount"]) if x)
+    return {"status": "ok", "summary": summary, "undo": {"kind": item["kind"], "id": item["ref_id"]},
+            "capture_id": item["id"], "href": item["href"]}
+
+
+@router.get("/capture/history")
+def capture_history(limit: int = 20, before: datetime | None = None, user: dict = Depends(require_user)) -> dict:
+    """Registros rápidos dos últimos 30 dias, do mais novo para o mais antigo."""
+    from webapp.backend import capture_store
+
+    return capture_store.history(user["email"], limit, before.isoformat() if before else None)
+
+
+@router.get("/capture/{capture_id}")
+def capture_get(capture_id: str, user: dict = Depends(require_user)) -> dict:
+    """Um registro: o aparelho usa para conferir se uma resposta perdida chegou a gravar."""
+    from webapp.backend import capture_store
+
+    item = capture_store.get(user["email"], capture_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Registro não encontrado.")
+    return item
+
+
+@router.patch("/capture/{capture_id}")
+def capture_edit(capture_id: str, body: CaptureEditBody, user: dict = Depends(require_user)) -> dict:
+    """Corrige um registro. 409 se o item mudou no agente depois."""
+    from webapp.backend import capture_store
+
+    return _capture_run(capture_store.edit, user["email"], capture_id, body.fields, body.force)
+
+
+@router.post("/capture/{capture_id}/undo")
+def capture_undo_by_id(capture_id: str, body: CaptureForceBody | None = None, user: dict = Depends(require_user)) -> dict:
+    """Desfaz um registro do histórico. `found: false` = nunca chegou ao servidor. 409 se o item mudou depois."""
+    from webapp.backend import capture_store
+
+    return {"status": "ok", "found": _capture_run(capture_store.undo, user["email"], capture_id, bool(body and body.force))}
+
+
+@router.post("/capture/{capture_id}/redo")
+def capture_redo(capture_id: str, user: dict = Depends(require_user)) -> dict:
+    """Refaz um registro desfeito, trazendo o item da lixeira."""
+    from webapp.backend import capture_store
+
+    return {"status": "ok", "found": _capture_run(capture_store.redo, user["email"], capture_id)}
 
 
 @router.post("/capture/undo")

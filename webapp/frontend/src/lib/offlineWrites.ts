@@ -56,15 +56,17 @@ const queue = createPersistentQueue({
 
 export interface PendingState {
   pending: number
+  /** As escritas que esperam envio, na ordem. */
+  items: QueuedRequest[]
   failed: QueuedRequest[]
 }
 
-let snapshot: PendingState = { pending: queue.size(), failed: queue.failed() }
+let snapshot: PendingState = { pending: queue.size(), items: queue.pending(), failed: queue.failed() }
 const listeners = new Set<() => void>()
 
 /** Recalcula o estado e avisa quem está olhando. */
 function notify(): void {
-  snapshot = { pending: queue.size(), failed: queue.failed() }
+  snapshot = { pending: queue.size(), items: queue.pending(), failed: queue.failed() }
   listeners.forEach((l) => l())
 }
 
@@ -90,15 +92,17 @@ export function usePendingWrites(): PendingState {
  * @param method - Verbo HTTP.
  * @param path - Rota do backend (ex.: '/api/tasks').
  * @param body - Corpo JSON.
+ * @param key - Chave que evita gravar duas vezes; sem ela, uma nova é criada.
+ * @param quiet - Não mostrar o aviso padrão de "salvo no aparelho" (quem chama mostra o seu, com Cancelar).
  * @returns `{ queued: false, data }` se enviou, ou `{ queued: true }` se ficou na fila.
  */
-export async function writeOrQueue<T = unknown>(method: QueueMethod, path: string, body?: unknown, key?: string): Promise<WriteResult<T>> {
+export async function writeOrQueue<T = unknown>(method: QueueMethod, path: string, body?: unknown, key?: string, quiet = false): Promise<WriteResult<T>> {
   // `key`: quem pode tentar de novo a MESMA escrita manda sempre a mesma chave, e o servidor não grava duas vezes.
   const id = key ?? (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)
   const guardar = (): WriteResult<T> => {
     queue.enqueue({ id, method, path, body })
     notify()
-    toast(QUEUED_MESSAGE, { tone: 'info' })
+    if (!quiet) toast(QUEUED_MESSAGE, { tone: 'info' })
     return { queued: true }
   }
   // Aparelho sabidamente offline: nem tenta (evita esperar o tempo limite da rede).
@@ -134,6 +138,19 @@ export function flushOfflineWrites(): Promise<void> {
     }
   })()
   return flushing
+}
+
+/**
+ * Tira uma escrita da fila antes de ela ser enviada.
+ *
+ * @returns `false` se ela já não estava lá (foi enviada): aí quem desfaz é o servidor.
+ */
+export async function cancelOfflineWrite(id: string): Promise<boolean> {
+  // Um envio em andamento pode estar levando justamente este item: espera terminar para saber de que lado ele ficou.
+  if (flushing) await flushing
+  const removed = queue.remove(id)
+  notify()
+  return removed
 }
 
 /** Descarta as escritas que o servidor recusou (depois de o usuário ver o aviso). */

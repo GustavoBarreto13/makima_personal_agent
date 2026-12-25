@@ -28,7 +28,7 @@ export function PwaPrompt() {
 
   return (
     // `.ds-toasts` é absoluto dentro dos shells; aqui ancoramos na janela inteira.
-    <div className="ds-toasts" style={{ position: 'fixed' }} aria-live="polite">
+    <div className="ds-toasts" data-app style={{ position: 'fixed' }} aria-live="polite">
       {offline && (
         <div className="ds-toast" role="status">
           <span>Sem conexão — mostrando o que está salvo neste aparelho.</span>

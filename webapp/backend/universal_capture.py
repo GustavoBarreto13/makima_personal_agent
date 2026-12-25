@@ -1,4 +1,4 @@
-"""Captura universal da home: uma linha de texto vira gasto, receita ou tarefa (com prévia antes de gravar).
+"""Captura universal: uma linha de texto vira gasto, receita, tarefa ou nota (com prévia antes de gravar).
 
 Motor PURO e determinístico (sem banco, sem rede): `parse_line` só classifica e extrai campos.
 A gravação acontece no router (`/api/hub/capture/commit`) chamando as tools que já existem.
@@ -6,9 +6,15 @@ A gravação acontece no router (`/api/hub/capture/commit`) chamando as tools qu
 Regras (pt-BR):
     - "gastei/paguei/comprei 32 no ifood"  → gasto (Nami), categoria sugerida pelo estabelecimento;
     - "recebi/ganhei 500 de freela"        → receita (Nami);
-    - qualquer outra coisa                 → tarefa (Kaguya), com `confidence="low"` — a prévia avisa e
-      o usuário troca o tipo com um toque (nunca grava no chute sem mostrar o que entendeu);
-    - datas: hoje, ontem, anteontem, amanhã, depois de amanhã, "dia 20";
+    - "32 almoço"                          → gasto, mesmo sem verbo; "3 maçãs" vira pergunta (spec 097);
+    - "nota: …", "ideia: …" ou texto longo → nota (Kurisu);
+    - "assisti…", "li…", "joguei…"         → `open`: abre o registro do agente certo;
+    - sintoma, refeição ou remédio tomado  → `open` na Maomao, e NUNCA `chat` (dado de saúde não sai daqui);
+    - pergunta ou pedido livre             → `chat`, que só é enviado se a pessoa tocar para enviar;
+    - verbo de tarefa ou data na frase     → tarefa (Kaguya);
+    - qualquer outra coisa                 → tarefa com `confidence="low"` e a pergunta "tarefa ou nota?";
+    - datas: hoje, ontem, anteontem, amanhã, depois de amanhã, "dia 20", "20/12", "sábado", "semana que vem".
+      Em dinheiro a data olha para trás ("sábado" é o que passou); em tarefa, para a frente;
     - `@Nome` fica em `mentions`; quem resolve a pessoa (regra 0/1/2+ da Komi) é o router.
 
 Usage:
@@ -65,32 +71,87 @@ def _to_float(raw: str) -> float:
     return float(s)
 
 
-def _extract_date(text: str, today: date) -> tuple[str, date | None]:
-    """Tira da frase a palavra de data e devolve (frase sem ela, data ou None)."""
+# Dias da semana sem acento → número do Python (segunda = 0).
+_WEEKDAYS = {"segunda": 0, "terca": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sabado": 5, "domingo": 6}
+# Palavra de ligação antes da data ("até sexta", "para amanhã"): sai junto, para não sobrar solta no título.
+_PRE = r"(?:\b(?:no|na|neste|nesta|nesse|nessa|pro|pra|para|até|ate|em|de|do|da)\s+)?(?:\b(?:pr[oó]xim[oa]|est[ea]|ess[ea])\s+)?"
+# "segunda vez" e "quinta série" são ordem, não dia da semana.
+_WEEKDAY_RE = re.compile(
+    _PRE + r"\b(segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)\b(?:[\s-]+feira\b)?(?:\s+(?:que\s+vem|passad[oa])\b)?"
+    r"(?!\s+(?:vez|parte|temporada|s[ée]rie|edi[çc][ãa]o|via|fase|op[çc][ãa]o|aula|pessoa|vers[ãa]o|dose)\b)", re.I)
+_NEXT_WEEK_RE = re.compile(_PRE + r"\b(?:semana\s+que\s+vem|pr[oó]xima\s+semana)\b", re.I)
+_DMY_RE = re.compile(_PRE + r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b", re.I)
+
+
+def _cut(text: str, m: re.Match) -> str:
+    """Tirar da frase o pedaço que casou, sem juntar as palavras vizinhas"""
+    return (text[: m.start()] + " " + text[m.end():]).strip()
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    """Montar a data, ou None quando ela não existe no calendário (31/04)"""
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _extract_date(text: str, today: date, past: bool = False) -> tuple[str, date | None]:
+    """Tira da frase a palavra de data e devolve (frase sem ela, data ou None).
+
+    Args:
+        text: Frase digitada.
+        today: Hoje, no fuso de São Paulo.
+        past: `True` para dinheiro: "sábado" e "dia 10" são os que já passaram. `False` para tarefa: os próximos.
+    """
     # Dias relativos como deslocamento a partir de hoje. "depois de amanhã" vem ANTES de "amanhã" para não ser engolido por ele.
     patterns: list[tuple[str, int]] = [
         (r"\bdepois\s+de\s+amanh[ãa]\b", 2), (r"\bamanh[ãa]\b", 1), (r"\banteontem\b", -2), (r"\bontem\b", -1), (r"\bhoje\b", 0),
     ]
     for pat, delta in patterns:
-        m = re.search(pat, text, re.I)
+        m = re.search(_PRE + pat, text, re.I)
         if m:
-            return (text[: m.start()] + " " + text[m.end():]).strip(), today + timedelta(days=delta)
-    m = _DAY_RE.search(text)
+            return _cut(text, m), today + timedelta(days=delta)
+
+    m = _NEXT_WEEK_RE.search(text)
     if m:
-        dia = int(m.group(1))
-        if 1 <= dia <= 31:
-            # Tenta até 3 meses à frente: cobre meses curtos (dia 31 em fevereiro) sem laço infinito. (este mês se ainda não passou, senão o mês seguinte).
-            ano, mes = today.year, today.month
-            for _ in range(3):
-                try:
-                    cand = date(ano, mes, dia)
-                except ValueError:
-                    cand = None  # dia inexistente naquele mês (ex.: 31/04): tenta o mês seguinte
-                if cand and cand >= today:
-                    return (text[: m.start()] + " " + text[m.end():]).strip(), cand
-                mes += 1
-                if mes > 12:
-                    ano, mes = ano + 1, 1
+        return _cut(text, m), today + timedelta(days=7 - today.weekday())  # a próxima segunda-feira
+
+    m = _WEEKDAY_RE.search(text)
+    if m:
+        alvo = _WEEKDAYS[_norm(m.group(1))]
+        # De 1 a 7 dias: no próprio sábado, "sábado" é o outro (para o de hoje a pessoa diz "hoje").
+        dias = (today.weekday() - alvo - 1) % 7 + 1 if past else (alvo - today.weekday() - 1) % 7 + 1
+        return _cut(text, m), today + timedelta(days=-dias if past else dias)
+
+    m = _DMY_RE.search(text)
+    if m:
+        dia, mes, ano_txt = int(m.group(1)), int(m.group(2)), m.group(3)
+        if ano_txt:
+            cand = _safe_date(int(ano_txt) + (2000 if len(ano_txt) == 2 else 0), mes, dia)
+        else:
+            cand = _safe_date(today.year, mes, dia)
+            # Sem o ano: usa a ocorrência mais próxima do lado certo (passado para dinheiro, futuro para tarefa).
+            if cand and past and cand > today:
+                cand = _safe_date(today.year - 1, mes, dia)
+            elif cand and not past and cand < today:
+                cand = _safe_date(today.year + 1, mes, dia)
+        if cand:
+            return _cut(text, m), cand
+
+    m = re.search(_PRE + _DAY_RE.pattern, text, re.I)
+    if m and 1 <= int(m.group(1)) <= 31:
+        dia, ano, mes = int(m.group(1)), today.year, today.month
+        # Anda até 3 meses: cobre meses curtos (dia 31 em fevereiro) sem laço infinito.
+        for _ in range(3):
+            cand = _safe_date(ano, mes, dia)
+            if cand and (cand <= today if past else cand >= today):
+                return _cut(text, m), cand
+            mes += -1 if past else 1
+            if mes > 12:
+                ano, mes = ano + 1, 1
+            elif mes < 1:
+                ano, mes = ano - 1, 12
     return text.strip(), None
 
 
@@ -124,6 +185,169 @@ def _when(d: date, today: date) -> str:
     return {0: "hoje", 1: "amanhã", -1: "ontem", -2: "anteontem", 2: "depois de amanhã"}.get(delta, f"{d.day:02d}/{d.month:02d}")
 
 
+# Dinheiro sem valor logo depois do verbo ("paguei a luz 120", "gastei no mercado").
+_MONEY_VERB_RE = re.compile(r"^\s*(?P<verb>gastei|paguei|comprei|recebi)\s+(?P<rest>.+)$", re.I | re.S)
+# Valor no FIM da frase: "a luz 120", "ifood R$ 32,50".
+_AMOUNT_END_RE = re.compile(rf"^(?P<rest>.*?)\s+(?:de\s+|por\s+)?{_AMOUNT}\s*(?:reais|real|conto|contos)?\s*$", re.I | re.S)
+# Valor no COMEÇO, sem verbo. O que vem colado nele não pode ser hora, data, porcentagem ou ordinal (18h, 10:30, 15/03, 20%, 2ª).
+_LEAD_RE = re.compile(rf"^\s*(?P<cur>r\$\s*)?{_AMOUNT}(?![\d.,]|\s*(?::\d|/\d|%|[ªº°])|\s*h(?:rs?|oras?)?\b)\s*(?P<unit>reais\b|real\b|contos?\b)?+\s+(?P<rest>\S.*)$", re.I | re.S)
+# Só o valor ("50 reais", "R$ 50", "50").
+_ONLY_RE = re.compile(rf"^\s*(?P<cur>r\$\s*)?{_AMOUNT}\s*(?P<unit>reais|real|contos?)?\s*$", re.I)
+# Lugar primeiro, valor depois, sem verbo ("mercado 45,90", "uber 23 nubank"). Mesmas exceções de hora e data do caso acima.
+_TRAIL_RE = re.compile(rf"^(?P<pre>[^\d]+?)\s+(?P<cur>r\$\s*)?{_AMOUNT}(?![\d.,]|\s*(?::\d|/\d|%|[ªº°])|\s*h(?:rs?|oras?)?\b)\s*(?P<unit>reais\b|real\b|contos?\b)?+(?P<rest>\s.*)?$", re.I | re.S)
+# Número seguido de medida é quantidade, não dinheiro ("2 kg de arroz").
+_MEASURE_RE = re.compile(r"^(?:kg|kgs|quilos?|g|gramas?|l|litros?|ml|km|min|mins|minutos?|dias?|semanas?|meses|vezes|x|un|unidades?|pacotes?|caixas?|d[úu]zias?|p[áa]ginas?|cap[íi]tulos?|epis[óo]dios?|flex[õo]es|passos)\b", re.I)
+
+# "anotar X" e "nota: X" são só o pedido e saem do texto; "nota fiscal" não é pedido de nota.
+_NOTE_RE = re.compile(r"^\s*(?:anota(?:r|ção|cao)?(?:\s+a[íi])?\b\s*[:\-,]?\s*|(?:nota|id[ée]ia|ideia)\s*(?:[:\-,]\s*|$))", re.I)
+# "ideia de presente" sem dois-pontos: também é nota, mas a palavra faz parte da frase e fica.
+_IDEA_RE = re.compile(r"^\s*id[ée]ia\b", re.I)
+_TASK_PREFIX_RE = re.compile(r"^\s*(?:tarefa|lembrete)\s*[:\-]?\s*", re.I)
+_TASK_VERB_RE = re.compile(
+    r"^\s*(?:tarefa|lembrar|lembra|lembrete|ligar|comprar|enviar|mandar|marcar|pagar|fazer|levar|buscar|pegar|entregar|responder|limpar"
+    r"|arrumar|consertar|agendar|renovar|cancelar|devolver|lavar|preparar|organizar|imprimir|assinar|trocar|tomar|regar|separar|revisar"
+    r"|terminar|estudar|confirmar|resolver|falar|reservar|baixar|instalar|atualizar|conferir|avisar|jogar\s+fora)\b", re.I)
+_CHAT_RE = re.compile(
+    r"^(?:quanto|quantos|quantas|qual|quais|quando|como|onde|quem|por\s*que|porque|o\s+que|sera\s+que|makima"
+    r"|me\s+(?:mostra|ajuda|explica|conta|diz|lembra)|mostra|resume|resuma|explica|sugere|sugira)\b")
+
+# Palavras (sem acento) que indicam saúde. Só decidem o destino; o texto não é guardado nem enviado.
+_HEALTH_RE = re.compile(
+    r"\b(?:dor|dores|doendo|doi|enjoo|enjoado|enjoada|nausea|vomit\w*|diarreia|colicas?|febre|sintomas?|azia|inchac\w*|inchad[oa]"
+    r"|evacu\w*|fezes|sangramento|refluxo|tontura|enxaqueca|crohn|barriga|remedios?|comprimidos?|suplementos?"
+    r"|almocei|jantei|lanchei|comi|bebi|cafe\s+da\s+manha)\b")
+# Sentimento é do diário: também não vai para o Chat.
+_FEELING_RE = re.compile(r"\b(?:me\s+sint\w*|me\s+senti\w*|me\s+sentindo|querido\s+diario|(?:estou|to|tou)\s+(?:triste|ansios[oa]|feliz|mal|cansad[oa]|deprimid[oa]))\b|^diario\b")
+_MEDIA_RE = re.compile(r"^(?:(?P<see>assisti|maratonei|vi\s+(?:o|a|um|uma)?\s*(?=filme|serie|anime|episodio))|(?P<read>li|terminei\s+de\s+ler)|(?P<play>joguei|zerei))\b")
+
+# Destinos de `open`: `?registrar=1` faz a tela do agente abrir o próprio formulário.
+_OPEN = {
+    "akane": {"kind": "open", "agent": "akane", "label": "Filme", "href": "/akane?registrar=1"},
+    "mai": {"kind": "open", "agent": "mai", "label": "Série", "href": "/mai?registrar=1"},
+    "marin": {"kind": "open", "agent": "marin", "label": "Anime", "href": "/marin?registrar=1"},
+    "frieren": {"kind": "open", "agent": "frieren", "label": "Leitura", "href": "/frieren?registrar=1"},
+    "futaba": {"kind": "open", "agent": "futaba", "label": "Jogo", "href": "/futaba/sessao"},
+    "maomao": {"kind": "open", "agent": "maomao", "label": "Abrir a Maomao", "href": "/maomao?registrar=1"},
+    "violet": {"kind": "open", "agent": "violet", "label": "Abrir o diário", "href": "/violet?registrar=1"},
+}
+_AS_TASK = {"kind": "task", "label": "Tarefa"}
+_AS_NOTE = {"kind": "note", "label": "Nota"}
+_AS_EXPENSE = {"kind": "expense", "label": "Gasto"}
+# Texto maior que isto dificilmente é uma tarefa: vira nota.
+_LONG_TEXT = 140
+
+
+def _result(kind: str, agent: str | None, title: str, summary: str, fields: dict, mentions: list[str], *,
+            confidence: str = "high", choices: list[dict] | None = None, missing: list[str] | None = None) -> dict:
+    """Montar a resposta da prévia sempre com as mesmas chaves"""
+    return {"kind": kind, "agent": agent, "confidence": confidence, "title": title, "summary": summary, "fields": fields,
+            "mentions": mentions, "choices": choices or [], "missing": missing or []}
+
+
+def _money(kind: str, valor: float | None, rest: str, today: date, mentions: list[str], **extra) -> dict:
+    """Montar a prévia de gasto ou receita a partir do valor e do resto da frase"""
+    rest, d = _extract_date(rest, today, past=True)
+    # Sem data na frase, assume hoje (o caso comum de "gastei 32 no ifood").
+    d = d or today
+    expense = kind == "expense"
+    title = _clean_title(rest) or ("Gasto" if expense else "Receita")
+    cat = _category_for(rest) if expense else "Receita"
+    fields = {"name": title, "valor": valor, "tipo": "Despesa" if expense else "Receita", "categoria": cat, "data": d.isoformat()}
+    quanto = f" de {_brl(valor)}" if valor is not None else ""
+    return _result(kind, "nami", title, f"{'Gasto' if expense else 'Receita'}{quanto} · {title} · {cat} · {_when(d, today)}",
+                   fields, mentions, missing=[] if valor is not None else ["valor"], **extra)
+
+
+def _parse_money(clean: str, today: date, mentions: list[str]) -> dict | None:
+    """Reconhecer dinheiro na frase; `None` quando não é gasto nem receita"""
+    for regex, kind in ((_EXPENSE_RE, "expense"), (_INCOME_RE, "income")):
+        m = regex.match(clean)
+        # "comprei 2 kg de arroz": o número é quantidade; segue para a regra do verbo sem valor.
+        if m and not _MEASURE_RE.match(m.group("rest")):
+            return _money(kind, _to_float(m.group(1)), m.group("rest"), today, mentions)
+
+    m = _MONEY_VERB_RE.match(clean)
+    if m:
+        kind = "income" if m.group("verb").lower() == "recebi" else "expense"
+        # A data sai antes de procurar o valor no fim, senão "ifood 32 ontem" não termina em número.
+        rest, d = _extract_date(m.group("rest"), today, past=True)
+        fim = _AMOUNT_END_RE.match(rest)
+        valor = _to_float(fim.group(2)) if fim else None
+        r = _money(kind, valor, fim.group("rest") if fim else rest, today, mentions)
+        if d:
+            r["fields"]["data"] = d.isoformat()
+            r["summary"] = r["summary"].rsplit(" · ", 1)[0] + f" · {_when(d, today)}"
+        return r
+
+    m = _ONLY_RE.match(clean)
+    if m:
+        r = _money("expense", _to_float(m.group(2)), "", today, mentions)
+        if not (m.group("cur") or m.group("unit") or "," in m.group(2)):
+            r["confidence"], r["choices"] = "low", [_AS_EXPENSE, _AS_TASK]
+        return r
+
+    m = _LEAD_RE.match(clean)
+    if m:
+        rest, raw = m.group("rest"), m.group(2)
+        if _MEASURE_RE.match(rest):
+            return None
+        r = _money("expense", _to_float(raw), rest, today, mentions)
+        # "R$", "reais", centavos ou um lugar conhecido deixam claro que é dinheiro. Sem isso, "3 maçãs" vira pergunta.
+        if not (m.group("cur") or m.group("unit") or "," in raw or r["fields"]["categoria"] != "Inbox"):
+            r["confidence"], r["choices"] = "low", [_AS_EXPENSE, _AS_TASK]
+        return r
+
+    # Valor depois do lugar. A data sai antes, senão "posto dia 20" viraria um gasto de R$ 20.
+    rest, d = _extract_date(clean, today, past=True)
+    m = None if _TASK_VERB_RE.match(clean) else _TRAIL_RE.match(rest)
+    if m and not _MEASURE_RE.match((m.group("rest") or "").strip()):
+        clear = bool(m.group("cur") or m.group("unit") or "," in m.group(3))
+        # Sem sinal de dinheiro, só vale quando o lugar é conhecido: "sala 8" e "capítulo 3" não são gastos.
+        if clear or _category_for(m.group("pre")) != "Inbox":
+            r = _money("expense", _to_float(m.group(3)), m.group("pre") + " " + (m.group("rest") or "").strip(), d or today, mentions)
+            r["summary"] = r["summary"].rsplit(" · ", 1)[0] + f" · {_when(d or today, today)}"
+            # Palavras depois do número deixam dúvida ("mercado 3 amigos"); reconhecer a conta depois tira essa dúvida.
+            if m.group("rest") and not clear:
+                r["confidence"], r["choices"] = "low", [_AS_EXPENSE, _AS_TASK]
+            return r
+    return None
+
+
+def match_account(text: str, accounts: list[dict]) -> tuple[str, list[dict]]:
+    """Achar na frase o nome de uma conta ou cartão ("almoço nubank" → Nubank).
+
+    Args:
+        text: Descrição do gasto, já sem valor e data.
+        accounts: Contas e cartões `[{"id", "name", ...}]`.
+
+    Returns:
+        (descrição sem o nome da conta, contas que combinam). Mais de uma = quem chama precisa perguntar.
+
+    Example:
+        >>> match_account("Almoço Nubank", [{"id": "a", "name": "Nubank"}, {"id": "b", "name": "Inter"}])
+        ('Almoço', [{'id': 'a', 'name': 'Nubank'}])
+    """
+    words = [(_norm(m.group()), m.span()) for m in re.finditer(r"[\wÀ-ÿ]+", text)]
+    # 1º o nome inteiro ("Nubank PJ"), do maior para o menor; 2º a primeira palavra do nome ("nubank" de "Nubank PJ").
+    for whole in (True, False):
+        sizes: dict[tuple[int, int], list[dict]] = {}
+        for acc in accounts:
+            parts = re.findall(r"\w+", _norm(acc["name"]))
+            parts = parts if whole else parts[:1]
+            # Nome curto demais ("CC") casaria com qualquer coisa.
+            if not parts or len("".join(parts)) < 4:
+                continue
+            for i in range(len(words) - len(parts) + 1):
+                if [w for w, _ in words[i:i + len(parts)]] == parts:
+                    sizes.setdefault((words[i][1][0], words[i + len(parts) - 1][1][1]), []).append(acc)
+                    break
+        if sizes:
+            start, end = max(sizes, key=lambda s: s[1] - s[0])
+            left = re.sub(r"\s+(?:no|na|do|da|com|pelo|pela)\s*$", " ", text[:start], flags=re.I)
+            return _clean_title(left + " " + text[end:]), sizes[(start, end)]
+    return text, []
+
+
 def parse_line(text: str, today: date) -> dict:
     """Classifica a linha e extrai os campos. Nunca grava nada.
 
@@ -132,48 +356,74 @@ def parse_line(text: str, today: date) -> dict:
         today: Data local de hoje (America/Sao_Paulo), passada pelo chamador para o motor ficar puro.
 
     Returns:
-        ``{"kind": "expense"|"income"|"task"|"empty", "agent", "confidence": "high"|"low", "title",
-        "summary", "fields", "mentions"}``. ``fields`` já tem os nomes dos parâmetros das tools
-        (`name/valor/tipo/categoria/data` na Nami; `title/due_date` na Kaguya).
+        ``{"kind", "agent", "confidence": "high"|"low", "title", "summary", "fields", "mentions", "choices", "missing"}``.
+        ``kind``: ``expense``, ``income``, ``task``, ``note``, ``open`` (outro agente), ``chat`` ou ``empty``.
+        ``choices`` traz até 3 opções quando há dúvida; ``missing``, os campos obrigatórios que faltam.
 
     Example:
         >>> parse_line("ligar pro contador amanhã", date(2026, 11, 15))["fields"]["due_date"]
         '2026-11-16'
+        >>> parse_line("32 almoço", date(2026, 11, 15))["fields"]["categoria"]
+        'Comer Fora'
     """
     raw = (text or "").strip()
     if not raw:
-        return {"kind": "empty", "agent": None, "confidence": "low", "title": "", "summary": "", "fields": {}, "mentions": []}
+        return _result("empty", None, "", "", {}, [], confidence="low")
 
     # Guarda as menções e as tira do texto, para o @Nome não virar parte do título nem do estabelecimento.
     mentions = [m.group(1) for m in _MENTION_RE.finditer(raw)]
-    clean = _MENTION_RE.sub("", raw)
+    clean = _MENTION_RE.sub("", raw).strip()
+    norm = _norm(clean)
 
-    for regex, kind, tipo in ((_EXPENSE_RE, "expense", "Despesa"), (_INCOME_RE, "income", "Receita")):
-        m = regex.match(clean)
-        if m:
-            valor = _to_float(m.group(1))
-            rest, d = _extract_date(m.group("rest"), today)
-            # Sem data na frase, assume hoje (o caso comum de "gastei 32 no ifood").
-            d = d or today
-            title = _clean_title(rest) or ("Gasto" if kind == "expense" else "Receita")
-            cat = _category_for(rest) if kind == "expense" else "Receita"
-            fields = {"name": title, "valor": valor, "tipo": tipo, "categoria": cat, "data": d.isoformat()}
-            verbo = "Gasto" if kind == "expense" else "Receita"
-            return {
-                "kind": kind, "agent": "nami", "confidence": "high", "title": title,
-                "summary": f"{verbo} de {_brl(valor)} · {title} · {cat} · {_when(d, today)}",
-                "fields": fields, "mentions": mentions,
-            }
+    # Nota pedida com todas as letras vence qualquer outra leitura.
+    if m := _NOTE_RE.match(raw):
+        body = raw[m.end():].strip()
+        return _note(body, mentions, missing=[] if body else ["body"])
+    if _IDEA_RE.match(raw):
+        return _note(raw, mentions)
+
+    if money := _parse_money(clean, today, mentions):
+        return money
+
+    task_verb = bool(_TASK_VERB_RE.match(clean))
+    # Saúde e sentimento vêm ANTES do Chat: esse texto não pode ser oferecido para um serviço de fora.
+    # Pedido claro de tarefa ("comprar remédio amanhã") continua tarefa.
+    if not task_verb and _HEALTH_RE.search(norm):
+        return _result("open", "maomao", "", "", {}, mentions, choices=[_OPEN["maomao"], _AS_TASK])
+    if not task_verb and _FEELING_RE.search(norm):
+        return _result("open", "violet", "", "", {}, mentions, choices=[_OPEN["violet"], _AS_TASK])
+
+    if m := _MEDIA_RE.match(norm):
+        if m.group("read"):
+            who = ["frieren"]
+        elif m.group("play"):
+            who = ["futaba"]
+        else:
+            said = [a for a, word in (("akane", "filme"), ("mai", "serie"), ("marin", "anime")) if re.search(rf"\b{word}\b", norm)]
+            who = said or (["mai", "marin"] if "episodio" in norm else ["akane", "mai", "marin"])
+        return _result("open", who[0] if len(who) == 1 else None, "", "", {}, mentions, choices=[_OPEN[a] for a in who])
+
+    if not task_verb and (clean.endswith("?") or _CHAT_RE.match(norm)):
+        return _result("chat", "makima", clean, "", {"text": raw}, mentions,
+                       choices=[{"kind": "chat", "label": "Perguntar no Chat"}, _AS_TASK, _AS_NOTE])
+
+    if not task_verb and (len(clean) > _LONG_TEXT or "\n" in clean):
+        return _note(raw, mentions)
 
     rest, d = _extract_date(clean, today)
-    # Confiança baixa = não começa com verbo/palavra de tarefa conhecida; a prévia avisa e o usuário confirma o tipo.
-    low = not re.match(r"^\s*(?:tarefa|lembrar|lembrete|ligar|comprar|enviar|marcar|pagar|fazer)\b", rest, re.I)
-    title = _clean_title(re.sub(r"^\s*(?:tarefa|lembrete)\s*[:\-]?\s*", "", rest, flags=re.I))
+    title = _clean_title(_TASK_PREFIX_RE.sub("", rest))
     fields: dict = {"title": title}
     if d:
         fields["due_date"] = d.isoformat()
     when = f" · {_when(d, today)}" if d else ""
-    return {
-        "kind": "task", "agent": "kaguya", "confidence": "low" if low else "high", "title": title,
-        "summary": f"Tarefa · {title}{when}" if title else "", "fields": fields, "mentions": mentions,
-    }
+    # Verbo de tarefa ou uma data bastam para ter certeza; sem os dois, pergunta se é tarefa ou nota.
+    sure = task_verb or d is not None
+    return _result("task", "kaguya", title, f"Tarefa · {title}{when}" if title else "", fields, mentions,
+                   confidence="high" if sure else "low", choices=[] if sure else [_AS_TASK, _AS_NOTE],
+                   missing=[] if title else ["title"])
+
+
+def _note(body: str, mentions: list[str], missing: list[str] | None = None) -> dict:
+    """Montar a prévia de nota: a primeira linha (até 80 letras) vira o título"""
+    title = _clean_title(body.split("\n", 1)[0])[:80].strip()
+    return _result("note", "kurisu", title, f"Nota · {title}" if title else "", {"title": title, "body": body}, mentions, missing=missing)

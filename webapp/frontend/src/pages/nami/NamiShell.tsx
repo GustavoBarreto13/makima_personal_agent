@@ -3,6 +3,7 @@
 // desfazer) e troca de tela por hash (/nami#cartoes), mantendo os atalhos antigos funcionando.
 
 import { onOfflineSynced } from '../../lib/offlineWrites'
+import { onCaptured } from '../../quick/actions'
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
@@ -93,6 +94,7 @@ export function NamiShell() {
   }, [offerUndo, reload])
   // Escritas feitas sem internet foram enviadas: recarrega a tela para mostrar o que entrou.
   useEffect(() => onOfflineSynced(reload), [reload])
+  useEffect(() => onCaptured(reload), [reload]) // algo registrado pelo painel rápido
 
   // Contas e cartões recarregam a cada gravação (saldo e dívida mudam); categorias só uma vez.
   useEffect(() => {
@@ -243,7 +245,7 @@ export function NamiShell() {
         onNavigate={(id) => goto(id as ViewId)}
         navSlot={<NavMenu active={view} onNavigate={goto} onHelp={() => openGuide()} />}
         mobileTabs={MAIN}
-        primary={{ label: 'Lançar', icon: 'add', key: 'n', onClick: () => openEntry() }}
+        primary={{ label: 'Lançar', icon: 'add', key: 'n', onClick: () => openEntry(), capture: boot === 'ok' }}
         title={MENU[view].label}
         subtitle={subtitle}
         onGoAgent={(route) => navigate(route)}

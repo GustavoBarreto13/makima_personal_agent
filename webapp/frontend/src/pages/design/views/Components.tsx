@@ -5,7 +5,7 @@ import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
   Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, HelpTerm, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
-  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, Slider, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
+  ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, SegmentedMenu, Select, SettingRow, Sheet, Slider, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
   type IconName, type PersonOption,
 } from '../../../design'
 import { TYPE_META, type Workout } from '../demoData'
@@ -90,6 +90,8 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
         </div>
         <div className="dp-row">
           <SegmentedControl label="Período" value={seg} onChange={setSeg} options={[{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'year', label: 'Ano' }]} />
+          {/* Mesma escolha para a barra do topo: no celular vira um botão com menu, sem espremer o título. */}
+          <SegmentedMenu label="Período no topo" value={seg} onChange={setSeg} options={[{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'year', label: 'Ano' }]} />
           <Toggle label="Exemplo de interruptor" checked={toggle} onChange={setToggle} />
           <ProgressBar value={65} label="Meta" /><ProgressRing value={0.65} />
           <Avatar name="Hayate Yuki" /><Avatar name="Ana Souza" /><Avatar name="Lia Cardoso" />

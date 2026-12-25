@@ -82,7 +82,7 @@ Painel em `makima.gusstavo42-labs.com`, com login Google restrito ao e-mail do G
 
 | Rota | O que é |
 |---|---|
-| `/` | **Hub**: painel Hoje, captura universal, aba Conversar (Hermes) e grade de agentes |
+| `/` | **Hub**: painel Hoje, registro rápido (também em qualquer tela, pelo botão Registrar), aba Conversar (Hermes) e grade de agentes |
 | `/nami` | Início ("livre esta semana"), lançamentos, cartões e faturas, recorrentes, resumo do ano, contas, empréstimos, orçamentos, lista de compras |
 | `/kaguya` | Meu Dia, listas e visões (lista, quadro, Kanban, Eisenhower), calendário, hábitos, foco, metas, experimentos, revisão semanal, estatísticas |
 | `/kurisu` | Caderno da Kurisu: notas em Markdown, pastas, `#tags`, `[[links]]`/backlinks, `@`/`/`, modelos, anexos, espelho Git com o Obsidian, IA nas notas, estatísticas e grafo interativo de notas e tags, **blocos de código com cor e editor em tela cheia, diagramas Mermaid, fórmulas e notas de desenho (Excalidraw)**; árvore de arquivos, abas com trava, edição lado a lado, propriedades editáveis, painel de Sumário/Conexões/Kurisu e Desfazer na organização |

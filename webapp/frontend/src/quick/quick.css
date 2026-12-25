@@ -1,0 +1,92 @@
+/* Painel Registrar (spec 097): a "Barra". Usa os tokens do Design System; `.qk-` é só daqui. */
+
+/* ── moldura ── */
+/* A página continua legível atrás: véu mais leve e sem desfoque. */
+.ds-ov[data-bare] > .ds-ov-s { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ds-ov[data-bare] .ds-m-b { padding: 0; gap: 0; overflow: hidden; }
+.ds-ov[data-bare] .ds-modal { background: var(--ds-card); }
+
+.qk-form { display: flex; flex-direction: column; gap: 10px; min-height: 0; --qk-x: 16px; padding: 14px var(--qk-x) 16px; }
+/* Só o que está acima da barra rola: o campo e o Salvar ficam sempre à vista. */
+/* Vai até a borda do painel para a fila de atalhos sumir na beirada, e não antes dela. */
+.qk-top { display: flex; flex-direction: column; gap: 10px; min-height: 0; margin: 0 calc(-1 * var(--qk-x)); padding: 0 var(--qk-x); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.qk-top:empty { display: none; }
+
+/* ── barra de escrever ── */
+.qk-bar { flex: none; display: flex; align-items: flex-end; gap: 4px; padding: 4px; border: 1.5px solid var(--ds-line); border-radius: 28px; background: var(--ds-card); transition: border-color var(--ds-dur-1); }
+.qk-bar:focus-within { border-color: var(--ds-accent); }
+/* `.ds-frame` antes das regras de botão e texto: sem ele, o padrão do Design System vence a letra e o contorno. */
+.ds-frame .qk-bar textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 148px; padding: 11px 6px; border: 0; outline: 0; background: none; color: var(--ds-ink-1); font: inherit; font-size: 16px; line-height: 22px; resize: none; field-sizing: content; }
+.qk-bar textarea::placeholder { color: var(--ds-ink-3); opacity: 1; }
+.qk-bar .ds-iconbtn { flex: none; width: 44px; height: 44px; border-radius: 50%; }
+.ds-frame .qk-bar textarea:first-child { padding-left: 14px; }
+.qk-bar .ds-iconbtn[disabled] { opacity: .4; }
+
+/* ── etiquetas ── */
+.qk-strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--qk-x)); padding: 0 var(--qk-x); }
+.qk-strip::-webkit-scrollbar { display: none; }
+.qk-pills, .qk-edit { display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-frame .qk-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--ds-card-2); color: var(--ds-ink-1); font: inherit; font-size: 15px; white-space: nowrap; cursor: pointer; transition: background var(--ds-dur-1); }
+.ds-frame .qk-pill[aria-expanded='true'] { background: var(--ds-accent-tint); }
+/* Só com mouse: no toque, o destaque ficaria preso na etiqueta que apareceu sob o dedo. */
+@media (hover: hover) { .ds-frame .qk-pill:hover { background: var(--ds-accent-tint); } }
+.ds-frame .qk-pill.qk-on { background: var(--ds-accent-tint); color: var(--ds-accent-deep); font-weight: 600; }
+.qk-pill small { color: var(--ds-ink-3); }
+.qk-caret { transition: transform var(--ds-dur-fast) var(--ds-ease-out); }
+.qk-pill[aria-expanded='true'] .qk-caret { transform: rotate(180deg); }
+
+/* ── o que vai ser salvo ── */
+.qk-review, .qk-ask { display: flex; flex-direction: column; gap: 6px; animation: ds-rise var(--ds-dur-2) var(--ds-ease) both; }
+.qk-say { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; margin: 0; padding: 0 4px; font-size: 19px; letter-spacing: -.01em; color: var(--ds-ink-2); }
+.qk-ask .qk-say { min-height: 36px; color: var(--ds-ink-1); }
+/* Parte da frase que se corrige com um toque: o sublinhado pontilhado mostra que dá para tocar. */
+.ds-frame .qk-word { min-height: 44px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--ds-ink-1); font: inherit; font-weight: 700; text-align: left; overflow-wrap: anywhere; cursor: pointer; text-decoration: underline dotted var(--ds-ink-4); text-underline-offset: 5px; }
+.ds-frame .qk-word.qk-miss { color: var(--ds-accent-deep); }
+.qk-note { min-height: 44px; display: inline-flex; align-items: center; min-width: 0; color: var(--ds-ink-1); overflow-wrap: anywhere; }
+.qk-edit { max-height: 168px; overflow-y: auto; padding: 10px 0 2px; border-top: 1px solid var(--ds-line-2); margin-top: 4px; }
+.qk-edit > .ds-input, .qk-money { flex: 1 1 100%; }
+.qk-edit > .qk-date { flex: 1 1 150px; }
+.qk-edit .ds-input { min-height: 44px; font-size: 16px; }
+
+.qk-hint { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; color: var(--ds-ink-3); font-size: 14px; }
+.qk-hint svg { flex: none; }
+.qk-err { color: var(--ds-danger); }
+
+/* ── recentes e todas as ações ── */
+.qk-view { display: flex; flex-direction: column; min-height: 0; max-height: min(560px, 70vh); }
+.qk-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; }
+.qk-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
+.qk-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; }
+.qk-row { display: flex; align-items: center; gap: 8px; min-height: 56px; }
+.qk-row .ds-iconbtn { flex: none; width: 44px; height: 44px; }
+.qk-lead { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.ds-frame .qk-tx { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 0; border: 0; background: none; color: var(--ds-ink-1); font: inherit; text-align: left; }
+.ds-frame button.qk-tx { cursor: pointer; }
+.qk-tx b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qk-tx small { color: var(--ds-ink-3); font-size: 13px; }
+.qk-row[data-undone] b { color: var(--ds-ink-3); text-decoration: line-through; }
+.ds-frame .qk-go { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--ds-ink-1); font: inherit; text-align: left; cursor: pointer; }
+.ds-frame .qk-pinned { color: var(--ds-accent); }
+.qk-pinned svg { fill: currentColor; }
+.qk-edit-item { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
+.qk-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+.ds-frame :is(.qk-word, .qk-tx, .qk-go):focus-visible { outline-offset: -1px; }
+.ds-frame .qk-pill:focus-visible { border-radius: 99px; }
+
+/* ── campo do Hoje ── */
+.qk-inline { --qk-x: 0px; padding: 0; }
+.qk-inline .qk-top { overflow: visible; }
+/* Os exemplos só aparecem com o campo em uso, para não empurrar o dia para baixo. */
+.qk-inline:not(:focus-within) .qk-examples { display: none; }
+
+@container ds-frame (max-width: 639px) {
+  /* No celular a barra é o próprio cabeçalho; título e Fechar continuam para leitores de tela. */
+  .ds-ov[data-bare] .ds-m-h { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
+  .ds-ov[data-bare] .ds-grab { height: 18px; }
+  .qk-form:not(.qk-inline) { --qk-x: 12px; padding: 0 var(--qk-x) calc(12px + var(--ds-safe-bottom)); }
+  .qk-list, .qk-edit-item { padding-bottom: calc(16px + var(--ds-safe-bottom)); }
+}
+@container ds-frame (min-width: 640px) {
+  .qk-strip { flex-wrap: wrap; }
+}

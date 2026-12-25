@@ -41,8 +41,8 @@ export function SetupWizard({ onDone, onClose }: { onDone: (saved: boolean) => v
   }, [tries])
 
   // Ao trocar de passo, o foco vai para a pergunta nova (leitor de tela lê, teclado continua dali).
-  const first = useRef(true)
-  useEffect(() => { if (first.current) first.current = false; else heading.current?.focus() }, [d.step])
+  const shown = useRef(d.step) // passo já na tela: o título só recebe o foco quando o passo muda, nunca ao aparecer
+  useEffect(() => { if (shown.current !== d.step) { shown.current = d.step; heading.current?.focus() } }, [d.step])
   // Com erro, o foco vai para o primeiro campo que falta.
   useEffect(() => { if (Object.keys(errors).length > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus() }, [errors])
 

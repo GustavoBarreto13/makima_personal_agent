@@ -17,6 +17,7 @@ import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { onOfflineSynced } from '../../lib/offlineWrites'
+import { onCaptured } from '../../quick/actions'
 import { NameDialog, QuickSwitcher, TemplatePicker } from './components/Dialogs'
 import { codeNoteBody, drawingBody } from './lib/newNotes'
 import { FolderPickerDialog, newNoteTargets } from './components/FolderActions'
@@ -157,6 +158,7 @@ function KurisuApp() {
 
   // Escritas que saíram da fila offline mudaram o servidor: recarrega.
   useEffect(() => onOfflineSynced(reload), [reload])
+  useEffect(() => onCaptured(reload), [reload]) // algo registrado pelo painel rápido
 
   // Aba para onde a tela está indo (ver `goTab`). Qualquer outro pedido de navegação cancela a espera.
   const heading = useRef<{ id: string | undefined } | null>(null)

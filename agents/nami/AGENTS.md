@@ -191,6 +191,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 | `delete_transfer` | Apaga as DUAS pontas de uma transferência pelo `transfer_id` (spec 071) |
 | `suggest_entry` | Sugere categoria e conta/cartão a partir de lançamentos parecidos (autocompletar — só webapp, spec 071) |
 | `delete_transaction` | Soft delete — marca `deleted=TRUE` |
+| `restore_transaction` | Traz de volta um lançamento apagado (Refazer do painel Registrar; só webapp, spec 097) |
 | `get_spending_summary` | Agrupa **despesas** por `categoria`, `conta` ou `tipo` (por `tipo` mostra Receita também; `Transferencia` nunca entra) |
 | `get_spending_trend` | Evolução mensal + projeção do mês atual |
 | `create_subscription` | Cadastra recorrência (mensal ou anual) — `kind`: `assinatura`, `conta_fixa` ou `renda` (salário/entrada recorrente, spec 071); `auto_lancar` (padrão: só assinatura) indica lançamento automático futuro (spec 048) |

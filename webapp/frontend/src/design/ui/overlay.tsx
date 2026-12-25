@@ -10,7 +10,8 @@ import { useDismissable, useFocusTrap, useScrollFocusIntoView, useSwipeDismiss }
 import { useKeyboardInset } from '../headless/useKeyboardInset'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
-import { Button, cx, IconButton } from './primitives'
+import { useBreakpoint } from '../headless/useBreakpoint'
+import { Button, cx, IconButton, SegmentedControl, type SegmentedControlProps } from './primitives'
 
 // ── raiz dos portais ─────────────────────────────────────────────────────────
 
@@ -43,6 +44,10 @@ export interface ModalProps {
   footer?: ReactNode
   /** Área extra no cabeçalho, antes do botão de fechar (abas, ações). */
   headerExtra?: ReactNode
+  /** Folha sem cabeçalho no celular (o conteúdo já é a barra toda) e com a página visível atrás. O título fica para leitores de tela. */
+  bare?: boolean
+  /** Recebe a função que fecha com animação, para o conteúdo fechar a janela depois de salvar. */
+  closer?: RefObject<(() => void) | null>
   children: ReactNode
 }
 
@@ -51,13 +56,15 @@ const MODAL_WIDTH = { sm: 420, md: 540, lg: 720, xl: 920 } as const
 
 /** Janela modal (folha de baixo no celular): Esc, clique fora e arrastar fecham; `dirty` pede confirmação. */
 // Componente Modal acessível com animação de saída, foco preso e suporte a descarte.
-export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra, children }: ModalProps) {
+export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra, bare, closer, children }: ModalProps) {
   // Referência do contêiner do diálogo para foco e gestos.
   const ref = useRef<HTMLDivElement>(null)
   // ID único do título para aria-labelledby.
   const titleId = useRef(`m-${Math.random().toString(36).slice(2, 8)}`).current
   // Controla a animação de fechamento antes de desmontar o modal.
   const { closing, close } = useExit(ref, onClose)
+  // Entrega a função de fechar a quem abriu a janela.
+  useEffect(() => { if (closer) closer.current = close }, [closer, close])
   // Teclado do celular aberto: a folha sobe acima dele (--ds-kb) e o campo focado rola para a vista.
   const kb = useKeyboardInset()
 
@@ -97,7 +104,7 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
 
   return (
     <Portal>
-      <div className={cx('ds-ov', closing && 'ds-closing')} style={{ '--ds-kb': `${kb}px` } as CSSProperties}>
+      <div className={cx('ds-ov', closing && 'ds-closing')} data-bare={bare || undefined} style={{ '--ds-kb': `${kb}px` } as CSSProperties}>
         <div className="ds-ov-s" onClick={() => void tryClose()} />
         <div ref={ref} className="ds-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ maxWidth: MODAL_WIDTH[size] }}>
           <div className="ds-grab" aria-hidden="true" {...swipe} />
@@ -252,6 +259,28 @@ export function Menu({ items, onClose, label, className, beside }: { items: Menu
     </div>
   )
   return beside ? <Portal>{menu}</Portal> : menu
+}
+
+/**
+ * Escolha entre poucas opções para o topo da página: segmentos lado a lado no computador e, no celular, um botão só
+ * que abre as opções com nome. Assim o título da página não fica espremido.
+ */
+export function SegmentedMenu<V extends string>(props: SegmentedControlProps<V>) {
+  const phone = useBreakpoint() === 'sm'
+  const [open, setOpen] = useState(false)
+  if (!phone) return <SegmentedControl {...props} />
+  const now = props.options.find((o) => o.value === props.value)
+  return (
+    <span className="ds-anchor">
+      <IconButton icon={now?.icon ?? 'more'} label={`${props.label}: ${now?.label ?? ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} />
+      {open && (
+        <Menu
+          label={props.label} onClose={() => setOpen(false)}
+          items={props.options.map((o) => ({ id: o.value, label: String(o.label), icon: o.icon, checked: o.value === props.value, onSelect: () => props.onChange(o.value) }))}
+        />
+      )}
+    </span>
+  )
 }
 
 // ── Confirmação (substitui window.confirm) ───────────────────────────────────

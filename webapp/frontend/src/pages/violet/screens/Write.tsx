@@ -316,7 +316,8 @@ export function Write({ date }: { date: string }) {
     return () => window.removeEventListener('violet:new-moment', on)
   })
   useEffect(() => {
-    if (state === 'ok' && takePendingNewMoment() && !editingRef.current) startNew('bullet')
+    // Um instante depois: dentro do efeito o React ainda não desenhou o editor, e ele abriria sem foco, fora da vista.
+    if (state === 'ok' && takePendingNewMoment() && !editingRef.current) window.setTimeout(() => startNew('bullet'), 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só reage ao dia ficar pronto
   }, [state])
 

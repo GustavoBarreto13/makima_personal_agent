@@ -9,6 +9,7 @@ import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { AGENTS } from '../../../design/core/agents'
 import { useKeyboardInset } from '../../../design/headless/useKeyboardInset'
 import { useVoiceProvider } from '../../../design/headless/voice'
+import { onQuestion, takeQuestion } from '../../../quick/actions'
 import { makimaApi } from '../makimaApi'
 import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
 import type { ChatAction, ChatMessage, ChatSession } from '../types'
@@ -50,6 +51,13 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
   // messages: o que aparece na tela (histórico + o que está sendo escrito agora); começa pelo cache para reabrir sem piscar.
   const [messages, setMessages] = useState<ChatMessage[]>(() => (threadId ? [] : cache?.messages ?? []))
   const [text, setText] = useState('')  // conteúdo da caixa de mensagem
+  // Pergunta escrita no painel Registrar: entra na caixa do chat do dia, sem enviar.
+  useEffect(() => {
+    if (!active || threadId) return
+    const take = () => { const q = takeQuestion(); if (q) setText((t) => (t ? `${t}\n${q}` : q)) }
+    take()
+    return onQuestion(take)
+  }, [active, threadId])
   const [sending, setSending] = useState(false)  // true enquanto a resposta está chegando (troca Enviar por Parar)
   // Última mensagem que falhou (guardamos o texto para o botão "Tentar de novo").
   const [failed, setFailed] = useState<{ text: string; message: string } | null>(null)
@@ -264,7 +272,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
               <div className="mk-chat-empty">
                 <AgentPortrait agent="makima" frame="hero" className="mk-welcome" />
                 <EmptyState title={aviso ? 'Converse sobre este aviso' : 'Converse com a Makima'} hint={aviso ? 'Ela lembra do que leu para escrever o aviso. Pergunte o porquê ou peça para agir.' : 'Peça, pergunte ou registre. Ela usa os mesmos dados do app.'} />
-                <div className="mk-cap-ex">{(aviso ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-cap-chip" onClick={() => void send(s)}>{s}</button>)}</div>
+                <div className="mk-ideas">{(aviso ? THREAD_SUGGESTIONS : SUGGESTIONS).map((s) => <button key={s} type="button" className="mk-idea" onClick={() => void send(s)}>{s}</button>)}</div>
               </div>
             )}
             {historyRows}

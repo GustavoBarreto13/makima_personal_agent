@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { Icon, IconButton, Menu, useShellSide, type MenuItem } from '../../../design'
 import { useTheme } from '../../../design/headless/useTheme'
+import { useQuick } from '../../../quick/QuickProvider'
 import { useKurisu } from '../context'
 import { withAncestors } from '../lib/explorer'
 import { useHistoryNav } from '../lib/useHistoryNav'
@@ -27,6 +28,7 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, onBack, 
   const k = useKurisu()
   const side = useShellSide()
   const nav = useHistoryNav()
+  const quick = useQuick()
   const { resolved, toggle: toggleTheme } = useTheme()
   const [menu, setMenu] = useState(false)
   // No tablet com toque a barra também aperta: os mesmos atalhos entram no Mais.
@@ -45,6 +47,8 @@ export function NoteBar({ folder, pinned, onPin, panel, focus, onFocus, onBack, 
   const parents = folder ? withAncestors(folder) : []
 
   const more: MenuItem[] = [
+    // A nota aberta esconde a barra do topo, onde o Registrar mora nas outras telas: aqui ele entra no menu.
+    { id: 'register', label: 'Registrar', icon: 'register', onSelect: () => quick.open() },
     ...(compact ? [
       // No celular a nota aberta não tem o botão flutuante (ele cobria o texto e o rodapé): criar fica aqui e no explorador.
       ...(side.isPhone ? [{ id: 'new', label: 'Nova nota', onSelect: () => void k.newNote() }] : []),

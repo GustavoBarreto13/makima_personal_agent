@@ -105,7 +105,7 @@ export function AvisosShell() {
       active={route.view}
       onNavigate={(id) => goto({ view: id as View, filter: hasReadFilter(id as View) ? 'unread' : undefined })}
       mobileTabs={['notifications', 'newsletters', 'archived']}
-      primary={{ label: 'Marcar tudo como lido', icon: 'check', key: 'm', onClick: () => void markAllRead() }}
+      primary={{ label: 'Marcar tudo como lido', icon: 'check', key: 'm', onClick: () => void markAllRead(), capture: false }}
       title={title}
       subtitle={subtitle}
       onGoAgent={(to) => navigate(to)}

@@ -105,22 +105,9 @@
 .mk-agent-k { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
 .mk-agent-add { align-self: flex-start; }
 
-/* ── Captura universal ───────────────────────────────────────────────────── */
-.mk-cap { display: flex; flex-direction: column; gap: var(--ds-space-2); }
-.mk-cap-form {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-space-2);
-  padding: var(--ds-space-2) var(--ds-space-3);
-  border: 1px solid var(--ds-line);
-  border-radius: var(--ds-r-md);
-  background: var(--ds-card);
-  color: var(--ds-ink-3);
-}
-.mk-cap-form:focus-within { border-color: var(--ds-accent); }
-.mk-cap-in { flex: 1; min-width: 0; min-height: 40px; border: 0; background: none; color: var(--ds-ink-1); font: inherit; outline: none; }
-.mk-cap-ex { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
-.mk-cap-chip {
+/* ── Campo de registro (o campo em si é de src/quick) e sugestões do Chat ─── */
+.mk-ideas { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.mk-idea {
   padding: var(--ds-space-1) var(--ds-space-3);
   min-height: 32px;
   border: 1px solid var(--ds-line);
@@ -131,28 +118,8 @@
   font-size: var(--ds-text-sm);
   cursor: pointer;
 }
-.mk-cap-chip:hover { border-color: var(--ds-accent); color: var(--ds-ink-1); }
-.mk-cap-chip:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
-
-.mk-cap-prev {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-3);
-  padding: var(--ds-space-3);
-  border: 1px solid var(--ds-accent);
-  border-radius: var(--ds-r-md);
-  background: var(--ds-card);
-  animation: ds-rise var(--ds-dur-2) var(--ds-ease) both;
-}
-.mk-cap-prev-h { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); flex-wrap: wrap; }
-.mk-cap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-3); }
-.mk-cap-wide { grid-column: 1 / -1; }
-.mk-cap-date { display: flex; align-items: center; gap: var(--ds-space-2); }
-.mk-cap-date > .ds-anchor { flex: 1; min-width: 0; }
-.mk-cap-note { display: flex; align-items: center; gap: var(--ds-space-2); margin: 0; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
-.mk-cap-actions { display: flex; justify-content: flex-end; gap: var(--ds-space-2); }
-.mk-cap-err { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); flex-wrap: wrap; color: var(--ds-danger); font-size: var(--ds-text-sm); }
-.mk-cap-err p { margin: 0; }
+.mk-idea:hover { border-color: var(--ds-accent); color: var(--ds-ink-1); }
+.mk-idea:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
 
 /* ── Chat ────────────────────────────────────────────────────────────────── */
 /* A página `fill` do DS dá a altura toda; a lista rola por dentro e o compositor fica sempre embaixo. */
@@ -274,16 +241,10 @@
 
 /* ── Celular ─────────────────────────────────────────────────────────────── */
 @container ds-frame (max-width: 639px) {
-  .mk-cap-chip, .mk-chat-new { min-height: 44px; }
-  /* Exemplos numa linha que rola de lado (4 linhas de chips empurravam o dia para baixo). */
-  .mk-cap > .mk-cap-ex { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; margin-inline: calc(-1 * var(--ds-space-4)); padding-inline: var(--ds-space-4); }
-  .mk-cap > .mk-cap-ex::-webkit-scrollbar { display: none; }
-  .mk-cap > .mk-cap-ex .mk-cap-chip { flex: none; scroll-snap-align: start; white-space: nowrap; }
+  .mk-idea, .mk-chat-new { min-height: 44px; }
   /* O botão flutuante "Registrar" cobriria o Enviar do chat; ali o campo de mensagem já é a ação. */
   .ds-frame:has(.mk-messenger:not([hidden])) .ds-fab { display: none; }
-  .mk-cap-in, .mk-chat-in { min-height: 44px; }
-  .mk-cap-grid { grid-template-columns: minmax(0, 1fr); }
-  .mk-cap-actions .ds-btn { flex: 1; }
+  .mk-chat-in { min-height: 44px; }
   .mk-chat { padding: var(--ds-space-2) var(--ds-space-3); }
   .mk-msg { max-width: 92%; }
   /* Teclado aberto: a barra de baixo some (regra do DS), então a folga reservada para ela também. */
@@ -400,8 +361,6 @@
 }
 .ds-frame:has(.mk-stack, .mk-messenger) .ds-bottomnav [aria-controls="ds-side"] { display: none; }
 .mk-entry:has(> .mk-tools:only-child) { order: -1; margin-top: calc(-1 * var(--ds-space-2)); justify-content: flex-end; }
-.mk-stack > .mk-cap:not(:focus-within) > .mk-cap-ex { display: none; }
-.mk-stack > .mk-cap:has(.mk-cap-prev) { order: 0; }
 .mk-msg .mk-tools button { min-height: 32px; padding: 0 var(--ds-space-2); }
 .mk-msg .mk-tools { align-self: flex-end; }
 .mk-thread > .ds-page { width: 100%; }

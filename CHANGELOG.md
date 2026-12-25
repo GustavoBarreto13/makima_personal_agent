@@ -11,6 +11,19 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Registrar de qualquer tela (spec 097, Entrega 1):** botão ao lado do sino em todos os agentes, menos Mai e Yato por enquanto. Escreva "32 almoço", confira a prévia e salve; serve para gasto, receita, tarefa e nota, com o atalho do agente aberto em primeiro.
+- **Recentes do Registrar:** os últimos 30 dias, com Editar, Desfazer e Refazer. Se o item mudou depois, a Makima mostra antes de mexer.
+- **Rascunho e falta de internet:** o texto não se perde ao fechar, trocar de agente ou recarregar, e o que ainda não foi enviado pode ser cancelado.
+
+### Changed
+- **Registro rápido:** pergunta só o que falta, sugere a última conta usada e nunca oferece o Chat para assunto de saúde.
+- **Kaguya e Komi no celular:** o seletor Tudo, Pessoal e Trabalho virou um botão, e o título deixa de ficar espremido.
+
+### Fixed
+- **Violet:** o atalho para escrever um novo momento abre o campo já pronto para digitar.
+- **Celular:** o aviso "Sem conexão" não cobre mais a barra de baixo nem o botão Salvar.
+
 ## [0.84.2] - 2026-12-25
 
 ### Added

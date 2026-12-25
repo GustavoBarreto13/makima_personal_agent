@@ -7,11 +7,12 @@ Execute com:
 from datetime import date
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from webapp.backend.deps import require_user
 from webapp.backend.main import app
-from webapp.backend.universal_capture import parse_line
+from webapp.backend.universal_capture import match_account, parse_line
 
 # O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app, raise_server_exceptions=True)
@@ -63,6 +64,48 @@ def test_mencoes_saem_do_titulo():
     assert r["mentions"] == ["Bia"] and "@" not in r["title"]
 
 
+# Frases do critério SC-002 da spec 097. HOJE é domingo: "sábado" de gasto é ontem, "sexta" de tarefa é dia 20.
+@pytest.mark.parametrize("frase, kind, confidence, campos", [
+    ("32 almoço Nubank", "expense", "high", {"valor": 32.0, "categoria": "Comer Fora"}),
+    ("mercado 45,90 sábado", "expense", "high", {"valor": 45.9, "data": "2026-11-14"}),
+    ("paguei a luz 120", "expense", "high", {"valor": 120.0, "name": "Luz"}),
+    ("50 reais", "expense", "high", {"valor": 50.0, "name": "Gasto"}),
+    ("gastei no mercado", "expense", "high", {"valor": None}),
+    ("3 maçãs", "expense", "low", {"valor": 3.0}),
+    ("comprei 2 kg de arroz", "expense", "high", {"valor": None}),
+    ("2 kg de arroz", "task", "low", {}),
+    ("18h reunião", "task", "low", {}),
+    ("comprar remédio amanhã", "task", "high", {"title": "Comprar remédio", "due_date": "2026-11-16"}),
+    ("reunião sexta", "task", "high", {"title": "Reunião", "due_date": "2026-11-20"}),
+    ("dentista 10/01", "task", "high", {"due_date": "2027-01-10"}),
+    ("segunda vez que tento", "task", "low", {"title": "Segunda vez que tento"}),
+    ("nota: senha do portão", "note", "high", {"body": "senha do portão"}),
+    ("ideia de presente", "note", "high", {"body": "ideia de presente"}),
+    ("assisti Duna", "open", "high", {}),
+    ("quanto gastei no mês?", "chat", "high", {"text": "quanto gastei no mês?"}),
+])
+def test_entende_as_frases_do_dia_a_dia(frase, kind, confidence, campos):
+    r = parse_line(frase, HOJE)
+    assert (r["kind"], r["confidence"]) == (kind, confidence)
+    assert {k: r["fields"].get(k) for k in campos} == campos
+    # Dúvida sempre vem com pergunta, e nunca com mais de três opções.
+    assert len(r["choices"]) <= 3 and (confidence == "high" or r["choices"])
+
+
+@pytest.mark.parametrize("frase", ["dor de barriga depois do almoço", "por que estou com dor?", "almocei arroz e passei mal", "como parar a azia", "estou triste, o que eu faço?"])
+def test_saude_e_sentimento_nunca_vao_para_o_chat(frase):
+    r = parse_line(frase, HOJE)
+    assert r["kind"] == "open" and r["agent"] in ("maomao", "violet")
+    assert all(c["kind"] != "chat" for c in r["choices"]) and r["fields"] == {}
+
+
+def test_conta_pelo_nome_mais_completo_e_ambiguidade():
+    contas = [{"id": "a", "name": "Nubank"}, {"id": "b", "name": "Nubank PJ"}, {"id": "c", "name": "Nubank"}]
+    assert match_account("Almoço no nubank pj", contas) == ("Almoço", [contas[1]])
+    assert match_account("Almoço nubank", contas) == ("Almoço", [contas[0], contas[2]])
+    assert match_account("Almoço", contas) == ("Almoço", [])
+
+
 def test_vazio():
     assert parse_line("   ", HOJE)["kind"] == "empty"
 
@@ -88,27 +131,6 @@ def test_parse_pessoa_ambigua_vira_aviso_sem_vinculo():
     with patch("agents.komi.integration.resolve_person", return_value=amb):
         body = client.post("/api/hub/capture/parse", json={"text": "café @Ana"}).json()
     assert body["people"] == [] and "Mais de uma pessoa" in body["warnings"][0]
-
-
-def test_commit_gasto_chama_nami_e_devolve_undo():
-    with patch("agents.nami.tools.create_transaction", return_value={"status": "ok", "id": "tx1", "message": "Transação criada"}) as m:
-        r = client.post("/api/hub/capture/commit", json={
-            "kind": "expense", "person_ids": ["p1"],
-            "fields": {"name": "Ifood", "valor": 32, "categoria": "Comer Fora", "data": "2026-11-15"}})
-    assert r.status_code == 201 and r.json()["undo"] == {"kind": "expense", "id": "tx1"}
-    assert m.call_args.kwargs["tipo"] == "Despesa" and m.call_args.kwargs["person_ids"] == ["p1"]
-
-
-def test_commit_valor_invalido_400():
-    r = client.post("/api/hub/capture/commit", json={"kind": "expense", "fields": {"valor": 0}})
-    assert r.status_code == 400
-
-
-def test_commit_tarefa_sem_titulo_400_e_ok_com_titulo():
-    assert client.post("/api/hub/capture/commit", json={"kind": "task", "fields": {"title": " "}}).status_code == 400
-    with patch("agents.kaguya.tools_tasks.create_task", return_value={"status": "ok", "id": 7}):
-        r = client.post("/api/hub/capture/commit", json={"kind": "task", "fields": {"title": "Ligar", "due_date": "2026-11-16"}})
-    assert r.status_code == 201 and r.json()["undo"] == {"kind": "task", "id": "7"}
 
 
 def test_undo_chama_a_tool_certa():

@@ -15,6 +15,7 @@ import { useCommandProvider, type Command } from '../headless/commands'
 import { undoLast } from '../headless/toast'
 import { useBreakpoint, useContainerBreakpoint } from '../headless/useBreakpoint'
 import { useHotkeys } from '../headless/useHotkeys'
+import { usePublishPrimary } from '../headless/shellPrimary'
 import { useDismissable, useFocusTrap } from '../headless/overlay'
 import { usePrefs } from '../headless/usePrefs'
 import { useTheme } from '../headless/useTheme'
@@ -50,9 +51,16 @@ export const useAgent = (): AgentIdentity | null => useContext(AgentContext)
 // Itens globais da topbar (ex.: o sino de avisos): declarados UMA vez na raiz do app e aparecem em todo AppShell,
 // sem cada shell precisar conhecê-los. O design/ não sabe o que são — só os desenha.
 const ShellExtrasContext = createContext<ReactNode>(null)
-// Registra os itens extras da topbar para todos os AppShell abaixo.
-export function ShellExtrasProvider({ extra, children }: { extra: ReactNode; children: ReactNode }) {
-  return <ShellExtrasContext.Provider value={extra}>{children}</ShellExtrasContext.Provider>
+// Camadas globais (ex.: o painel Registrar): também declaradas na raiz, mas desenhadas DENTRO do AppShell aberto, para
+// herdarem a moldura, a cor do agente e as regras de celular dele.
+const ShellLayersContext = createContext<ReactNode>(null)
+// Registra os itens extras da topbar e as camadas globais para todos os AppShell abaixo.
+export function ShellExtrasProvider({ extra, layers, children }: { extra: ReactNode; layers?: ReactNode; children: ReactNode }) {
+  return (
+    <ShellExtrasContext.Provider value={extra}>
+      <ShellLayersContext.Provider value={layers}>{children}</ShellLayersContext.Provider>
+    </ShellExtrasContext.Provider>
+  )
 }
 
 // A silhueta mora em AgentPortrait (que a usa como reserva); reexportada aqui para quem já importava do shell.
@@ -333,7 +341,11 @@ export interface AppShellProps {
   active: string
   onNavigate: (id: string) => void
   /** UM CTA primário por contexto. */
-  primary: { label: string; icon?: IconName; onClick: () => void; /** tecla, ex.: 'n' */ key?: string }
+  primary: {
+    label: string; icon?: IconName; onClick: () => void; /** tecla, ex.: 'n' */ key?: string
+    /** Entra em primeiro lugar no painel Registrar? Padrão: sim. `false` quando não é um registro, ou ainda não dá para abrir. */
+    capture?: boolean
+  }
   title: string
   subtitle?: string
   search?: { placeholder?: string; onSubmit: (q: string) => void }
@@ -374,6 +386,9 @@ export function AppShell({
   embedded, extraAgents, mobileTabs, topbarExtra, navSlot, side, immersive = false, children,
 }: AppShellProps) {
   const globalExtra = useContext(ShellExtrasContext)
+  const globalLayers = useContext(ShellLayersContext)
+  // A moldura embutida (página /design) não é o agente aberto: não publica a ação dela.
+  usePublishPrimary(embedded || primary.capture === false ? null : { agent: agent.id, label: primary.label, icon: primary.icon ?? 'add', run: primary.onClick })
   const frameRef = useRef<HTMLDivElement>(null)
   // Raiz do app, usada como ponto de montagem dos popovers (portal).
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null)
@@ -568,6 +583,7 @@ export function AppShell({
               <PreferencesPanel onClose={() => setPrefsOpen(false)} appearance={appearance} onAppearance={setAppearance} agentName={agent.name} agentSection={preferences} art={art} />
             )}
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+            {!embedded && globalLayers}
             <ToastHost />
             <ConfirmHost />
           </OverlayRootContext.Provider>

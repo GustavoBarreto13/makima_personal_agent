@@ -133,7 +133,7 @@
 .ds-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ds-anchor{position:relative}
 .ds-toolbar .ds-search{width:220px}.ds-tb-sp{flex:1}
 .ds-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:190px;padding:6px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);box-shadow:var(--ds-shadow-lg);z-index:var(--ds-z-popover);animation:ds-fadescale var(--ds-dur-2) var(--ds-ease)}
-.ds-mi{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:var(--ds-r-xs);font-size:13px;cursor:pointer;border:0;background:transparent;width:100%;text-align:left}.ds-mi:hover{background:var(--ds-card-2)}.ds-mi.ds-on{color:var(--ds-accent-deep);font-weight:700;background:var(--ds-accent-tint)}
+.ds-mi{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:var(--ds-r-xs);font-size:13px;cursor:pointer;border:0;background:transparent;width:100%;text-align:left}.ds-mi:hover{background:var(--ds-card-2)}.ds-mi.ds-on{color:var(--ds-accent-deep);font-weight:700;background:var(--ds-accent-tint)}
 .ds-fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .ds-fchip{display:inline-flex;gap:6px;align-items:center;padding:3px 4px 3px 10px;border-radius:999px;background:var(--ds-accent-tint);color:var(--ds-accent-deep);font-size:12px;font-weight:600}
 .ds-fchip button{border:0;background:transparent;color:inherit;display:grid;place-items:center;width:18px;height:18px;border-radius:50%}.ds-fchip button:hover{background:var(--ds-accent-tint-2)}
@@ -243,6 +243,8 @@
   .ds-side .ds-lbl,.ds-brand .ds-txt,.ds-nav-label{display:revert}.ds-nav-item .ds-cnt{display:inline}.ds-brand .ds-txt{display:flex}.ds-nav-item{justify-content:flex-start;padding:0 10px;width:100%;height:44px}.ds-side-cta .ds-btn{width:100%;padding:0 14px}.ds-foot-row{flex-direction:row}
   .ds-back-row{flex-direction:row;align-items:stretch}.ds-back{flex:1;width:auto;height:auto;padding:7px 11px 7px 7px;justify-content:flex-start}.ds-back .ds-bt{display:flex}.ds-back .ds-arr{display:revert}.ds-agbtn{width:46px;height:auto}.ds-agsw{left:12px;bottom:calc(122px + var(--ds-safe-bottom));width:calc(100% - 24px)}
   .ds-scrim-d{position:absolute;inset:0;background:var(--ds-scrim);z-index:calc(var(--ds-z-drawer) - 1);animation:ds-fade var(--ds-dur-2)}
+  /* Os botões do topo já têm 44 px: sem folga entre eles, sobra espaço para o título em telas de 360 px. */
+  .ds-tb-right{gap:0}
   .ds-menu-btn{display:inline-grid}.ds-search{display:none}.ds-cmdk{display:none}.ds-topbar .ds-iconbtn.ds-primary{display:none}
   .ds-content{padding:16px 16px calc(96px + var(--ds-safe-bottom))}.ds-content:has(.ds-page.ds-fill){padding:0 0 64px}.ds-page{gap:22px}.ds-hero{min-height:230px}.ds-hero-in,.ds-hero-in.ds-hero-in-compact{max-width:100%;padding:24px 20px}.ds-hero-p{display:none}
   .ds-bottomnav{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:var(--ds-z-topbar);padding:6px 8px calc(6px + var(--ds-safe-bottom));background:color-mix(in oklab,var(--ds-paper) 86%,transparent);backdrop-filter:blur(14px);border-top:1px solid var(--ds-line)}
@@ -576,4 +578,14 @@
 /* gaveta do celular: mais opaca que a lateral fixa, para os botões coloridos de trás não parecerem destaque do menu */
 @container ds-frame (max-width: 639px) {
   .ds-side { background: color-mix(in oklab, var(--ds-card) 96%, transparent); }
+}
+
+/* Subtítulo do topo em uma linha só: quebrado em duas, ele aumentava a barra em telas de 360 px. */
+.ds-tt > .ds-mono { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Avisos do app (sem conexão, nova versão) ficam fora da moldura e não viam as regras de celular: cobriam a barra de
+   baixo, o Salvar das folhas e o Desfazer dos avisos da tela. Sobem para cima da barra e dão lugar aos dois. */
+@media (max-width: 639px) {
+  .ds-toasts[data-app] { left: 12px; right: 12px; bottom: calc(84px + var(--ds-safe-bottom)); align-items: stretch; }
+  body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-app] { visibility: hidden; }
 }

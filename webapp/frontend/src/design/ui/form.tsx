@@ -149,6 +149,8 @@ export interface MoneyInputProps {
   value: number | null
   onChange: (v: number | null) => void
   id?: string
+  /** Nome do campo quando ele aparece sem um rótulo visível. */
+  'aria-label'?: string
   'aria-describedby'?: string
   'aria-invalid'?: boolean
   placeholder?: string

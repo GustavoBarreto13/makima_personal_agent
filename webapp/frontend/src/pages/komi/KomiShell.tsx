@@ -12,7 +12,7 @@ import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, useShellRoute, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, NumberInput, SegmentedControl, SegmentedMenu, SettingRow, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { CategoryEditor } from './components/CategoryEditor'
@@ -192,7 +192,7 @@ export function KomiShell() {
         art={{ value: prefs.art, options: ART_OPTIONS, onChange: (art) => setPrefs({ art }) }}
         artValue={prefs.art}
         topbarExtra={
-          <SegmentedControl<SpaceFilter>
+          <SegmentedMenu<SpaceFilter>
             label="Espaço: tudo, pessoal ou trabalho"
             className="ds-seg-compact"
             value={space}
