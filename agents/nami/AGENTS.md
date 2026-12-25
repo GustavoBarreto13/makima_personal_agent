@@ -50,6 +50,8 @@ nami_agent (Agent ADK — singleton)
     ├── tools_importar.py / extrato.py → importar CSV e OFX (US 9)
     ├── tools_ritual.py       → aviso da semana e "Pagou a luz?" com Paguei no celular (US 7)
     ├── tools_guide.py        → se o passeio do guia já apareceu (US 8, só webapp)
+    ├── recomeco.py           → a regra única do "Recomeçar de hoje": o que venceu antes não é cobrado em lugar nenhum
+    ├── sigilo.py             → o que é de saúde sai sem nome da Makima, ou não sai
     ├── arrivals.py           → par entre MacroDroid e leitor do app: uma compra, uma pendência (US 1)
     ├── tools_stats.py        → retrospectiva no contrato StatsPayload do Design System (spec 071, só webapp)
     └── tools_rag.py          → consult_financial_knowledge() — stub NÃO registrado (ponto de extensão; ver "Tools públicas")
