@@ -148,6 +148,24 @@ def loan_installment_value(loan: dict) -> float:
     return round(min(val, saldo + saldo * i) if val > 0 else 0.0, 2) + 0.0
 
 
+def loan_installment_at(loan: dict, indice: int) -> float:
+    """Calcular o valor de uma parcela pelo número dela (no SAC, cada mês tem um valor).
+
+    Args:
+        loan: Linha de ``loans``.
+        indice: Posição da parcela contando do zero (0 = primeira).
+
+    Returns:
+        Valor daquela parcela em reais, ou 0.0 se o empréstimo já estaria quitado antes dela.
+
+    Example:
+        >>> sac = {"sistema_amortizacao": "SAC", "valor_original": 12000, "taxa_juros_mensal": 0.02, "num_parcelas_total": 12}
+        >>> loan_installment_at(sac, 11)
+        1020.0
+    """
+    return loan_installment_value({**loan, "parcelas_pagas": indice})
+
+
 def _parse_date(valor: Any) -> date | None:
     """Converter date ou texto ISO em ``date``, ou None se vazio."""
     if valor is None:
@@ -817,6 +835,8 @@ def update_loan(
                     "campos": campos,
                     "antes": {c: atual[c] for c in campos},
                     "depois": {c: depois[c] for c in campos},
+                    # Retrato completo da forma de pagar: diz se alguma edição mais nova mexeu nela.
+                    "como_paga_depois": {c: depois[c] for c in _CAMPOS_COMO_PAGA},
                 })),
             )
 
@@ -844,18 +864,24 @@ def _data_iso(valor: Any) -> str | None:
     return d.isoformat() if d else None
 
 
-def undo_loan_update_on_cursor(cur: Any, payload: dict) -> None:
+def undo_loan_update_on_cursor(cur: Any, payload: dict) -> tuple[bool, list[str]]:
     """Desfazer uma edição de empréstimo sem apagar o que aconteceu depois dela (FR-077).
 
-    Volta só os campos que a edição mudou. ``parcelas_pagas`` volta pela diferença, então uma parcela paga
-    depois da edição continua contada. Os outros campos só voltam se ainda estão como a edição deixou; se
-    outra ação já os mudou, fica a mudança mais nova.
+    Volta só os campos que a edição mudou, e só se nenhuma edição mais nova mexeu neles. ``parcelas_pagas``
+    volta pela diferença, então uma parcela paga depois da edição continua contada.
+
+    Quando a edição trocou folha por conta (ou o contrário), a forma de pagar e o contador são um bloco:
+    voltam todos ou nenhum. Voltar só o contador deixaria meses já pagos aparecendo como atrasados.
 
     Args:
         cur: Cursor ativo (RealDictCursor) dentro de uma transação.
         payload: Conteúdo gravado por ``update_loan`` em ``nami_undo``.
+
+    Returns:
+        ``(mudou, pendentes)``: se algum campo voltou e quais não puderam voltar agora.
     """
-    loan_id = payload["loan_id"]
+    loan_id, campos = payload["loan_id"], list(payload["campos"])
+    antes, depois = payload["antes"], payload["depois"]
     cur.execute(
         "SELECT name, notes, status, parcelas_pagas, desconto_folha, conta, account_id, folha_ate "
         "FROM loans WHERE id = %s FOR UPDATE",
@@ -863,34 +889,38 @@ def undo_loan_update_on_cursor(cur: Any, payload: dict) -> None:
     )
     row = cur.fetchone()
     if not row:
-        return
+        return False, []
     atual = {**row, "parcelas_pagas": int(row["parcelas_pagas"] or 0), "desconto_folha": bool(row["desconto_folha"]),
              "folha_ate": _data_iso(row["folha_ate"])}
-    antes = payload.get("antes") or {}
 
-    if "campos" not in payload:
-        # Recibo antigo (só o retrato de antes): volta os dados, mas nunca o contador, que pode ter andado depois.
-        campos = [c for c in antes if c in _CAMPOS_EDITAVEIS and c not in ("parcelas_pagas", "folha_ate")]
-        novos = {c: antes[c] for c in campos}
+    como_paga = [c for c in campos if c in _CAMPOS_COMO_PAGA]
+    trocou_folha = "desconto_folha" in campos
+    if trocou_folha:
+        # Compara os quatro campos, mesmo os que esta edição não mudou: a conta pode ter sido trocada depois.
+        pode_forma = all(atual[c] == v for c, v in payload["como_paga_depois"].items())
     else:
-        campos = list(payload["campos"])
-        depois = payload.get("depois") or {}
-        novos = {}
-        for c in campos:
-            if c == "parcelas_pagas":
-                delta = int(depois[c]) - int(antes[c])
-                novos[c] = max(atual[c] - delta, 0)
-            elif c in _CAMPOS_COMO_PAGA:
-                continue
-            elif atual[c] == depois[c]:
-                novos[c] = antes[c]
-        como_paga = [c for c in campos if c in _CAMPOS_COMO_PAGA]
-        if como_paga and all(atual[c] == depois[c] for c in como_paga):
-            novos.update({c: antes[c] for c in como_paga})
+        pode_forma = all(atual[c] == depois[c] for c in como_paga)
+
+    novos: dict[str, Any] = {}
+    pendentes: list[str] = []
+    for c in campos:
+        if c in _CAMPOS_COMO_PAGA:
+            pode = pode_forma
+        elif c == "parcelas_pagas":
+            pode = pode_forma or not trocou_folha
+        else:
+            pode = atual[c] == depois[c]
+        if not pode:
+            pendentes.append(c)
+        elif c == "parcelas_pagas":
+            novos[c] = max(atual[c] - (int(depois[c]) - int(antes[c])), 0)
+        else:
+            novos[c] = antes[c]
 
     if novos:
         sets = ", ".join(f"{c} = %s" for c in novos)
         cur.execute(f"UPDATE loans SET {sets}, updated_at = NOW() WHERE id = %s", [*novos.values(), loan_id])
+    return bool(novos), pendentes
 
 
 def delete_loan(loan_id: str) -> dict:
@@ -1120,6 +1150,82 @@ def undo_loan_payment_on_cursor(cur: Any, loan_id: str, transaction_id: str) -> 
             "UPDATE loans SET parcelas_pagas = %s, status = 'ativo', updated_at = NOW() WHERE id = %s",
             (novo_k, loan_id),
         )
+    return True
+
+
+def undo_loan_extra_on_cursor(cur: Any, loan_id: str, transaction_id: str, valor: float) -> bool:
+    """Desfazer um pagamento extra de empréstimo no cursor aberto (idempotente).
+
+    Apaga (exclusão lógica) a despesa e tira ``valor`` da amortização extra, só se a despesa ainda estiver
+    viva. Tira a diferença, então outros extras pagos depois continuam valendo.
+
+    Args:
+        cur: Cursor ativo dentro de uma transação.
+        loan_id: ID do empréstimo.
+        transaction_id: ID da despesa criada pelo pagamento extra.
+        valor: Quanto esse pagamento abateu.
+
+    Returns:
+        ``True`` se a despesa existe; ``False`` se não achou.
+    """
+    cur.execute(
+        "SELECT deleted FROM transactions WHERE id = %s AND loan_id = %s FOR UPDATE", (transaction_id, loan_id),
+    )
+    tx = cur.fetchone()
+    if not tx:
+        return False
+    if tx["deleted"]:
+        return True
+    cur.execute("SELECT * FROM loans WHERE id = %s FOR UPDATE", (loan_id,))
+    loan = cur.fetchone()
+    cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s", (transaction_id,))
+    if loan:
+        novo_extra = round(max(float(loan["amortizacao_extra"] or 0.0) - float(valor), 0.0), 2)
+        saldo = loan_balance_value({**loan, "amortizacao_extra": novo_extra})
+        cur.execute(
+            "UPDATE loans SET amortizacao_extra = %s, status = %s, updated_at = NOW() WHERE id = %s",
+            (novo_extra, "ativo" if saldo > 0.01 else "quitado", loan_id),
+        )
+    return True
+
+
+def delete_loan_transaction(transaction_id: str) -> bool:
+    """Apagar um lançamento ligado a empréstimo desfazendo o pagamento, tudo ou nada.
+
+    Usada por ``delete_transaction``. Marca o recibo como desfeito, então repetir ou tocar em Desfazer depois
+    não tira a parcela nem o extra duas vezes.
+
+    Args:
+        transaction_id: ID do lançamento.
+
+    Returns:
+        ``True`` se apagou agora; ``False`` se não existe, já estava apagado ou não é de empréstimo.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Trava o recibo primeiro, na mesma ordem do Desfazer, para os dois nunca ficarem esperando um pelo outro.
+            cur.execute(
+                "SELECT token, payload FROM nami_undo WHERE action IN ('loan_pay', 'debt_pay_loan_extra') "
+                "AND payload->>'transaction_id' = %s FOR UPDATE",
+                (transaction_id,),
+            )
+            recibo = cur.fetchone()
+            cur.execute(
+                "SELECT loan_id, loan_due, valor FROM transactions "
+                "WHERE id = %s AND deleted = FALSE AND loan_id IS NOT NULL FOR UPDATE",
+                (transaction_id,),
+            )
+            tx = cur.fetchone()
+            if not tx:
+                return False
+            if tx["loan_due"] is not None:
+                undo_loan_payment_on_cursor(cur, tx["loan_id"], transaction_id)
+            else:
+                # Sem vencimento é pagamento extra; o recibo guarda quanto ele abateu de verdade.
+                valor = recibo["payload"].get("valor_efetivo") if recibo else None
+                undo_loan_extra_on_cursor(cur, tx["loan_id"], transaction_id, float(tx["valor"]) if valor is None else valor)
+            if recibo:
+                cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo["token"],))
     return True
 
 

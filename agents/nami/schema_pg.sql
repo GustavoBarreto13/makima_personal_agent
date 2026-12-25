@@ -339,7 +339,7 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan (
     folga_mensal         NUMERIC,              -- NULL = usa o padrão (10% da renda)
     gasto_dia_a_dia      NUMERIC,              -- informado pelo dono quando ainda não há histórico
     divida_inicial_total NUMERIC NOT NULL DEFAULT 0,
-    cartoes_congelados   JSONB NOT NULL DEFAULT '{}'::jsonb, -- {card_id: {saldo_inicial, saldo_atual, taxa_juros_mensal}}
+    cartoes_congelados   JSONB NOT NULL DEFAULT '{}'::jsonb, -- {card_id: {name, taxa_juros_mensal, congelado_data, congelado_em}}: o corte, nunca um saldo
     origem_perguntada    BOOLEAN NOT NULL DEFAULT FALSE,     -- FR-074: pergunta uma vez só, sem insistir
     origem_nota          TEXT,
     started_at           DATE,
@@ -347,10 +347,11 @@ CREATE TABLE IF NOT EXISTS nami_debt_plan (
 );
 INSERT INTO nami_debt_plan (id) VALUES (1) ON CONFLICT DO NOTHING;
 
--- Situação mensal do plano de dívidas: "Este mês só o mínimo" e pagamentos feitos para a parte do mês.
+-- Situação mensal do plano de dívidas: "Este mês só o mínimo" e pagamentos a pessoas. Pagamento de cartão e extra de
+-- empréstimo ficam só em `transactions` (source = 'plano_dividas'), para existir uma anotação só.
 CREATE TABLE IF NOT EXISTS nami_debt_plan_months (
     month      TEXT PRIMARY KEY,               -- 'AAAA-MM'
     modo       TEXT NOT NULL DEFAULT 'normal' CHECK (modo IN ('normal', 'minimo')),
-    pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo, debt_id, valor, transfer_id, transaction_id, data, ativo}]
+    pagamentos JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{id, tipo: 'pessoa', debt_id, valor, valor_previsto, transaction_id, data, ativo}]
     updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );

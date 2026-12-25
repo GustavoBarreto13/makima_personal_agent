@@ -470,6 +470,9 @@ def delete_transaction(id: str) -> dict:
     Ao invés de apagar fisicamente o registro, marca o campo `deleted = TRUE`.
     Isso preserva o histórico e permite auditoria futura.
 
+    Lançamento que pagou parcela ou extra de um empréstimo também desfaz o efeito no empréstimo, na mesma
+    gravação do banco: o contador ou o abatimento volta, e o Desfazer do pagamento não tira de novo.
+
     Parâmetros:
         id — ID da transação a ser removida
 
@@ -477,11 +480,22 @@ def delete_transaction(id: str) -> dict:
     """
     # Soft delete: atualiza o flag `deleted` para TRUE em vez de usar DELETE
     # Também registra o momento da remoção em `updated_at`
-    sql = "UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %(id)s AND deleted = FALSE"
+    # O que está ligado a um empréstimo fica de fora daqui: precisa desfazer o pagamento junto (logo abaixo)
+    sql = (
+        "UPDATE transactions SET deleted = TRUE, updated_at = NOW() "
+        "WHERE id = %(id)s AND deleted = FALSE AND loan_id IS NULL"
+    )
     params = {"id": id}
 
     try:
+        # A coluna `loan_id` nasce com o schema das dívidas; garante que ela exista.
+        from agents.nami.schema import ensure_schema  # noqa: PLC0415
+        ensure_schema()
         affected = run_dml(sql, params)
+        if affected == 0:
+            # Import aqui dentro evita ciclo: tools_loans já importa este módulo.
+            from agents.nami.tools_loans import delete_loan_transaction  # noqa: PLC0415
+            affected = int(delete_loan_transaction(id))
 
         # Se 0 linhas foram afetadas, o ID não existe ou já estava deletado
         if affected == 0:

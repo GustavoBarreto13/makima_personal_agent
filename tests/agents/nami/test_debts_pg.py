@@ -11,7 +11,8 @@ Só dados inventados. Sem ``DATABASE_URL`` (banco descartável) o módulo é pul
 """
 
 import os
-from datetime import date, datetime
+import random
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -352,7 +353,9 @@ def test_cenarios_6_7_9_10_12_13_plano_congelado_pagar_delta_zero_minimo_e_bola_
     # Salvar plano com R$ 480/mês extra no cartão (cenário 9): livre desconta R$ 480 + R$ 200 parcela, NUNCA R$ 8.000!
     salvo = debts.save_debt_plan(ritmo="personalizado", ordem="mais_cara", extra_mensal=480.0, gasto_dia_a_dia=1000.0)
     assert salvo["status"] == "ok" and salvo["undo_token"]
-    assert salvo["plano"]["cartoes_congelados"][cid]["saldo_inicial"] == 8000.0
+    # O plano guarda só o corte; a dívida antiga (R$ 8.000) aparece calculada em Minhas dívidas.
+    assert set(salvo["plano"]["cartoes_congelados"][cid]) == {"name", "taxa_juros_mensal", "congelado_data", "congelado_em"}
+    assert debts.get_debts_overview()["cartoes"][0]["saldo_congelado_plano"] == 8000.0
 
     p_antes = plan.get_month_plan()
     # 5000 renda - 1500 aluguel - 200 parcela emp - 480 parte cartão plano = 2820! (Nunca 5000 - 8000!)
@@ -916,3 +919,332 @@ def test_r4_desfazer_edicao_de_emprestimo_preserva_o_que_aconteceu_depois(hoje):
     # A parcela de dezembro foi paga pela conta (despesa viva): sai da folha deste mês, e o livre fica igual.
     p = plan.get_month_plan()
     assert p["livre"] == livre0["livre"] and p["gasto"] == livre0["gasto"] + 550.0
+
+
+# ─── Desenho novo do plano: uma conta só por cartão (E1..E3, P1, P2, SAC, Desfazer, H1..H4) ───
+
+def _compra(cid: str, valor: float, dia: str, tipo: str = "Despesa") -> str:
+    """Lançar compra (ou estorno, com ``tipo="Receita"``) no cartão de teste e devolver o ID."""
+    r = tools.create_transaction("Mercado", valor, tipo, "Supermercado", conta="Nubank", card_id=cid, data=dia)
+    assert r["status"] == "ok", r
+    return r["id"]
+
+
+def _cartao(cid: str) -> dict:
+    """Cartão como aparece em Minhas dívidas."""
+    return next(c for c in debts.get_debts_overview()["cartoes"] if c["id"] == cid)
+
+
+def _parte_do_plano(p: dict, cid: str) -> list[dict]:
+    """Itens de "A pagar" que são a parte do mês do plano para o cartão."""
+    return [a for a in p["a_pagar"] if a["kind"] == "fatura" and a["id"] == cid and a.get("plano_divida")]
+
+
+def _cartao_no_plano(valor: float = 8000.0, extra: float = 480.0, data_compra: str = "2026-07-15") -> str:
+    """Criar o cartão com dívida antiga e salvar o plano em 15/12/2026."""
+    _setup_base(renda=5000.0)
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=valor, data_compra=data_compra)
+    _plano_so_cartao(extra=extra)
+    return cid
+
+
+def _consignado(sistema: str = "PRICE", valor_original: float = 9600.0, taxa: float = 0.015, n: int = 24,
+                parcela: float = 480.0, venc: str = "2026-01-05", conta: str = "", folha: bool = True) -> str:
+    """Cadastrar um empréstimo em folha (ou em conta) e devolver o ID."""
+    r = loans.register_loan(
+        name="Consignado", tipo="consignado", sistema_amortizacao=sistema, valor_original=valor_original,
+        taxa_juros_mensal=taxa, num_parcelas=n, parcelas_pagas=0, valor_parcela=parcela,
+        primeiro_vencimento=venc, conta=conta, desconto_folha=folha,
+    )
+    assert r["status"] == "ok", r
+    return r["id"]
+
+
+def test_e1_estorno_de_compra_nova_nao_cria_fatura_fantasma(hoje):
+    cid = _cartao_no_plano()
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    _compra(cid, 300.0, "2026-12-22", tipo="Receita")
+    assert _fatura_normal(plan.get_month_plan(), cid) == []
+    # Pagar a parte do mês pela tela Cartões abate tudo na dívida antiga.
+    assert cc.register_card_payment(cid, 480.0, data="2027-01-08")["status"] == "ok"
+    car = _cartao(cid)
+    assert (car["pago_mes"], car["parte_mes_restante"], car["saldo_congelado_plano"]) == (480.0, 0.0, 7520.0)
+
+
+def test_e2_estorno_com_divida_antiga_quitada_nao_acende_atraso(hoje):
+    cid = _cartao_no_plano(valor=1000.0, extra=1500.0)
+    assert debts.pay_debt_plan_part("cartao", cid, valor=1000.0, data="2026-12-15")["quitou"] is True
+    hoje(2027, 1, 14)
+    _compra(cid, 300.0, "2026-12-20")
+    _compra(cid, 300.0, "2026-12-22", tipo="Receita")
+    p = plan.get_month_plan()
+    assert _fatura_normal(p, cid) == [] and p["tem_divida_atrasada"] is False
+    assert all(i["restante"] == 0.0 for i in cc.get_card_invoices(cid)["invoices"])
+
+
+def test_e3_estorno_de_compra_antiga_mais_compra_nova_cobra_a_divida_real(hoje):
+    cid = _cartao_no_plano()
+    hoje(2027, 1, 8)
+    _compra(cid, 1000.0, "2026-12-20", tipo="Receita")
+    _compra(cid, 1000.0, "2026-12-21")
+    car = _cartao(cid)
+    assert (car["saldo_congelado_plano"], car["saldo_divida_atual"]) == (7000.0, 8000.0)
+    assert [a["valor"] for a in _fatura_normal(plan.get_month_plan(), cid)] == [1000.0]
+
+
+def test_p1_pagar_pelo_plano_com_fatura_nova_fechada_devolve_o_mesmo_saldo_da_tela(hoje):
+    cid = _cartao_no_plano()
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    livre = plan.get_month_plan()["livre"]
+    r = debts.pay_debt_plan_part("cartao", cid, valor=480.0, data="2027-01-08")
+    assert r["saldo_restante"] == 7520.0 == _cartao(cid)["saldo_congelado_plano"]
+    # Uma anotação só: a marca está na própria transferência e o mês não guarda pagamento de cartão.
+    fontes = run_select("SELECT DISTINCT source FROM transactions WHERE transfer_id = %s", (r["transfer_id"],))
+    assert [f["source"] for f in fontes] == ["plano_dividas"]
+    assert run_select("SELECT 1 FROM nami_debt_plan_months WHERE pagamentos <> '[]'::jsonb") == []
+    p = plan.get_month_plan()
+    assert p["livre"] == livre and [a["valor"] for a in _fatura_normal(p, cid)] == [300.0]
+
+
+def test_p2_quitar_pelo_plano_com_fatura_nova_fechada_comemora(hoje):
+    cid = _cartao_no_plano(valor=480.0)
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    r = debts.pay_debt_plan_part("cartao", cid, valor=480.0, data="2027-01-08")
+    assert (r["saldo_restante"], r["quitou"], r["valor_liberado_mensal"]) == (0.0, True, 480.0)
+    assert r["celebracao"]
+
+
+def test_reserva_do_mes_usa_so_a_parte_que_abateu_a_divida_antiga(hoje):
+    """Pagar 600 pelo plano com 480 de dívida antiga: 120 vão para a compra nova, que já está no gasto."""
+    cid = _cartao_no_plano(valor=480.0)
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    antes = plan.get_month_plan()
+    assert debts.pay_debt_plan_part("cartao", cid, valor=600.0, data="2027-01-08")["quitou"] is True
+    depois = plan.get_month_plan()
+    assert depois["dividas_plano_mes"] == antes["dividas_plano_mes"] == 480.0 and depois["livre"] == antes["livre"]
+    assert [a["valor"] for a in _fatura_normal(depois, cid)] == [180.0]
+
+
+def test_sac_em_folha_desconta_a_parcela_do_mes_e_trocar_para_conta_nao_mexe_no_livre():
+    _setup_base(renda=5000.0)
+    lid = _consignado("SAC", 12000.0, 0.02, 12, 1240.0)
+    # Dezembro é a 12ª parcela: 1.000 de amortização + 20 de juros.
+    antes = plan.get_month_plan()
+    assert antes["desconto_folha"] == 1020.0
+    assert loans.update_loan(lid, desconto_folha=False, conta="Itau")["status"] == "ok"
+    assert plan.get_month_plan()["livre"] == antes["livre"] == 3980.0
+
+
+def test_h4_sac_em_conta_usa_o_valor_de_cada_parcela(hoje):
+    _setup_base(renda=5000.0)
+    lid = _consignado("SAC", 12000.0, 0.02, 12, 1240.0, venc="2026-12-20", conta="Itau", folha=False)
+    assert plan.get_month_plan("2027-11")["emprestimos_pendentes"] == 1020.0
+    # Duas em aberto no mesmo mês (dezembro atrasada e janeiro): 1.240 + 1.220, na lista e nas somas.
+    hoje(2027, 1, 15)
+    p = plan.get_month_plan()
+    assert [a["valor"] for a in p["a_pagar"] if a["kind"] == "emprestimo"] == [1240.0, 1220.0]
+    assert p["emprestimos_pendentes"] == 2460.0
+    emp = next(e for e in debts.get_debts_overview()["emprestimos"] if e["id"] == lid)
+    assert emp["parte_mes_restante"] == 2460.0
+
+
+def test_desfazer_folha_para_conta_fora_de_ordem_nao_muda_nada_e_funciona_depois():
+    _setup_base(renda=5000.0)
+    run_dml("INSERT INTO accounts (id, name, type, status, balance_inicial) VALUES ('acc2', 'Bradesco', 'corrente', 'ativo', 0)")
+    tools._invalidate_accounts_cache()
+    lid = _consignado()
+    u1 = loans.update_loan(lid, desconto_folha=False, conta="Itau")
+    u2 = loans.update_loan(lid, conta="Bradesco")
+    sql = "SELECT parcelas_pagas, desconto_folha, conta, folha_ate FROM loans WHERE id = %s"
+    antes = run_select(sql, (lid,))[0]
+    r = debts.undo_debt_action(u1["undo_token"])
+    assert r["status"] == "ok" and r["changed"] is False and "mais nova" in r["message"]
+    assert run_select(sql, (lid,))[0] == antes and antes["parcelas_pagas"] == 12
+    # Na ordem certa, o mesmo recibo continua valendo.
+    assert debts.undo_debt_action(u2["undo_token"])["status"] == "ok"
+    assert debts.undo_debt_action(u1["undo_token"])["status"] == "ok"
+    fim = run_select(sql, (lid,))[0]
+    assert (fim["parcelas_pagas"], fim["desconto_folha"], fim["folha_ate"]) == (0, True, None)
+
+
+def test_desfazer_edicao_em_parte_guarda_o_resto_para_depois():
+    """Nome volta na hora; a forma de pagar espera a edição mais nova ser desfeita, sem voltar o contador duas vezes."""
+    _setup_base(renda=5000.0)
+    run_dml("INSERT INTO accounts (id, name, type, status, balance_inicial) VALUES ('acc2', 'Bradesco', 'corrente', 'ativo', 0)")
+    tools._invalidate_accounts_cache()
+    lid = _consignado()
+    u1 = loans.update_loan(lid, name="Outro nome", desconto_folha=False, conta="Itau")
+    u2 = loans.update_loan(lid, conta="Bradesco")
+    assert debts.undo_debt_action(u1["undo_token"])["changed"] is True
+    row = run_select("SELECT name, parcelas_pagas, conta FROM loans WHERE id = %s", (lid,))[0]
+    assert (row["name"], row["parcelas_pagas"], row["conta"]) == ("Consignado", 12, "Bradesco")
+    debts.undo_debt_action(u2["undo_token"])
+    debts.undo_debt_action(u1["undo_token"])
+    debts.undo_debt_action(u1["undo_token"])
+    fim = run_select("SELECT parcelas_pagas, desconto_folha FROM loans WHERE id = %s", (lid,))[0]
+    assert (fim["parcelas_pagas"], fim["desconto_folha"]) == (0, True)
+
+
+def test_h1_apagar_compra_antiga_e_comprar_de_novo_cobra_a_divida_real(hoje):
+    _setup_base(renda=5000.0)
+    cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=7000.0, data_compra="2026-07-15")
+    errada = _compra(cid, 1000.0, "2026-07-16")
+    _plano_so_cartao(extra=480.0)
+    hoje(2027, 1, 8)
+    assert tools.delete_transaction(errada)["status"] == "ok"
+    _compra(cid, 1000.0, "2026-12-20")
+    car = _cartao(cid)
+    assert (car["saldo_congelado_plano"], car["saldo_divida_atual"]) == (7000.0, 8000.0)
+    assert [a["valor"] for a in _fatura_normal(plan.get_month_plan(), cid)] == [1000.0]
+
+
+def test_h2_pagar_fatura_nova_quita_a_mesma_fatura_na_tela_cartoes(hoje):
+    cid = _cartao_no_plano()
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    assert cc.register_card_payment(cid, 300.0, data="2027-01-08")["status"] == "ok"
+    invs = {i["id"]: i for i in cc.get_card_invoices(cid)["invoices"]}
+    assert (invs["2027-01"]["restante"], invs["2027-01"]["status"]) == (0.0, "paga")
+    assert (invs["2026-08"]["restante"], invs["2026-08"]["status"]) == (8000.0, "atrasada")
+    assert _fatura_normal(plan.get_month_plan(), cid) == []
+
+
+def test_h3a_apagar_no_extrato_o_extra_do_emprestimo_desfaz_o_abatimento_uma_vez_so():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(primeiro_vencimento="2026-12-20")
+    _plano_so_cartao(extra=500.0)
+    livre = plan.get_month_plan()["livre"]
+    r = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=500.0, data="2026-12-15")
+    fica = debts.pay_debt_plan_part("emprestimo_extra", lid, valor=100.0, data="2026-12-15")
+    assert tools.delete_transaction(r["transaction_id"])["status"] == "ok"
+    extra = "SELECT amortizacao_extra FROM loans WHERE id = %s"
+    assert float(run_select(extra, (lid,))[0]["amortizacao_extra"]) == 100.0
+    # Repetir a exclusão ou usar o Desfazer depois não tira de novo.
+    assert tools.delete_transaction(r["transaction_id"])["status"] == "error"
+    assert debts.undo_debt_action(r["undo_token"])["status"] == "ok"
+    assert float(run_select(extra, (lid,))[0]["amortizacao_extra"]) == 100.0
+    assert tools.delete_transaction(fica["transaction_id"])["status"] == "ok"
+    assert plan.get_month_plan()["livre"] == livre
+
+
+def test_h3a_apagar_no_extrato_a_parcela_do_emprestimo_volta_o_contador_uma_vez_so():
+    _setup_base(renda=5000.0)
+    lid = _cria_emprestimo(primeiro_vencimento="2026-12-20", parcelas_pagas=3)
+    livre = plan.get_month_plan()["livre"]
+    r = loans.register_loan_payment(lid, data="2026-12-15")
+    assert tools.delete_transaction(r["transaction_id"])["status"] == "ok"
+    assert loans.undo_loan_payment(undo_token=r["undo_token"])["status"] == "ok"
+    assert run_select("SELECT parcelas_pagas FROM loans WHERE id = %s", (lid,))[0]["parcelas_pagas"] == 3
+    assert plan.get_month_plan()["livre"] == livre
+
+
+def test_h3b_apagar_no_extrato_o_pagamento_do_cartao_devolve_a_reserva():
+    cid = _cartao_no_plano(valor=300.0)
+    antes = plan.get_month_plan()["dividas_plano_mes"]
+    assert antes == 312.0
+    r = debts.pay_debt_plan_part("cartao", cid, valor=900.0, data="2026-12-15")
+    assert plan.get_month_plan()["dividas_plano_mes"] == 312.0
+    assert tools.delete_transfer(r["transfer_id"])["status"] == "ok"
+    assert plan.get_month_plan()["dividas_plano_mes"] == 312.0
+
+
+def test_pagamento_a_pessoa_com_despesa_apagada_nao_conta():
+    _setup_base(renda=5000.0)
+    pid = ploans.create_personal_loan("borrowed", "Maria", 1000.0, installments=5, due_date="2026-12-20", monthly_amount=200.0)["id"]
+    livre = plan.get_month_plan()["livre"]
+    r = debts.pay_debt_plan_part("pessoa", pid, valor=200.0, data="2026-12-15", from_account="Itau", lanca_despesa=True)
+    assert debts.get_debts_overview()["pessoas"][0]["pago_mes"] == 200.0
+    assert tools.delete_transaction(r["transaction_id"])["status"] == "ok"
+    assert debts.get_debts_overview()["pessoas"][0]["pago_mes"] == 0.0
+    assert plan.get_month_plan()["livre"] == livre
+
+
+def test_parte_do_plano_nunca_repete_a_chave_da_fatura(hoje):
+    """Dívida antiga e compra nova na mesma fatura: cada item de "A pagar" tem a própria chave."""
+    cid = _cartao_no_plano(valor=1000.0, data_compra="2026-12-10")
+    hoje(2027, 1, 14)
+    _compra(cid, 300.0, "2026-12-20")
+    p = plan.get_month_plan()
+    assert [a["invoice"] for a in _parte_do_plano(p, cid)] == ["plano-2027-01"]
+    assert [(a["invoice"], a["valor"]) for a in _fatura_normal(p, cid)] == [("2027-01", 300.0)]
+    # Na tela Cartões é uma fatura só, com as duas compras.
+    f = next(i for i in cc.get_card_invoices(cid)["invoices"] if i["id"] == "2027-01")
+    assert (f["total"], f["restante"]) == (1300.0, 1300.0)
+
+
+def test_parcelar_fatura_antiga_ou_nova_no_plano_abate_a_fatura_certa(hoje):
+    cid = _cartao_no_plano()
+    hoje(2027, 1, 8)
+    _compra(cid, 300.0, "2026-12-20")
+    nova = debts.create_invoice_installment_plan(cid, "2027-01", num_parcelas=3, valor_parcela=110.0, first_due="2027-02-01")
+    assert nova["valor_fatura"] == 300.0
+    car = _cartao(cid)
+    assert car["saldo_congelado_plano"] == 8000.0 and car["pago_mes"] == 0.0
+    assert _fatura_normal(plan.get_month_plan(), cid) == []
+    assert debts.undo_debt_action(nova["undo_token"])["status"] == "ok"
+    antiga = debts.create_invoice_installment_plan(cid, "2026-08", num_parcelas=10, valor_parcela=900.0, first_due="2027-02-01")
+    assert antiga["valor_fatura"] == 8000.0
+    p = plan.get_month_plan()
+    assert _parte_do_plano(p, cid) == [] and [a["valor"] for a in _fatura_normal(p, cid)] == [300.0]
+    assert _cartao(cid)["saldo_congelado_plano"] == 0.0
+
+
+def test_sorteio_inicio_minhas_dividas_e_cartoes_mostram_o_mesmo_valor(hoje):
+    """Versão menor da regra-mãe no banco: as três telas concordam depois de cada mistura de lançamentos."""
+    rng = random.Random(92)
+    _setup_base(renda=5000.0)
+    _cria_emprestimo(name="Carro", primeiro_vencimento="2026-12-20")
+    _plano_so_cartao(extra=100.0)
+    for rodada in range(12):
+        run_dml("DELETE FROM transactions WHERE card_id IS NOT NULL OR transfer_id IS NOT NULL")
+        run_dml("DELETE FROM card_invoice_plans")
+        run_dml("DELETE FROM credit_cards")
+        run_dml("UPDATE nami_debt_plan SET ativo = FALSE, cartoes_congelados = '{}'::jsonb")
+        hoje(2026, 12, 15)
+        cid = _cria_cartao_com_atraso(name="Nubank", taxa=0.04, valor_atrasado=rng.randint(200, 4000), data_compra="2026-07-15")
+        ids = [_compra(cid, rng.randint(50, 900), "2026-09-20")]
+        assert debts.save_debt_plan(ritmo="personalizado", extra_mensal=480.0, gasto_dia_a_dia=1000.0)["status"] == "ok"
+        hoje(2027, 3, 20)
+        for _ in range(8):
+            # Compras a partir de 07/12 ficam só em faturas novas (inclui retroativas e futuras).
+            dia = (date(2026, 12, 7) + timedelta(rng.randint(0, 125))).isoformat()
+            valor, acao = rng.randint(10, 900), rng.choice(["compra", "compra", "estorno", "plano", "cartoes"])
+            if acao in ("compra", "estorno"):
+                ids.append(_compra(cid, valor, dia, "Despesa" if acao == "compra" else "Receita"))
+            elif acao == "plano":
+                assert debts.pay_debt_plan_part("cartao", cid, valor=valor, data=dia)["status"] == "ok"
+            else:
+                assert cc.register_card_payment(cid, valor, data=dia)["status"] == "ok"
+        abertas = [i for i in cc.get_card_invoices(cid)["invoices"] if i["restante"] > 0 and i["status"] in ("fechada", "atrasada")]
+        if abertas and rodada % 2:
+            debts.create_invoice_installment_plan(cid, rng.choice(abertas)["id"], 3, 100.0, first_due="2027-04-01")
+        if rodada % 3 == 0:
+            assert tools.delete_transaction(rng.choice(ids))["status"] == "ok"
+        for h in (date(2027, 1, 8), date(2027, 2, 14), date(2027, 4, 10)):
+            hoje(h.year, h.month, h.day)
+            invs = cc.get_card_invoices(cid, months=12)
+            real = invs["card"]["divida_atual"]
+            soma = float(run_select(
+                "SELECT COALESCE(SUM(CASE WHEN tipo = 'Despesa' THEN valor ELSE -valor END), 0) AS s FROM transactions "
+                "WHERE card_id = %s AND deleted = FALSE AND data <= %s", (cid, h))[0]["s"])
+            futuras = float(run_select(
+                "SELECT COALESCE(SUM(valor), 0) AS s FROM transactions WHERE card_id = %s AND deleted = FALSE "
+                "AND tipo = 'Despesa' AND data > %s", (cid, h))[0]["s"])
+            contexto = (rodada, h)
+            restante = {i["id"]: i["restante"] for i in invs["invoices"]}
+            # Cartões: o que falta soma a dívida real mais o que ainda vai cair (menos o crédito).
+            assert sum(restante.values()) == pytest.approx(max(soma, 0) + max(futuras + min(soma, 0), 0)), contexto
+            # Minhas dívidas: a dívida antiga é a soma das faturas de antes do plano.
+            car = next((c for c in debts.get_debts_overview()["cartoes"] if c["id"] == cid), None)
+            antiga = sum(v for k, v in restante.items() if k <= "2026-12")
+            assert (car["saldo_congelado_plano"] if car else 0.0) == pytest.approx(antiga), contexto
+            assert (car["saldo_divida_atual"] if car else 0.0) == pytest.approx(real), contexto
+            # Início: cada fatura nova fechada aparece com o mesmo valor da tela Cartões.
+            inicio = {a["invoice"]: a["valor"] for a in _fatura_normal(plan.get_month_plan(), cid)}
+            telas = {i["id"]: i["restante"] for i in invs["invoices"]
+                     if i["id"] > "2026-12" and i["status"] in ("fechada", "atrasada") and i["restante"] > 0}
+            assert inicio == telas, contexto

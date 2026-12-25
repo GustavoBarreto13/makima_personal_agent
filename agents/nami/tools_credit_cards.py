@@ -17,10 +17,23 @@ Usage:
 
 import uuid
 from calendar import monthrange
-from datetime import date, timedelta
+from collections.abc import Callable
+from datetime import date
 
 # Importa os helpers PostgreSQL compartilhados
 from agents.db import run_select, run_dml
+# Calendário das faturas e a conta do cartão no plano de dívidas (funções puras).
+from agents.nami.card_ledger import (  # noqa: F401 — outros módulos da Nami importam o calendário daqui
+    SOURCE_PARCELAMENTO,
+    RazaoCartao,
+    _add_months,
+    _clamp_day,
+    _invoice_dates,
+    _invoice_key,
+    calcular_razao,
+    lancamento_antigo,
+)
+from agents.nami.schema import ensure_schema
 from agents.nami.tools import (
     _resolve_account,
     _invalidate_cards_cache,
@@ -31,6 +44,10 @@ from agents.nami.tools import (
     create_transaction,
 )
 from agents.db import get_conn
+
+# Função que lê o banco: (sql, parâmetros) → linhas. Quem está no meio de uma gravação passa a leitura do
+# próprio cursor, para enxergar o que acabou de gravar e ainda não foi confirmado.
+Leitor = Callable[[str, dict], list[dict]]
 
 
 def _billing_cycle(closing_day: int) -> tuple:
@@ -68,7 +85,7 @@ def _billing_cycle(closing_day: int) -> tuple:
     return start.isoformat(), today.isoformat()
 
 
-def _card_debt(card_id: str) -> float:
+def _card_debt(card_id: str, ler: Leitor | None = None) -> float:
     """Dívida acumulada do cartão até hoje, em reais (nunca negativa).
 
     Soma tudo que já aconteceu no cartão, não só o ciclo corrente: uma fatura fechada e
@@ -80,7 +97,7 @@ def _card_debt(card_id: str) -> float:
     """
     # O sinal vem do CASE: despesa soma, receita (estorno) e transferência recebida
     # (pagamento de fatura) subtraem. Datas futuras (parcelas) ficam de fora.
-    rows = run_select(
+    rows = (ler or run_select)(
         """
         SELECT COALESCE(SUM(CASE WHEN tipo = 'Despesa'       THEN  valor
                                  WHEN tipo = 'Receita'       THEN -valor
@@ -99,42 +116,6 @@ def _card_debt(card_id: str) -> float:
 
 # ─── Faturas (derivadas — sem tabela nova) ────────────────────────────────────
 
-def _clamp_day(year: int, month: int, day: int) -> date:
-    """Data com o dia ajustado ao último dia do mês (dia 31 em abril → 30)."""
-    return date(year, month, min(day, monthrange(year, month)[1]))
-
-
-def _add_months(year: int, month: int, k: int) -> tuple[int, int]:
-    """Somar `k` meses a (ano, mês), virando o ano quando preciso"""
-    idx = year * 12 + (month - 1) + k
-    return idx // 12, idx % 12 + 1
-
-
-def _invoice_key(d: date, closing_day: int) -> tuple[int, int]:
-    """(ano, mês) do fechamento da fatura que recebe uma compra feita em `d`.
-
-    Compra até o dia de fechamento (inclusive) cai na fatura que fecha neste mês; depois
-    dele, na que fecha no mês seguinte.
-    """
-    if d <= _clamp_day(d.year, d.month, closing_day):
-        return d.year, d.month
-    return _add_months(d.year, d.month, 1)
-
-
-def _invoice_dates(key: tuple[int, int], closing_day: int, due_day: int) -> tuple[date, date, date]:
-    """(início, fechamento, vencimento) da fatura que fecha no mês `key`.
-
-    O vencimento cai no mesmo mês do fechamento se o dia dele for maior que o do fechamento
-    (fecha dia 6, vence dia 13) e no mês seguinte caso contrário (fecha dia 25, vence dia 5).
-    """
-    y, m = key
-    closing = _clamp_day(y, m, closing_day)
-    py, pm = _add_months(y, m, -1)
-    start = _clamp_day(py, pm, closing_day) + timedelta(days=1)
-    dy, dm = (y, m) if due_day > closing_day else _add_months(y, m, 1)
-    return start, closing, _clamp_day(dy, dm, due_day)
-
-
 def build_invoices(
     purchases: list[dict],
     payments_total: float,
@@ -142,12 +123,16 @@ def build_invoices(
     due_day: int,
     today: date,
     months_ahead: int = 3,
+    pago_por_fatura: dict[tuple[int, int], float] | None = None,
 ) -> list[dict]:
     """Monta as faturas do cartão a partir das compras e dos pagamentos — função pura.
 
     Cada compra (`valor`, `data`) cai numa fatura pelo dia de fechamento. Os pagamentos não
     são ligados a uma fatura específica: são aplicados da mais antiga para a mais nova (o
     que o banco faz na prática), então o que sobra em aberto soma exatamente a dívida.
+
+    No cartão em plano de dívidas, `pago_por_fatura` já diz quanto foi abatido de cada fatura
+    (ver `card_ledger`); aí `payments_total` é só o crédito que sobrou para as próximas compras.
 
     Retorna, em ordem de fechamento: as 2 faturas anteriores à atual, as não pagas mais
     antigas (fechadas/atrasadas), a atual e as `months_ahead` seguintes. Cada fatura traz
@@ -170,8 +155,10 @@ def build_invoices(
     for key in keys:
         items = sorted(by_key.get(key, []), key=lambda p: (p["data"], p["name"]))
         total = round(sum(float(p["valor"]) for p in items), 2)
-        pago = round(min(remaining, total), 2)
-        remaining -= pago
+        # Parte já decidida pela conta do plano (0 nos outros cartões) + o que ainda há para distribuir.
+        fixo = min((pago_por_fatura or {}).get(key, 0.0), total)
+        pago = round(fixo + min(remaining, total - fixo), 2)
+        remaining = max(remaining - (pago - fixo), 0.0)
         restante = round(total - pago, 2)
         start, closing, due = _invoice_dates(key, closing_day, due_day)
 
@@ -209,6 +196,65 @@ def build_invoices(
     ]
 
 
+def _ler_razao(ler: Leitor, card_id: str, congelado: dict, rows: list[dict], closing_day: int, today: date) -> RazaoCartao:
+    """Montar a conta do cartão no plano a partir dos lançamentos já lidos.
+
+    Args:
+        ler: Função de leitura do banco.
+        card_id: ID do cartão.
+        congelado: Entrada do cartão em ``nami_debt_plan.cartoes_congelados``.
+        rows: Lançamentos vivos do cartão.
+        closing_day: Dia de fechamento.
+        today: Data atual em America/Sao_Paulo.
+
+    Returns:
+        O ``RazaoCartao`` de hoje.
+    """
+    parcelamentos: dict[str, str] = {}
+    # Só consulta os parcelamentos quando existe algum acerto de fatura parcelada no cartão.
+    if any(r.get("source") == SOURCE_PARCELAMENTO for r in rows):
+        parcelamentos = {
+            r["settlement_tx_id"]: r["invoice_id"]
+            for r in ler("SELECT settlement_tx_id, invoice_id FROM card_invoice_plans WHERE card_id = %(id)s", {"id": card_id})
+        }
+    return calcular_razao(rows, congelado, closing_day, today, parcelamentos)
+
+
+def razao_do_cartao(ler: Leitor, card_id: str, congelado: dict) -> tuple[RazaoCartao, list[dict]]:
+    """Ler a conta de um cartão no plano e as faturas só das compras novas (FR-071).
+
+    Args:
+        ler: Função de leitura do banco (a do cursor aberto, no meio de uma gravação).
+        card_id: ID do cartão.
+        congelado: Entrada do cartão em ``nami_debt_plan.cartoes_congelados``.
+
+    Returns:
+        ``(razao, faturas_novas)``; ``faturas_novas`` no formato de ``build_invoices``.
+    """
+    cards = ler("SELECT closing_day, due_day FROM credit_cards WHERE id = %(id)s", {"id": card_id})
+    if not cards:
+        return RazaoCartao(), []
+    closing_day, due_day = int(cards[0]["closing_day"]), int(cards[0]["due_day"])
+    today = _today_date()
+    rows = ler(_LANCAMENTOS_DO_CARTAO, {"id": card_id})
+    razao = _ler_razao(ler, card_id, congelado, rows, closing_day, today)
+    compras_novas = [r for r in rows if r["tipo"] == "Despesa" and not lancamento_antigo(r, congelado)]
+    novas = build_invoices(
+        compras_novas, 0.0, closing_day, due_day, today, months_ahead=0,
+        pago_por_fatura={k: float(v) for k, v in razao.pago_novas.items()},
+    )
+    return razao, novas
+
+
+# Tudo que está vivo no cartão, inclusive o que ainda tem data futura.
+_LANCAMENTOS_DO_CARTAO = """
+    SELECT id, name, valor, tipo, data, installment_group_id, source, created_at
+      FROM transactions
+     WHERE card_id = %(id)s AND deleted = FALSE
+     ORDER BY data
+"""
+
+
 def get_card_invoices(card_id: str, months: int = 3) -> dict:
     """Faturas do cartão: a atual, as anteriores ainda em aberto e as próximas já comprometidas.
 
@@ -228,10 +274,31 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
         {"status": "ok", "card": {id, name, limite, closing_day, due_day, divida_atual,
         limite_disponivel}, "invoices": [...]} — ver `build_invoices`.
     """
+    return faturas_do_cartao(run_select, card_id, months)
+
+
+def faturas_do_cartao(ler: Leitor, card_id: str, months: int = 3) -> dict:
+    """Montar as faturas do cartão usando a leitura recebida (ver ``get_card_invoices``).
+
+    Cartão num plano de dívidas ativo usa a conta de ``card_ledger`` para `pago`, `restante` e `status`,
+    a mesma do Início e de Minhas dívidas. Os outros cartões seguem abatendo da fatura mais antiga.
+
+    Args:
+        ler: Função de leitura do banco (``run_select`` ou a do cursor aberto).
+        card_id: ID do cartão.
+        months: Quantas faturas futuras incluir além da atual.
+
+    Returns:
+        O mesmo dicionário de ``get_card_invoices``.
+    """
     try:
-        cards = run_select(
+        # O plano de dívidas mora numa tabela criada pelo schema; garante que ela exista antes de consultar.
+        ensure_schema()
+        cards = ler(
             """
-            SELECT id, name, limite, taxa_juros_mensal, closing_day, due_day
+            SELECT id, name, limite, taxa_juros_mensal, closing_day, due_day,
+                   (SELECT p.cartoes_congelados -> credit_cards.id
+                      FROM nami_debt_plan p WHERE p.id = 1 AND p.ativo) AS congelado
               FROM credit_cards WHERE id = %(id)s AND status = 'ativo'
             """,
             {"id": card_id},
@@ -241,15 +308,7 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
         card = cards[0]
 
         today = _today_date()
-        rows = run_select(
-            """
-            SELECT id, name, valor, tipo, data, installment_group_id, source
-              FROM transactions
-             WHERE card_id = %(id)s AND deleted = FALSE
-             ORDER BY data
-            """,
-            {"id": card_id},
-        )
+        rows = ler(_LANCAMENTOS_DO_CARTAO, {"id": card_id})
         # Garante `date` de verdade (alguns drivers devolvem texto)
         for r in rows:
             if isinstance(r["data"], str):
@@ -262,15 +321,21 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
             float(r["valor"]) for r in rows
             if r["tipo"] in ("Transferencia", "Receita") and r["data"] <= today
         )
+        # Cartão no plano: a conta única diz quanto foi abatido de cada fatura; só o crédito segue para as próximas.
+        pago_por_fatura = None
+        if card.get("congelado"):
+            razao = _ler_razao(ler, card_id, card["congelado"], rows, int(card["closing_day"]), today)
+            pago_por_fatura, payments_total = razao.pago_por_fatura(), float(razao.credito)
         invoices = build_invoices(
             purchases, payments_total, int(card["closing_day"]), int(card["due_day"]), today, months,
+            pago_por_fatura=pago_por_fatura,
         )
 
         # Só consulta card_invoice_plans se houver quitação por parcelamento neste cartão
         # (evita query extra em cartões sem parcelamento e mantém testes mockados intactos).
         planos_por_fatura: dict[str, dict] = {}
         if any(r.get("source") == "parcelamento_fatura" for r in rows):
-            planos = run_select(
+            planos = ler(
                 """
                 SELECT id, invoice_id, valor_fatura, num_parcelas, valor_parcela,
                        total_parcelado, taxa_juros_mensal, first_due::text AS first_due
@@ -287,7 +352,11 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
         for inv in invoices:
             if inv["id"] in planos_por_fatura:
                 pl = planos_por_fatura[inv["id"]]
-                inv["status"] = "parcelada"
+                # No plano, compra feita depois na fatura parcelada segue em aberto, com o status do calendário
+                # (igual ao Início); sem nada em aberto, a fatura é "parcelada".
+                em_aberto = pago_por_fatura is not None and inv["restante"] > 0
+                if not em_aberto:
+                    inv["status"] = "parcelada"
                 inv["parcelamento"] = {
                     "plan_id": pl["id"],
                     "num_parcelas": int(pl["num_parcelas"]),
@@ -296,14 +365,14 @@ def get_card_invoices(card_id: str, months: int = 3) -> dict:
                     "taxa_juros_mensal": float(pl["taxa_juros_mensal"]) if pl["taxa_juros_mensal"] is not None else None,
                     "first_due": pl["first_due"],
                 }
-            elif inv["status"] == "atrasada" and inv["restante"] > 0:
+            if inv["status"] == "atrasada" and inv["restante"] > 0:
                 dias_atraso = max((today - date.fromisoformat(inv["due"])).days, 0)
                 inv["dias_atraso"] = dias_atraso
                 inv["custo_atraso"] = estimar_custo_atraso_cartao(
                     inv["restante"], dias_atraso, taxa_cartao,
                 )
 
-        divida = _card_debt(card_id)
+        divida = _card_debt(card_id) if ler is run_select else _card_debt(card_id, ler)
         limite = float(card["limite"] or 0)
         return {
             "status": "ok",
