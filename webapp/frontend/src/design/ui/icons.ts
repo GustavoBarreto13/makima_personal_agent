@@ -4,7 +4,7 @@
 
 import {
   Activity, AlertTriangle, Apple, ArrowLeft, ArrowLeftRight, ArrowRight, AtSign, Award, Banknote, Bell, BookOpen, Brain, Calendar, CalendarDays, CalendarSync, Car, ChevronDown,
-  ChevronLeft, ChevronRight, ChevronUp, Check, CheckCircle2, Clapperboard, Clock, Command, Copy, CreditCard, Download, Dumbbell, Ellipsis, Eye, EyeOff,
+  ChevronLeft, ChevronRight, ChevronUp, Check, CheckCircle2, CircleQuestionMark, Clapperboard, Clock, Command, Copy, CreditCard, Download, Dumbbell, Ellipsis, Eye, EyeOff,
   FlaskConical, Film, Filter, Flag, Flame, Footprints, Gamepad2, Gift, GraduationCap, Grid2x2, HandCoins, Hash, Heart, HeartPulse, House, Inbox, Info, Keyboard, Landmark, Laptop, Layers, LayoutGrid,
   Leaf, Library, Link, List, ListChecks, Mail, MapPin, Medal, Menu, MessageSquare, Minus, Monitor, Moon, Palette, PawPrint, Pencil, PiggyBank, Pill, Plane, Play, Plus,
   Receipt, RefreshCw, Repeat, Route, Search, Shirt, ShoppingCart, SlidersHorizontal, Smartphone, Sparkles, Star, Sun, Sunrise, Tag, Target, Timer, Trash2, TrendingDown,
@@ -27,7 +27,7 @@ export const ICONS = {
   home: House, back: ArrowLeft, forward: ArrowRight, left: ChevronLeft, right: ChevronRight, up: ChevronUp, down: ChevronDown, menu: Menu,
   apps: LayoutGrid, grid: Grid2x2, list: List, command: Command, keyboard: Keyboard,
   // sistema
-  sun: Sun, moon: Moon, prefs: SlidersHorizontal, palette: Palette, phone: Smartphone, desktop: Monitor, bell: Bell, info: Info,
+  sun: Sun, moon: Moon, prefs: SlidersHorizontal, palette: Palette, phone: Smartphone, desktop: Monitor, bell: Bell, info: Info, help: CircleQuestionMark,
   warning: AlertTriangle, success: CheckCircle2, sparkles: Sparkles, minus: Minus,
   // tempo
   calendar: Calendar, days: CalendarDays, clock: Clock, timer: Timer, sunrise: Sunrise,

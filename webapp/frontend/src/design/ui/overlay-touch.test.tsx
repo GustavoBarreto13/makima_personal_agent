@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { mockLayoutApis } from '../test-utils'
-import { ConfirmHost, Modal, Sheet } from './index'
+import { ConfirmHost, HelpTerm, Modal, Sheet } from './index'
 
 /** matchMedia simulado: `coarse` liga `(pointer: coarse)` (celular/tablet). */
 function mockMedia(coarse: boolean) {
@@ -158,3 +158,16 @@ describe('Sheet que não trava a página', () => {
   })
 })
 
+describe('palavra explicada', () => {
+  it('dentro de um modal, o Esc fecha só a explicação e devolve o foco à palavra', async () => {
+    const onClose = vi.fn()
+    render(<Modal title="Cartão" onClose={onClose}><HelpTerm title="Rotativo" text="Dívida com juros altos.">rotativo</HelpTerm></Modal>)
+    const word = screen.getByRole('button', { name: /^rotativo/ })
+    fireEvent.click(word)
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Rotativo' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rotativo' })).toBeNull())
+    expect(document.activeElement).toBe(word)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

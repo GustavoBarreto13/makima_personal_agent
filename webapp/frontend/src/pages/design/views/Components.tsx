@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import {
-  Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
+  Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, HelpTerm, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
   ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, Select, SettingRow, Sheet, Slider, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
   type IconName, type PersonOption,
 } from '../../../design'
@@ -133,6 +133,12 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
           </Field>
         </div>
         <SettingRow title="Destacar recordes" help="Mostra o selo PR nos cartões."><Toggle label="Destacar recordes" checked={toggle} onChange={setToggle} /></SettingRow>
+      </Block>
+
+      <Block title="Palavra explicada (HelpTerm)">
+        <p>A <HelpTerm title="Série" text="Um grupo de repetições feitas sem parar. Depois dela vem o descanso.">série</HelpTerm> de hoje tem 8 repetições.</p>
+        <div className="dp-row"><HelpTerm icon title="Carga" text="O peso usado no exercício.">O que é carga?</HelpTerm></div>
+        <p className="ds-hint">No máximo uma por bloco, onde a palavra aparece pela primeira vez. Uma ou duas frases.</p>
       </Block>
 
       <Block title="Feedback e camadas">
