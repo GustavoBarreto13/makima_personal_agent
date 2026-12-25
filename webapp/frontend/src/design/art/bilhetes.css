@@ -1,6 +1,6 @@
 /* Estilo de arte "Caderno de bilhetes (Komi)" (v3): só a VOZ tipográfica do agente. O material (vidro, fundo com cor, cantos, botões) é o
-   do padrão Apple + Liquid Glass em ui/components.css e a cor vem do próprio agente. Aqui só entram custom properties
-   --ds-* visuais (nada de layout nem cor literal: o lint:design rejeita). */
+   do padrão Apple + Liquid Glass em ui/components.css e a cor vem do próprio agente. Aqui entram custom properties
+   --ds-* visuais (o estilo pode mudar também o layout, preso a [data-ds-art]). */
 
 .ds-app[data-ds-art="bilhetes"] {
   --ds-hero-font: var(--ds-font-hand);

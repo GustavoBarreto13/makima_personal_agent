@@ -11,7 +11,7 @@ com desfoque, realce de borda e sombra suave) que deixam a cor passar. A hierarq
 do texto, não de caixa alta nem de bordas.
 
 O que muda de uma página para outra é só o **tom** (cor do agente) e, se o usuário quiser, a **voz tipográfica** do
-estilo de arte (`src/design/art/*.css`: fonte do título e do banner, só custom properties `--ds-*`). A estrutura nunca muda.
+estilo de arte (`src/design/art/*.css`: visual e, se o estilo pedir, a estrutura da página).
 
 **Key Characteristics:**
 - Uma ação primária por contexto (um botão em destaque por tela); ação destrutiva nunca é primária.
@@ -87,7 +87,7 @@ Com "reduzir transparência" ligado no sistema, o vidro vira sólido.
 ## Shapes
 
 Raios `xs 7 · sm 11 · md 18 · lg 24 · pill 999`. Botões, chips e abas em cápsula; cartões com cantos suaves.
-Ícones Lucide com traço 1.75, um conceito = um ícone em todo o app (`ui/icons.ts`). Emoji só como conteúdo do usuário.
+Ícones Lucide com traço 1.75, um conceito = um ícone em todo o app (`ui/icons.ts`).
 O personagem do agente aparece em pé, saindo da base do banner, com um disco liso da cor do agente atrás.
 
 ## Components
@@ -102,17 +102,15 @@ Hora = `TimePicker`: relógio 24 h (minutos de 5 em 5, valor `HH:MM`), pintado s
 ## Do's and Don'ts
 
 ### Do:
-- **Do** usar tokens `--ds-*` e componentes de `design/` para qualquer UI.
+- **Do** partir dos tokens `--ds-*` e componentes de `design/`.
 - **Do** tratar os 4 estados (carregando, vazio, erro, dados) em toda tela.
 - **Do** manter no máximo 1 ou 2 botões em destaque por tela e dar estado de pressionado a todo controle.
 - **Do** oferecer botão/comando equivalente a todo atalho (padrão Windows, `Ctrl`).
 - **Do** usar datas no fuso America/Sao_Paulo.
-- **Do** perguntar o estilo de arte uma vez por página; o estilo muda a voz tipográfica, nunca a estrutura.
+- **Do** perguntar, antes de desenhar, se a página segue o padrão de outro agente; se não, qual o estilo de arte. O estilo pode mudar a página inteira.
 
 ### Don't:
-- **Don't** usar `<input type="date|time">`, `alert/confirm/prompt`, emoji de UI, `new Date('YYYY-MM-DD')` ou `toISOString().slice(0,10)`.
-- **Don't** declarar cor, raio ou fonte literal fora de `tokens.json` (edite o JSON e rode `npm run tokens`).
-- **Don't** colocar layout dentro de `art/*.css` (só custom properties).
+- **Don't** usar `new Date('YYYY-MM-DD')` ou `toISOString().slice(0,10)`.
 - **Don't** usar `backdrop-filter` em cada item de uma lista longa (só translucidez); o desfoque fica nas superfícies grandes.
 - **Don't** deixar o `design/` chamar a rede ou o `core/` importar React/DOM.
 - **Don't** usar o Impeccable para introduzir visual fora deste sistema: em conflito, o Design System vence.

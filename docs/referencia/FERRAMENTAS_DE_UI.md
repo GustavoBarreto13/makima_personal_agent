@@ -8,11 +8,11 @@ ordem vive na skill [`makima-design-system`](../../.claude/skills/makima-design-
 
 | Ferramenta | Tipo | Onde | Para quê, em uma linha |
 |---|---|---|---|
-| Design System Makima | código + skill `makima-design-system` | `webapp/frontend/src/design/` | Autoridade visual do app. Vence qualquer conflito. |
+| Design System Makima | código + skill `makima-design-system` | `webapp/frontend/src/design/` | Maestro do design: usa as outras como referência; as Regras duras vencem conflitos. |
 | Impeccable | skill `impeccable` | `.claude/skills/impeccable/` | Processo de pensar e refinar uma tela (shape, polish, critique, detect…). |
 | Transitions.dev | skills `transitions-dev`, `transitions-polish` | `.claude/skills/` | Receitas de animação em CSS e regras de timing. Adaptar para `--ds-*`. |
 | React Bits SplitText | componente + `gsap`, `@gsap/react` | `webapp/frontend/src/components/SplitText.jsx` | Texto que entra por letra/palavra. No app, usar o `TextReveal` do DS. |
-| Taste Skill | skill `design-taste-frontend` | `.claude/skills/design-taste-frontend/` | Páginas de marketing/apresentação. Nunca nas telas do app. |
+| Taste Skill | skill `design-taste-frontend` | `.claude/skills/design-taste-frontend/` | Apresentação; nas telas do app, só como referência contra cara de IA. |
 | Stageshow | skill `stageshow` (+ kit React) | `.claude/skills/stageshow/` | Ilustrações e demos animadas de telas da Makima para apresentação. |
 
 Ordem resumida: contexto (`impeccable context`) → decidir (arte, 3 direções no Laboratório) → construir no DS →
