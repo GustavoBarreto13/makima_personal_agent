@@ -37,6 +37,7 @@ def _banco():
 def api(monkeypatch):
     for t in ("nami_bank_arrivals", "nami_inbox", "transactions", "subscriptions", "accounts"):
         run_dml(f"DELETE FROM {t}")
+    widgets._acessos_do_leitor.clear() if hasattr(widgets, "_acessos_do_leitor") else None
     run_dml("INSERT INTO accounts (id, name, institution, type, status) VALUES ('conta', 'NuConta', 'Nubank', 'corrente', 'ativo')")
     tools._invalidate_accounts_cache()
     monkeypatch.setenv("HOOK_TOKENS", "banco=segredo")
@@ -119,7 +120,47 @@ def test_banco_fora_responde_503_sem_texto_no_log(api, monkeypatch, caplog):
     assert r.status_code == 503 and "Café" not in caplog.text
 
 
-@pytest.mark.parametrize("muda", [{"id": "x"}, {"quando": -1}, {"quando": "ontem"}, {"texto": "a" * 5000}, {"app": None}])
+SEM_LOJA = "Movimentação estranha {} de R$ 50,00 em débito"
+
+
+@pytest.mark.parametrize("ordem", [("app", "hook"), ("hook", "app")])
+def test_duas_compras_sem_loja_e_com_o_mesmo_valor_nunca_se_fundem(api, ordem):
+    for n, canal in enumerate(ordem):       # o leitor toma "débito" por nome de loja: nem assim podem se fundir
+        texto = SEM_LOJA.format("ABC" if n else "XYZ")
+        leitor(api, n, AGORA + timedelta(seconds=10 * n), texto) if canal == "app" else macrodroid(api, AGORA + timedelta(seconds=10 * n), texto)
+    assert total() == 2 and len(api.avisados) == 2
+
+
+def test_versao_curta_e_longa_da_mesma_notificacao_e_uma_so(api):
+    leitor(api, 1); macrodroid(api, AGORA + timedelta(seconds=3), TEXTO + ". Toque para ver mais")
+    assert total() == 1
+
+
+def test_sem_loja_o_mesmo_texto_pelos_dois_caminhos_e_uma_so(api):
+    leitor(api, 1, texto=SEM_LOJA.format("XYZ")); macrodroid(api, AGORA + timedelta(seconds=10), SEM_LOJA.format("xyz ") + " ")
+    assert total() == 1
+
+
+def test_leitor_tem_o_mesmo_limite_de_frequencia_dos_hooks(api):
+    corpo = {"id": "a" * 64, "app": NU, "titulo": "", "texto": "nada", "quando": 1}
+    codigos = [api.post(f"{W}/bank-notifications", json=corpo).status_code for _ in range(40)]
+    assert codigos == [202] * 30 + [429] * 10
+
+
+def test_corpo_gigante_e_recusado_antes_de_ler(api, monkeypatch):
+    monkeypatch.setattr(widgets, "receive_notification", lambda *a, **k: pytest.fail("não devia chegar aqui"))
+    corpo = {"id": "a" * 64, "app": NU, "titulo": "", "texto": "x", "quando": 1, "extra": "z" * 200_000}
+    assert api.post(f"{W}/bank-notifications", json=corpo).status_code == 413
+
+
+@pytest.mark.parametrize("quando", [-5, 0, 10**15])
+def test_relogio_errado_nao_perde_a_compra(api, quando):
+    r = api.post(f"{W}/bank-notifications", json={"id": "b" * 64, "app": NU, "titulo": "Compra aprovada", "texto": TEXTO, "quando": quando})
+    assert r.status_code == 202 and total() == 1
+    assert abs(run_select("SELECT occurred_at FROM nami_inbox")[0]["occurred_at"] - datetime.now(tools._TZ)) < timedelta(minutes=5)
+
+
+@pytest.mark.parametrize("muda", [{"id": "x"}, {"quando": "ontem"}, {"texto": "a" * 5000}, {"app": None}])
 def test_corpo_invalido_e_422(api, muda):
     corpo = {"id": "a" * 64, "app": NU, "titulo": "", "texto": "", "quando": 1, **muda}
     assert api.post(f"{W}/bank-notifications", json=corpo).status_code == 422
@@ -132,13 +173,23 @@ def test_sem_token_do_widget_nada_responde(api):
     assert api.get("/api/finances/review").status_code == 401
 
 
-def test_widget_mostra_o_mesmo_numero_do_hub(api):
+@pytest.mark.parametrize("gasto", [None, 2467.89, 9000])
+def test_widget_mostra_o_mesmo_numero_do_inicio_com_centavos(api, gasto):
     run_dml("INSERT INTO subscriptions (id, name, valor, ciclo, categoria, status, kind, next_billing, next_billing_day) VALUES "
-            "('s', 'Salário', 3000, 'mensal', 'Receita', 'ativa', 'renda', (NOW() AT TIME ZONE 'America/Sao_Paulo')::date, 5)")
+            "('s', 'Salário', 3000.37, 'mensal', 'Receita', 'ativa', 'renda', (NOW() AT TIME ZONE 'America/Sao_Paulo')::date, 5)")
+    if gasto:
+        tools.create_transaction("Mercado", gasto, "Despesa", "Supermercado", conta="NuConta")
     leitor(api, 1)
-    r = api.get(f"{W}/nami").json()
-    stat = hub._nami_primary_stat(tools_ritual.get_month_plan())
-    assert (r["value"], r["label"], r["inbox"]) == (stat["v"], stat["k"], 1)
+    r, plano = api.get(f"{W}/nami").json(), tools_ritual.get_month_plan()
+    numero = -plano["livre"] if plano["livre"] < 0 else plano["livre_semana"]     # a regra de `freeView`, no Início
+    esperado = f"R$ {numero:,.2f}".translate(str.maketrans(",.", ".,"))
+    assert (r["value"], r["inbox"]) == (esperado, 1)
+    assert r["label"] == hub._nami_primary_stat(plano)["k"]
+
+
+def test_widget_discreto_nao_recebe_o_valor(api):
+    r = api.get(f"{W}/nami?discreet=true").json()
+    assert (r["value"], r["label"]) == (None, None) and "R$" not in str(r)
 
 
 def test_rotas_do_aviso_semanal_e_da_correcao(api):

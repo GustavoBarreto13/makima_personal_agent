@@ -179,42 +179,42 @@ def test_lembrete_de_vencimento_sem_tarefas_ou_com_banco_fora():
 
 # ─── cobranças recorrentes (assinaturas e contas fixas) ───────────────────────
 
-def _assinatura(nome="Netflix", vencimento="2026-11-30", auto=True, valor=39.9, aviso=None) -> dict:
+def _assinatura(nome="Netflix", vencimento="2026-11-30", auto=True, valor=39.9) -> dict:
     return {"id": "s1", "name": nome, "valor": valor, "ciclo": "mensal", "next_billing": vencimento,
-            "kind": "assinatura", "auto_lancar": auto, "last_notice_date": aviso}
+            "kind": "assinatura", "auto_lancar": auto}
 
 
-def _processar(assinaturas, pago=None):
-    """Rodar ``process()`` com o banco e o lançamento simulados; devolver (resumo, dml, lancar)."""
-    pago = pago or {"status": "ok"}
-    with patch.object(process_recurring_charges, "_today_date", return_value=HOJE), \
-         patch.object(process_recurring_charges, "run_select", return_value=assinaturas), \
-         patch.object(process_recurring_charges, "itens_a_pagar", return_value={}), \
-         patch.object(process_recurring_charges, "run_dml") as dml, \
-         patch.object(process_recurring_charges, "mark_subscription_paid", return_value=pago) as lancar:
-        return process_recurring_charges.process(), dml, lancar
+def _processar(assinaturas, pago=None, avisados=()):
+    """Rodar ``process()`` com o banco e o lançamento simulados; devolver (resumo, lancar)."""
+    simulado = {"run_select": assinaturas, "ensure_schema": True, "_today_date": HOJE, "_desde": None, "_lancados_sem_aviso": [],
+                "itens_a_pagar": {}, "valores_do_mes": {}, "vagas_de_pergunta": 3}
+    with contextlib.ExitStack() as pilha:
+        for nome, valor in simulado.items():
+            pilha.enter_context(patch.object(process_recurring_charges, nome, return_value=valor))
+        pilha.enter_context(patch.object(process_recurring_charges, "ja_avisados", side_effect=lambda keys: set(keys) & set(avisados)))
+        lancar = pilha.enter_context(patch.object(process_recurring_charges, "pay_subscription", return_value=pago or {"status": "ok"}))
+        return process_recurring_charges.process(), lancar
 
 
 def test_cobranca_que_vence_hoje_e_lancada_com_a_data_devida():
-    resumo, _, lancar = _processar([_assinatura(vencimento="2026-11-28")])      # atrasada 2 dias
+    resumo, lancar = _processar([_assinatura(vencimento="2026-11-28")])         # atrasada 2 dias
     assert resumo["launched"] == 1
     # Lança com a data DEVIDA (28/11), não com a de hoje.
-    assert lancar.call_args.kwargs["data"] == "2026-11-28"
+    assert lancar.call_args.args[2] == "2026-11-28" and lancar.call_args.kwargs["vencimento"] == date(2026, 11, 28)
 
 
-def test_cobranca_sem_lancamento_automatico_vira_pergunta_e_grava_a_trava():
-    resumo, dml, lancar = _processar([_assinatura(auto=False)])
+def test_cobranca_sem_lancamento_automatico_vira_pergunta():
+    resumo, lancar = _processar([_assinatura(auto=False)])
     # Spec 092 (FR-040): a pergunta com "Paguei" entra no lugar da linha do resumo, sem aviso a mais.
     assert [p["name"] for p in resumo["perguntas"]] == ["Netflix"]
     assert resumo["pending_confirmation"] == 0 and resumo["launched"] == 0 and resumo["html"] == ""
     lancar.assert_not_called()
-    dml.assert_called_once()                       # gravou last_notice_date
 
 
-def test_cobranca_pendente_nao_avisa_duas_vezes_no_mesmo_dia():
-    resumo, dml, _ = _processar([_assinatura(auto=False, aviso=HOJE.isoformat())])
+@pytest.mark.parametrize("chave", ["vence:conta:s1:2026-11-30:1", "vence:conta:s1:2026-11-30:resposta"])
+def test_cobranca_ja_avisada_ou_respondida_nao_volta(chave):
+    resumo, _ = _processar([_assinatura(auto=False)], avisados=[chave])
     assert resumo["pending_confirmation"] == 0 and resumo["perguntas"] == [] and resumo["html"] == ""
-    dml.assert_not_called()
 
 
 def test_aviso_de_3_dias_so_acontece_a_exatamente_3_dias_do_vencimento():
@@ -224,28 +224,28 @@ def test_aviso_de_3_dias_so_acontece_a_exatamente_3_dias_do_vencimento():
 
 
 def test_cobranca_sem_data_de_vencimento_e_ignorada():
-    resumo, _, lancar = _processar([_assinatura(vencimento=None)])
+    resumo, lancar = _processar([_assinatura(vencimento=None)])
     assert resumo["html"] == ""
     lancar.assert_not_called()
 
 
 def test_erro_ao_lancar_aparece_na_mensagem_e_conta_como_erro():
-    resumo, _, _ = _processar([_assinatura()], pago={"status": "error", "message": "sem conta"})
+    resumo, _ = _processar([_assinatura()], pago={"status": "error", "message": "sem conta"})
     assert resumo["errors"] == 1 and "sem conta" in resumo["html"]
 
 
 def test_cobrancas_main_codigos_de_saida(monkeypatch):
-    # A trava "um processo por vez" precisa de banco; ela é provada em tests/agents/nami/test_ritual_pg.py.
+    # A trava e o registro precisam de banco; eles são provados em tests/agents/nami/test_ritual_pg.py.
     monkeypatch.setattr(process_recurring_charges, "_um_por_vez", contextlib.nullcontext)
-    vazio = {"html": "", "launched": 0, "warned_d3": 0, "pending_confirmation": 0, "errors": 0}
-    with patch.object(process_recurring_charges, "process", return_value=vazio), \
-         patch.object(process_recurring_charges, "send_notification") as enviar:
-        assert process_recurring_charges.main() == 0
-    enviar.assert_not_called()
-    com_erro = {**vazio, "html": "x", "errors": 1}
-    with patch.object(process_recurring_charges, "process", return_value=com_erro), \
-         patch.object(process_recurring_charges, "send_notification", return_value=True):
-        assert process_recurring_charges.main() == 1            # enviou, mas houve erro de lançamento
+    monkeypatch.setattr(process_recurring_charges, "reservar", lambda keys, *_: keys)
+    monkeypatch.setattr(process_recurring_charges, "concluir", lambda *_: None)
+    vazio = {"html": "", "linhas": [], "perguntas": [], "launched": 0, "warned_d3": 0, "pending_confirmation": 0, "errors": 0}
+    com_erro = {**vazio, "linhas": [{"key": "erro:x", "bloco": "erro", "texto": "x"}], "errors": 1}
+    com_aviso = {**com_erro, "errors": 0}
+    for resumo, entregue, codigo, envios in ((vazio, True, 0, 0), (com_aviso, True, 0, 1), (com_erro, True, 1, 1), (com_aviso, False, 1, 1)):
+        with patch.object(process_recurring_charges, "process", return_value=resumo), \
+             patch.object(process_recurring_charges, "send_notification", return_value=entregue) as enviar:
+            assert process_recurring_charges.main() == codigo and enviar.call_count == envios
     with patch.object(process_recurring_charges, "process", side_effect=RuntimeError("banco")):
         assert process_recurring_charges.main() == 1
 

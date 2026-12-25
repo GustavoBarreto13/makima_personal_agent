@@ -364,9 +364,12 @@ ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_time TIME     NOT NULL
 -- Só vale horário marcado depois da última mudança: trocar o dia nunca dispara um aviso "atrasado" na hora.
 ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS review_changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
 
--- Reserva de cada aviso: quem grava a chave primeiro manda, mesmo com dois agendadores ligados.
+-- Registro de cada aviso: quem grava a chave primeiro manda, mesmo com dois agendadores ligados. 'sending' que nunca virou
+-- 'sent' é um processo que caiu no meio: não se sabe se o aviso saiu, e na dúvida ele NÃO é repetido.
 CREATE TABLE IF NOT EXISTS nami_notice_log (
-    key        TEXT PRIMARY KEY,               -- 'semana:AAAA-MM-DD' ou 'vence:emprestimo:<id>:<dia>'
+    key        TEXT PRIMARY KEY,               -- 'semana:<dia>T<hora>', 'vence:<tipo>:<id>:<vencimento>:<1|2|resposta>', 'lancado:<id>'…
+    form       TEXT NOT NULL DEFAULT 'push',   -- 'push' (pergunta com botões), 'resumo' (linha do resumo), 'semana', 'resposta'
+    day        DATE NOT NULL,                  -- dia em São Paulo: é por ele que se conta o limite de perguntas do dia
     status     TEXT NOT NULL DEFAULT 'sending' CHECK (status IN ('sending', 'sent', 'none', 'failed')),
     attempts   INTEGER NOT NULL DEFAULT 1,
     claimed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()

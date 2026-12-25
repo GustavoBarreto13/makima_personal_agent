@@ -36,7 +36,7 @@ ATRASO_DISCRETO = timedelta(hours=1)    # até aqui sai na hora; depois, só em 
 HORAS_BOAS = range(8, 22)
 VENCENDO_DIAS = 7
 TENTATIVAS = 6                          # o job roda a cada 5 min: insiste por meia hora
-RESERVA_MIN = 10                        # reserva mais velha que isto é de um processo que morreu no meio
+DESCANSO_SEMANA = 3                     # mudou o dia ou a hora logo depois de receber? O próximo só depois destes dias
 PERGUNTAS_POR_DIA = 3                   # mais que isso vira uma linha no resumo do dia
 SOURCE = "aviso"                        # origem gravada no lançamento feito pelo botão
 # Nomes comuns com o artigo certo; os outros saem como a pessoa escreveu.
@@ -98,30 +98,53 @@ def set_weekly_review(on: bool | None = None, dow: int | None = None, time: str 
         return {"status": "ok", **_review({**atual, **novos}), "undo_token": token}
 
 
-# ─── Reserva dos avisos ──────────────────────────────────────────────────────
+# ─── Registro dos avisos ─────────────────────────────────────────────────────
+#
+# A verdade sobre o que já saiu fica no banco, por item. Cada aviso é reservado IMEDIATAMENTE antes de sair:
+#   * caiu antes da reserva: nada saiu, e a próxima rodada manda;
+#   * caiu depois da reserva: pode ter saído, então não repete (para aviso, melhor perder do que insistir);
+#   * o canal respondeu que não entregou: vira 'failed', e a próxima rodada tenta de novo.
 
-def reservar(key: str) -> int:
-    """Reservar um aviso para este processo; só um consegue, mesmo com dois agendadores ao mesmo tempo
+def reservar(keys: list[str], form: str, hoje: date) -> list[str]:
+    """Reservar avisos para este processo; cada um só pode ser reservado uma vez, mesmo com dois agendadores juntos
 
-    Um aviso que falhou, ou cuja reserva ficou presa num processo que morreu, pode ser reservado de novo.
+    Args:
+        keys: Chaves dos avisos.
+        form: ``"push"``, ``"resumo"`` ou ``"semana"``.
+        hoje: Dia em São Paulo.
 
     Returns:
-        O número da tentativa (1, 2, ...) ou 0 quando o aviso já saiu ou está com outro processo.
+        As chaves que ficaram com este processo.
     """
+    minhas = []
     with cursor_dict() as cur:
-        cur.execute(
-            """INSERT INTO nami_notice_log AS l (key) VALUES (%(k)s)
-               ON CONFLICT (key) DO UPDATE SET status = 'sending', attempts = l.attempts + 1, claimed_at = clock_timestamp()
-                WHERE l.attempts < %(max)s AND (l.status = 'failed' OR (l.status = 'sending'
-                      AND l.claimed_at < clock_timestamp() - make_interval(mins => %(min)s)))
-               RETURNING attempts""", {"k": key, "max": TENTATIVAS, "min": RESERVA_MIN})
-        linha = cur.fetchone()
-        return linha["attempts"] if linha else 0
+        for key in sorted(keys):        # sempre na mesma ordem: dois processos nunca travam um ao outro
+            cur.execute(
+                """INSERT INTO nami_notice_log AS l (key, form, day) VALUES (%(k)s, %(f)s, %(d)s)
+                   ON CONFLICT (key) DO UPDATE SET status = 'sending', form = %(f)s, day = %(d)s, attempts = l.attempts + 1,
+                                                   claimed_at = clock_timestamp()
+                    WHERE l.status = 'failed' AND l.attempts < %(max)s
+                   RETURNING key""", {"k": key, "f": form, "d": hoje, "max": TENTATIVAS})
+            if cur.fetchone():
+                minhas.append(key)
+    return minhas
 
 
-def concluir(key: str, status: str) -> None:
-    """Anotar o fim de um aviso reservado: 'sent' (saiu), 'none' (não havia o que dizer) ou 'failed' (tentar de novo)"""
-    run_dml("UPDATE nami_notice_log SET status = %(s)s WHERE key = %(k)s", {"s": status, "k": key})
+def concluir(keys: list[str], status: str) -> None:
+    """Anotar o fim de avisos reservados: 'sent' (saiu) ou 'failed' (o canal não entregou; pode tentar de novo)"""
+    run_dml("UPDATE nami_notice_log SET status = %(s)s WHERE key = ANY(%(k)s)", {"s": status, "k": keys})
+
+
+def ja_avisados(keys: list[str]) -> set[str]:
+    """Dizer quais avisos já saíram, foram respondidos ou estão em dúvida; os que falharam ficam de fora"""
+    linhas = run_select("SELECT key FROM nami_notice_log WHERE key = ANY(%(k)s) AND status <> 'failed'", {"k": keys})
+    return {r["key"] for r in linhas}
+
+
+def vagas_de_pergunta(hoje: date) -> int:
+    """Contar quantas perguntas com botão ainda cabem hoje, olhando o que já saiu em qualquer rodada do dia"""
+    n = run_select("SELECT COUNT(*) AS n FROM nami_notice_log WHERE form = 'push' AND day = %(d)s AND status <> 'failed'", {"d": hoje})
+    return max(PERGUNTAS_POR_DIA - n[0]["n"], 0)
 
 
 def _numero(chave: str) -> str:
@@ -149,6 +172,22 @@ def pode_sair(agora: datetime, marcado: datetime) -> bool:
     return atraso <= ATRASO_DISCRETO or (atraso <= ATRASO_MAXIMO and agora.hour in HORAS_BOAS)
 
 
+def numero_do_inicio(plano: dict) -> tuple[str, str]:
+    """Ler do plano o número grande do Início, com centavos, e o rótulo dele (a mesma regra de `freeView`, na tela)
+
+    Example:
+        >>> numero_do_inicio({"livre": 900.0, "livre_semana": 210.5, "renda_total": 3000})
+        ('R$ 210,50', 'livre esta semana')
+        >>> numero_do_inicio({"livre": -80.0, "livre_semana": -80.0, "renda_total": 3000})
+        ('R$ 80,00', 'passou do que entra')
+    """
+    if plano["livre"] < 0:
+        return _reais(-plano["livre"]), "passou do que entra" if plano["renda_total"] else "já saiu ou vai sair"
+    if plano.get("livre_semana") is None:
+        return _reais(plano["livre"]), "livre no mês"
+    return _reais(plano["livre_semana"]), "livre esta semana"
+
+
 def texto_da_semana(plano: dict, hoje: date, automaticas: set[str]) -> str | None:
     """Montar a frase do aviso semanal; None quando não há nada a conferir nem vencendo
 
@@ -165,12 +204,10 @@ def texto_da_semana(plano: dict, hoje: date, automaticas: set[str]) -> str | Non
     partes = [f"{conferir} pra conferir"] if conferir else []
     if pagar:
         partes.append(f"{pagar} pra pagar")
-    # Os mesmos números e rótulos do Início. Sem renda cadastrada, o "livre" ainda não diz nada: fica de fora.
-    if plano["livre"] < 0:
-        if plano["renda_total"] > 0:
-            partes.append(f"{_reais(-plano['livre'])} passou do que entra")
-    elif plano["renda_total"] > 0:
-        partes.append(f"{_reais(plano['livre_semana'])} livre na semana")
+    # Sem renda cadastrada, o "livre" ainda não diz nada: fica de fora.
+    if plano["renda_total"] > 0:
+        valor, _ = numero_do_inicio(plano)
+        partes.append(f"{valor} {'passou do que entra' if plano['livre'] < 0 else 'livre na semana'}")
     return " · ".join(partes)
 
 
@@ -194,28 +231,30 @@ def run_weekly_review(agora: datetime | None = None) -> str:
     marcado = ultimo_horario(agora, p["review_dow"], p["review_time"])
     if marcado < p["review_changed_at"] or not pode_sair(agora, marcado):
         return "fora_de_hora"
-    chave = f"semana:{marcado.date().isoformat()}"
-    if not reservar(chave):
+    # A chave tem a hora: mudar de 19h para 20h no mesmo dia vale, se às 19h não havia nada a dizer.
+    chave = f"semana:{marcado:%Y-%m-%dT%H:%M}"
+    recente = run_select("SELECT 1 FROM nami_notice_log WHERE form = 'semana' AND status IN ('sending', 'sent') AND day > %(d)s LIMIT 1",
+                         {"d": agora.date() - timedelta(days=DESCANSO_SEMANA)})
+    if recente or ja_avisados([chave]):
         return "ja_foi"
-    try:
-        plano = get_month_plan()
-        if plano["status"] != "ok":
-            raise RuntimeError("o plano do mês não respondeu")
-        automaticas = {r["id"] for r in run_select("SELECT id FROM subscriptions WHERE COALESCE(auto_lancar, TRUE)")}
-        texto = texto_da_semana(plano, _today_date(), automaticas)
-        if texto is None:
-            concluir(chave, "none")
-            return "nada"
-        # `push_data_only` faz o app desenhar com número fixo: se um processo morrer no meio e outro repetir, o segundo
-        # aviso troca o primeiro na tela em vez de aparecer duas vezes.
-        if not send_notification(texto, title="Nami · Sua semana", link=LINK, agent="nami", kind=KIND_SEMANA, summary=texto,
-                                 push_data={"kind": "task_actions", "task_id": _numero(KIND_SEMANA)}, push_data_only=True,
-                                 dedup_key=f"nami_{chave}"):
-            raise RuntimeError("nenhum canal recebeu o aviso da semana")
-    except Exception:
-        concluir(chave, "failed")
-        raise
-    concluir(chave, "sent")
+    # Tudo o que pode dar errado sem ter mandado nada (ler o plano, montar o texto) vem antes da reserva.
+    plano = get_month_plan()
+    if plano["status"] != "ok":
+        raise RuntimeError("o plano do mês não respondeu")
+    automaticas = {r["id"] for r in run_select("SELECT id FROM subscriptions WHERE COALESCE(auto_lancar, TRUE)")}
+    texto = texto_da_semana(plano, _today_date(), automaticas)
+    if texto is None:
+        run_dml("INSERT INTO nami_notice_log (key, form, day, status) VALUES (%(k)s, 'semana', %(d)s, 'none') ON CONFLICT DO NOTHING",
+                {"k": chave, "d": agora.date()})
+        return "nada"
+    if not reservar([chave], "semana", agora.date()):
+        return "ja_foi"
+    if not send_notification(texto, title="Nami · Sua semana", link=LINK, agent="nami", kind=KIND_SEMANA, summary=texto,
+                             push_data={"kind": "task_actions", "task_id": _numero(KIND_SEMANA)}, push_data_only=True,
+                             dedup_key=f"nami_{chave}"):
+        concluir([chave], "failed")
+        raise RuntimeError("nenhum canal recebeu o aviso da semana")
+    concluir([chave], "sent")
     return "enviado"
 
 
@@ -240,6 +279,32 @@ def itens_a_pagar() -> dict[tuple[str, str, str], dict]:
             for a in itens if a["kind"] in ("conta", "assinatura", "emprestimo")}
 
 
+def valores_do_mes(dia: date) -> dict[str, float]:
+    """Ler quanto cada recorrência deve custar no mês de `dia`: o ponto ÚNICO usado na pergunta e no lançamento automático
+
+    Quem não está no resultado vale o valor cadastrado na recorrência.
+    """
+    # JUNÇÃO COM A FRENTE A: trocar a linha abaixo por `return valores_esperados(dia)` (agents.nami.tools).
+    return {id: float(a["valor"]) for (tipo, id, due), a in itens_a_pagar().items() if tipo == "conta" and due[:7] == f"{dia:%Y-%m}"}
+
+
+def vez_do_aviso(due: date, hoje: date) -> int | None:
+    """Dizer qual dos 2 avisos de um vencimento cabe hoje: 1 no dia, 2 dois dias depois, ou None
+
+    Cada um tem um dia de folga, para um agendador parado não engolir o aviso. Depois disso, silêncio.
+
+    Example:
+        >>> [vez_do_aviso(date(2026, 12, 10), date(2026, 12, d)) for d in (9, 10, 11, 12, 13, 14)]
+        [None, 1, 1, 2, 2, None]
+    """
+    return {0: 1, 1: 1, 2: 2, 3: 2}.get((hoje - due).days)
+
+
+def chave_do_aviso(tipo: str, id: str, due: date, vez: int | str) -> str:
+    """Montar a chave de um aviso de vencimento no registro; `vez` é 1, 2 ou ``"resposta"``"""
+    return f"vence:{tipo}:{id}:{due.isoformat()}:{vez}"
+
+
 def perguntar_vencimento(tipo: str, id: str, nome: str, due: date, valor: float, hoje: date) -> bool:
     """Mandar a pergunta de uma conta, com "Paguei" e "Ainda não"
 
@@ -259,7 +324,8 @@ def perguntar_vencimento(tipo: str, id: str, nome: str, due: date, valor: float,
     from scheduler.notify_channels import send_notification
     from webapp.backend.push_actions import sign_action_token
 
-    quando = "vence hoje" if due == hoje else f"venceu em {due:%d/%m}"
+    # Só a data, sem contar há quantos dias passou: o aviso informa, não cobra.
+    quando = "vence hoje" if due == hoje else f"vencimento {due:%d/%m}"
     # A pergunta vai no corpo, e não no título: é o corpo que o Telegram e a Central também mostram.
     texto = f"{pergunta(nome)} {_reais(valor)} · {quando}"
     # O valor mostrado vai no token: na virada do mês a conta sai de "A pagar", e o botão ainda sabe o que foi combinado.
@@ -278,6 +344,30 @@ def _feito(tipo: str, id: str, recibo: str | None, tx: str | None, valor: float 
             "undo_id": f"{tipo}|{id}|{recibo}" if recibo else None}
 
 
+def _ler_alvo(alvo: str) -> tuple[str, str, date, float] | None:
+    """Abrir o id do token (``tipo|id|vencimento|centavos``); None se ele não tem esse formato"""
+    try:
+        tipo, id, vence, centavos = alvo.split("|")
+        return tipo, id, date.fromisoformat(vence), int(centavos) / 100
+    except ValueError:
+        return None
+
+
+@com_banco
+def not_yet_due(alvo: str) -> dict:
+    """Anotar o "Ainda não": encerra os avisos daquele vencimento e não mexe em dinheiro; repetir não muda nada
+
+    A conta continua em "A pagar", e o mês seguinte pergunta normalmente.
+    """
+    lido = _ler_alvo(alvo)
+    if lido is None:
+        return erro("invalid", "Esse aviso não vale mais. Abra o app.")
+    tipo, id, due, _ = lido
+    run_dml("INSERT INTO nami_notice_log (key, form, day, status) VALUES (%(k)s, 'resposta', %(d)s, 'none') ON CONFLICT DO NOTHING",
+            {"k": chave_do_aviso(tipo, id, due, "resposta"), "d": _today_date()})
+    return {"status": "ok", "message": "Tudo bem. Ela continua em A pagar."}
+
+
 @com_banco
 def pay_due(alvo: str) -> dict:
     """Lançar o pagamento que o aviso perguntou, uma vez só
@@ -291,12 +381,11 @@ def pay_due(alvo: str) -> dict:
         ``{"status": "ok", already, message, transaction_id, undo_id}``. `undo_id` só vem quando o pagamento nasceu do
         aviso: o que foi pago pelo app se desfaz pelo app.
     """
-    try:
-        tipo, id, vence, centavos = alvo.split("|")
-        due, mostrado = date.fromisoformat(vence), int(centavos) / 100
-    except ValueError:
+    lido = _ler_alvo(alvo)
+    if lido is None:
         return erro("invalid", "Esse aviso não vale mais. Abra o app.")
-    item = itens_a_pagar().get((tipo, id, vence))
+    tipo, id, due, mostrado = lido
+    item = itens_a_pagar().get((tipo, id, due.isoformat()))
     valor = item["valor"] if item else mostrado
     if tipo == "conta":
         r = pay_subscription(id, valor, vencimento=due, source=SOURCE)
@@ -316,6 +405,8 @@ def pay_due(alvo: str) -> dict:
                     "WHERE t.loan_id = %s AND t.loan_due = %s AND t.deleted = FALSE LIMIT 1", (id, due))
         if pago := cur.fetchone():
             return _feito(tipo, id, pago["token"] if pago["source"] == SOURCE else None, pago["id"], None, True)
+        if loan["desconto_folha"]:
+            return erro("conflict", "Essa parcela agora sai direto do salário. Não precisa lançar.")
         proxima = _escolher_loan_due(cur, loan, _today_date())
         if loan["status"] != "ativo" or proxima > due:
             return _feito(tipo, id, None, None, None, True)
@@ -323,7 +414,9 @@ def pay_due(alvo: str) -> dict:
             return erro("conflict", "Tem uma parcela anterior em aberto. Confira no app.")
         r = register_loan_payment_on_cursor(cur, id, valor=valor, source=SOURCE)
         if r["status"] != "ok":
-            return r
+            # A mensagem de dentro fala com quem programa (cita nomes de funções): não vai para o aviso.
+            logger.warning("Paguei do aviso: a parcela não foi lançada (%s)", r.get("code"))
+            return erro("conflict", "Não consegui lançar. Confira no app.")
     _touch_calendar()
     return _feito(tipo, id, r["undo_token"], r["transaction_id"], valor, False)
 

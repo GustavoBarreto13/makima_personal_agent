@@ -14,7 +14,7 @@ from agents.db import run_select
 from agents.kaguya import tools_tasks
 from agents.nami import tools_inbox, tools_ritual
 from webapp.backend.push_actions import (
-    ACTIONS_BY_KIND, VALID_ACTIONS, PushActionError, read_action_token, sign_action_token,
+    NOT_YET_MAX_AGE_SECONDS, ACTIONS_BY_KIND, VALID_ACTIONS, PushActionError, read_action_token, sign_action_token,
 )
 
 router = APIRouter()
@@ -47,13 +47,15 @@ def run_push_action(body: PushActionBody) -> dict:
     if body.action not in VALID_ACTIONS:
         raise HTTPException(status_code=400, detail="Ação inválida.")
     try:
-        kind, id = read_action_token(body.token)
+        kind, id = read_action_token(body.token, NOT_YET_MAX_AGE_SECONDS if body.action == "nami_not_yet" else None)
     except PushActionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     if body.action not in ACTIONS_BY_KIND[kind]:
         raise HTTPException(status_code=403, detail="Esse botão não vale para este aviso. Abra o app.")
     if kind == "task":
         return _acao_da_tarefa(id, body.action)
+    if kind == "nami_due" and body.action == "nami_not_yet":
+        return _feito(_conferir(tools_ritual.not_yet_due(id))["message"], None)
     if kind == "nami_due":
         return _pagar_conta(id)
     if kind == "nami_due_undo":

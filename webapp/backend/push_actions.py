@@ -26,12 +26,17 @@ ACTION_MAX_AGE_SECONDS = 36 * 3600
 # O que cada tipo de token pode fazer. Um token nunca age fora da sua linha.
 # `nami_undo` é separado de propósito: o id dele é o RECIBO de uma ação, não a compra. Assim um aviso
 # antigo não desfaz uma confirmação mais nova, feita depois pelo app.
+# "Ainda não" pode chegar dias depois, quando o celular volta a ter internet. Como só silencia um aviso, vale por mais tempo;
+# os botões que gravam dinheiro continuam com a validade curta.
+NOT_YET_MAX_AGE_SECONDS = 15 * 24 * 3600
+
 ACTIONS_BY_KIND: dict[str, tuple[str, ...]] = {
     "task": ("complete", "snooze_1h", "tomorrow"),
     "nami_inbox": ("nami_accept", "nami_ignore"),
     "nami_undo": ("nami_undo",),
-    # "Pagou a luz?": o id junta conta, vencimento e valor mostrado. "Ainda não" só fecha o aviso, dentro do app.
-    "nami_due": ("nami_paid",),
+    # "Pagou a luz?": o id junta conta, vencimento e valor mostrado. "Ainda não"
+    # encerra os avisos daquele vencimento.
+    "nami_due": ("nami_paid", "nami_not_yet"),
     "nami_due_undo": ("nami_undo",),
 }
 
@@ -83,11 +88,12 @@ def sign_action_token(id: int | str, kind: str = "task") -> str:
     return _serializer.dumps({"kind": kind, "id": int(id) if kind == "task" else str(id)})
 
 
-def read_action_token(token: str) -> ActionTarget:
+def read_action_token(token: str, max_age: int | None = None) -> ActionTarget:
     """Validar o token e devolver o item a que ele dá acesso.
 
     Args:
         token: Token recebido do app.
+        max_age: Validade em segundos; sem valor, a de sempre (`ACTION_MAX_AGE_SECONDS`).
 
     Returns:
         O tipo e o id do item.
@@ -96,7 +102,7 @@ def read_action_token(token: str) -> ActionTarget:
         PushActionError: 401 se o token for inválido, adulterado ou vencido.
     """
     try:
-        data = _serializer.loads(token, max_age=ACTION_MAX_AGE_SECONDS)
+        data = _serializer.loads(token, max_age=ACTION_MAX_AGE_SECONDS if max_age is None else max_age)
         if "task_id" in data:
             # Formato de antes da spec 092: avisos que já estavam no celular continuam funcionando.
             return ActionTarget("task", int(data["task_id"]))

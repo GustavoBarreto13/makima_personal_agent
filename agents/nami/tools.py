@@ -1652,7 +1652,7 @@ def mark_subscription_paid(
 
 
 def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, vencimento: date | None = None,
-                     source: str = "webapp") -> dict:
+                     source: str = "webapp", so_com_vencimento: bool = False) -> dict:
     """Pagar uma recorrência; é o motor de `mark_subscription_paid` e do botão "Paguei" do aviso.
 
     Args:
@@ -1662,6 +1662,8 @@ def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, 
         conta: Conta de pagamento (vazio = a cadastrada na recorrência).
         vencimento: Quando informado, paga SÓ esse vencimento: se ele já foi pago, não lança de novo.
         source: Origem gravada no lançamento.
+        so_com_vencimento: Na pergunta "já foi pago?", contar só pagamentos que dizem qual mês quitaram. É a regra do
+            lançamento automático: um pagamento antigo, sem essa anotação, pode ser do mês anterior.
 
     Returns:
         O mesmo de `mark_subscription_paid`. Com `vencimento` já pago, traz ``"already": True`` e o pagamento que existe.
@@ -1702,8 +1704,8 @@ def pay_subscription(id: str, valor: float, data: str = "", conta: str = "", *, 
                         # e o app ao mesmo tempo, enxergam o pagamento um do outro.
                         cur.execute(
                             "SELECT id, source FROM transactions WHERE subscription_id = %s AND deleted = FALSE AND "
-                            "DATE_TRUNC('month', COALESCE(subscription_due, data)) = DATE_TRUNC('month', %s::date) "
-                            "ORDER BY created_at DESC LIMIT 1", (id, vencimento))
+                            "DATE_TRUNC('month', CASE WHEN %s THEN subscription_due ELSE COALESCE(subscription_due, data) END) "
+                            "= DATE_TRUNC('month', %s::date) ORDER BY created_at DESC LIMIT 1", (id, so_com_vencimento, vencimento))
                         if pago := cur.fetchone():
                             return {"status": "ok", "already": True, "transaction_id": pago[0], "source": pago[1]}
                 # Pagador: usa o `conta` explícito se informado (resolve como conta

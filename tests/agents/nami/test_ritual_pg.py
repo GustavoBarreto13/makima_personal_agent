@@ -188,11 +188,207 @@ def test_vencimento_vira_pergunta_no_lugar_da_linha_do_resumo(hoje, pushes):
     assert job.main() == 0 and len(pushes) == 1                      # rodar de novo no mesmo dia não insiste
 
 
-@pytest.mark.parametrize("dias,pergunta", [(1, True), (7, True), (8, False), (20, False)])
-def test_conta_esquecida_para_de_perguntar_depois_de_uma_semana(hoje, pushes, dias, pergunta):
-    cria(vence="2026-12-01"); hoje(date(2026, 12, 1) + timedelta(days=dias))
-    assert job.main() == 0 and len(pushes) == int(pergunta)
+def roda_dias(hoje, inicio, dias):
+    """Rodar o job uma vez por dia, como em produção, e devolver em que dias saiu pergunta."""
+    for n in range(dias):
+        hoje(inicio + timedelta(days=n))
+        yield n, job.main()
+
+
+def perguntas(pushes):
+    return [p for p in pushes if "actions" in p["data"]]
+
+
+def test_no_maximo_dois_avisos_por_vencimento_no_dia_e_dois_dias_depois(hoje, pushes):
+    cria(vence="2026-12-10")
+    saiu = []
+    for n, codigo in roda_dias(hoje, date(2026, 12, 10), 20):
+        assert codigo == 0
+        saiu += [n] * (len(pushes) - len(saiu))
+    assert saiu == [0, 2]
+    assert [p["body"] for p in pushes] == ["Pagou a luz? R$ 287,00 · vence hoje", "Pagou a luz? R$ 287,00 · vencimento 10/12"]
     assert [a["id"] for a in tools_plan.get_month_plan()["a_pagar"]] == ["luz"]      # no app ela continua à vista
+
+
+def test_ainda_nao_encerra_os_avisos_so_daquele_vencimento(hoje, pushes, api):
+    cria(vence="2026-12-10"); hoje(date(2026, 12, 10)); job.main()
+    for _ in range(2):      # repetir (o celular reenviou) não muda nada
+        assert toca(api, pushes[0]["data"]["token"], "nami_not_yet").status_code == 200
+    list(roda_dias(hoje, date(2026, 12, 10), 10))
+    assert len(pushes) == 1 and pagos() == []
+    assert [a["id"] for a in tools_plan.get_month_plan()["a_pagar"]] == ["luz"]
+    list(roda_dias(hoje, date(2027, 1, 10), 1))
+    assert len(pushes) == 2                                          # o mês seguinte pergunta de novo
+
+
+def test_ainda_nao_mandado_dias_depois_ainda_vale_mas_paguei_nao(hoje, pushes, api, monkeypatch):
+    """O celular ficou sem internet: o "Ainda não" chega com o token já vencido para gravar dinheiro."""
+    cria(); job.main()
+    token = pushes[0]["data"]["token"]
+    monkeypatch.setattr(tokens, "ACTION_MAX_AGE_SECONDS", -1)
+    assert toca(api, token).status_code == 401
+    assert toca(api, token, "nami_not_yet").status_code == 200
+    assert toca(api, token[:-3] + "abc", "nami_not_yet").status_code == 401
+
+
+# ─── Revisão 1: quedas e reexecução ──────────────────────────────────────────
+
+def emprestimo(vence="2026-12-27"):
+    r = tools_loans.register_loan(name="Carro", tipo="veiculo", sistema_amortizacao="PRICE", valor_original=12000, taxa_juros_mensal=0.015,
+                                  num_parcelas=24, parcelas_pagas=0, valor_parcela=599.09, primeiro_vencimento=vence, conta="NuConta")
+    assert r["status"] == "ok"
+
+
+def falha_no_envio(monkeypatch, numero, erro=None):
+    """Fazer só o envio de número `numero` (contado aqui) falhar; `erro` = o processo cai DEPOIS de o aviso sair."""
+    original, vez = nc._fcm_multicast, []
+
+    def fcm(*a, **k):
+        vez.append(1)
+        if len(vez) != numero:
+            return original(*a, **k)
+        if erro:
+            original(*a, **k)
+            raise erro
+        return 0, []
+    monkeypatch.setattr(nc, "_fcm_multicast", fcm)
+
+
+class Queda(BaseException):
+    """O processo morreu (kill): nenhum `except Exception` pega."""
+
+
+def test_teto_de_tres_perguntas_vale_para_o_dia_inteiro(hoje, pushes, monkeypatch):
+    for i in range(3):
+        cria(f"c{i}", f"Conta {i}")
+    emprestimo()
+    with monkeypatch.context() as m:
+        falha_no_envio(m, 3)
+        assert job.main() == 1
+    for _ in range(3):
+        job.main()
+    assert len(perguntas(pushes)) == 3
+
+
+@pytest.mark.parametrize("numero", [1, 2, 3])
+def test_queda_no_meio_nao_repete_quem_saiu_nem_cala_quem_faltava(hoje, pushes, monkeypatch, numero):
+    for i in range(3):
+        cria(f"c{i}", f"Conta {i}")
+    with monkeypatch.context() as m:
+        falha_no_envio(m, numero, Queda())
+        with pytest.raises(Queda):
+            job.main()
+    assert job.main() == 0 and job.main() == 0
+    corpos = [p["body"] for p in perguntas(pushes)]
+    assert len(corpos) == len(set(corpos)) == 3
+
+
+def test_erro_numa_pergunta_nao_impede_as_outras(hoje, pushes, monkeypatch):
+    for i in range(3):
+        cria(f"c{i}", f"Conta {i}")
+    original = job.perguntar_vencimento
+    with monkeypatch.context() as m:
+        m.setattr(job, "perguntar_vencimento", lambda tipo, id, *a: (_ for _ in ()).throw(RuntimeError()) if id == "c1" else original(tipo, id, *a))
+        assert job.main() == 1
+    assert len(perguntas(pushes)) == 2
+
+
+def test_resumo_que_falhou_volta_na_reexecucao_uma_vez(hoje, pushes, monkeypatch):
+    cria("net", "Internet", 100, "2026-12-30"); cria("fixa", "Aluguel", 1500, "2026-12-27", auto=True)
+    with monkeypatch.context() as m:
+        falha_no_envio(m, 1)
+        assert job.main() == 1
+    for _ in range(3):
+        assert job.main() == 0
+    [p] = pushes
+    assert "Internet" in p["body"] and "Aluguel" in p["body"]
+    assert len(pagos()) == 1                                         # o aviso repetiu a tentativa; o lançamento, não
+
+
+@pytest.mark.parametrize("quando", ["antes do resumo", "depois do resumo"])
+def test_queda_em_volta_do_resumo_nunca_lanca_duas_vezes(hoje, pushes, monkeypatch, quando):
+    cria("fixa", "Aluguel", 1500, "2026-12-27", auto=True)
+    with monkeypatch.context() as m:
+        if quando == "antes do resumo":
+            m.setattr(job, "_resumir", lambda *a: (_ for _ in ()).throw(Queda()))
+        else:
+            falha_no_envio(m, 1, Queda())
+        with pytest.raises(Queda):
+            job.main()
+    assert job.main() == 0 and job.main() == 0
+    assert len(pagos()) == 1 and len(pushes) == 1
+
+
+def test_lancamento_automatico_e_paguei_no_app_ao_mesmo_tempo_lancam_uma_vez(hoje, monkeypatch):
+    """A pessoa paga no app depois de o job ler as contas e antes de ele lançar."""
+    cria("fixa", "Aluguel", 1500, "2026-12-27", auto=True)
+    original = job.vencimento_a_lancar
+
+    def paga_no_meio(sub, dia):
+        vence = original(sub, dia)
+        tools.mark_subscription_paid("fixa", 1500)
+        return vence
+    monkeypatch.setattr(job, "vencimento_a_lancar", paga_no_meio)
+    job.main()
+    assert len(pagos()) == 1
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_vencimento_anterior_ao_recomeco_nao_e_cobrado_nem_lancado(hoje, pushes, auto):
+    cria(vence="2026-12-26", auto=auto)
+    run_dml("UPDATE nami_settings SET tracking_since = '2026-12-27'")
+    assert job.main() == 0 and pushes == [] and pagos() == []
+
+
+def test_valor_do_mes_vale_na_pergunta_e_no_lancamento_automatico(hoje, pushes, monkeypatch):
+    cria(); cria("fixa", "Aluguel", 1500, "2026-12-27", auto=True)
+    monkeypatch.setattr(job, "valores_do_mes", lambda dia: {"luz": 301.45, "fixa": 1620.0} if dia.month == 12 else {})
+    assert job.main() == 0
+    assert "R$ 301,45" in perguntas(pushes)[0]["body"] and [p["valor"] for p in pagos()] == ["1620.00"]
+
+
+def test_emprestimo_que_virou_desconto_em_folha_responde_em_portugues_simples(hoje, pushes, api):
+    emprestimo(); job.main()
+    run_dml("UPDATE loans SET desconto_folha = TRUE, conta = 'Folha de pagamento', account_id = NULL")
+    r = toca(api, pushes[0]["data"]["token"])
+    assert r.status_code == 409 and r.json()["detail"] == "Essa parcela agora sai direto do salário. Não precisa lançar."
+    assert pagos() == []
+
+
+def test_erro_de_dentro_da_nami_nunca_aparece_no_aviso(hoje, pushes, api):
+    emprestimo(); job.main()
+    run_dml("UPDATE loans SET conta = 'Conta que sumiu', account_id = NULL")
+    r = toca(api, pushes[0]["data"]["token"])
+    assert r.status_code == 409 and r.json()["detail"] == "Não consegui lançar. Confira no app."
+
+
+def test_queda_logo_depois_do_aviso_da_semana_nao_repete(hoje, pushes, monkeypatch):
+    cria()
+    with monkeypatch.context() as m:
+        falha_no_envio(m, 1, Queda())
+        with pytest.raises(Queda):
+            ritual.run_weekly_review(DOMINGO_19H)
+    run_dml("UPDATE nami_notice_log SET claimed_at = claimed_at - INTERVAL '1 hour'")
+    for minutos in (5, 11, 40):
+        assert ritual.run_weekly_review(DOMINGO_19H + timedelta(minutes=minutos)) == "ja_foi"
+    assert len(pushes) == 1
+
+
+def test_queda_montando_o_texto_da_semana_nao_perde_o_aviso(hoje, pushes, monkeypatch):
+    cria()
+    with monkeypatch.context() as m:
+        m.setattr(ritual, "get_month_plan", lambda: (_ for _ in ()).throw(Queda()))
+        with pytest.raises(Queda):
+            ritual.run_weekly_review(DOMINGO_19H)
+    assert ritual.run_weekly_review(DOMINGO_19H + timedelta(minutes=5)) == "enviado" and len(pushes) == 1
+
+
+def test_mudar_a_hora_no_mesmo_dia_vale_se_antes_nao_havia_nada(hoje, pushes):
+    assert ritual.run_weekly_review(DOMINGO_19H) == "nada"
+    cria(); run_dml("UPDATE nami_settings SET review_time = '20:00'")
+    assert ritual.run_weekly_review(DOMINGO_19H + timedelta(hours=1)) == "enviado"
+    run_dml("UPDATE nami_settings SET review_time = '21:00'")        # já recebeu o desta semana: outro hoje seria repetir
+    assert ritual.run_weekly_review(DOMINGO_19H + timedelta(hours=2)) == "ja_foi" and len(pushes) == 1
 
 
 def test_job_em_dois_agendadores_pergunta_uma_vez(hoje, pushes):
@@ -282,7 +478,7 @@ def test_token_vencido_trocado_ou_de_outra_acao_nao_grava(hoje, pushes, api, mon
     assert toca(api, token, "nami_accept").status_code == 403                            # ação de outro tipo
     assert toca(api, tokens.sign_action_token("luz", "nami_inbox"), "nami_paid").status_code == 403
     assert toca(api, tokens.sign_action_token("x", "nami_due")).status_code in (400, 404, 409)
-    assert toca(api, token, "nami_not_yet").status_code == 400                           # "Ainda não" nunca grava
+    assert toca(api, tokens.sign_action_token("luz", "nami_inbox"), "nami_not_yet").status_code == 403
     monkeypatch.setattr(tokens, "ACTION_MAX_AGE_SECONDS", -1)
     assert toca(api, token).status_code == 401
     assert pagos() == []

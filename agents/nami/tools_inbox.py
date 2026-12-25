@@ -287,7 +287,7 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None, 
     with cursor_dict() as cur:
         # Trava pelo aviso: dois envios iguais ao mesmo tempo entram um de cada vez.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (fingerprint,))
-        if arrivals.ja_chegou(cur, canal=canal, evento=evento, app=app, lido=lido, merchant_norm=merchant_norm,
+        if arrivals.ja_chegou(cur, canal=canal, evento=evento, app=app, lido=lido, texto=texto,
                               fingerprint=fingerprint, ocorreu=ocorreu, tem_hora=tem_hora):
             return {"id": None}
         categoria, categoria_origem = _sugerir_categoria(cur, lido["kind"], lido["merchant"], merchant_norm)
