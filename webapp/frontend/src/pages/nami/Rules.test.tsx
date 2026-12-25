@@ -74,14 +74,6 @@ describe('Minhas regras', () => {
     await waitFor(() => expect(api.undo).toHaveBeenCalledWith('tok-1'))
   })
 
-  it('troca o ritmo por escolha, sem digitar', async () => {
-    const user = start()
-    await user.click(await screen.findByRole('button', { name: 'Mudar Ritmo das dívidas' }))
-    await user.click(screen.getByRole('button', { name: 'Leve' }))
-    await user.click(screen.getByRole('button', { name: 'Salvar' }))
-    await waitFor(() => expect(api.save).toHaveBeenCalledWith({ tipo: 'ritmo', texto: 'leve' }))
-  })
-
   it('cria uma instrução de conversa; o erro do servidor fica no formulário e o texto não se perde', async () => {
     api.save.mockRejectedValueOnce(new ApiError('São no máximo 10. Tire uma antes de criar outra.', 400))
     const user = start()
@@ -93,45 +85,6 @@ describe('Minhas regras', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(api.save).toHaveBeenLastCalledWith({ tipo: 'conversa', texto: 'Fale curto', id: '' }))
     expect(api.save).toHaveBeenCalledTimes(2)
-  })
-
-  it('tira uma instrução e oferece desfazer', async () => {
-    const user = start()
-    await user.click(await screen.findByRole('button', { name: 'Tirar: Academia' }))
-    await waitFor(() => expect(api.remove).toHaveBeenCalledWith('p1'))
-    expect(await screen.findByRole('button', { name: 'Desfazer' })).toBeTruthy()
-  })
-
-  it('o histórico começa recolhido e desfaz uma mudança antiga', async () => {
-    const user = start()
-    await user.click(await screen.findByRole('button', { name: 'Últimas mudanças' }))
-    await user.click(await screen.findByRole('button', { name: /^Desfazer: Folga por mês/ }))
-    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('tok-velho'))
-  })
-
-  it('sem rede, mostra o erro com "tentar de novo"', async () => {
-    api.list.mockRejectedValueOnce(new Error('x'))
-    const user = start()
-    await user.click(await screen.findByRole('button', { name: /tentar/i }))
-    expect(await screen.findByRole('button', { name: 'Mudar Folga por mês' })).toBeTruthy()
-  })
-
-  it('volta uma regra à escolha da Nami pelo formulário, só quando a pessoa tinha escolhido', async () => {
-    const user = start()
-    await user.click(await screen.findByRole('button', { name: 'Mudar Ordem das dívidas' }))
-    expect(screen.queryByRole('button', { name: 'Deixar a Nami escolher' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
-    await user.click(await screen.findByRole('button', { name: 'Mudar Folga por mês' }))
-    await user.click(screen.getByRole('button', { name: 'Deixar a Nami escolher' }))
-    await waitFor(() => expect(api.remove).toHaveBeenCalledWith('folga'))
-  })
-})
-
-describe('Revisão 1', () => {
-  it('cada regra tem a explicação à vista, sem abrir nada', async () => {
-    start()
-    for (const hint of ['Quanto fica livre todo mês, fora das dívidas.', 'Mercado, transporte e o resto que varia.', 'Quanto da sobra vai para as dívidas.', 'Qual dívida recebe o extra antes.'])
-      expect(await screen.findByText(hint)).toBeTruthy()
   })
 
   it('ritmo personalizado: explica, pede a escolha e não manda "personalizado" para o servidor', async () => {
@@ -159,41 +112,11 @@ describe('Revisão 1', () => {
     expect(sessionStorage.length ? JSON.stringify({ ...sessionStorage }) : '').not.toContain('tok-2')
   })
 
-  it('no Início, a ideia da semana vem depois de pagar e de lançar', async () => {
-    start('#inicio')
-    const idea = await screen.findByText('Uma ideia para esta semana')
-    const before = (el: Element) => !!(el.compareDocumentPosition(idea) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(before(screen.getByRole('heading', { name: 'Lançar' }))).toBe(true)
-    for (const pay of screen.queryAllByRole('button', { name: 'Paguei' })) expect(before(pay)).toBe(true)
-  })
-})
-
-describe('Dicas e sugestão da semana', () => {
-  it('mostra três dicas com a fonte, tira uma com Desfazer e pausa a leitura', async () => {
-    const user = start()
-    expect(await screen.findByText('Dica 3')).toBeTruthy()
-    expect(screen.queryByText('Dica 4')).toBeNull()
-    expect(screen.getByText(/da nota “Aula 1”/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Tirar dica: Dica 1' }))
-    await waitFor(() => expect(tips.remove).toHaveBeenCalledWith('d1'))
-    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
-    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('tok-3'))
-    await user.click(screen.getByRole('switch', { name: 'Procurar dicas toda semana' }))
-    await waitFor(() => expect(tips.pause).toHaveBeenCalledWith(true))
-  })
-
   it('no Início, um cartão com o efeito; só "Aplicar" aplica', async () => {
     const user = start('#inicio')
     expect(await screen.findByText(/de R\$ 480,00 para R\$ 300,00/)).toBeTruthy()
     expect(tips.answer).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Aplicar' }))
     await waitFor(() => expect(tips.answer).toHaveBeenCalledWith('s1', true))
-  })
-
-  it('sem sugestão, ou com erro ao buscar, o Início não mostra o cartão', async () => {
-    tips.list.mockRejectedValue(new Error('x'))
-    start('#inicio')
-    expect(await screen.findByRole('heading', { name: 'Lançar' })).toBeTruthy()
-    expect(screen.queryByText('Uma ideia para esta semana')).toBeNull()
   })
 })

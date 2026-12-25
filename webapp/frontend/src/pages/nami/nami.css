@@ -204,4 +204,4 @@
   /* o "+" flutuante cobriria os botões da direita (editar, tirar, Desfazer) */
   .ds-app:has(#nm-regras) .ds-fab { display: none; }
 }
-.nm-rule-hint { color: var(--ds-ink-2); }
+.nm-act .ds-t > .nm-rule-hint { display: block; color: var(--ds-ink-2); }

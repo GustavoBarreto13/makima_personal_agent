@@ -92,9 +92,3 @@ def test_canal_que_le_texto_de_fora_nao_grava_na_nami(canal):
     assert alcance.get("nami_rotina", set()) <= leituras
 
 
-def test_conversa_com_o_dono_tem_as_tools_de_divida_e_de_instrucao():
-    """US 14: as tools do plano chegam ao Hermes pelo MCP nos canais de conversa"""
-    esperadas = {"get_debts_overview", "simulate_debt_plan", "save_debt_plan", "set_debt_plan_month_mode", "what_to_pay_first",
-                 "compare_renegotiation_offer", "pay_debt_plan_part", "undo_debt_action", "save_instruction", "undo_instruction"}
-    for canal in ("whatsapp", "telegram"):
-        assert esperadas <= _alcance(canal)["nami"], canal

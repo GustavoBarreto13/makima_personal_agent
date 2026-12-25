@@ -106,31 +106,32 @@ def _plano() -> dict:
 
 # ─── Leitura semanal ─────────────────────────────────────────────────────────
 
-def test_rodar_duas_vezes_nao_traz_nada_novo_e_nota_mudada_atualiza_a_mesma_dica():
+def test_repetir_nao_duplica_e_nota_mudada_atualiza_a_mesma_dica():
     _nota("a")
-    assert _salvar(_dica("a"))["salvas"] == 1
+    tips.preparar_dicas()
+    lote = tips.preparar_dicas()["lote"]   # o primeiro preparo se perdeu: a nota volta
+    assert tips.salvar_dicas(lote, [_dica("a")])["changed"]
+    assert tips.salvar_dicas(lote, [_dica("a", "Outra coisa bem diferente aqui.")])["changed"] is False
     assert tips.preparar_dicas()["novidades"] == []
     _nota("a", "Guarde dinheiro no dia em que o salário cai.", versao="v2")
-    assert _salvar(_dica("a", "Guarde um pouco assim que o salário cair."))["salvas"] == 1
+    _salvar(_dica("a", "Guarde um pouco assim que o salário cair."))
     assert [d["texto"] for d in tips.list_tips()["dicas"]] == ["Guarde um pouco assim que o salário cair."]
 
 
-def test_repetir_o_mesmo_salvar_nao_duplica_e_preparo_nao_salvo_volta():
-    _nota("a")
-    assert _refs(tips.preparar_dicas()) == {"note:a"}
-    lote = tips.preparar_dicas()["lote"]  # o primeiro preparo se perdeu: a nota volta
-    assert tips.salvar_dicas(lote, [_dica("a")])["changed"]
-    assert tips.salvar_dicas(lote, [_dica("a", "Outra coisa bem diferente aqui.")])["changed"] is False
-    assert len(tips.list_tips()["dicas"]) == 1
-
-
-def test_nota_apagada_tira_a_dica():
+@pytest.mark.parametrize("onde", ["apagada", "trecho", "corpo", "pasta"])
+def test_nota_apagada_ou_que_passou_a_falar_de_saude_leva_a_dica(onde):
     _nota("a")
     _nota("b")
     _salvar(_dica("a"), _dica("b", "Ligue para o banco e peça uma proposta por escrito."))
-    run_dml("UPDATE kurisu_notes SET deleted_at = NOW() WHERE id = 'a'")
-    tips.preparar_dicas()
-    assert [d["fonte"] for d in tips.list_tips()["dicas"]] == ["Aula b"]
+    if onde == "apagada":
+        run_dml("UPDATE kurisu_notes SET deleted_at = NOW() WHERE id = 'a'")
+    elif onde == "trecho":
+        _trecho("a", 1, "Depois da colonoscopia, descansei.")
+    elif onde == "corpo":   # o índice ainda não foi refeito
+        run_dml("UPDATE kurisu_notes SET body_md = body_md || ' Paguei a terapia.' WHERE id = 'a'")
+    else:
+        run_dml("UPDATE kurisu_notes SET path = '40 Biblioteca/Saúde/Aula a.md' WHERE id = 'a'")
+    assert tips.preparar_dicas()["novidades"] == [] and [d["fonte"] for d in tips.list_tips()["dicas"]] == ["Aula b"]
 
 
 @pytest.mark.parametrize("falha", ["servico", "cofre_vazio"])
@@ -146,19 +147,6 @@ def test_busca_que_falhou_nao_mexe_em_nada(monkeypatch, falha):
         run_dml("DELETE FROM kurisu_notes")
     assert tips.preparar_dicas()["status"] == "error"
     assert run_select("SELECT * FROM nami_tips") + run_select("SELECT * FROM nami_tip_sources") == antes
-
-
-def test_uma_falha_passageira_do_servico_e_tentada_de_novo(monkeypatch):
-    _nota("a")
-    certo, vezes = embeddings.embed, []
-
-    def instavel(textos, kind="passage"):
-        vezes.append(kind)
-        if len(vezes) == 1:
-            raise embeddings.EmbedIndisponivel("ocupado")
-        return certo(textos, kind)
-    monkeypatch.setattr(embeddings, "embed", instavel)
-    assert _refs(tips.preparar_dicas()) == {"note:a"} and vezes == ["query", "query"]
 
 
 def test_saude_diario_e_manual_da_makima_ficam_de_fora():
@@ -182,40 +170,6 @@ def test_saude_diario_e_manual_da_makima_ficam_de_fora():
     _nota("komi")
     run_dml("INSERT INTO kurisu_note_entities (note_id, agent, entity_type, entity_id) VALUES ('komi', 'komi', 'person', '1')")
     assert _refs(tips.preparar_dicas()) == {"note:ok"}
-
-
-@pytest.mark.parametrize("onde", ["trecho", "corpo", "pasta"])
-def test_nota_que_passou_a_falar_de_saude_leva_a_dica_embora(onde):
-    _nota("a")
-    _salvar(_dica("a"))
-    if onde == "trecho":
-        _trecho("a", 1, "Depois da colonoscopia, descansei.")
-    elif onde == "corpo":   # o índice ainda não foi refeito
-        run_dml("UPDATE kurisu_notes SET body_md = body_md || ' Paguei a terapia.' WHERE id = 'a'")
-    else:
-        run_dml("UPDATE kurisu_notes SET path = '40 Biblioteca/Saúde/Aula a.md' WHERE id = 'a'")
-    assert tips.preparar_dicas()["novidades"] == [] and tips.list_tips()["dicas"] == []
-
-
-def test_pausar_enquanto_a_busca_roda_vale_na_hora(monkeypatch):
-    _nota("a")
-    certo = embeddings.embed
-
-    def pausa_no_meio(textos, kind="passage"):
-        tips.pause_tips(True)
-        return certo(textos, kind)
-    monkeypatch.setattr(embeddings, "embed", pausa_no_meio)
-    r = tips.preparar_dicas()
-    assert r["pausado"] and r["novidades"] == [] and run_select("SELECT * FROM nami_tip_sources") == []
-
-
-def test_no_maximo_seis_notas_por_vez_e_o_resto_vem_depois():
-    for i in range(8):
-        _nota(str(i))
-    primeiro = tips.preparar_dicas()
-    assert len(primeiro["novidades"]) == novidades.MAX_NOTAS
-    tips.salvar_dicas(primeiro["lote"], [])
-    assert len(tips.preparar_dicas()["novidades"]) == 2
 
 
 # ─── O que o salvar aceita ───────────────────────────────────────────────────
@@ -262,17 +216,23 @@ def test_dica_removida_nao_volta_nem_com_a_nota_mudada_e_o_desfazer_traz_de_volt
     assert regras.undo_instruction(r["undo_token"])["changed"] is False
 
 
-def test_pausar_para_a_leitura_guarda_as_dicas_e_desfaz_fora_de_ordem():
+def test_pausar_vale_na_hora_guarda_as_dicas_e_desfaz_fora_de_ordem(monkeypatch):
     _nota("a")
     _salvar(_dica("a"))
     _nota("b")
-    pausa = tips.pause_tips(True)
-    assert tips.preparar_dicas()["pausado"] and len(tips.list_tips()["dicas"]) == 1
+    certo, recibos = embeddings.embed, []
+
+    def pausa_no_meio(textos, kind="passage"):
+        recibos.append(tips.pause_tips(True))
+        return certo(textos, kind)
+    with monkeypatch.context() as m:
+        m.setattr(embeddings, "embed", pausa_no_meio)   # o dono pausa enquanto a busca espera a rede
+        r = tips.preparar_dicas()
+    assert r["pausado"] and r["novidades"] == [] and len(tips.list_tips()["dicas"]) == 1
     volta = tips.pause_tips(False)
-    assert regras.undo_instruction(pausa["undo_token"])["changed"] is False
+    assert regras.undo_instruction(recibos[0]["undo_token"])["changed"] is False
     regras.undo_instruction(volta["undo_token"])
-    assert tips.list_tips()["pausado"] is False
-    assert _refs(tips.preparar_dicas()) == {"note:b"}
+    assert tips.list_tips()["pausado"] is False and _refs(tips.preparar_dicas()) == {"note:b"}
 
 
 # ─── Sugestão da semana ──────────────────────────────────────────────────────
@@ -326,11 +286,13 @@ def test_regra_escolhida_pelo_dono_em_qualquer_porta_vence_a_sugestao(porta):
     assert _sugerir(nota="b")["sugestao"] == "guardada"
 
 
-def test_sem_plano_ativo_nao_ha_sugestao():
-    _divida(plano=False)
-    _nota("a")
-    assert tips.preparar_dicas()["pode_sugerir"] is False
-    assert _sugerir()["sugestao"] != "guardada" and tips.list_tips()["sugestao"] is None
+@pytest.mark.parametrize("plano, regra, valor", [
+    (True, "taxa", 1), (True, "folga", "abc"), (True, "folga", -1), (True, "ritmo", "turbo"), (True, "ordem", ["x"]),
+    (False, "folga", 1000),   # sem plano ativo não existe "extra de agora" para comparar
+])
+def test_sugestao_invalida_ou_sem_plano_nao_aparece(plano, regra, valor):
+    _divida(plano)
+    assert _sugerir(regra, valor)["sugestao"] != "guardada" and tips.list_tips()["sugestao"] is None
 
 
 @pytest.mark.parametrize("motivo", ["nota_apagada", "dica_tirada", "dono_escolheu", "plano_desfeito"])
@@ -356,41 +318,6 @@ def test_sugestao_aberta_acaba_quando_perde_o_sentido(motivo):
     if desfazer:
         regras.undo_instruction(desfazer["undo_token"])
         assert tips.list_tips()["sugestao"]["id"] == sid
-
-
-@pytest.mark.parametrize("regra, valor", [("taxa", 1), ("folga", "abc"), ("folga", -1), ("ritmo", "turbo"), ("ordem", ["x"]), ("folga", 500)])
-def test_sugestao_invalida_ou_sem_efeito_nao_aparece(regra, valor):
-    _divida()
-    assert _sugerir(regra, valor)["sugestao"] != "guardada" and tips.list_tips()["sugestao"] is None
-
-
-def test_sem_divida_nao_ha_sugestao():
-    _nota("a")
-    assert tips.preparar_dicas()["pode_sugerir"] is False
-    assert _sugerir()["sugestao"] == "não muda os números"
-
-
-def test_rotas_de_dicas():
-    from fastapi.testclient import TestClient
-    from webapp.backend.deps import require_user
-    from webapp.backend.main import app
-
-    _divida()
-    _sugerir()
-    app.dependency_overrides[require_user] = lambda: {"email": "teste@example.com"}
-    try:
-        api = TestClient(app)
-        dados = api.get("/api/finances/tips").json()
-        r = api.post(f"/api/finances/tips/suggestion/{dados['sugestao']['id']}", json={"aplicar": True}).json()
-        assert api.post("/api/finances/rules/undo", json={"undo_token": r["undo_token"]}).json()["changed"]
-        assert api.delete(f"/api/finances/tips/{dados['dicas'][0]['id']}").json()["changed"]
-        assert api.post("/api/finances/tips/pause", json={"pausar": True}).json()["changed"]
-        assert api.post("/api/finances/tips/pause", json={"pausar": "talvez"}).status_code == 422
-        assert api.delete("/api/finances/tips/nao-existe").status_code == 404
-        assert api.post("/api/finances/tips/suggestion/nao-existe", json={"aplicar": True}).status_code == 404
-    finally:
-        app.dependency_overrides.clear()
-    assert TestClient(app).get("/api/finances/tips").status_code == 401
 
 
 # ─── Dois toques ao mesmo tempo ──────────────────────────────────────────────

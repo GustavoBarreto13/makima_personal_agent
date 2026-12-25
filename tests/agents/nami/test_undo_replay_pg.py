@@ -190,35 +190,21 @@ def test_sorteio_desfazer_em_qualquer_ordem_e_igual_a_refazer_so_o_que_vale(mund
 
 # ─── Os casos que a revisão achou ────────────────────────────────────────────
 
-def test_desfazer_o_plano_e_depois_a_regra_desliga_o_plano(mundo):
+def test_os_casos_da_revisao_1(mundo):
+    """Os passos exatos que quebraram: o sorteio cobre a família, estes ficam como lembrança"""
+    plano = {"ritmo": "equilibrado", "folga_mensal": 500, "gasto_dia_a_dia": 1000}
     comeco = _estado()
-    p = debts.save_debt_plan(ritmo="equilibrado", folga_mensal=500, gasto_dia_a_dia=1000)
-    f = regras.save_instruction("folga", valor=800)
+    p, f = debts.save_debt_plan(**plano), regras.save_instruction("folga", valor=800)
     debts.undo_debt_action(p["undo_token"])
-    assert (_plano()["ativo"], float(_plano()["folga_mensal"])) == (False, 800)
     regras.undo_instruction(f["undo_token"])
-    assert _estado() == comeco
-
-
-@pytest.mark.parametrize("depois", ["regra", "plano"])
-def test_desfazer_gasto_protegido_antes_da_mudanca_mais_nova_nao_inventa_dinheiro(mundo, depois):
-    debts.save_debt_plan(ritmo="equilibrado", folga_mensal=500, gasto_dia_a_dia=1000)
-    antes = _estado()
-    g = regras.save_instruction("gasto_protegido", "Academia", 1200)
-    n = regras.save_instruction("folga", valor=800) if depois == "regra" else debts.save_debt_plan(ritmo="rapido")
-    regras.undo_instruction(g["undo_token"])
-    (regras.undo_instruction if depois == "regra" else debts.undo_debt_action)(n["undo_token"])
-    assert _estado() == antes
-
-
-@pytest.mark.parametrize("primeiro", [0, 1])
-def test_so_o_minimo_e_voltar_ao_normal_desfeitos_em_qualquer_ordem(mundo, primeiro):
-    tokens = [debts.set_debt_plan_month_mode(m)["undo_token"] for m in ("minimo", "normal")]
-    debts.undo_debt_action(tokens[primeiro])
-    assert _estado()["modo"] == ("normal" if primeiro == 0 else "minimo")
-    debts.undo_debt_action(tokens[1 - primeiro])
-    assert _estado()["modo"] == "normal" and run_select("SELECT * FROM nami_debt_plan_months") == []
-
+    assert _estado() == comeco   # antes ficava ligado, com extra zero e sem recibo para desfazer
+    debts.save_debt_plan(**plano)
+    com_plano = _estado()
+    for mudar in (lambda: regras.save_instruction("folga", valor=800), lambda: debts.save_debt_plan(ritmo="rapido")):
+        g, n = regras.save_instruction("gasto_protegido", "Academia", 1200), mudar()
+        regras.undo_instruction(g["undo_token"])
+        debts.undo_debt_action(n["undo_token"])
+        assert _estado() == com_plano   # antes o livre ganhava R$ 120 que não existiam
 
 # ─── Recibos gravados pela versão publicada (v0.84.1) ────────────────────────
 

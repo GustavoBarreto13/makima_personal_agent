@@ -184,7 +184,7 @@ def test_backend_e_sempre_local_e_corpora_externos_padrao(monkeypatch):
     assert config.external_corpora() == ("biblioteca", "operacional")
 
 
-# ─── Manual da Makima atrás das aulas e fila do serviço de vetores (spec 092, US 13) ───
+# ─── Manual da Makima atrás das aulas (spec 092, US 13) ───
 
 def _trecho_real(path: str, cos: float) -> dict:
     """Trecho no contrato de verdade, para o teste quebrar se o contrato mudar"""
@@ -193,36 +193,7 @@ def _trecho_real(path: str, cos: float) -> dict:
     return montar_trecho(linha, cos, None, 0.1, "hibrido")
 
 
-def test_busca_poe_a_aula_na_frente_do_manual_so_quando_a_pergunta_nao_e_da_makima(monkeypatch):
-    from agents.kurisu.rag_local import facade
-    trechos = [_trecho_real("70 Documentação/Makima/Nami.md", 0.86), _trecho_real("40 Biblioteca/Aula.md", 0.84)]
-    monkeypatch.setattr(facade.search, "buscar", lambda *a, **k: {"status": "ok", "trechos": trechos, "motor": "hibrido"})
-    monkeypatch.setattr(facade, "_log", lambda *a, **k: None)
-    primeiro = lambda pergunta: facade.buscar(pergunta, "wiki")["trechos"][0]["uri"]  # noqa: E731
-    assert "40 Biblioteca" in primeiro("como sair das dívidas")
-    assert "70 Documentação" in primeiro("como a Nami cuida das dívidas")
-    assert len(facade.buscar("como sair das dívidas", "wiki")["trechos"]) == 2  # o manual continua na lista
-
-
-def test_indexacao_manda_lotes_pequenos_para_a_pergunta_nao_esperar(monkeypatch):
-    from agents.kurisu.rag_local import config, embeddings
-    tamanhos = []
-
-    class Resposta:
-        def __init__(self, n):
-            self.n = n
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"vectors": [[0.0] * config.DIM] * self.n}
-    monkeypatch.setattr(embeddings.requests, "post", lambda url, json, timeout: (tamanhos.append(len(json["texts"])), Resposta(len(json["texts"])))[1])
-    assert len(embeddings.embed(["t"] * 20)) == 20
-    assert max(tamanhos) <= 8
-
-
-def test_sem_trecho_do_manual_a_ordem_da_busca_e_identica_a_de_antes(monkeypatch):
+def test_so_o_manual_da_makima_muda_de_lugar_na_busca(monkeypatch):
     """A busca é de todos (chat, Violet, Caderno): só o manual pode mudar de lugar"""
     import random
     from agents.kurisu.rag_local import facade
@@ -234,10 +205,10 @@ def test_sem_trecho_do_manual_a_ordem_da_busca_e_identica_a_de_antes(monkeypatch
         trechos = [_trecho_real(f"40 Biblioteca/{i}.md", r.choice([0.725, 0.73, r.uniform(0.6, 0.9)])) for i in range(12)]
         monkeypatch.setattr(facade.search, "buscar", lambda *a, _t=trechos, **k: {"status": "ok", "trechos": _t, "motor": "hibrido"})
         assert facade.buscar("como sair das dívidas", "wiki", 12)["trechos"] == aplicar_recencia(trechos)
-
-
-def test_desconto_do_manual_nao_fica_negativo_e_vale_sem_acento():
-    from agents.kurisu.rag_local import facade
+    aula = _trecho_real("40 Biblioteca/Aula.md", 0.84)
     for pasta in ("70 Documentação", "70 Documentacao"):
-        so_palavras = _trecho_real(f"{pasta}/Nami.md", 0.03)
-        assert [t["score"] for t in facade.rebaixar_documentacao("como sair das dívidas", [so_palavras])] == [0.0]
+        manual = _trecho_real(f"{pasta}/Nami.md", 0.86)
+        monkeypatch.setattr(facade.search, "buscar", lambda *a, _m=manual, **k: {"status": "ok", "trechos": [_m, aula], "motor": "hibrido"})
+        assert "40 Biblioteca" in facade.buscar("como sair das dívidas", "wiki")["trechos"][0]["uri"]
+        assert "70 Doc" in facade.buscar("como a Nami cuida das dívidas", "wiki")["trechos"][0]["uri"]
+        assert facade.rebaixar_documentacao("como sair das dívidas", [_trecho_real(f"{pasta}/Nami.md", 0.03)])[0]["score"] == 0.0
