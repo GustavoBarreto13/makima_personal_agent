@@ -11,6 +11,7 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida: precisa de um banco descartável.", allow_module_level=True)
 
 from agents.db import run_dml  # noqa: E402
+from agents.kaguya import gcal_sync  # noqa: E402
 from agents.nami import drive_boletos, schema, tools_boletos as bol, tools_inbox as inbox  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
 from webapp.backend.deps import require_user  # noqa: E402
@@ -34,6 +35,8 @@ def http(monkeypatch):
         run_dml(f"DELETE FROM {t}")
     run_dml("INSERT INTO credit_cards (id, name, closing_day, due_day, status) VALUES ('cartao', 'Nubank', 3, 10, 'ativo')")
     monkeypatch.setattr(drive_boletos, "cliente", lambda: None)
+    for f in ("push_task", "remove_task_event"):
+        monkeypatch.setattr(gcal_sync, f, lambda *a, **k: None)      # ninguém fala com o Google nos testes
     antes = dict(app.dependency_overrides)
     app.dependency_overrides[require_user] = lambda: {"email": "teste@example.com", "name": "Teste"}
     yield TestClient(app, raise_server_exceptions=False)

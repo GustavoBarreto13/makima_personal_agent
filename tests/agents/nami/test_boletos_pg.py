@@ -11,7 +11,7 @@ if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL não definida: precisa de um banco descartável.", allow_module_level=True)
 
 from agents.db import run_dml, run_select  # noqa: E402
-from agents.kaguya import tools as kaguya  # noqa: E402
+from agents.kaguya import gcal_sync, tools as kaguya  # noqa: E402
 from agents.nami import drive_boletos, schema, tools, tools_boletos as bol, tools_email, tools_entradas as ent, tools_inbox as inbox  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
 from tests.agents.nami.test_boleto import linha47, pdf  # noqa: E402
@@ -58,6 +58,9 @@ def drive(monkeypatch):
     monkeypatch.setattr(tools, "_today_date", lambda: AGORA.date())
     run_dml("INSERT INTO accounts (id, name, institution, type, status) VALUES ('conta', 'Itau', 'Itaú', 'corrente', 'ativo')")
     tools._invalidate_accounts_cache()
+    # Uma tarefa nova é espelhada no Google Agenda: aqui ninguém fala com o Google.
+    for f in ("push_task", "remove_task_event"):
+        monkeypatch.setattr(gcal_sync, f, lambda *a, **k: None)
     falso = DriveFalso()
     monkeypatch.setattr(drive_boletos, "cliente", lambda: falso)
     return falso
