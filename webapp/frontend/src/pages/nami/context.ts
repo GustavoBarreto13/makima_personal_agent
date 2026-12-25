@@ -7,7 +7,7 @@ import type { EntryDraft, EntryKind, Source } from './lib/entry'
 import type { UndoAction } from './lib/undo'
 import type { Account, Card, Category, NextDebt, PayDebtBody, Transaction } from './types'
 
-export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'debts' | 'budgets' | 'shopping'
+export type ViewId = 'home' | 'transactions' | 'cards' | 'recurring' | 'summary' | 'accounts' | 'installments' | 'loans' | 'debts' | 'budgets' | 'shopping' | 'import'
 
 /** O que abrir no formulário de lançamento. */
 export interface OpenEntry {
