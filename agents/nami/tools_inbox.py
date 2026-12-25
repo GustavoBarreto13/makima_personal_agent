@@ -31,6 +31,7 @@ import psycopg2
 import psycopg2.extras
 
 from agents.db import get_conn
+from agents.nami import arrivals
 from agents.nami.bank_parse import MAX_LOJA, MAX_TEXTO, MAX_TITULO, VALOR_MAXIMO, parse_notification
 from agents.nami.pareamento import (
     JANELA_DIAS, parear_emprestimos, parear_estorno_parcelado, parear_ja_pagas, parear_recorrencias, parear_repetidos,
@@ -255,7 +256,8 @@ def _sugerir_origem(cur: Any, forma: str | None, last4: str | None, merchant_nor
 
 # ─── Chegada ─────────────────────────────────────────────────────────────────
 
-def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) -> dict:
+def receive_notification(app: str, titulo: str, texto: str, quando: Any = None, *, canal: str = "hook",
+                         evento: str | None = None) -> dict:
     """Ler uma notificação do banco e, se for movimentação, criar a pendência
 
     Args:
@@ -263,6 +265,8 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
         titulo: Título da notificação.
         texto: Corpo da notificação.
         quando: Hora da notificação, se o celular mandar.
+        canal: Por onde chegou: ``"hook"`` (MacroDroid) ou ``"app"`` (leitor do app).
+        evento: Número próprio da notificação, dado pelo leitor do app.
 
     Returns:
         ``{"id": <uuid>}`` da pendência nova, ou ``{"id": None}`` quando não é movimentação ou é repetida.
@@ -284,13 +288,8 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
     with cursor_dict() as cur:
         # Trava pelo aviso: dois envios iguais ao mesmo tempo entram um de cada vez.
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (fingerprint,))
-        # Se os dois avisos têm a hora do celular, só a mesma hora é repetição: duas compras iguais no mesmo minuto são duas.
-        # Se falta a hora em um deles, vale a janela de 2 minutos.
-        cur.execute("SELECT 1 FROM nami_inbox WHERE fingerprint = %(fp)s AND CASE WHEN has_quando AND %(tem)s "
-                    "THEN occurred_at = %(em)s ELSE occurred_at BETWEEN %(de)s AND %(ate)s END LIMIT 1",
-                    {"fp": fingerprint, "tem": tem_hora, "em": ocorreu,
-                     "de": ocorreu - JANELA_REPETICAO, "ate": ocorreu + JANELA_REPETICAO})
-        if cur.fetchone():
+        if arrivals.ja_chegou(cur, canal=canal, evento=evento, app=app, lido=lido, merchant_norm=merchant_norm,
+                              fingerprint=fingerprint, ocorreu=ocorreu, tem_hora=tem_hora):
             return {"id": None}
         categoria, categoria_origem = _sugerir_categoria(cur, lido["kind"], lido["merchant"], merchant_norm)
         account_id, card_id = _sugerir_origem(cur, lido["forma"], lido["card_last4"], merchant_norm)
@@ -305,6 +304,7 @@ def receive_notification(app: str, titulo: str, texto: str, quando: Any = None) 
             {**lido, "id": novo, "app": app, "titulo": str(titulo or "")[:MAX_TITULO], "texto": str(texto or "")[:MAX_TEXTO],
              "fp": fingerprint, "norm": merchant_norm, "quando": ocorreu, "tem": tem_hora, "data": ocorreu.date(), "cat": categoria,
              "cat_origem": categoria_origem, "account_id": account_id, "card_id": card_id})
+        arrivals.anotar(cur, novo, canal, evento)
     return {"id": novo}
 
 
