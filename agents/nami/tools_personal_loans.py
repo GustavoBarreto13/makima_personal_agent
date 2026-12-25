@@ -587,6 +587,94 @@ def resolve_personal_loan(id: str, motivo: str = "") -> dict:
     }
 
 
+def _desativar_pagamento_mes(cur: Any, month: str | None, payment_id: str | None) -> None:
+    """Marcar um registro de pagamento mensal como inativo (ao desfazer)."""
+    if not month or not payment_id:
+        return
+    cur.execute("SELECT pagamentos FROM nami_debt_plan_months WHERE month = %s FOR UPDATE", (month,))
+    row = cur.fetchone()
+    if not row:
+        return
+    pags = [
+        ({**p, "ativo": False} if p.get("id") == payment_id else p)
+        for p in (row["pagamentos"] or [])
+    ]
+    cur.execute(
+        "UPDATE nami_debt_plan_months SET pagamentos = %s, updated_at = clock_timestamp() WHERE month = %s",
+        (psycopg2.extras.Json(pags), month),
+    )
+
+
+def undo_personal_loan_payment_on_cursor(cur: Any, payload: dict) -> None:
+    """Desfazer um pagamento de dívida com pessoa no cursor aberto.
+
+    Apaga (exclusão lógica) a despesa, se houve, e tira só o que este pagamento somou: outro pagamento feito
+    depois continua valendo. Quem chama confere e marca o recibo, para não tirar duas vezes.
+
+    Args:
+        cur: Cursor ativo (RealDictCursor) dentro de uma transação.
+        payload: Recibo ``personal_loan_pay`` gravado em ``nami_undo``.
+    """
+    if payload.get("transaction_id"):
+        cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s", (payload["transaction_id"],))
+    cur.execute(
+        "SELECT total_amount, paid_installments, COALESCE(paid_amount, 0) AS paid_amount "
+        "FROM personal_loans WHERE id = %s FOR UPDATE",
+        (payload["personal_loan_id"],),
+    )
+    row = cur.fetchone()
+    if row:
+        novo_pago = round(max(float(row["paid_amount"]) - float(payload["valor_pago"]), 0.0), 2)
+        novas_parcelas = max(int(row["paid_installments"] or 0) - int(payload["installment_delta"]), 0)
+        falta = float(row["total_amount"]) - novo_pago
+        cur.execute(
+            "UPDATE personal_loans SET paid_installments = %s, paid_amount = %s, status = %s WHERE id = %s",
+            (novas_parcelas, novo_pago, "ativo" if falta > 0.01 else "quitado", payload["personal_loan_id"]),
+        )
+    _desativar_pagamento_mes(cur, payload.get("month"), payload.get("payment_id"))
+
+
+def delete_personal_loan_transaction(transaction_id: str) -> bool:
+    """Apagar a despesa de um pagamento a pessoa devolvendo o saldo devido, tudo ou nada.
+
+    Usada por ``delete_transaction``. Marca o recibo como desfeito, então repetir ou tocar em Desfazer depois
+    não tira o pagamento duas vezes.
+
+    Args:
+        transaction_id: ID do lançamento.
+
+    Returns:
+        ``True`` se apagou agora; ``False`` se não existe, já estava apagado ou não é de dívida com pessoa.
+    """
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            # Trava o recibo primeiro, na mesma ordem do Desfazer, para os dois nunca esperarem um pelo outro.
+            cur.execute(
+                "SELECT token, payload FROM nami_undo WHERE action = 'personal_loan_pay' "
+                "AND payload->>'transaction_id' = %s FOR UPDATE",
+                (transaction_id,),
+            )
+            recibo = cur.fetchone()
+            cur.execute(
+                "SELECT personal_loan_id, valor FROM transactions "
+                "WHERE id = %s AND deleted = FALSE AND personal_loan_id IS NOT NULL FOR UPDATE",
+                (transaction_id,),
+            )
+            tx = cur.fetchone()
+            if not tx:
+                return False
+            # Todo pagamento grava recibo; sem ele, vale o valor do lançamento e uma parcela.
+            undo_personal_loan_payment_on_cursor(cur, recibo["payload"] if recibo else {
+                "personal_loan_id": tx["personal_loan_id"],
+                "transaction_id": transaction_id,
+                "valor_pago": float(tx["valor"]),
+                "installment_delta": 1,
+            })
+            if recibo:
+                cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (recibo["token"],))
+    return True
+
+
 @com_banco
 def delete_personal_loan(id: str) -> dict:
     """Remove um empréstimo pessoa-a-pessoa (soft delete — marca deleted=TRUE).

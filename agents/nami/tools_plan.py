@@ -219,6 +219,34 @@ def _a_pagar(
     return sorted(out, key=lambda x: (x["due"], x["name"]))
 
 
+# Lançamento que quita um vencimento deste mês já está na parte mensal das contas fixas: não entra duas vezes. O que
+# quita o mês vizinho entra inteiro, porque lá a conta já aparece como paga. Renda ligada nunca entra aqui: ou já está
+# na parte mensal, ou é do mês vizinho.
+_SO_AVULSOS = "AND (subscription_id IS NULL OR (tipo = 'Despesa' AND subscription_due NOT BETWEEN %(mes)s AND %(end)s))"
+
+
+def filtro_do_mes(start: date, end: date, since: date | None) -> tuple[str, dict]:
+    """Montar o filtro SQL dos lançamentos que contam num mês do plano.
+
+    Existe num lugar só porque a reserva do plano de dívidas precisa saber exatamente quais compras já
+    estão no gasto; com dois filtros, as duas contas poderiam discordar.
+
+    Args:
+        start: Primeiro dia do mês.
+        end: Último dia do mês.
+        since: Dia do "Recomeçar de hoje", só quando ele caiu neste mês depois do dia 1.
+
+    Returns:
+        ``(condição, parâmetros)`` para usar num ``WHERE`` sobre ``transactions``.
+    """
+    # Gasto conta no mês em que o dinheiro saiu. Renda cadastrada conta no mês do vencimento: o salário de janeiro que
+    # caiu em 30/12 é dinheiro para janeiro.
+    dia_no_plano = ("CASE WHEN tipo = 'Receita' AND subscription_id IS NOT NULL THEN COALESCE(subscription_due, data) "
+                    "ELSE data END")
+    filtro = f"{dia_no_plano} BETWEEN %(start)s AND %(end)s {_SO_AVULSOS if since else ''}"
+    return filtro, {"start": since or start, "end": end, "mes": start}
+
+
 def get_month_plan(month: str = "") -> dict:
     """Plano do mês: quanto da renda já foi, quanto ainda vai sair e quanto está livre.
 
@@ -266,15 +294,9 @@ def get_month_plan(month: str = "") -> dict:
         since = estado["tracking_since"]
         # Estimativa só no mês corrente e quando o recomeço não foi no dia 1 (aí o mês inteiro é conhecido).
         estimativa = bool(is_current and since and since.day > 1 and (since.year, since.month) == (year, m))
-        # Lançamento que quita um vencimento deste mês já está na parte mensal das contas fixas: não entra duas vezes. O que
-        # quita o mês vizinho entra inteiro, porque lá a conta já aparece como paga. Renda ligada nunca entra aqui: ou já está
-        # na parte mensal, ou é do mês vizinho.
-        inicio, so_avulsos = (since, "AND (subscription_id IS NULL OR (tipo = 'Despesa' AND subscription_due NOT BETWEEN "
-                                     "%(mes)s AND %(end)s))") if estimativa else (start, "")
-        # Gasto conta no mês em que o dinheiro saiu. Renda cadastrada conta no mês do vencimento: o salário de janeiro que
-        # caiu em 30/12 é dinheiro para janeiro.
-        dia_no_plano = ("CASE WHEN tipo = 'Receita' AND subscription_id IS NOT NULL THEN COALESCE(subscription_due, data) "
-                        "ELSE data END")
+        filtro, periodo = filtro_do_mes(start, end, since if estimativa else None)
+        # O mesmo recorte sem a regra do dia (a consulta do gasto por categoria já filtra pela data).
+        inicio, so_avulsos = periodo["start"], _SO_AVULSOS if estimativa else ""
 
         # Uma única consulta com somas condicionais: renda/despesa já realizada (data <= hoje),
         # agendada (data futura) e estorno no cartão (Receita com card_id). Renda só conta em conta
@@ -288,9 +310,9 @@ def get_month_plan(month: str = "") -> dict:
               COALESCE(SUM(CASE WHEN tipo = 'Despesa' AND data >  %(today)s THEN valor ELSE 0 END), 0) AS agendado,
               COALESCE(SUM(CASE WHEN tipo = 'Receita' AND card_id IS NOT NULL AND data <= %(today)s THEN valor ELSE 0 END), 0) AS estorno
               FROM transactions
-             WHERE deleted = FALSE AND {dia_no_plano} BETWEEN %(start)s AND %(end)s {so_avulsos}
+             WHERE deleted = FALSE AND {filtro}
             """,
-            {"today": today, "start": inicio, "end": end, "mes": start},
+            {"today": today, **periodo},
         )[0]
         renda_recebida = float(tot["renda_recebida"])
         renda_pendente = float(tot["renda_agendada"])

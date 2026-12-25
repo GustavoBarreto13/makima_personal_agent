@@ -92,6 +92,7 @@ from agents.nami.tools_personal_loans import (
     personal_loan_monthly_value,
     personal_loan_remaining,
     register_personal_loan_payment_on_cursor,
+    undo_personal_loan_payment_on_cursor,
 )
 
 # Janela de dias para mostrar parcelas em "A pagar" (mesmo valor de tools_plan).
@@ -609,9 +610,90 @@ def _coletar_dividas(cur: Any, today: date, plano: dict | None = None) -> dict:
         "emprestimos": emprestimos_out,
         "pessoas": pessoas_out,
         "normalizadas": normalizadas,
+        # Com plano ativo, cartão sem corte gravado fica fora dele: as compras dele já estão no gasto (FR-071).
+        "do_plano": [
+            d for d in normalizadas
+            if d["tipo"] != "cartao" or not (plano and plano.get("ativo")) or d["id"] in congelados
+        ],
         "devido_mes_atual": devido_mes_atual,
         "tem_cobranca_pessoa": tem_cobranca_pessoa,
     }
+
+
+def _dividas_para_salvar(cur: Any, today: date, plano: dict | None) -> tuple[dict, bool]:
+    """Ler as dívidas que entram no plano se ele for salvo agora e dizer se ele começa do zero.
+
+    Começa do zero quando não há plano ativo ou quando tudo que estava nele já foi pago: aí todo cartão com
+    dívida ganha um corte novo. Com qualquer dívida ainda no plano, ele continua o mesmo (FR-071).
+    A simulação e o salvamento usam esta função, para nunca mostrarem dívidas diferentes.
+
+    Args:
+        cur: Cursor ativo (RealDictCursor).
+        today: Data atual em America/Sao_Paulo.
+        plano: Linha de ``nami_debt_plan``.
+
+    Returns:
+        ``(coletado, comeca_do_zero)``; ``coletado`` no formato de ``_coletar_dividas``.
+    """
+    if plano and plano.get("ativo"):
+        coletado = _coletar_dividas(cur, today, plano)
+        if coletado["do_plano"]:
+            return coletado, False
+    return _coletar_dividas(cur, today, None), True
+
+
+def _cobertura_dos_cartoes(
+    cur: Any, congelados: dict[str, dict], year: int, month: int, today: date, since: date | None,
+) -> dict[str, tuple[float, float]]:
+    """Separar, por cartão do plano, o que da dívida antiga já está no gasto deste mês.
+
+    Args:
+        cur: Cursor ativo (RealDictCursor).
+        congelados: Cartões do plano com o corte de cada um.
+        year: Ano do mês do plano.
+        month: Mês do plano (1 a 12).
+        today: Data atual em America/Sao_Paulo.
+        since: Dia do "Recomeçar de hoje" neste mês, ou None.
+
+    Returns:
+        ID do cartão → ``(compras_do_mes, saldo_de_meses_anteriores)``.
+    """
+    # Import aqui dentro evita ciclo: tools_plan chama este módulo.
+    from agents.nami.tools_plan import filtro_do_mes
+
+    filtro, periodo = filtro_do_mes(date(year, month, 1), _clamp_day(year, month, 31), since)
+    cur.execute(
+        f"""
+        SELECT id FROM transactions
+         WHERE deleted = FALSE AND card_id = ANY(%(cartoes)s) AND data <= %(today)s AND {filtro}
+        """,
+        {"cartoes": list(congelados), "today": today, **periodo},
+    )
+    no_gasto = {r["id"] for r in cur.fetchall()}
+    cobertura: dict[str, tuple[float, float]] = {}
+    for cid, info_c in congelados.items():
+        razao, _ = razao_do_cartao(_leitor(cur), cid, info_c)
+        do_mes, anteriores = razao.cobertura(no_gasto, f"{year}-{month:02d}")
+        cobertura[cid] = (float(do_mes), float(anteriores))
+    return cobertura
+
+
+def _sem_o_que_ja_e_gasto(valores: dict[str, float], cobertura: dict[str, tuple[float, float]]) -> float:
+    """Somar a parte de cada cartão tirando o que as compras deste mês já descontaram do "livre".
+
+    Args:
+        valores: ID do cartão → parte do mês (ou quanto já foi pago dela).
+        cobertura: ID do cartão → ``(compras_do_mes, saldo_de_meses_anteriores)``.
+
+    Returns:
+        Quanto ainda precisa ser reservado, em reais.
+    """
+    total = 0.0
+    for cid, valor in valores.items():
+        do_mes, anteriores = cobertura.get(cid, (0.0, 0.0))
+        # A dívida mais velha é paga primeiro; só o que passa dela pode ser compra deste mês.
+        total += float(valor) - min(do_mes, max(0.0, float(valor) - anteriores))
+    return _moeda(total)
 
 
 def _montar_norm_inicio(
@@ -636,7 +718,7 @@ def _montar_norm_inicio(
     norm_inicio: list[dict] = []
     ids_presentes: set[tuple[str, str]] = set()
 
-    for d in coletado["normalizadas"]:
+    for d in coletado["do_plano"]:
         did, tipo = d["id"], d["tipo"]
         ids_presentes.add((tipo, did))
         if tipo == "cartao":
@@ -652,8 +734,8 @@ def _montar_norm_inicio(
     # Cartão congelado zerado NESTE mês via plano: mantém a parte do mês reservada (SC-016).
     # Se foi quitado inteiro fora do plano (cartao_via_plano == 0), não entra aqui e não segura reserva.
     for cid, pago_plano in cartao_via_plano.items():
-        if ("cartao", cid) not in ids_presentes and pago_plano > 0.01:
-            info_c = congelados.get(cid) or {}
+        if ("cartao", cid) not in ids_presentes and pago_plano > 0.01 and cid in congelados:
+            info_c = congelados[cid]
             norm_inicio.append({
                 "id": cid, "tipo": "cartao", "subtipo": "cartao", "name": info_c.get("name", "Cartão"),
                 "saldo": _moeda(cartao_total.get(cid, pago_plano)), "parcela_minima": 0.0,
@@ -1008,8 +1090,11 @@ def debt_plan_month_effect(
                     apenas_minimo_mes_atual=apenas_minimo,
                 )
                 # Cartão: parte do mês segue reservada mesmo depois da transferência (FR-071).
-                pago_cartoes_plano = sum(cartao_via_plano.values())
-                reserva_cartoes = max(sim["parte_mes_cartoes"], pago_cartoes_plano)
+                # Compra deste mês já está no gasto, então a reserva só cobre dívida de meses anteriores.
+                cobertura = _cobertura_dos_cartoes(cur, congelados, year, month, today, since)
+                parte_cartoes = {d["id"]: d["total_mes_1"] for d in sim["cronograma_dividas"] if d["tipo"] == "cartao"}
+                pago_cartoes = {cid: v for cid, v in cartao_via_plano.items() if cid in congelados}
+                reserva_cartoes = max(_sem_o_que_ja_e_gasto(parte_cartoes, cobertura), _sem_o_que_ja_e_gasto(pago_cartoes, cobertura))
                 # Empréstimo extra: vira Despesa ao pagar, então a reserva é solta na mesma medida (SC-016).
                 pago_emp_extra_total = sum(emp_extra_pagos.values())
                 reserva_emp_extra = max(sim["parte_mes_emprestimos_extra"] - pago_emp_extra_total, 0.0)
@@ -1020,7 +1105,8 @@ def debt_plan_month_effect(
                 )
                 reserva_pes_extra = max(sim["parte_mes_pessoas_extra"] - pago_pes_extra_despesa, 0.0)
                 dividas_plano_mes += reserva_cartoes + reserva_emp_extra + reserva_pes_extra
-                if (reserva_cartoes + reserva_emp_extra + reserva_pes_extra) > 0:
+                # A parte do mês existe mesmo quando a reserva dela é zero por já estar no gasto.
+                if sum(parte_cartoes.values()) + sum(pago_cartoes.values()) + reserva_emp_extra + reserva_pes_extra > 0:
                     tem_parcela_mes = True
 
                 # Em "A pagar" do Início: para cartão congelado no plano, mostra só a parte restante do mês
@@ -1098,7 +1184,7 @@ def get_debts_overview() -> dict:
     cartoes = coletado["cartoes"]
     emprestimos = coletado["emprestimos"]
     pessoas = coletado["pessoas"]
-    norm = coletado["normalizadas"]
+    norm = coletado["do_plano"]
 
     total_devido = _moeda(
         sum(c["saldo"] for c in cartoes)
@@ -1140,6 +1226,8 @@ def get_debts_overview() -> dict:
     tem_cobranca_pessoa = coletado["tem_cobranca_pessoa"]
     pago_mes_total = 0.0
     parte_mes_restante_total = 0.0
+    congelados = _cartoes_congelados(plano)
+    fora_do_plano = {c["id"] for c in cartoes if plano.get("ativo") and c["id"] not in congelados}
     restante_parc_loan: dict[str, float] = {}
     restante_ex_loan: dict[str, float] = {}
     restante_parc_pessoa: dict[str, float] = {}
@@ -1157,8 +1245,10 @@ def get_debts_overview() -> dict:
         c["parte_mes_plano"] = planejado_c
         c["parte_mes_restante"] = restante_c
         c["mes_quitado"] = planejado_c > 0 and restante_c <= 0.01
-        pago_mes_total += pago_c
-        parte_mes_restante_total += restante_c
+        # Cartão fora do plano mostra a conta dele, mas não soma nos totais do plano.
+        if c["id"] not in fora_do_plano:
+            pago_mes_total += pago_c
+            parte_mes_restante_total += restante_c
 
     for e in emprestimos:
         pago_parc = _moeda(pag_mes["emp_parcela"].get(e["id"], 0.0))
@@ -1207,7 +1297,7 @@ def get_debts_overview() -> dict:
     # Também soma pagamentos de dívidas que zeraram NESTE mês (já não estão em cartoes/emprestimos/pessoas).
     ids_ativos = {("cartao", c["id"]) for c in cartoes} | {("emprestimo", e["id"]) for e in emprestimos} | {("pessoa", p["id"]) for p in pessoas}
     for cid, v in pag_mes["cartao_total"].items():
-        if ("cartao", cid) not in ids_ativos:
+        if ("cartao", cid) not in ids_ativos and (cid in congelados or not plano.get("ativo")):
             pago_mes_total += v
     for lid, v in pag_mes["emp_parcela"].items():
         if ("emprestimo", lid) not in ids_ativos:
@@ -1327,9 +1417,11 @@ def get_debts_overview() -> dict:
     plano_resumo = None
     if plano.get("ativo"):
         inicial = float(plano.get("divida_inicial_total") or 0.0)
-        diminuiu = _moeda(max(inicial - total_devido, 0.0))
+        # Compra em cartão fora do plano não apaga o quanto a dívida do plano já caiu.
+        devido_no_plano = total_devido - sum(c["saldo"] for c in cartoes if c["id"] in fora_do_plano)
+        diminuiu = _moeda(max(inicial - devido_no_plano, 0.0))
         parte_mes_plano = _moeda(
-            sum(c["parte_mes_plano"] for c in cartoes)
+            sum(c["parte_mes_plano"] for c in cartoes if c["id"] not in fora_do_plano)
             + sum(e["parte_mes_plano"] for e in emprestimos if not e["desconto_folha"])
             + sum(p["parte_mes_plano"] for p in pessoas)
             + sum(
@@ -1451,7 +1543,7 @@ def simulate_debt_plan(
     with cursor_dict() as cur:
         plano = _ler_plano(cur)
         mes_state = _ler_mes(cur, mes_key)
-        coletado = _coletar_dividas(cur, today, plano)
+        coletado, comeca_do_zero = _dividas_para_salvar(cur, today, plano)
         renda_cad, fixas_cad = _renda_e_fixas_mensais(cur)
         media_hist, meses_hist = _estimar_gasto_dia_a_dia(cur, today)
 
@@ -1502,7 +1594,7 @@ def simulate_debt_plan(
         folga_pct=DEFAULT_FOLGA_PCT,
     )
     ritmos_info = montar_ritmos(
-        dividas=coletado["normalizadas"],
+        dividas=coletado["do_plano"],
         capacidade=capacidade,
         ordem=ordem_eff,
         hoje=today,
@@ -1514,14 +1606,15 @@ def simulate_debt_plan(
     personalizado = None
     if extra_mensal is not None:
         personalizado = simular_quitacao(
-            coletado["normalizadas"],
+            coletado["do_plano"],
             extra_mensal=max(float(extra_mensal), 0.0),
             ordem=ordem_eff,
             hoje=today,
             apenas_minimo_mes_atual=mes_state["modo"] == "minimo",
         )
 
-    total_atual = _moeda(sum(d["saldo"] for d in coletado["normalizadas"]))
+    # Plano quitado: nada falta nele. As dívidas simuladas são do próximo plano, não aumentam o anterior.
+    total_atual = 0.0 if comeca_do_zero else _moeda(sum(d["saldo"] for d in coletado["do_plano"]))
     quanto_ja_diminuiu = (
         _moeda(max(float(plano.get("divida_inicial_total") or 0.0) - total_atual, 0.0))
         if plano.get("ativo") else 0.0
@@ -1562,7 +1655,7 @@ def save_debt_plan(
     """Salvar ou atualizar o plano de quitação de dívidas, congelando a dívida atual dos cartões.
 
     De cada cartão com dívida guarda só o corte (dia e momento): o que existia até ali é a dívida do plano,
-    e o resto é compra nova (FR-071). Valida que o ritmo escolhido cobre os juros (FR-068) e guarda o
+    e o resto é compra nova (FR-071). Se tudo do plano ativo já foi pago, começa um plano novo. Valida que o ritmo escolhido cobre os juros (FR-068) e guarda o
     estado anterior em ``nami_undo`` (FR-077).
 
     Args:
@@ -1593,8 +1686,8 @@ def save_debt_plan(
         cur.execute("SELECT * FROM nami_debt_plan WHERE id = 1 FOR UPDATE")
         antes = dict(cur.fetchone())
 
-        coletado = _coletar_dividas(cur, today, antes if antes.get("ativo") else None)
-        norm = coletado["normalizadas"]
+        coletado, comeca_do_zero = _dividas_para_salvar(cur, today, antes)
+        norm = coletado["do_plano"]
         if not norm:
             return erro("invalid", "Não há dívidas ativas para montar um plano agora.")
 
@@ -1647,11 +1740,12 @@ def save_debt_plan(
             )
 
         # Congela o corte, não um saldo: a dívida antiga é sempre recalculada pelo que existia até este momento (FR-071).
-        congelados = _cartoes_congelados(antes)
+        congelados = {} if comeca_do_zero else _cartoes_congelados(antes)
         cur.execute("SELECT NOW() AS agora")
         congelado_em = cur.fetchone()["agora"].isoformat()
         for c in coletado["cartoes"]:
-            if c["id"] not in congelados and c["saldo_divida_atual"] > 0.01:
+            # Só ao começar o plano: salvar de novo não puxa para ele as compras feitas depois em outro cartão.
+            if comeca_do_zero and c["saldo_divida_atual"] > 0.01:
                 congelados[c["id"]] = {
                     "name": c["name"],
                     "taxa_juros_mensal": c["taxa_juros_mensal"],
@@ -1661,10 +1755,10 @@ def save_debt_plan(
 
         divida_inicial = (
             float(antes["divida_inicial_total"])
-            if antes.get("ativo") and float(antes.get("divida_inicial_total") or 0.0) > 0
+            if not comeca_do_zero and float(antes.get("divida_inicial_total") or 0.0) > 0
             else _moeda(sum(d["saldo"] for d in norm))
         )
-        started_at = antes["started_at"] if antes.get("ativo") and antes.get("started_at") else today
+        started_at = antes["started_at"] if not comeca_do_zero and antes.get("started_at") else today
         origem_perg = bool(antes.get("origem_perguntada")) or bool(marcar_origem_perguntada) or (origem_nota is not None)
         origem_txt = origem_nota if origem_nota is not None else antes.get("origem_nota")
 
@@ -1777,7 +1871,7 @@ def set_debt_plan_month_mode(modo: str = "minimo", month: str = "") -> dict:
         coletado = _coletar_dividas(cur, today, plano)
 
     sim = simular_quitacao(
-        coletado["normalizadas"],
+        coletado["do_plano"],
         extra_mensal=float(plano.get("extra_mensal") or 0.0),
         ordem=plano.get("ordem") or ORDEM_PADRAO,
         hoje=today,
@@ -1856,7 +1950,7 @@ def pay_debt_plan_part(
                 plano = _ler_plano(cur)
                 coletado = _coletar_dividas(cur, today, plano)
                 sim = simular_quitacao(
-                    coletado["normalizadas"], float(plano.get("extra_mensal") or 0.0),
+                    coletado["do_plano"], float(plano.get("extra_mensal") or 0.0),
                     plano.get("ordem") or ORDEM_PADRAO, today,
                 )
                 prox = sim["proxima_divida"]
@@ -1879,7 +1973,7 @@ def pay_debt_plan_part(
                 plano = _ler_plano(cur)
                 coletado = _coletar_dividas(cur, today, plano)
                 sim = simular_quitacao(
-                    coletado["normalizadas"], float(plano.get("extra_mensal") or 0.0),
+                    coletado["do_plano"], float(plano.get("extra_mensal") or 0.0),
                     plano.get("ordem") or ORDEM_PADRAO, today,
                 )
                 prox = sim["proxima_divida"]
@@ -1970,7 +2064,7 @@ def pay_debt_plan_part(
                     if item_c:
                         valor_liberado = _moeda(item_c["total_mes_1"])
                 sim = simular_quitacao(
-                    coletado["normalizadas"], float(plano.get("extra_mensal") or 0.0),
+                    coletado["do_plano"], float(plano.get("extra_mensal") or 0.0),
                     plano.get("ordem") or ORDEM_PADRAO, today,
                 )
                 prox = sim["proxima_divida"]
@@ -2065,7 +2159,7 @@ def pay_debt_plan_part(
             plano = _ler_plano(cur)
             coletado = _coletar_dividas(cur, today, plano)
             sim = simular_quitacao(
-                coletado["normalizadas"], float(plano.get("extra_mensal") or 0.0),
+                coletado["do_plano"], float(plano.get("extra_mensal") or 0.0),
                 plano.get("ordem") or ORDEM_PADRAO, today,
             )
             prox = sim["proxima_divida"]
@@ -2350,24 +2444,6 @@ def create_invoice_installment_plan(
 
 # ─── Desfazer unificado de ações de dívidas (FR-077) ─────────────────────────
 
-def _desativar_pagamento_mes(cur: Any, month: str | None, payment_id: str | None) -> None:
-    """Marcar um registro de pagamento mensal como inativo (ao desfazer)."""
-    if not month or not payment_id:
-        return
-    cur.execute("SELECT pagamentos FROM nami_debt_plan_months WHERE month = %s FOR UPDATE", (month,))
-    row = cur.fetchone()
-    if not row:
-        return
-    pags = [
-        ({**p, "ativo": False} if p.get("id") == payment_id else p)
-        for p in (row["pagamentos"] or [])
-    ]
-    cur.execute(
-        "UPDATE nami_debt_plan_months SET pagamentos = %s, updated_at = clock_timestamp() WHERE month = %s",
-        (psycopg2.extras.Json(pags), month),
-    )
-
-
 _DEBT_UNDO_ACTIONS = (
     "debt_plan",
     "debt_month_mode",
@@ -2395,7 +2471,8 @@ def undo_debt_action(undo_token: str) -> dict:
 
     Returns:
         ``{"status": "ok"}`` (também se já foi desfeita), ou erro ``not_found``. Se uma edição mais nova do
-        empréstimo impede, volta ``changed: False`` com a explicação, e o recibo continua valendo.
+        empréstimo impede, volta ``changed: False`` com a explicação, e o recibo continua valendo. Um salvamento
+        do plano que não é o mais novo também volta ``changed: False``: o plano atual segue valendo.
     """
     token = str(undo_token or "").replace("\x00", "").strip()
     if not token:
@@ -2417,6 +2494,26 @@ def undo_debt_action(undo_token: str) -> dict:
 
         if act == "debt_plan":
             a = p["antes"]
+            # Existe um salvamento mais novo ainda valendo? Então o plano atual é dele, e não muda.
+            cur.execute(
+                "SELECT token, payload FROM nami_undo WHERE action = 'debt_plan' AND undone_at IS NULL AND seq > %s "
+                "ORDER BY seq LIMIT 1 FOR UPDATE",
+                (acao["seq"],),
+            )
+            seguinte = cur.fetchone()
+            if seguinte:
+                # Tira esta versão do meio da fila: o seguinte passa a voltar para o que havia antes dela.
+                cur.execute(
+                    "UPDATE nami_undo SET payload = %s WHERE token = %s",
+                    (psycopg2.extras.Json({**seguinte["payload"], "antes": a}), seguinte["token"]),
+                )
+                cur.execute("UPDATE nami_undo SET undone_at = clock_timestamp() WHERE token = %s", (token,))
+                return {
+                    "status": "ok",
+                    "action": act,
+                    "changed": False,
+                    "message": "Seu plano atual é mais novo e continua valendo.",
+                }
             cur.execute(
                 """
                 UPDATE nami_debt_plan
@@ -2476,36 +2573,7 @@ def undo_debt_action(undo_token: str) -> dict:
                     ),
                 }
         elif act == "personal_loan_pay":
-            if p.get("transaction_id"):
-                cur.execute(
-                    "UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s",
-                    (p["transaction_id"],),
-                )
-            cur.execute(
-                "SELECT total_amount, installments, paid_installments, COALESCE(paid_amount, 0) AS paid_amount "
-                "FROM personal_loans WHERE id = %s FOR UPDATE",
-                (p["personal_loan_id"],),
-            )
-            prow = cur.fetchone()
-            if prow:
-                # Desfaz por delta: preserva outros pagamentos feitos depois deste!
-                if "valor_pago" in p:
-                    novo_amt = _moeda(max(float(prow["paid_amount"]) - float(p["valor_pago"]), 0.0))
-                    novo_inst = max(int(prow["paid_installments"] or 0) - int(p.get("installment_delta", 1)), 0)
-                else:
-                    novo_amt = _moeda(float(p["paid_amount_antes"]))
-                    novo_inst = int(p["paid_installments_antes"])
-                restante_pos = max(float(prow["total_amount"]) - novo_amt, 0.0)
-                novo_status = "ativo" if restante_pos > 0.01 else "quitado"
-                cur.execute(
-                    """
-                    UPDATE personal_loans
-                       SET paid_installments = %s, paid_amount = %s, status = %s
-                     WHERE id = %s
-                    """,
-                    (novo_inst, novo_amt, novo_status, p["personal_loan_id"]),
-                )
-            _desativar_pagamento_mes(cur, p.get("month"), p.get("payment_id"))
+            undo_personal_loan_payment_on_cursor(cur, p)
         elif act == "personal_loan_resolve":
             cur.execute(
                 "UPDATE personal_loans SET status = %s, note = %s WHERE id = %s",

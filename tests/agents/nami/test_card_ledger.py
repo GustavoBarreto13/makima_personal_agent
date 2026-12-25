@@ -12,6 +12,8 @@ import random
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from agents.nami.card_ledger import calcular_razao
 
 # Cartão que fecha dia 6 e vence dia 13; plano salvo em 15/12/2026 ao meio-dia (UTC).
@@ -115,3 +117,35 @@ def test_sobra_vira_credito_e_abate_a_proxima_compra_e_futuro_nao_conta():
     assert _razao([velha, pago, NOVA], date(2026, 12, 18)).credito == 150
     r = _razao([velha, pago, NOVA])
     assert r.credito == 0 and r.novas[JAN] == 150
+
+
+# ─── Parte do mês já coberta pelo gasto (compra deste mês, anterior ao plano) ───
+
+def _lanc(id_: str, tipo: str, valor: float, dia: str, source: str = "", novo: bool = False) -> dict:
+    """Lançamento simples; ``novo`` diz se foi feito depois do corte do plano."""
+    criado = datetime.fromisoformat("2026-12-15T15:00:00+00:00" if novo else "2026-12-14T12:00:00+00:00")
+    return {"id": id_, "tipo": tipo, "valor": valor, "data": date.fromisoformat(dia), "created_at": criado, "source": source}
+
+
+_CORTE_DEZ = {"congelado_data": "2026-12-15", "congelado_em": "2026-12-15T12:00:00+00:00"}
+
+
+@pytest.mark.parametrize("extras,no_gasto,parcelamentos,esperado", [
+    # Só a compra do mês cobre; os 300 de julho são de meses anteriores.
+    ([], {"dez"}, {}, (1000.0, 300.0)),
+    # Compra fora do gasto (recomeço do acompanhamento ou outro mês) não cobre nada.
+    ([], set(), {}, (0.0, 1300.0)),
+    # Estorno que abateu a dívida antiga já voltou para o livre: cobre só o gasto líquido.
+    ([_lanc("est", "Receita", 900.0, "2026-12-15", novo=True)], {"dez", "est"}, {}, (100.0, 300.0)),
+    # Estorno de compra nova não mexe na cobertura das antigas.
+    ([_lanc("n1", "Despesa", 200.0, "2026-12-15", novo=True), _lanc("n2", "Receita", 200.0, "2026-12-15", novo=True)],
+     {"dez", "n1", "n2"}, {}, (1000.0, 300.0)),
+    # Pagar no mês não muda a conta do início do mês.
+    ([_lanc("pg", "Transferencia", 480.0, "2026-12-15", "plano_dividas", novo=True)], {"dez"}, {}, (1000.0, 300.0)),
+    # Fatura de janeiro parcelada: a compra saiu da dívida antiga e não pode cobrir os 300 de julho.
+    ([_lanc("ac", "Transferencia", 1000.0, "2026-12-15", "parcelamento_fatura", novo=True)], {"dez"}, {"ac": "2027-01"}, (0.0, 300.0)),
+])
+def test_cobertura_separa_compras_do_mes_da_divida_de_meses_anteriores(extras, no_gasto, parcelamentos, esperado):
+    base = [_lanc("jul", "Despesa", 300.0, "2026-07-15"), _lanc("dez", "Despesa", 1000.0, "2026-12-10")]
+    razao = calcular_razao(base + extras, _CORTE_DEZ, 6, date(2026, 12, 15), parcelamentos)
+    assert tuple(float(v) for v in razao.cobertura(no_gasto, "2026-12")) == esperado

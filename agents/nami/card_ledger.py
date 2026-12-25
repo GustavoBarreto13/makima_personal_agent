@@ -90,6 +90,9 @@ class RazaoCartao:
         pago_novas: Quanto da parte nova de cada fatura já foi abatido.
         pago_mes: Mês ``AAAA-MM`` → quanto os pagamentos abateram da dívida antiga.
         pago_plano_mes: O mesmo, contando só os pagamentos feitos pelo plano.
+        compras_antigas: ID da compra antiga → (fatura dela, valor).
+        estornos_antigas: ID do estorno → quanto ele abateu da dívida antiga.
+        parcelado_antigas: Fatura → quanto da parte antiga saiu daqui por ter virado parcelamento.
     """
 
     antigas: dict[ChaveFatura, Decimal] = field(default_factory=dict)
@@ -99,6 +102,9 @@ class RazaoCartao:
     pago_novas: dict[ChaveFatura, Decimal] = field(default_factory=dict)
     pago_mes: dict[str, Decimal] = field(default_factory=dict)
     pago_plano_mes: dict[str, Decimal] = field(default_factory=dict)
+    compras_antigas: dict[str, tuple[ChaveFatura, Decimal]] = field(default_factory=dict)
+    estornos_antigas: dict[str, Decimal] = field(default_factory=dict)
+    parcelado_antigas: dict[ChaveFatura, Decimal] = field(default_factory=dict)
 
     @property
     def antiga(self) -> Decimal:
@@ -114,6 +120,35 @@ class RazaoCartao:
         """Somar o que foi abatido de cada fatura, juntando as partes antiga e nova."""
         chaves = {*self.pago_antigas, *self.pago_novas}
         return {k: float(self.pago_antigas.get(k, _ZERO) + self.pago_novas.get(k, _ZERO)) for k in chaves}
+
+    def cobertura(self, no_gasto: set[str], mes: str) -> tuple[Decimal, Decimal]:
+        """Separar a dívida antiga do início do mês entre compras deste mês e de meses anteriores.
+
+        A compra deste mês já foi descontada do "livre" como gasto. Reservar dinheiro para ela de novo
+        cobraria a mesma compra duas vezes.
+
+        Args:
+            no_gasto: IDs dos lançamentos do cartão que contam no gasto deste mês.
+            mes: Mês do plano, ``AAAA-MM``.
+
+        Returns:
+            ``(compras_do_mes, saldo_de_meses_anteriores)``; a soma é a dívida antiga no início do mês.
+        """
+        inicio_do_mes = self.antiga + self.pago_mes.get(mes, _ZERO)
+        por_fatura: dict[ChaveFatura, Decimal] = {}
+        for id_, (k, valor) in self.compras_antigas.items():
+            if id_ in no_gasto:
+                por_fatura[k] = por_fatura.get(k, _ZERO) + valor
+        # Compra de fatura parcelada saiu da dívida antiga: agora ela vive nas parcelas novas.
+        compras = sum(
+            (min(v, self.antigas[k] + self.pago_antigas.get(k, _ZERO) - self.parcelado_antigas.get(k, _ZERO))
+             for k, v in por_fatura.items()),
+            _ZERO,
+        )
+        # Estorno já devolveu dinheiro ao "livre", então só o gasto líquido cobre a parte do mês.
+        compras -= sum((v for id_, v in self.estornos_antigas.items() if id_ in no_gasto), _ZERO)
+        compras = min(max(compras, _ZERO), inicio_do_mes)
+        return compras, inicio_do_mes - compras
 
     def _abater(self, saldo: dict, pago: dict, chaves: list[ChaveFatura], valor: Decimal) -> Decimal:
         """Usar ``valor`` nas faturas ``chaves``, em ordem, e devolver o que sobrou."""
@@ -171,6 +206,18 @@ def _chave_do_id(invoice_id: str | None) -> ChaveFatura | None:
     return (int(invoice_id[:4]), int(invoice_id[5:7])) if invoice_id else None
 
 
+def _abater_antigas_anotando(razao: RazaoCartao, tx: dict, valor: Decimal, alvo: ChaveFatura | None = None) -> Decimal:
+    """Abater ``tx`` da dívida antiga anotando o que ``cobertura`` precisa saber; devolve a sobra."""
+    antes = dict(razao.pago_antigas)
+    sobra = razao.abater_antigas(valor, alvo)
+    if tx["tipo"] == "Receita":
+        razao.estornos_antigas[tx["id"]] = valor - sobra
+    elif (tx.get("source") or "") == SOURCE_PARCELAMENTO:
+        for k, pago in razao.pago_antigas.items():
+            razao.parcelado_antigas[k] = razao.parcelado_antigas.get(k, _ZERO) + pago - antes.get(k, _ZERO)
+    return sobra
+
+
 def calcular_razao(
     lancamentos: list[dict],
     congelado: dict,
@@ -210,11 +257,12 @@ def calcular_razao(
         if t["tipo"] == "Despesa":
             k = _invoice_key(t["data"], closing_day)
             razao.antigas[k] = razao.antigas.get(k, _ZERO) + Decimal(str(t["valor"]))
+            razao.compras_antigas[t["id"]] = (k, Decimal(str(t["valor"])))
     # O acerto de um parcelamento vai antes dos outros, para tirar do atraso a fatura certa.
     for t in sorted(antigos, key=lambda t: t["id"] not in parcelamentos):
         if t["tipo"] != "Despesa":
             alvo = _chave_do_id(parcelamentos.get(t["id"]))
-            razao.credito += razao.abater_antigas(Decimal(str(t["valor"])), alvo)
+            razao.credito += _abater_antigas_anotando(razao, t, Decimal(str(t["valor"])), alvo)
 
     # 2) Tudo que veio depois do plano, na ordem em que aconteceu.
     for t in vivos:
@@ -231,10 +279,10 @@ def calcular_razao(
         novas = sorted(razao.novas)
         fonte = t.get("source") or ""
         if t["tipo"] == "Receita":
-            sobra = razao.abater_antigas(razao.abater_novas(novas, valor))
+            sobra = _abater_antigas_anotando(razao, t, razao.abater_novas(novas, valor))
         elif fonte == SOURCE_PARCELAMENTO:
             alvo = _chave_do_id(parcelamentos.get(t["id"]))
-            sobra = razao.abater_antigas(razao.abater_novas([alvo] if alvo else [], valor), alvo)
+            sobra = _abater_antigas_anotando(razao, t, razao.abater_novas([alvo] if alvo else [], valor), alvo)
             sobra = razao.abater_novas(novas, sobra)
         else:
             if fonte == SOURCE_PLANO:
