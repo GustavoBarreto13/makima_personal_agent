@@ -188,6 +188,13 @@ def test_vencimento_vira_pergunta_no_lugar_da_linha_do_resumo(hoje, pushes):
     assert job.main() == 0 and len(pushes) == 1                      # rodar de novo no mesmo dia não insiste
 
 
+@pytest.mark.parametrize("dias,pergunta", [(1, True), (7, True), (8, False), (20, False)])
+def test_conta_esquecida_para_de_perguntar_depois_de_uma_semana(hoje, pushes, dias, pergunta):
+    cria(vence="2026-12-01"); hoje(date(2026, 12, 1) + timedelta(days=dias))
+    assert job.main() == 0 and len(pushes) == int(pergunta)
+    assert [a["id"] for a in tools_plan.get_month_plan()["a_pagar"]] == ["luz"]      # no app ela continua à vista
+
+
 def test_job_em_dois_agendadores_pergunta_uma_vez(hoje, pushes):
     cria()
     with ThreadPoolExecutor(4) as ex:

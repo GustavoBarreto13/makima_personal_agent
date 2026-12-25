@@ -133,6 +133,8 @@ def process() -> dict:
                 else:
                     errors.append(f"{sub['name']}: {result.get('message')}")
             elif not already_notified_today:
+                if sub["kind"] != "renda" and (today - next_billing).days > PROXIMO_VENCIMENTO_DIAS:
+                    continue  # já perguntou por uma semana: insistir vira cobrança. A conta segue em "A pagar", no app.
                 if not _mark_notice_sent(sub["id"], today):
                     continue
                 item = a_pagar.get(("conta", sub["id"], next_billing.isoformat()))
