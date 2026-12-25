@@ -238,3 +238,11 @@ def test_banco_fora_do_ar_da_503_amigavel_em_todas_as_rotas(api, monkeypatch, ca
     r = api.request(metodo, F + rota, **kw)
     schema.reset_for_tests()
     assert r.status_code == 503 and "banco de dados" in r.json()["detail"] and "SEGREDO" not in r.text
+
+
+def test_passeio_visto_fica_guardado_e_repetir_nao_muda_nada(api):
+    run_dml("UPDATE nami_settings SET tour_visto = FALSE")
+    assert api.get(f"{F}/guide").json()["tour_visto"] is False
+    for _ in range(2):
+        assert api.post(f"{F}/guide/tour-seen").status_code == 200
+    assert api.get(f"{F}/guide").json()["tour_visto"] is True

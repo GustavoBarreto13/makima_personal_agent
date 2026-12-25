@@ -529,3 +529,7 @@ BEGIN
         ALTER TABLE tasks ADD COLUMN privada BOOLEAN NOT NULL DEFAULT FALSE;
     END IF;
 END $$;
+
+-- ─── Guia no app (spec 092, US 8) ────────────────────────────────────────────────────────────
+-- O passeio já apareceu uma vez (ou o convite para ele): não volta sozinho. Rever fica em "Como funciona".
+ALTER TABLE nami_settings ADD COLUMN IF NOT EXISTS tour_visto BOOLEAN NOT NULL DEFAULT FALSE;
