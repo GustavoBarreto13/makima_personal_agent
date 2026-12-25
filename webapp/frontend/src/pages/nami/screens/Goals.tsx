@@ -132,7 +132,8 @@ function GoalDetail({ id, onBack }: { id: string; onBack: () => void }) {
               <p className="nm-pend-top"><b id="nm-cabe">{g.cabe_por_semana > 0 ? `Costuma sobrar ${money(g.cabe_por_semana)} por semana` : 'Hoje ainda não sobra para esta meta'}</b></p>
               <p className="nm-note">A meta pede {money(g.por_semana)}{g.saidas.nova_data ? '. Dá para resolver de dois jeitos:' : ' por semana.'}</p>
               {g.saidas.nova_data?.data && <Button block disabled={sending} onClick={() => patch(`Nova data de ${g.name}`, { data_alvo: g.saidas?.nova_data?.data })}>Mudar para {dayOf(g.saidas.nova_data.data)}</Button>}
-              <p className="nm-note">{g.saidas.nova_data ? 'Ou manter' : 'Para manter'}{g.data_alvo ? ' a data' : ' assim'}, separando {money(g.saidas.valor_necessario.por_semana)} por semana.</p>
+              <p className="nm-note">{g.saidas.nova_data ? `Ou manter${g.data_alvo ? ' a data' : ' assim'}, separando ${money(g.saidas.valor_necessario.por_semana)} por semana.` : 'Dá para começar com um valor menor e aumentar depois.'}</p>
+              {!g.saidas.nova_data && <Button block onClick={() => setForm('edit')}>Mudar o valor</Button>}
             </section>
           )}
 

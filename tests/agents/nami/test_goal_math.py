@@ -48,6 +48,8 @@ def test_nao_cabe_da_duas_saidas_que_fecham_a_conta():
     assert g.conferir_se_cabe(D(6000), SEXTA, nova["data"], None, D(400))["cabe"] is True
     assert g.conferir_se_cabe(D(6000), SEXTA, date(2027, 7, 1), None, D(-50))["saidas"]["nova_data"] is None
     assert g.conferir_se_cabe(D(6000), SEXTA, date(2027, 7, 1), None, D(5000))["saidas"] is None
+    # 24 anos guardando R$ 23 por semana não é uma saída.
+    assert g.conferir_se_cabe(D(30000), SEXTA, date(2027, 7, 1), None, D(100))["saidas"]["nova_data"] is None
 
 
 def test_sorteio_a_data_sugerida_sempre_cabe_e_o_valor_sempre_chega():

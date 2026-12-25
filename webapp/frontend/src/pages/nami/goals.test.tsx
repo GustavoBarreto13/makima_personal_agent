@@ -98,6 +98,12 @@ describe('Metas', () => {
     await user.click(await button(/^Mudar para/))
     await waitFor(() => expect(goals.update).toHaveBeenCalledExactlyOnceWith('g1', { data_alvo: '2027-12-05' }))
     expect(screen.getByText(/Ou manter a data/)).toBeTruthy()
+    cleanup()
+    show(goal({ cabe: false, cabe_por_semana: 0, saidas: { nova_data: null, valor_necessario: { data: '2027-07-01', por_semana: 160 } } }))
+    const again = open('metas')
+    await again.click(await button(/Viagem/))
+    await again.click(await button('Mudar o valor'))
+    expect(await screen.findByRole('dialog', { name: 'Editar meta' })).toBeTruthy()
   })
 
   it('dívida: dois caminhos, sem "Separei", e comemora só quem o servidor disse que foi o primeiro', async () => {

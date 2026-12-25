@@ -38,6 +38,8 @@ CENTAVO = Decimal("0.01")
 SEMANAS_POR_MES = Decimal(52) / Decimal(12)
 # Limite de 100 anos: acima disso a data não diz nada a ninguém (e estouraria o calendário do Python).
 MAX_SEMANAS = 5200
+# Sugerir uma data a mais de 10 anos não ajuda: aí o caminho é um valor menor.
+MAX_SEMANAS_SUGERIDAS = 520
 
 
 def dinheiro(valor: Any) -> Decimal:
@@ -141,7 +143,7 @@ def conferir_se_cabe(
 
     Returns:
         ``{por_semana, por_mes, cabe_por_semana, cabe, data_estimada, saidas}``. ``saidas`` só vem quando não cabe:
-        ``nova_data`` (guardando o que cabe; None se hoje nada sobra) e ``valor_necessario`` (para manter a data).
+        ``nova_data`` (guardando o que cabe; None se hoje nada sobra ou se passaria de 10 anos) e ``valor_necessario`` (para manter a data).
     """
     semanal = por_semana(falta, hoje, alvo, valor_semanal)
     cabe_semana = _piso(max(sobra_mes, ZERO) / SEMANAS_POR_MES)
@@ -149,6 +151,8 @@ def conferir_se_cabe(
     saidas = None
     if not cabe:
         nova = data_estimada(falta, cabe_semana, hoje)
+        if nova and semanas_ate(nova, hoje) > MAX_SEMANAS_SUGERIDAS:
+            nova = None
         saidas = {
             "nova_data": {"data": nova, "por_semana": cabe_semana} if nova else None,
             "valor_necessario": {"data": alvo, "por_semana": semanal},
