@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.84.2] - 2026-12-25
+
 ### Added
 - **Nami, Metas (spec 092, US 5):** juntar, comprar ou quitar uma dívida, com quanto separar por semana e se cabe. "Separei" não vira gasto, e "Usei o dinheiro da meta" lança a compra e tira da meta de uma vez. Dá para criar a meta a partir de uma viagem da Yato.
 - **Nami, e-mail e boletos (spec 092, US 2 e 11):** gastos do e-mail entram no digest sem duplicar o que o banco já avisou; conta que chega muda só o valor do mês; boleto vira proposta de lembrete na Kaguya, com o PDF guardado. Boleto de saúde, ou em dúvida, não sai da Makima.
@@ -1033,7 +1035,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.1...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.2...HEAD
+[0.84.2]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.1...v0.84.2
 [0.84.1]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.0...v0.84.1
 [0.84.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.82.0...v0.83.0
