@@ -223,7 +223,7 @@ def _fcm_multicast(
 
 def _send_push(
     message: str, title: str, link: str | None, agent: str | None,
-    extra: dict[str, str] | None = None, data_only: bool = False,
+    extra: dict[str, str] | None = None, data_only: bool = False, device_id: str | None = None,
 ) -> bool:
     """Entrega o aviso nos aparelhos Android cadastrados e limpa os tokens que morreram.
 
@@ -234,6 +234,7 @@ def _send_push(
         agent: Agente de origem (vira o canal do Android).
         extra: Dados a mais para o app (ex.: id da tarefa e token dos botões).
         data_only: Mensagem só de dados, desenhada pelo app (necessário para botões).
+        device_id: Só este aparelho recebe; vazio = todos.
 
     Returns:
         `True` se pelo menos um aparelho recebeu.
@@ -246,7 +247,7 @@ def _send_push(
     from webapp.backend.push_store import list_push_tokens, remove_tokens
 
     try:
-        aparelhos = list_push_tokens()
+        aparelhos = list_push_tokens(device_id) if device_id else list_push_tokens()
     except Exception as exc:  # banco fora do ar não pode derrubar os outros canais
         log.warning("Falha ao ler os aparelhos de push: %s", exc)
         return False
@@ -276,6 +277,20 @@ def _send_push(
             log.warning("Falha ao limpar tokens de push mortos: %s", exc)
     log.info("Notificação enviada via push (%d aparelho(s)).", enviadas)
     return enviadas > 0
+
+
+def push_to_device(device_id: str, title: str, message: str) -> bool:
+    """Avisar um aparelho Android só, sem passar pela Central (spec 093, "Continuar aqui?").
+
+    Args:
+        device_id: Login do aparelho (`mobile_devices.id`).
+        title: Título da notificação.
+        message: Texto. Passa pelo Google: não pode dizer qual é a tela enviada.
+
+    Returns:
+        `True` se o aparelho recebeu.
+    """
+    return _send_push(message, title, None, "makima", device_id=device_id)
 
 
 def _post_with_retry(url: str, body: bytes, channel: str) -> bool:

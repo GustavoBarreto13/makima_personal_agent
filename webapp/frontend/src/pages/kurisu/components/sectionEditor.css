@@ -37,3 +37,10 @@
 .kr-mentions-btn:hover { border-color: var(--ds-accent); color: var(--ds-accent-deep); }
 .kr-mentions-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .kr-mentions-folder { color: var(--ds-ink-3); font-size: var(--ds-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+
+/* Aviso de edição em dois lugares. Fora do Caderno (mini janela, página do item) o kurisu.css pode não estar carregado. */
+.kr-full .kr-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); margin: 0 0 var(--ds-space-2); padding: var(--ds-space-3);
+  border-radius: var(--ds-r-md); background: color-mix(in oklab, var(--ds-warn) 12%, transparent); font-size: var(--ds-text-sm);
+}
+.kr-full .kr-banner p { flex: 1 1 14em; margin: 0; }

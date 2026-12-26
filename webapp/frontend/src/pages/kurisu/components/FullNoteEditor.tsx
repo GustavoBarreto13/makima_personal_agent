@@ -4,10 +4,12 @@
 // Vem em bloco à parte (lazy), como o SectionEditor: o editor não entra no bundle principal.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EmptyState, ErrorState, LoadingState } from '../../../design'
+import { useNavigate } from 'react-router-dom'
+import { Button, EmptyState, ErrorState, LoadingState } from '../../../design'
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { toast } from '../../../design/headless/toast'
 import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
+import { openInMain, windowName } from '../../../native/desktop'
 import { kurisuApi } from '../kurisuApi'
 import { announceItemNote, onItemNoteChanged } from '../lib/itemNoteSync'
 import { validateFrontmatterSource } from '../lib/frontmatter'
@@ -34,6 +36,9 @@ export function FullNoteEditor({ agent, type, id, only }: { agent: string; type:
   const [status, setStatus] = useState<Status>('saved')
   const [card, setCard] = useState<{ key: CardKey; inner: string } | null>(null)
   const [tries, setTries] = useState(0)
+  // Escreveram na mesma nota em dois lugares: o que foi escrito aqui está nesta cópia.
+  const [copy, setCopy] = useState<string | null>(null)
+  const navigate = useNavigate()
   const { data, preview } = useNoteCompletion()
   // Cartões (callouts) abrem num diálogo próprio; useMemo mantém a mesma referência para o editor não recriar.
   const cards = useMemo(() => ({ onEdit: (key: CardKey, inner: string) => setCard({ key, inner }) }), [])
@@ -52,7 +57,7 @@ export function FullNoteEditor({ agent, type, id, only }: { agent: string; type:
       } else if (o.kind === 'conflict') {
         editorRef.current?.replaceText(o.note.body_md)
         setStatus('saved')
-        toast('A nota mudou em outro lugar. O que você escreveu ficou numa cópia no Caderno.', { tone: 'info' })
+        setCopy(o.copy.id)
       } else if (o.kind === 'error') {
         setStatus('error')
         const text = editorRef.current?.getText()
@@ -104,6 +109,18 @@ export function FullNoteEditor({ agent, type, id, only }: { agent: string; type:
   if (load === 'error' || !note) return <ErrorState onRetry={() => setTries((n) => n + 1)} />
   return (
     <div className="kr-sec kr-full" data-status={status}>
+      {copy && (
+        <div className="kr-banner" role="alert">
+          <p>A nota mudou em outro lugar. O que você escreveu está guardado numa cópia; aqui voltou a versão mais recente.</p>
+          <Button size="sm" onClick={() => {
+            const to = `/kurisu/nota/${copy}`
+            setCopy(null)
+            if (windowName().startsWith('mini-')) openInMain(to).catch(() => toast('Não consegui abrir a Makima.', { tone: 'error' }))
+            else navigate(to)
+          }}>Abrir a cópia</Button>
+          <Button size="sm" variant="ghost" onClick={() => setCopy(null)}>Agora não</Button>
+        </div>
+      )}
       <div className="kr-sec-doc" aria-label="Nota completa">
         <NoteEditor
           ref={editorRef}

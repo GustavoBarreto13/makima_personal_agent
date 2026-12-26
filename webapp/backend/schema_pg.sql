@@ -55,6 +55,25 @@ CREATE TABLE IF NOT EXISTS desktop_login_codes (
 CREATE INDEX IF NOT EXISTS idx_mobile_devices_email ON mobile_devices (email) WHERE revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_push_devices_mobile ON push_devices (mobile_device_id);
 
+-- "Continuar em outro aparelho" (spec 093, história 12): uma tela enviada de um aparelho para outro.
+CREATE TABLE IF NOT EXISTS device_handoffs (
+    id          TEXT        PRIMARY KEY,
+    email       TEXT        NOT NULL,
+    -- Vazio quando saiu do navegador, que não tem identidade de aparelho.
+    from_device TEXT        REFERENCES mobile_devices(id) ON DELETE CASCADE,
+    from_name   TEXT        NOT NULL DEFAULT '',
+    to_device   TEXT        NOT NULL REFERENCES mobile_devices(id) ON DELETE CASCADE,
+    -- Caminho dentro da Makima (ex.: /kurisu/nota/abc) e o nome da tela, mostrado na pergunta.
+    path        TEXT        NOT NULL,
+    title       TEXT        NOT NULL DEFAULT '',
+    status      TEXT        NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'accepted', 'refused', 'cancelled')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    answered_at TIMESTAMPTZ,
+    expires_at  TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '24 hours'
+);
+CREATE INDEX IF NOT EXISTS idx_device_handoffs_to ON device_handoffs (to_device) WHERE status = 'pending';
+
 -- Chaves de idempotência: o app pode reenviar uma escrita feita offline (a resposta se perdeu no caminho);
 -- com a mesma chave o servidor devolve a resposta guardada em vez de gravar de novo (sem duplicar).
 CREATE TABLE IF NOT EXISTS idempotency_keys (

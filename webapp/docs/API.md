@@ -64,6 +64,9 @@ Todas exigem login (cookie ou bearer). Tabelas `mobile_devices` e `push_devices`
 |---|---|---|
 | `GET` | `/api/devices` | Aparelhos conectados `{devices:[{id,name,created_at,last_used_at,current}]}` — `current` marca o que fez a chamada. |
 | `DELETE` | `/api/devices/{id}` | Desconecta o aparelho (revoga o acesso em até ~1 min). `404` se não for do usuário. |
+| `GET` | `/api/devices/handoff` | "Continuar em outro aparelho" (spec 093): `{incoming:[{id,from_name,path,title}], sent:[{id,to_name,title,status}]}`. No navegador comum vêm vazias. |
+| `POST` | `/api/devices/handoff` | Corpo `{to_device, path, title?}`. Envia uma tela, válida por 24 h. `404` se o destino não está conectado; `422` se não é uma tela. O Android recebe um push sem o nome da tela. |
+| `POST` | `/api/devices/handoff/{id}/{accept\|refuse\|reopen\|cancel}` | Só o destino aceita, recusa e desfaz a recusa; só quem enviou cancela. `409` se já respondido ou vencido. |
 | `POST` | `/api/devices/push` | Corpo `{fcm_token, device_name?}`. Registra/atualiza o token de push (idempotente — pode chamar a cada abertura). `201` `{status, id}`. |
 | `DELETE` | `/api/devices/push/{id}` | Remove o registro de push. `404` se não existir. |
 

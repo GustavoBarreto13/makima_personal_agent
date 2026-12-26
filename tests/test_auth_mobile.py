@@ -62,6 +62,7 @@ def db():
          patch.object(mobile_auth, "_db_update_refresh", fake.update_refresh), \
          patch.object(mobile_auth, "_db_revoke", fake.revoke), \
          patch.object(mobile_auth, "_db_list_devices", fake.list), \
+         patch("webapp.backend.handoff.refuse_all"), \
          patch("webapp.backend.routers.auth.ALLOWED_EMAIL", EMAIL), \
          patch("webapp.backend.deps.ALLOWED_EMAIL", EMAIL):
         yield fake

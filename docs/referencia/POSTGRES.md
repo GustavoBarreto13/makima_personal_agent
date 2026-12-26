@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `device_handoffs`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -2882,6 +2882,10 @@ Código de uso único do login do Makima Desktop (`webapp/backend/desktop_auth.p
 | `device_name` | `TEXT NOT NULL` | `DEFAULT 'Windows'`. |
 | `expires_at` | `TIMESTAMPTZ NOT NULL` | Criação + 60 s. |
 | `used_at` | `TIMESTAMPTZ` | Preenchido na primeira tentativa de troca, certa ou errada. |
+
+#### `device_handoffs`
+
+`id` · `email` · `from_device` · `from_name` · `to_device` · `path` · `title` · `status` (`pending`, `accepted`, `refused`, `cancelled`) · `created_at` · `answered_at` · `expires_at` (24 h). Telas enviadas de um aparelho para outro (spec 093). Os dois aparelhos são **FK** → `mobile_devices(id) ON DELETE CASCADE`. **Índice:** `idx_device_handoffs_to (to_device) WHERE status = 'pending'`.
 
 #### `push_devices`
 

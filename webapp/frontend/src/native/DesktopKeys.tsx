@@ -25,7 +25,7 @@ export const DESKTOP_SHORTCUTS = [
 ] as const
 
 /** Há texto no campo em que a pessoa está? Trocar de tela ali poderia perder o que ela escreveu. */
-function typingNow(): boolean {
+export function typingNow(): boolean {
   const el = document.activeElement as HTMLElement | null
   if (!el) return false
   if (el.isContentEditable) return true

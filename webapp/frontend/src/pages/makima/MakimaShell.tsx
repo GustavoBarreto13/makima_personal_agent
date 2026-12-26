@@ -16,6 +16,7 @@ import { RESUME, useOpenAgent } from '../../lib/NavMemoryObserver'
 import { useQuick } from '../../quick/QuickProvider'
 import { About } from './components/About'
 import { DesktopLock } from './components/DesktopLock'
+import { Devices } from './components/Devices'
 import { DesktopProgram } from './components/DesktopProgram'
 import { DesktopWidgets } from './components/DesktopWidgets'
 import { BlockRows, WidgetRows } from './components/WidgetRows'
@@ -112,6 +113,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
         <DesktopProgram />
         <DesktopWidgets />
         <DesktopLock />
+        <Devices />
         <About />
         {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}
       </>}
