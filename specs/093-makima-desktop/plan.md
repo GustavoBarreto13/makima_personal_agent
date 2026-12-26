@@ -117,6 +117,8 @@ Cada história entra aqui quando começa.
 
 - **Continuar em outro aparelho (US12)**: fica todo no site e no servidor, sem comando novo no programa. A tela atual vira um envio em `device_handoffs`, válido por 24 horas. O destino pergunta "Continuar aqui?" ao voltar para a janela e a cada minuto com ela à vista. O Android também recebe um aviso sem dizer qual é a tela, porque ele passa pelo Google. Vai o endereço da tela e do item, não a posição da rolagem. O navegador comum envia, mas não recebe: ele não tem identidade de aparelho. Não há presença: a central mostra só o último uso. Na nota, quem salva por último nunca apaga: a versão vira cópia, com um aviso que leva até ela.
 
+- **Voz e personagem (US13)**: as duas são preferências do computador e vêm desligadas. `voice.rs` usa o reconhecedor do Windows só enquanto o botão está pressionado: soltar, perder a janela, bloquear ou passar de 60 segundos desliga o microfone. O texto volta para o campo do Chat, e a pessoa revisa e envia. Quem transcreve é o Windows, pelo serviço da Microsoft, e a tela avisa para não falar de saúde. `character.rs` mostra a personagem numa janela local transparente: clicar abre a conversa pequena. Ela não tem som nem animação em repouso e some no bloqueio, em tela cheia e em apresentação. A arte é o retrato que o site já usa; trocar depende da T069.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

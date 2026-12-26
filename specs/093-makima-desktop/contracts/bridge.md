@@ -44,6 +44,12 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 | `widgets_hide` | `hidden` | Esconde ou mostra todos |
 | `drag_widget` | — | Só um widget: começa a arrastar a própria janela |
 
+| `voice_start` | — | Liga o microfone. Falha com `desligada`, `microfone`, `politica` (reconhecimento online desligado no Windows), `idioma` ou `curto` (soltou antes de ligar) |
+| `voice_stop` | — | Desliga e devolve o texto falado |
+| `voice_cancel` | — | Desliga e joga fora |
+
+`character_open`, `character_drag` e `character_hide` são só da janela da personagem, que é local.
+
 ### Links `makima://`
 
 | Link | Abre |
@@ -74,6 +80,7 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 - `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
 - `imports` indica os três comandos da história 10. Arquivo só chega ao site quando a pessoa o escolheu no Windows.
 - `widgets` indica os comandos da história 11.
+- `voice` indica a voz e a personagem.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa
@@ -88,4 +95,4 @@ Só as telas locais podem usar. O site é recusado.
 
 ## Previsto
 
-`voice` (US13), `routines` (US14).
+`routines` (US14).

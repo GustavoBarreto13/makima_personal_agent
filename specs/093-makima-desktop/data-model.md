@@ -57,6 +57,8 @@ O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. N
 
 **US12, no servidor**: `device_handoffs` com `id`, `email`, `from_device` (vazio = navegador), `from_name`, `to_device`, `path`, `title`, `status` (`pending`, `accepted`, `refused`, `cancelled`), `created_at`, `answered_at` e `expires_at` (24 horas). Só o destino responde, e uma vez. Recusado volta a `pending` pelo Desfazer enquanto vale. Desconectar um aparelho recusa o que o esperava. Envios com mais de 7 dias são apagados.
 
+**US13, no computador**: `prefs.json` ganha `voice` e `character`, as duas falsas. O áudio nunca é gravado, e o texto falado só existe na memória até ir para o campo do Chat.
+
 As demais entram na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |

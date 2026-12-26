@@ -231,11 +231,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 13 na `spec.md`.
 
-- [ ] T068 [US13] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T068 [US13] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
 - [ ] T069 [US13] Comparar formatos de arte por licença, consumo e acessibilidade em `specs/093-makima-desktop/research.md`. **Parar e mostrar**
-- [ ] T070 [US13] Criar `desktop/src-tauri/src/voice.rs`: pressionar para falar, indicador e desligamento ao soltar
-- [ ] T071 [US13] Criar revisão da transcrição e envio ao chat em `webapp/frontend/src/pages/makima/`
-- [ ] T072 [US13] Criar a personagem com movimento reduzido, silêncio e ocultação total em `desktop/src/`
+- [X] T070 [US13] Criar `desktop/src-tauri/src/voice.rs`: pressionar para falar, indicador e desligamento ao soltar
+- [X] T071 [US13] Criar revisão da transcrição e envio ao chat em `webapp/frontend/src/pages/makima/`
+- [X] T072 [US13] Criar a personagem com movimento reduzido, silêncio e ocultação total em `desktop/src/`
 
 ---
 

@@ -58,6 +58,25 @@ Fontes externas consultadas em 25/12/2026. O que não foi provado num Windows es
 - **Limite**: clicar num aviso antigo, com o programa fechado, só o abre.
 - **A conferir**: os botões e o Desfazer, num Windows. Até lá, T042 fica aberta.
 
+## R11. Voz (US13)
+
+- **Decision**: o reconhecedor do Windows (`SpeechRecognizer`, ditado em português), ligado só com o botão pressionado.
+- **Rationale**: não entra dependência nem chave nova. O ditado exige o "Reconhecimento de fala online" ligado em Configurações, Privacidade, Fala; sem ele, o Windows devolve o erro `0x80045509`, e a tela explica o que ligar.
+- **Privacidade**: o ditado é online, então a fala pode sair do computador para a Microsoft. A regra do projeto proíbe saúde em serviço externo: por isso vem desligado e com aviso.
+- **Alternative**: reconhecimento no próprio computador (Whisper), sem saída de áudio, mas com centenas de MB de modelo. É o caminho se a voz virar hábito.
+- **A conferir**: português, microfone negado e soltar rápido, num Windows.
+- Fonte: [Microsoft, reconhecimento de fala](https://learn.microsoft.com/en-us/windows/uwp/ui-input/speech-recognition).
+
+## R12. Arte da personagem (US13, T069: decisão do usuário)
+
+| Formato | Consumo parado | Licença | Acessibilidade |
+|---|---|---|---|
+| **Imagem parada com reação ao passar o mouse** (em uso) | nenhum | a mesma do retrato que o site já usa | respeita movimento reduzido sem esforço |
+| Animação curta (WebP ou Lottie) | baixo, se só tocar ao interagir | precisa de arte nova, própria ou encomendada | precisa de versão parada |
+| Live2D | contínuo | o SDK dispensa pagamento de indivíduos e empresas pequenas, com regras próprias; o modelo é outra licença | precisa de versão parada |
+
+O retrato é de uma personagem de obra de terceiros. Serve para uso pessoal; distribuir o programa a outras pessoas pediria arte própria. Fonte: [Live2D, licença do SDK](https://www.live2d.com/en/sdk/license/).
+
 ## R10. Desbloqueio
 
 - **Decision**: Windows Hello, pelo pedido do próprio Windows (`UserConsentVerifier`). O navegador só entra quando o computador não tem Hello.
