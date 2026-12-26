@@ -316,8 +316,9 @@ export const kaguyaApi = {
   // Check-in de um dia (date vazio = hoje; value para mensurável). Devolve a força recalculada.
   // Funciona sem internet: guarda no aparelho e envia depois, com a data de HOJE gravada na hora do toque
   // (senão o servidor usaria o dia do envio).
-  checkin: async (id: number, body: { date?: string; value?: number | null } = {}): Promise<MutationResult> => {
-    const w = await writeOrQueue<MutationResult>('POST', `${BASE}/habits/${id}/checkin`, { ...body, date: body.date ?? todayLocalISO() })
+  // `key`: com ela, quem chama consegue cancelar um registro que ainda espera internet (`cancelOfflineWrite`).
+  checkin: async (id: number, body: { date?: string; value?: number | null } = {}, key?: string): Promise<MutationResult> => {
+    const w = await writeOrQueue<MutationResult>('POST', `${BASE}/habits/${id}/checkin`, { ...body, date: body.date ?? todayLocalISO() }, key, key !== undefined)
     return w.queued ? ({ status: 'queued' } as MutationResult) : w.data
   },
   removeCheckin: (id: number, date?: string) =>
@@ -491,8 +492,10 @@ export const kaguyaApi = {
   focus: {
     prefs: () => api.get<FocusPrefs>(`${BASE}/focus/prefs`),
     active: () => api.get<FocusSession | null>(`${BASE}/focus/active`),
-    start: (body: { task_id?: number | null; habit_id?: number | null; focus_min: number; break_min: number; force?: boolean }) =>
+    start: (body: { task_id?: number | null; habit_id?: number | null; focus_min: number; break_min: number; force?: boolean; /** false = esta duração não vira o novo padrão. */ remember?: boolean }) =>
       api.post<FocusSession>(`${BASE}/focus/start`, body),
+    /** Desfaz o começo: a sessão some, como se não tivesse sido iniciada. */
+    discard: (id: number) => api.del<MutationResult>(`${BASE}/focus/${id}`),
     finish: (id: number, note?: string) =>
       api.post<FinishFocusResult>(`${BASE}/focus/${id}/finish`, { note }),
     cancel: (id: number, reason?: string) =>

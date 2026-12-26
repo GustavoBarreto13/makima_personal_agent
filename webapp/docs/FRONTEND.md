@@ -547,12 +547,24 @@ descritiva e histórico de experimentos. O botão **Relatório de consulta** mos
 subtítulo a data de hoje; nada disso se repete na página. `Ctrl+K` abre qualquer agente e busca em todos os dados
 (`useGlobalSearch` → `GET /api/hub/search`).
 
-**Hoje** (`screens/Today.tsx`): registro rápido no topo (fica sempre no mesmo lugar da árvore, então o texto digitado
-não se perde quando o painel termina de carregar) + **Agora** (foco ativo com contagem que anda de 1 em 1 s e próximo
-compromisso), **Precisa de você** (selo com a contagem; ícone por tipo — tarefa/conta/aniversário; ação "Ver"/"Abrir",
-nunca "Pagar") e **Seus números** (widgets ocultáveis/reordenáveis pelo botão **Editar** da própria tela ou em
-Preferências; `usePrefs('makima')`). Os dados se renovam **sozinhos** (`useAutoRefresh`, hoje do DS em `design/headless/useAutoRefresh.ts` e reexportado por `makima/hooks.ts`, para o sino de avisos usar o mesmo: ao voltar ao app/aba e
-a cada 60 s só com a tela visível); uma recarga que falha **não troca** o que está na tela por erro.
+**Hoje** (`screens/Today.tsx`, spec 097, desenho "Linha do dia"): registro rápido no topo (fica sempre no mesmo lugar da árvore,
+então o texto digitado não se perde quando o painel termina de carregar) e uma linha vertical com os blocos, na ordem de
+`BLOCKS` (`lib.ts`):
+- **Agora:** foco ativo ou o primeiro passo, com concluir, **Começar 15 min** (não muda a duração de costume), **Dividir**, **Trocar**
+  e **Adiar** (`components/Tasks.tsx`).
+- **Depois:** o resto das prioridades (3 no total, 2 no **Dia leve**); as demais ficam atrás de "Mais N para outro momento".
+- **Compromissos:** um ponto por horário que ainda vem, "Ao longo do dia" para hábitos e o que não tem hora, e os próximos dias
+  (`components/Agenda.tsx`). Hábito com meta pede a quantidade.
+- **Precisa de você:** contas, aniversários e revisão, sem contagem de atraso. Pagamento só abre a Nami.
+- **Quando quiser:** o que está em andamento (`components/Resume.tsx`), com "Vi o ep. 12" ou "Avancei", e **Começar leve (5 cards)**.
+  Cada item guarda o lugar em que apareceu enquanto a tela está aberta.
+- **Seus números:** nascem recolhidos.
+
+Toda gravação passa por `undo.ts` (`saved`/`failed`): aviso com Desfazer, que volta a ser oferecido se ele próprio falhar.
+**Organizar o Hoje** (rodapé ou Preferências, `components/WidgetRows.tsx`) ordena, recolhe, oculta e restaura blocos e números, em
+`usePrefs('makima').blocks`. `lightDay` guarda a data: no dia seguinte o "Dia leve" já está desligado. A falha de uma fonte
+aparece só no bloco dela (`failuresByBlock`). Os dados se renovam **sozinhos** (`useAutoRefresh`, do DS, reexportado por
+`makima/hooks.ts`: ao voltar ao app/aba e a cada 60 s só com a tela visível); uma recarga que falha **não troca** o que está na tela por erro.
 
 **Captura:** o campo do Hoje é o mesmo formulário do painel Registrar (abaixo), em linha (`<CaptureForm inline>`). O botão
 **Registrar** abre o painel.
@@ -566,14 +578,9 @@ Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 
 **Spec 087 (Hub pessoal).** Telas **Hoje · Chat · Apps** (barra de baixo no celular; no desktop a lateral também lista
 todos os especialistas com o retrato do dia).
-- **Hoje:** favoritos (até 4, `usePrefs('makima').favorites`, padrão Kaguya/Nami/Violet/Kurisu) acima da captura; destaque
-  **Agora** com a Makima dividindo o espaço (foco ativo → compromisso nos próximos 60 min → vencido/urgente → próximo
-  evento), botão **Modo discreto** (guardado no aparelho; esconde títulos, nomes e valores, mantém horários e contagens;
-  o "ocultar valores" da Nami também vale aqui), seções **Precisa de você**, **Hoje**, **Próximos dias** (hoje + 6 dias),
-  **Continue de onde parou** (Dispensar hoje) e **Seus números**. Linhas da agenda (`components/Agenda.tsx`): Concluir
-  (confirma subtarefas), Amanhã, Registrar hábito (pede o valor se for quantitativo) e **Chat** (abre o chat principal
-  com o item citado, para revisar antes de enviar). Itens ocultos ficam sem esse atalho. A lista de pendências mostra
-  três por vez com opção de expandir. Pagamentos só abrem a Nami.
+- **Hoje:** descrito acima. O **Modo discreto** (ícone de olho, guardado no aparelho) esconde títulos, nomes e valores e mantém
+  horários; o "ocultar valores" da Nami também vale aqui. **Conversar** existe no destaque e em "Precisa de você": abre o chat
+  principal com o item citado, para revisar antes de enviar; item oculto fica sem esse atalho.
 - **Chat** (`screens/Messenger.tsx` + `screens/Chat.tsx`): chat principal, **sessões pessoais** (criar, renomear,
   arquivar/restaurar, excluir com confirmação; lateral no desktop, botão "Conversas" no celular; hash
   `#conversar/s-<hex>`) e conversas de aviso. Cada conversa aberta continua montada: histórico, rascunho e resposta em

@@ -192,6 +192,8 @@ def _serialize_habit(
         "trend": score["trend"],                  # "up" | "down" | "flat"
         "recent_done": score["recent_done"],      # cumpridos nos últimos 14 dias
         "recent_total": score["recent_total"],    # quanto a meta esperava em 2 semanas
+        # Valor já registrado hoje num hábito com meta (parcial ou não); deixa o Desfazer devolver o que havia antes.
+        "today_value": next((c.get("value") for c in checkins if c["date"] == ref), None),
         "done_today": done_today,                 # se o hábito já foi cumprido hoje
         "done_today_source": done_today_source,   # "manual" | "auto" | "both" | None
         # Alertas no Google Calendar (spec 067) — independentes do score:

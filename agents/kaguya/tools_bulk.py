@@ -5,7 +5,8 @@ anterior que ``undo_bulk_update`` sabe reverter. Tudo-ou-nada: se qualquer id fa
 
 Ações: ``complete`` · ``reopen`` · ``delete`` · ``set_project`` · ``set_priority`` · ``set_due_date`` ·
 ``set_start_date`` · ``add_tag`` · ``remove_tag`` · ``add_to_my_day`` · ``remove_from_my_day`` ·
-``set_effort`` · ``set_executor`` · ``set_gtd_status`` · ``set_context`` (spec 088: classificar em lote).
+``set_effort`` · ``set_executor`` · ``set_gtd_status`` · ``set_context`` (spec 088: classificar em lote) ·
+``postpone`` (spec 097: o "Adiar" do Hoje).
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ _RESTORABLE = {
 # Ações aceitas; qualquer outra é recusada antes de tocar no banco.
 ACTIONS = (
     "complete", "reopen", "delete", "set_project", "set_priority", "set_due_date",
-    "set_start_date", "add_tag", "remove_tag", "add_to_my_day", "remove_from_my_day",
+    "set_start_date", "postpone", "add_tag", "remove_tag", "add_to_my_day", "remove_from_my_day",
     "set_effort", "set_executor", "set_gtd_status", "set_context",
 )
 
@@ -51,7 +52,8 @@ def bulk_update_tasks(task_ids: list[int], action: str, value: Any = None) -> di
         action: Uma de :data:`ACTIONS`.
         value: Parâmetro da ação — ``set_project``: id da lista; ``set_priority``: 0–3;
             ``set_due_date``/``set_start_date``/``add_to_my_day``: ``YYYY-MM-DD`` (ou ``None``:
-            limpa a data / usa hoje no Meu Dia); ``add_tag``/``remove_tag``: nome da tag.
+            limpa a data / usa hoje no Meu Dia); ``complete``: ``"ask"`` devolve ``needs_cascade`` sem gravar quando há
+            subtarefas abertas, para a tela perguntar antes; ``postpone``: ``YYYY-MM-DD``; ``add_tag``/``remove_tag``: nome da tag.
 
     Returns:
         ``{"status": "ok", "affected": n, "undo": {...}}`` — passe ``undo`` a
@@ -72,6 +74,9 @@ def bulk_update_tasks(task_ids: list[int], action: str, value: Any = None) -> di
             if len(cur.fetchall()) != len(ids):
                 return {"status": "error", "message": "Alguma tarefa não foi encontrada."}
             result = _apply(cur, ids, action, value)
+            # Só uma pergunta para a pessoa: nada foi gravado, então não há o que espelhar nem desfazer.
+            if result.get("needs_cascade"):
+                return result
             # Erro no meio da ação: desfaz o que já tinha sido escrito nesta transação.
             if result["status"] == "error":
                 conn.rollback()
@@ -87,6 +92,15 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
     if action == "complete":
         # Concluir uma recorrente gera a próxima ocorrência; guardamos o par para o Desfazer limpar a gerada.
         pairs, done = [], []          # pairs: [original, ocorrência gerada] das recorrentes
+        # Subtarefas abertas agora: serão concluídas junto, e o Desfazer precisa reabrir exatamente estas.
+        cur.execute(
+            T._DESCENDANTS_CTE.replace("parent_id = %s", "parent_id = ANY(%s)")
+            + "SELECT id FROM tasks WHERE id IN (SELECT id FROM d) AND completed_at IS NULL", (ids,))
+        subs = [r[0] for r in cur.fetchall() if r[0] not in ids]
+        if subs and value == "ask":
+            return {"status": "ok", "needs_cascade": True, "open_subtasks": len(subs)}
+        # Concluir leva o card para a coluna "Concluído": guarda a coluna de antes.
+        columns = _snapshot(cur, ids, ("column_id",))
         for tid in ids:
             # cascade=True: concluir em massa leva as subtarefas abertas junto (sem pedir confirmação por item).
             res = T._complete_task_on_cursor(cur, tid, cascade=True)
@@ -96,7 +110,8 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
             if res.get("generated_task_id"):
                 pairs.append([tid, res["generated_task_id"]])
         return {"status": "ok", "undo": {
-            "kind": "reopen", "ids": done, "pairs": pairs, "generated": [g for _, g in pairs]}}
+            "kind": "reopen", "ids": done, "pairs": pairs, "generated": [g for _, g in pairs],
+            "subs": subs, "columns": columns}}
 
     if action == "reopen":
         cur.execute(
@@ -184,6 +199,23 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
         )
         if cur.rowcount != len(ids):
             return {"status": "error", "message": "A data de início não pode ser depois do vencimento."}
+        for tid in ids:
+            T._log_activity(cur, tid, "deferred", to_value=value)
+        return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+    if action == "postpone":
+        # "Adiar" do Hoje: a tarefa some até a data escolhida. Quem vence antes dela muda o vencimento; quem vence depois
+        # (ou não vence) só fica escondida até lá. O prazo final (`deadline`) nunca muda.
+        if not value:
+            return {"status": "error", "message": "Informe até quando adiar."}
+        snap = _snapshot(cur, ids, ("due_date", "start_date", "my_day_date"))
+        cur.execute(
+            "UPDATE tasks SET due_date = CASE WHEN due_date < %(v)s::date THEN %(v)s::date ELSE due_date END, "
+            "start_date = %(v)s::date, due_reminder_sent_at = NULL, updated_at = now(), "
+            # Sai do Meu Dia de hoje, senão continuaria aparecendo.
+            "my_day_date = CASE WHEN my_day_date < %(v)s::date THEN NULL ELSE my_day_date END WHERE id = ANY(%(ids)s)",
+            {"v": value, "ids": ids},
+        )
         for tid in ids:
             T._log_activity(cur, tid, "deferred", to_value=value)
         return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
@@ -293,7 +325,14 @@ def undo_bulk_update(undo: dict) -> dict:
     with get_conn() as conn:
         with conn.cursor() as cur:
             if kind == "reopen":
-                cur.execute("UPDATE tasks SET completed_at = NULL, updated_at = now() WHERE id = ANY(%s)", (undo["ids"],))
+                from agents.kaguya.tools_experiments import _undo_checkin_on_cursor  # noqa: PLC0415
+                cur.execute("UPDATE tasks SET completed_at = NULL, updated_at = now() WHERE id = ANY(%s)",
+                            (undo["ids"] + undo.get("subs", []),))
+                for row in undo.get("columns", []):
+                    cur.execute("UPDATE tasks SET column_id = %s WHERE id = %s", (row["column_id"], row["id"]))
+                for tid in undo["ids"]:
+                    # Se a conclusão contou como "fiz" num experimento, esse registro também sai.
+                    _undo_checkin_on_cursor(cur, tid)
                 for tid, gid in undo.get("pairs", []):
                     # A ocorrência que a conclusão gerou volta para a lixeira (a série não duplica)
                     # e a regra de recorrência retorna à tarefa original.

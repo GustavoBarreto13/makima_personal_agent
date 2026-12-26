@@ -122,7 +122,7 @@ from agents.kaguya.tools_review import (
 from agents.kaguya.tools import create_expense_reminder  # cross-agent (Nami) — spec 047, US4
 from agents.db import run_select  # checagem de duplicidade do lembrete (spec 047)
 from agents.kaguya.tools_focus import (
-    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session,
+    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session,
     get_focus_today, get_focus_week, get_focus_history,
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
@@ -1890,6 +1890,7 @@ class StartFocusBody(BaseModel):
     focus_min: int
     break_min: int
     force: bool = False
+    remember: bool = True  # spec 097 — False: a duração não vira o novo padrão
 
 
 class FinishFocusBody(BaseModel):
@@ -1921,7 +1922,7 @@ def get_active_session_route(user: dict = Depends(require_user)) -> Optional[dic
 @router.post("/focus/start", status_code=201)
 def start_focus_route(body: StartFocusBody, user: dict = Depends(require_user)) -> dict:
     """Inicia uma sessão de foco (de uma tarefa, de um hábito, ou avulsa); 409 se já existe uma ativa."""
-    result = start_session(body.task_id, body.habit_id, body.focus_min, body.break_min, body.force)
+    result = start_session(body.task_id, body.habit_id, body.focus_min, body.break_min, body.force, body.remember)
     if result.get("status") == "error":
         raise HTTPException(status_code=409, detail=result.get("message"))
     return result
@@ -1945,6 +1946,12 @@ def cancel_focus_route(
 ) -> dict:
     """Cancela a sessão ativa — desistência ativa; motivo opcional em texto livre (spec 062)."""
     return _check_result(cancel_session(session_id, body.reason))
+
+
+@router.delete("/focus/{session_id}")
+def discard_focus_route(session_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desfaz o início de uma sessão aberta: ela some, sem contar como desistência (spec 097)."""
+    return _check_result(discard_session(session_id))
 
 
 @router.get("/focus/today")

@@ -21,13 +21,20 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Página inicial:** escolha em Preferências qual tela abre com o app.
 - **Rascunho de tarefa e de lançamento:** o que ficou pela metade é oferecido de volta ao abrir o formulário.
 
+- **Hoje mais curto (spec 097, Entrega 3):** uma linha do dia com um primeiro passo e no máximo três tarefas; o resto fica recolhido. Começar 15 min, Dividir, Trocar, Adiar e concluir na própria tela, com Desfazer.
+- **Dia leve:** mostra só duas tarefas, começando pela mais fácil. Vale só para aquele dia e não muda nenhuma tarefa.
+- **Quando quiser:** marca o próximo episódio ou a página do livro sem sair do Hoje, e inclui foco e viagem em curso.
+- **Organizar o Hoje:** ordenar, recolher, ocultar e restaurar blocos.
+
 ### Changed
+- **Hoje:** os retratos dos agentes ficam só em Apps, os números começam recolhidos, e a tela não conta mais tarefas atrasadas. Conta com cara de saúde aparece como "Uma conta".
 - **Celular:** o botão "+" flutuante e o "Mais" da barra saíram. Em Avisos, "Marcar tudo como lido" foi para o topo.
 - **Voltar:** a lista reaparece na mesma altura, e o Hoje mostra "Atualizado às" quando não consegue atualizar.
 - **Registro rápido:** pergunta só o que falta, sugere a última conta usada e nunca oferece o Chat para assunto de saúde.
 - **Kaguya e Komi no celular:** o seletor Tudo, Pessoal e Trabalho virou um botão, e o título deixa de ficar espremido.
 
 ### Fixed
+- **Kaguya:** desfazer a conclusão em massa reabre também as subtarefas fechadas junto e devolve a tarefa à coluna de antes.
 - **Violet:** o atalho para escrever um novo momento abre o campo já pronto para digitar.
 - **Celular:** o aviso "Sem conexão" não cobre mais a barra de baixo nem o botão Salvar.
 

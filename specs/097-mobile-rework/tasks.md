@@ -111,7 +111,7 @@ T053 a T055 na Entrega 1 (25/12/2026): feitas, menos o leitor de tela num aparel
 
 **Checkpoint**: Entrega 2 pronta. Rodar T053 a T055 e abrir o PR.
 
-T053 a T055 na Entrega 2 (26/12/2026): feitas, menos o teste num celular real com leitor de tela e o manual no Obsidian, que só recebe o que já está na `master`.
+T053 a T055 na Entrega 2 (25/12/2026): feitas, menos o teste num celular real com leitor de tela e o manual no Obsidian, que só recebe o que já está na `master`.
 
 ---
 
@@ -121,11 +121,11 @@ T053 a T055 na Entrega 2 (26/12/2026): feitas, menos o teste num celular real co
 
 **Independent Test**: roteiro "Entrega 3" de `quickstart.md`.
 
-- [ ] T044 [US5] Criar a regra pura `webapp/backend/hub_focus.py` (candidatos, três prioridades, "dia leve") e ligá-la ao `GET /today` em `webapp/backend/routers/hub.py`, com testes do limite, do dia vazio e do foco ativo em `tests/test_hub_today.py`
-- [ ] T045 [US5] Acrescentar ação, foco e viagem ao Continuar em `webapp/backend/hub_week.py`, com o caminho de desfazer de cada agente. Na Mai, usar marcar e desmarcar episódio, porque não há rota para apagar o registro do diário
-- [ ] T046 [US5] Reorganizar `webapp/frontend/src/pages/makima/screens/Today.tsx` em blocos, retirar os retratos e criar o destaque com começar 15 min, dividir, trocar e adiar, cada gravação com Desfazer e textos sem cobrança, contagem de atraso ou culpa (FR-030 a FR-032, FR-036, FR-038)
-- [ ] T047 [US5] Criar as ações diretas de Continuar com Desfazer em `webapp/frontend/src/pages/makima/components/Resume.tsx` (FR-033)
-- [ ] T048 [US5] Permitir ordenar, ocultar, recolher e restaurar blocos, com Desfazer, e ligar "dia leve" em `webapp/frontend/src/pages/makima/lib.ts` e `components/WidgetRows.tsx` (FR-034, FR-035, FR-037)
+- [x] T044 [US5] Criar a regra pura `webapp/backend/hub_focus.py` (candidatos, três prioridades, "dia leve") e ligá-la ao `GET /today` em `webapp/backend/routers/hub.py`, com testes do limite, do dia vazio e do foco ativo em `tests/test_hub_today.py`
+- [x] T045 [US5] Acrescentar ação, foco e viagem ao Continuar em `webapp/backend/hub_week.py`, com o caminho de desfazer de cada agente. Na Mai, usar marcar e desmarcar episódio, porque não há rota para apagar o registro do diário
+- [x] T046 [US5] Reorganizar `webapp/frontend/src/pages/makima/screens/Today.tsx` em blocos, retirar os retratos e criar o destaque com começar 15 min, dividir, trocar e adiar, cada gravação com Desfazer e textos sem cobrança, contagem de atraso ou culpa (FR-030 a FR-032, FR-036, FR-038)
+- [x] T047 [US5] Criar as ações diretas de Continuar com Desfazer em `webapp/frontend/src/pages/makima/components/Resume.tsx` (FR-033)
+- [x] T048 [US5] Permitir ordenar, ocultar, recolher e restaurar blocos, com Desfazer, e ligar "dia leve" em `webapp/frontend/src/pages/makima/lib.ts` e `components/WidgetRows.tsx` (FR-034, FR-035, FR-037)
 
 **Checkpoint**: Entrega 3 pronta. Rodar T053 a T055 e abrir o PR.
 

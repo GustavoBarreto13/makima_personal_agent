@@ -27,6 +27,8 @@ webapp/
 │   ├── push_store.py   # tabela push_devices (tokens FCM) — usada pelo router e pelo scheduler
 │   ├── universal_capture.py # motor PURO do registro rápido: uma linha vira gasto/receita/tarefa/nota com prévia (`/api/hub/capture/parse`)
 │   ├── capture_store.py # grava, corrige, desfaz e refaz os registros rápidos (tabela quick_captures, 30 dias) — spec 097
+│   ├── hub_focus.py    # regra PURA do Hoje: primeiro passo, até 3 prioridades e "dia leve" — spec 097
+│   ├── hub_week.py     # agenda de 7 dias, tarefas do dia e "Quando quiser" do Hoje, sem itens privados — specs 087 e 097
 │   ├── idempotency.py  # middleware do cabeçalho `Idempotency-Key`: reenvio da fila offline do app nunca grava duas vezes
 │   ├── schema_pg.sql   # mobile_devices, push_devices, idempotency_keys, quick_captures, app_chat_messages
 │   └── routers/

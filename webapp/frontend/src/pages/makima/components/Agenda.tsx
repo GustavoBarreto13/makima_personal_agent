@@ -1,73 +1,68 @@
-// Linha da agenda do Hoje (spec 087, história 1): retrato do agente, título, quando, e ações rápidas.
-// As ações seguem as regras da Kaguya: concluir pede confirmação se houver subtarefas, "Amanhã" reagenda
-// a ocorrência certa da recorrente e hábito quantitativo pede o valor. Pagamentos não têm botão aqui:
-// abrem a Nami (a navegação sozinha nunca lança despesa).
+// Linha de um compromisso, hábito ou tarefa de outro dia na linha do dia (specs 087 e 097).
+// Tarefa e hábito têm a bolinha de concluir, com Desfazer; hábito com meta pede o valor. Pagamento não tem bolinha aqui:
+// abre a Nami (a navegação sozinha nunca lança despesa).
 
 import { useState } from 'react'
-import { Button, Modal, confirm, toast } from '../../../design'
+import { Button, Field, Modal, NumberInput, toast } from '../../../design'
+import type { AgentId } from '../../../design/core/agents'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
+import { cancelOfflineWrite } from '../../../lib/offlineWrites'
+import { newId } from '../../../quick/actions'
 import { kaguyaApi } from '../../kaguya/api'
 import type { HubEvent } from '../types'
+import { failed, saved } from '../undo'
+import { CheckDot, completeTask } from './Tasks'
 
-/**
- * Uma linha da agenda. `controlsOnly` mostra só os botões (usado abaixo do destaque "Agora");
- * `dismiss` aparece no "Continue de onde parou" e esconde a sugestão até o dia seguinte.
- */
-export function AgendaRow({ item, go, refresh, talk, dismiss, date, controlsOnly }: {
-  item: HubEvent; go: (url: string) => void; refresh: () => void; talk?: (context: string) => void
-  controlsOnly?: boolean; dismiss?: () => void; date: string
+export function AgendaRow({ item, title, date, go, refresh, showTime = true }: {
+  item: HubEvent
+  /** Título já com o modo discreto aplicado. */
+  title: string
+  date: string; go: (href: string) => void; refresh: () => void
+  /** O horário já está no nome do ponto da linha? Então não se repete aqui. */
+  showTime?: boolean
 }) {
-  const [pending, setPending] = useState(false)  // pedido em andamento (desabilita os botões)
-  const [quantity, setQuantity] = useState<string>()  // valor do hábito quantitativo; undefined = modal fechado
-  const [queued, setQueued] = useState(false)  // sem rede: a ação ficou na fila offline, aguardando sincronizar
-  // Texto do "quando": Vencida · dd/mm (se não for hoje) · hh:mm.
-  const when = [item.overdue && 'Vencida', item.day && item.day !== date && item.day.slice(5).split('-').reverse().join('/'), item.time].filter(Boolean).join(' · ')
-  // Executa a ação na Kaguya e distingue sucesso, fila offline (sincronização pendente) e falha (FR-005).
-  async function mutate(action: 'check' | 'done' | 'later') {
-    if (pending || queued) return
-    setPending(true)
+  const [asking, setAsking] = useState(false)
+  const [value, setValue] = useState('')
+  const [queued, setQueued] = useState(false)  // sem internet: o registro espera no aparelho
+
+  // Marca o hábito de hoje. O Desfazer devolve o que havia antes: nada, ou o valor parcial já registrado.
+  const checkHabit = async (amount?: number) => {
+    const key = newId()
+    const before = item.value ?? null
     try {
-      let result = action === 'check'
-        ? await kaguyaApi.checkin(item.habit!, { date, value: quantity === undefined ? undefined : Number(quantity) })
-        : action === 'later' ? await kaguyaApi.reschedule(item.task!, 'tomorrow') : await kaguyaApi.complete(item.task!)
-      if (result.needs_cascade || result.status === 'needs_cascade') {
-        if (!await confirm({ title: 'Concluir também as subtarefas?', body: item.title, confirmLabel: 'Concluir todas' })) return
-        result = await kaguyaApi.complete(item.task!, true)
-      }
-      if (result.status === 'queued') {
+      const r = await kaguyaApi.checkin(item.habit!, { date, value: amount }, key)
+      const undo = () => before === null ? kaguyaApi.removeCheckin(item.habit!, date) : kaguyaApi.checkin(item.habit!, { date, value: before })
+      if (r.status === 'queued') {
         setQueued(true)
-        toast('Aguardando sincronização')
-      } else if (result.status === 'ok') {
-        toast('Atualizado', { tone: 'success' })
-        refresh()
-      } else throw new Error(result.message || 'Confira o registro na Kaguya.')
-      setQuantity(undefined)
-    } catch (error) {
-      toast(error instanceof Error ? error.message : 'Não foi possível salvar.', { tone: 'error' })
-    } finally {
-      setPending(false)
+        // Ainda no aparelho: cancelar basta. Se já tiver sido enviado, desfaz no servidor.
+        toast('Sem internet. Salvo no aparelho, envio quando voltar.', {
+          undo: () => void cancelOfflineWrite(key).then((held) => held ? undefined : undo()).then(() => { setQueued(false); refresh() }, (e) => failed(e, 'Não deu para desfazer agora.')),
+        })
+      } else saved('Hábito marcado', undo, refresh)
+      setAsking(false)
+      setValue('')
+    } catch (e) {
+      failed(e)
     }
   }
-  return <article className="mk-entry" data-agent={item.agent}>
-    {!controlsOnly && <button className="mk-row" onClick={() => go(item.href)}>
-      <AgentPortrait agent={item.agent} className="mk-avatar" />
-      <span className="mk-row-t"><strong>{item.title}</strong><span>{queued ? 'Aguardando sincronização' : when}</span></span>
-    </button>}
-    <div className="mk-tools">
-      {item.task && <>
-        <Button size="sm" disabled={pending || queued} onClick={() => void mutate('done')}>Concluir</Button>
-        {item.day <= date && <Button size="sm" disabled={pending || queued} onClick={() => void mutate('later')}>Amanhã</Button>}
-      </>}
-      {item.habit && <Button size="sm" disabled={pending || queued} onClick={() => item.target != null ? setQuantity('') : void mutate('check')}>Registrar</Button>}
-      {dismiss && <Button size="sm" onClick={dismiss}>Dispensar hoje</Button>}
-      {queued && controlsOnly && <small role="status">Aguardando sincronização</small>}
-      {talk && <Button size="sm" variant="ghost" onClick={() => talk([when, item.title].filter(Boolean).join(' · '))}>Chat</Button>}
-    </div>
-    {quantity !== undefined && <Modal size="sm" title={item.title} onClose={() => setQuantity(undefined)}>
-      <label>Meta de {item.target} {item.unit}
-        <input className="mk-search" type="number" inputMode="decimal" value={quantity} onChange={e => setQuantity(e.target.value)} />
-      </label>
-      <Button disabled={pending || !quantity || Number(quantity) <= 0} onClick={() => void mutate('check')}>Salvar</Button>
-    </Modal>}
-  </article>
+
+  const detail = queued ? 'Esperando internet' : [showTime && item.time, item.payment && 'Conta', item.target != null && `Meta: ${item.target} ${item.unit ?? ''}`.trim()].filter(Boolean).join(' · ')
+  return (
+    <li>
+      {item.task && !queued ? <CheckDot label={`Concluir ${title}`} onCheck={() => completeTask(item.task!, refresh)} />
+        : item.habit && !queued ? <CheckDot label={`Marcar ${title}`} onCheck={async () => { if (item.target != null) setAsking(true); else await checkHabit() }} />
+          : <AgentPortrait agent={item.agent as AgentId} className="mk-avatar" />}
+      <button type="button" className="mk-t" onClick={() => go(item.href)}><b>{title}</b>{detail && <span>{detail}</span>}</button>
+      {asking && (
+        <Modal size="sm" title={title} onClose={() => setAsking(false)}
+          footer={<Button variant="primary" disabled={!(Number(value) > 0)} onClick={() => void checkHabit(Number(value))}>Salvar</Button>}>
+          <form className="mk-sheet" onSubmit={(e) => { e.preventDefault(); if (Number(value) > 0) void checkHabit(Number(value)) }}>
+            <Field label="Quanto foi hoje?" hint={`Meta: ${item.target} ${item.unit ?? ''}`.trim()}>
+              {(c) => <NumberInput {...c} autoFocus min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} />}
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </li>
+  )
 }

@@ -237,7 +237,7 @@ export interface Dependencies { blocked_by: DepRef[]; blocking: DepRef[]; is_blo
 // Ações suportadas na edição em massa de tarefas.
 export type BulkAction =
   | 'complete' | 'reopen' | 'delete' | 'set_project' | 'set_priority' | 'set_due_date'
-  | 'set_start_date' | 'add_tag' | 'remove_tag' | 'add_to_my_day' | 'remove_from_my_day'
+  | 'set_start_date' | 'add_tag' | 'remove_tag' | 'add_to_my_day' | 'remove_from_my_day' | 'postpone'
 
 /** Snapshot devolvido por POST /bulk e aceito por POST /bulk/undo (opaco para a tela). */
 export type BulkUndo = Record<string, unknown>

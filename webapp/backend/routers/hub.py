@@ -630,6 +630,7 @@ def _now_block() -> dict:
     if s:
         focus = {
             "id": s["id"],
+            "task_id": s.get("task_id"),
             "title": s.get("task_title") or s.get("habit_name") or "Foco livre",
             "phase": s.get("phase"),
             "remaining_sec": s.get("remaining_sec"),
@@ -639,9 +640,14 @@ def _now_block() -> dict:
     return {"focus": focus, "next": None}
 
 
-def _attention_block() -> list[dict]:
-    """O que pede ação: tarefas vencidas, contas a pagar, aniversários próximos."""
+def _attention_block(errors: list[str] | None = None) -> list[dict]:
+    """O que pede ação: tarefas de outros dias, contas a pagar, aniversários próximos.
+
+    Args:
+        errors: Lista que recebe o nome de cada fonte que falhou, para a tela avisar só no bloco dela.
+    """
     items: list[dict] = []
+    failed = errors if errors is not None else []
 
     try:
         from agents.kaguya.tools_tasks import list_tasks_today
@@ -650,24 +656,28 @@ def _attention_block() -> list[dict]:
         n = len(t["overdue"])
         if n:
             items.append({"id": "overdue", "agent": "kaguya", "tone": "danger",
-                          "label": f"{n} tarefa{'s' if n != 1 else ''} vencida{'s' if n != 1 else ''}",
+                          "label": "Tarefas de outros dias para rever",
                           "icon": "task", "action": "Ver", "href": "/kaguya/hoje"})
     except Exception:
-        pass
+        failed.append("revisão")
 
     try:
         from agents.nami.tools_plan import get_month_plan
 
         plano = get_month_plan("")
         if plano.get("status") == "ok":
+            from agents.nami.boleto import sugere_saude
+
             for c in plano.get("a_pagar") or []:
                 atrasada = c.get("status") == "atrasada"
+                # Conta de saúde continua avisando, mas sem dizer de quem é (spec 097, FR-035).
+                nome = "Uma conta" if sugere_saude(c["name"]) else c["name"]
                 items.append({"id": f"pay-{c['kind']}-{c['id']}", "agent": "nami",
                               "tone": "danger" if atrasada else "warn", "day": c["due"],
-                              "label": f"{c['name']} · {_brl(float(c['valor']))} · {c['due'][8:10]}/{c['due'][5:7]}",
+                              "label": f"{nome} · {_brl(float(c['valor']))} · {c['due'][8:10]}/{c['due'][5:7]}",
                               "icon": "money", "action": "Ver", "href": "/nami/recorrentes"})
     except Exception:
-        pass
+        failed.append("contas")
 
     try:
         from agents.komi.tools import upcoming_birthdays
@@ -682,7 +692,7 @@ def _attention_block() -> list[dict]:
                               "label": f"Aniversário de {b['name']} · {quando}",
                               "icon": "cake", "action": "Abrir", "href": f"/komi/pessoa/{b['person_id']}"})
     except Exception:
-        pass
+        failed.append("aniversários")
 
     return items
 
@@ -738,11 +748,15 @@ def _numbers_block() -> dict:
 
 
 @router.get("/today")
-def hub_today(user: dict = Depends(require_user)) -> dict:
-    """Painel "Hoje" da home: agora, precisa de você e números.
+def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
+    """Painel "Hoje" da home: primeiro passo, prioridades, agenda, continuar, precisa de você e números.
 
     Cada bloco é calculado em `try/except` isolado — falha vira `None`/`[]`, nunca 500.
     Os cards dos agentes continuam vindo de `GET /api/hub/summary`.
+
+    Args:
+        light: "Dia leve" ligado pela pessoa: uma ação pequena e uma alternativa. Não muda nenhuma tarefa.
+        user: Usuário autenticado.
     """
     from agents.kaguya.tz import today_sp
 
@@ -755,7 +769,8 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
 
     from datetime import timedelta
     from agents.kaguya.tz import now_sp
-    from webapp.backend.hub_week import week
+    from webapp.backend.hub_focus import plan
+    from webapp.backend.hub_week import day_tasks, week
 
     today = today_sp()
     # Agenda de hoje + 6 dias e "Continue de onde parou" (spec 087); se tudo falhar, a tela mostra "agenda" indisponível.
@@ -763,20 +778,39 @@ def hub_today(user: dict = Depends(require_user)) -> dict:
     visible = details.pop("visible", None)
     # "Precisa de atenção": só agentes visíveis no Calendar Hub, só dentro dos 7 dias locais, e sem repetir o
     # aviso genérico de "tarefas vencidas" quando a agenda já lista cada vencida com seus botões.
-    attention = [item for item in seguro(_attention_block, [])
+    failed: list[str] = []
+    attention = [item for item in seguro(lambda: _attention_block(failed), [])
                  if (visible is None or item["agent"] in visible)
                  and item.get("day", "") <= (today + timedelta(days=6)).isoformat()
                  and not (item["id"] == "overdue" and any(e.get("overdue") for e in details["events"]))]
     # Vencidos primeiro (tom "danger"), depois pelo vencimento mais próximo (FR-002).
     attention.sort(key=lambda a: (a["tone"] != "danger", a.get("day", "9999")))
+    details["errors"] = sorted({*details["errors"], *failed})
     now = seguro(_now_block, {"focus": None, "next": None})
-    # Próximo compromisso de hoje que ainda não passou (a agenda já vem ordenada por dia e hora).
+    # Próximo compromisso de hoje que ainda não passou (a agenda já vem ordenada por dia e hora). Tarefa com horário
+    # não conta: senão ela "caberia antes" dela mesma.
     for event in details["events"]:
-        if event["time"] and event["day"] == today.isoformat() and event["time"] >= now_sp().strftime("%H:%M"):
+        if not event.get("task") and event["time"] and event["day"] == today.isoformat() and event["time"] >= now_sp().strftime("%H:%M"):
             now["next"] = dict(title=event["title"], time=event["time"], href=event["href"], id=event["id"])
             break
+
+    def steps() -> dict:
+        """Primeiro passo e prioridades; a falha é avisada em `errors`, e o resto da tela continua."""
+        if visible is not None and "kaguya" not in visible:
+            return plan([], today.isoformat())
+        try:
+            clock, free = now_sp(), None
+            if now["next"]:
+                hour, minute = map(int, now["next"]["time"].split(":"))
+                free = hour * 60 + minute - clock.hour * 60 - clock.minute
+            return plan(day_tasks(), today.isoformat(), free, now["next"] and now["next"]["time"], light, now["focus"])
+        except Exception:
+            details["errors"] = sorted({*details["errors"], "prioridades"})
+            return plan([], today.isoformat())
+
+    first = steps()
     return {"date": today.isoformat(), "now": now, "attention": attention,
-            "numbers": seguro(_numbers_block, {}), **details}
+            "numbers": seguro(_numbers_block, {}), **first, **details}
 
 
 # ═════════════════════════════════════════════════════════════════════════════
