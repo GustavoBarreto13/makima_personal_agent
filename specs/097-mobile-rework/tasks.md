@@ -150,7 +150,7 @@ T053 a T055 na Entrega 2 (25/12/2026): feitas, menos o teste num celular real co
 
 - [ ] T053 Conferir a entrega pelo roteiro de `specs/097-mobile-rework/quickstart.md` em 360 px, dois temas, fonte a 130%, leitor de tela e no computador, com prints de antes e depois
 - [x] T054 Rodar `./scripts/makima-check affected`, `impeccable detect --json` nos arquivos alterados e `npm run audit:design`, e atualizar `webapp/frontend/src/design/conformance.json`
-- [ ] T055 Atualizar `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `webapp/docs/FEATURE_MAP.md`, `webapp/docs/DESIGN_SYSTEM.md`, `docs/referencia/POSTGRES.md`, `agents/nami/AGENTS.md`, `CHANGELOG.md`, o manual no Obsidian e as tarefas da Kaguya, no que a entrega mudou
+- [x] T055 Atualizar `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `webapp/docs/FEATURE_MAP.md`, `webapp/docs/DESIGN_SYSTEM.md`, `docs/referencia/POSTGRES.md`, `agents/nami/AGENTS.md`, `CHANGELOG.md`, o manual no Obsidian e as tarefas da Kaguya, no que a entrega mudou
 
 ---
 

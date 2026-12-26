@@ -48,6 +48,7 @@ class Source:
         one: Nome no singular, usado quando o nome do item não pode ou não consegue aparecer.
         personal: Se o texto foi escrito pela pessoa e pode falar de saúde. Obras e baralhos não passam pelo filtro.
         pinnable: Se pode ser fixado (FR-043).
+        folded: Se `text` já está guardado sem acento e em minúsculas. Tirar os acentos de todas as notas a cada busca levava 6 s.
     """
 
     kind: str
@@ -59,6 +60,7 @@ class Source:
     one: str
     personal: bool = False
     pinnable: bool = True
+    folded: bool = False
 
 
 def _day(column: str) -> str:
@@ -86,7 +88,7 @@ SOURCES: tuple[Source, ...] = (
            "WHERE deleted_at IS NULL AND archived_at IS NULL", "Uma lista", personal=True),
     Source("note", "Notas", "kurisu", "page", "/kurisu/nota/{id}",
            f"SELECT id, title AS label, folder AS context, search_text AS text, {_day('updated_at')} AS day FROM kurisu_notes "
-           "WHERE deleted_at IS NULL", "Uma nota", personal=True, pinnable=False),
+           "WHERE deleted_at IS NULL", "Uma nota", personal=True, pinnable=False, folded=True),
     Source("notebook", "Cadernos", "kurisu", "notebook", "/kurisu/notas/pasta/{id}",
            "SELECT folder AS id, regexp_replace(folder, '^.*/', '') AS label, folder AS context, folder AS text, "
            f"MAX({_day('updated_at')}) AS day FROM kurisu_notes WHERE deleted_at IS NULL AND folder <> '' GROUP BY folder",
@@ -223,10 +225,11 @@ def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = N
     params = {"q": like(term), "start": like(term)[1:], "since": since, "n": _FETCH}
     results, errors = [], []
     for source in wanted:
+        where = "text" if source.folded else column
         try:
             # Primeiro o que começa com o texto, depois o que tem no nome, depois o mais recente.
             rows = visible(source, run_select(
-                f"SELECT * FROM ({source.sql}) s WHERE {column} LIKE %(q)s AND (%(since)s::date IS NULL OR day >= %(since)s::date) "
+                f"SELECT id, label, context, day FROM ({source.sql}) s WHERE {where} LIKE %(q)s AND (%(since)s::date IS NULL OR day >= %(since)s::date) "
                 f"ORDER BY ({label} LIKE %(start)s) DESC, ({label} LIKE %(q)s) DESC, day DESC NULLS LAST, id LIMIT %(n)s", params))[:limit]
             if source.kind == "note" and len(rows) < limit:
                 rows += _notes_by_meaning(meaning, source, {r["id"] for r in rows}, since)[:limit - len(rows)]
