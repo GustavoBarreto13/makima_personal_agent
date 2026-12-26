@@ -8,16 +8,24 @@ mod bridge;
 mod diagnostics;
 mod hello;
 mod lock;
+mod mini;
+mod notices;
 mod prefs;
+mod quick;
 mod startup;
+mod tray;
+mod updates;
 mod vault;
 mod windows;
 
 use tauri::Manager;
+use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::StateFlags;
 
 /// Nome interno da janela principal (os arquivos de `capabilities/` usam o mesmo nome).
 pub const MAIN: &str = "main";
+/// O Windows passa este argumento quando abre o programa sozinho.
+const AUTOSTART: &str = "--com-o-windows";
 
 /// Liga o programa e só termina quando ele é fechado.
 pub fn run() {
@@ -27,18 +35,29 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
             windows::show_makima(app)
         }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART]),
+        ))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         // Lembra tamanho e posição. Não lembra "visível", que mostraria a Makima estando bloqueada
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
-                .with_denylist(&[lock::LOCK])
+                .with_denylist(&[lock::LOCK, tray::CLOSE, quick::QUICK])
                 .build(),
         )
         .manage(auth::AuthState::default())
         .manage(lock::LockState::default())
+        .manage(quick::QuickState::default())
+        .manage(notices::NoticeState::default())
         .on_window_event(|window, event| {
-            lock::on_window_event(window.app_handle(), window.label(), event)
+            let (app, label) = (window.app_handle(), window.label());
+            lock::on_window_event(app, label, event);
+            tray::on_window_event(app, label, event);
+            quick::on_window_event(app, label, event);
         })
         .invoke_handler(tauri::generate_handler![
             bridge::desktop_info,
@@ -54,17 +73,32 @@ pub fn run() {
             lock::unlock,
             lock::cancel_unlock,
             windows::open_agent_window,
-            windows::toggle_fullscreen
+            windows::toggle_fullscreen,
+            tray::close_choice,
+            updates::check_update,
+            updates::install_update,
+            updates::restore_previous,
+            quick::close_quick,
+            mini::open_mini,
+            mini::toggle_pin
         ])
         .setup(|app| {
             let app = app.handle();
             prefs::load(app)?;
             // Bloqueado, a Makima abre escondida e só aparece depois da identificação
             let locked = lock::start(app);
-            windows::open_main(app, !locked)?;
-            if locked {
+            let prefs = prefs::current(app);
+            let quiet = prefs.start_minimized && std::env::args().any(|a| a == AUTOSTART);
+            windows::open_main(app, !locked && !quiet)?;
+            if locked && !quiet {
                 lock::open_window(app, false)?;
             }
+            tray::create(app)?;
+            // Outro programa pode ter pegado o atalho desde ontem: a Makima abre mesmo assim
+            if quick::change_shortcut(app, "", &prefs.quick_shortcut).is_err() {
+                diagnostics::record(app, "atalho-em-uso", None);
+            }
+            notices::watch(app);
             lock::watch(app);
             Ok(())
         })

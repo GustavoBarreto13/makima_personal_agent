@@ -20,6 +20,13 @@ fn main() {
         "cancel_unlock",
         "open_agent_window",
         "toggle_fullscreen",
+        "close_choice",
+        "check_update",
+        "install_update",
+        "restore_previous",
+        "close_quick",
+        "open_mini",
+        "toggle_pin",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

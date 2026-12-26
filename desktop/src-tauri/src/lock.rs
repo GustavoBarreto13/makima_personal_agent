@@ -8,7 +8,7 @@ use crate::auth::{self, fail, AuthError, AuthState};
 use crate::diagnostics::record;
 use crate::hello::{self, Outcome};
 use crate::prefs::{self, Prefs};
-use crate::{bridge::require_site, vault, windows, MAIN};
+use crate::{bridge::require_site, tray, vault, windows, MAIN};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -69,8 +69,18 @@ pub fn lock(app: &AppHandle, reason: &'static str) {
             shown.push(label);
         }
     }
+    let in_tray = shown.is_empty();
     *state.shown.lock().unwrap_or_else(|e| e.into_inner()) = shown;
     record(app, reason, None);
+    tray::refresh(app);
+    // Recolhida na bandeja, não há nada na tela para cobrir
+    if !in_tray {
+        ask_identity(app, minimized);
+    }
+}
+
+/// Mostra a tela de bloqueio.
+pub fn ask_identity(app: &AppHandle, minimized: bool) {
     // Criar janela dentro de um evento de outra janela trava o Windows; por isso vai à parte.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -116,7 +126,11 @@ pub fn open_window(app: &AppHandle, minimized: bool) -> tauri::Result<()> {
 fn release(app: &AppHandle) {
     let state = app.state::<LockState>();
     state.locked.store(false, Ordering::SeqCst);
-    let shown = std::mem::take(&mut *state.shown.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut shown = std::mem::take(&mut *state.shown.lock().unwrap_or_else(|e| e.into_inner()));
+    // Estava na bandeja, e a pessoa acabou de pedir para abrir
+    if shown.is_empty() {
+        shown.push(MAIN.into());
+    }
     for window in shown.iter().filter_map(|l| app.get_webview_window(l)) {
         let _ = window.show();
         let _ = window.unminimize();
@@ -127,10 +141,11 @@ fn release(app: &AppHandle) {
     if let Some(lock) = app.get_webview_window(LOCK) {
         let _ = lock.destroy();
     }
+    tray::refresh(app);
     record(app, "desbloqueado", None);
 }
 
-/// Reage ao que acontece com as janelas: minimizar e fechar.
+/// Bloqueia ao minimizar, se a pessoa pediu.
 pub fn on_window_event(app: &AppHandle, label: &str, event: &WindowEvent) {
     match event {
         WindowEvent::Resized(_) if label == MAIN && prefs::current(app).lock_on_minimize => {
@@ -139,8 +154,6 @@ pub fn on_window_event(app: &AppHandle, label: &str, event: &WindowEvent) {
                 lock(app, "bloqueado-minimizar");
             }
         }
-        // Fechar a tela de bloqueio fecha o programa; senão a Makima ficaria aberta e invisível
-        WindowEvent::CloseRequested { .. } if label == LOCK => app.exit(0),
         _ => {}
     }
 }

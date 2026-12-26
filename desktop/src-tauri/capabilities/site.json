@@ -4,7 +4,7 @@
   "description": "O que o site publicado da Makima pode pedir. Só este endereço exato",
   "local": false,
   "remote": { "urls": ["https://makima.gusstavo42-labs.com/*"] },
-  "windows": ["main", "agent-*"],
+  "windows": ["main", "agent-*", "mini-*", "quick"],
   "permissions": [
     "allow-desktop-info",
     "allow-sign-in",
@@ -15,6 +15,12 @@
     "allow-set-pref",
     "allow-lock-now",
     "allow-open-agent-window",
-    "allow-toggle-fullscreen"
+    "allow-toggle-fullscreen",
+    "allow-check-update",
+    "allow-install-update",
+    "allow-restore-previous",
+    "allow-close-quick",
+    "allow-open-mini",
+    "allow-toggle-pin"
   ]
 }

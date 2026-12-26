@@ -86,7 +86,21 @@ pub fn show_makima(app: &AppHandle) {
     };
     if let Some(window) = app.get_webview_window(label) {
         bring_to_front(&window);
+    } else if label == lock::LOCK {
+        // Bloqueou enquanto estava na bandeja: a tela de bloqueio só nasce quando alguém a procura
+        lock::ask_identity(app, false);
     }
+}
+
+/// Leva a janela a uma tela sem recarregar, para não perder o que está escrito nela.
+///
+/// `target` é um caminho (`/avisos`) ou um link `makima://…`. Quem confere e navega é o site.
+pub fn go_to(window: &WebviewWindow, target: &str) {
+    // `Value` escreve o texto entre aspas e com escape: ele nunca vira código
+    let detail = serde_json::Value::from(target);
+    let _ = window.eval(format!(
+        "window.dispatchEvent(new CustomEvent('makima:go', {{ detail: {detail} }}))"
+    ));
 }
 
 /// Janelas que mostram o site (todas, menos as telas do próprio programa).
@@ -110,6 +124,11 @@ fn agent_target(path: &str) -> Option<(Url, String)> {
     }
     let name = if agent.is_empty() { "makima" } else { &agent };
     Some((url, format!("{AGENT}{name}")))
+}
+
+/// O caminho é a tela de um agente conhecido?
+pub fn is_agent_path(path: &str) -> bool {
+    agent_target(path).is_some()
 }
 
 /// Abre um agente em janela própria, ou traz à frente a que já existe.

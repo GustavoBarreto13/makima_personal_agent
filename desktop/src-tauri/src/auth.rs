@@ -7,7 +7,7 @@
 
 use crate::bridge::{require_site, SITE};
 use crate::diagnostics::record;
-use crate::{vault, vault::VaultError, windows, MAIN};
+use crate::{notices, tray, vault, vault::VaultError, windows, MAIN};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,7 +27,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Um pedido de navegador maior que isto não é o retorno do login.
 const MAX_REQUEST: usize = 8 * 1024;
 /// Nome do cookie de sessão do site.
-const COOKIE: &str = "makima_session";
+pub const COOKIE: &str = "makima_session";
 
 /// O que o programa lembra enquanto está aberto.
 #[derive(Default)]
@@ -279,6 +279,13 @@ fn session_cookie(cookie: SessionCookie) -> Cookie<'static> {
         .build()
 }
 
+/// Sessão da janela, para o programa consultar o servidor em nome dela.
+pub fn session_value(window: &WebviewWindow) -> Option<String> {
+    let cookies = window.cookies_for_url(SITE.parse().ok()?).ok()?;
+    let session = cookies.into_iter().find(|c| c.name() == COOKIE)?;
+    Some(session.value().to_owned())
+}
+
 /// Tira da janela o cookie de sessão. Se já não existe, não há o que fazer.
 fn drop_cookie(window: &WebviewWindow) {
     let site: Url = SITE.parse().expect("endereço da Makima inválido");
@@ -389,6 +396,7 @@ pub async fn sign_in(window: WebviewWindow) -> Result<(), AuthError> {
         outcome.as_ref().map_or_else(|e| e.code, |()| "entrou"),
         None,
     );
+    tray::refresh(app);
     // A pessoa estava no navegador: traz a Makima de volta à frente, a não ser que tenha bloqueado
     if !crate::lock::is_locked(app) {
         let _ = window.unminimize();
@@ -433,6 +441,9 @@ pub async fn sign_out(window: WebviewWindow) -> Result<(), AuthError> {
             let _ = other.destroy();
         }
     }
+    // Avisos antigos também mostram dados da conta
+    notices::clear(app);
+    tray::refresh(app);
     record(app, "saiu", None);
     Ok(())
 }

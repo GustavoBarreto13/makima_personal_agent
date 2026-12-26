@@ -73,3 +73,7 @@ summary { cursor: pointer; padding: 4px; border-radius: 7px; width: max-content;
 @media (prefers-reduced-motion: reduce) {
   .barra::before { animation: none; width: 100%; }
 }
+
+/* Caixa de marcar com texto ao lado */
+.opcao { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 44px; color: var(--ink-2); }
+.opcao input { width: 18px; height: 18px; accent-color: var(--accent); }

@@ -13,13 +13,19 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Tauri: abre a janela usando o componente de navegação do próprio Windows (WebView2).
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 # Abre links externos no navegador padrão.
 tauri-plugin-opener = "2"
 # Impede duas cópias abertas ao mesmo tempo.
 tauri-plugin-single-instance = "2"
 # Lembra tamanho e posição das janelas.
 tauri-plugin-window-state = "2"
+# Abre junto com o Windows, se a pessoa ligar.
+tauri-plugin-autostart = "2"
+# Atalho do teclado que funciona com outro programa na frente.
+tauri-plugin-global-shortcut = "2"
+# Atualiza o programa, só com pacote assinado.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "zip"] }
 # Transforma os dados em JSON, o formato que a página entende.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -35,9 +41,12 @@ base64 = "0.23"
 # Gerenciador de Credenciais: o cofre do próprio Windows.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
-# Bloqueio: Windows Hello, aviso de suspensão e tempo sem uso (o Tauri já usa esta biblioteca).
+# Bloqueio (Windows Hello, suspensão, tempo sem uso) e avisos (o Tauri já usa esta biblioteca).
 windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
     "Security_Credentials_UI",
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_System_Power",
     "Win32_System_SystemInformation",
