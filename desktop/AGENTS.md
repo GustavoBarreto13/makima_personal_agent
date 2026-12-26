@@ -21,7 +21,8 @@ Programa Tauri 2 (Rust + WebView2) que mostra o site publicado da Makima no Wind
 | `src-tauri/src/notices.rs` | Avisos do Windows com botões e Desfazer |
 | `src-tauri/src/quick.rs` | Atalho global e painel Registrar rápido |
 | `src-tauri/src/mini.rs` | Mini janelas de foco, nota e conversa |
-| `src-tauri/desinstalar.nsh` | O que o desinstalador limpa e explica |
+| `src-tauri/src/imports.rs` | "Enviar para", links `makima://` e recorte da tela. Um link nunca carrega arquivo nem grava |
+| `src-tauri/desinstalar.nsh` | O que o instalador registra e o desinstalador limpa e explica |
 | `scripts/publicar.mjs` | Publica a versão assinada; só `desktop.yml` usa |
 | `scripts/medir.ps1` | Mede memória e processador no Windows |
 | `src-tauri/build.rs` | Lista dos comandos que exigem permissão |
@@ -39,6 +40,7 @@ No site, só `webapp/frontend/src/native/desktop.ts` conversa com o programa.
 - No Windows, ler cookies na linha principal trava o programa. Usar outra linha (`std::thread`) ou comando `async`.
 - `*.json` é ignorado pelo Git no repositório. Arquivo JSON novo aqui precisa de exceção no `.gitignore`.
 - O Google recusa login dentro da janela: ele acontece no navegador.
+- Janela criada sem `disable_drag_drop_handler` não recebe arrastar no Windows: nem arquivo, nem tarefa do quadro.
 - Criar janela dentro do evento de outra trava o Windows. Usar uma tarefa separada.
 - Dentro de `src/`, `windows` é o nosso módulo. O pacote do sistema é `::windows`.
 - A chave do atualizador nunca entra no repositório, em registro ou em conversa. Perdê-la impede atualizar os programas já instalados.

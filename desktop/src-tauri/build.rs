@@ -28,6 +28,9 @@ fn main() {
         "close_quick",
         "open_mini",
         "toggle_pin",
+        "take_import",
+        "open_import",
+        "capture_region",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

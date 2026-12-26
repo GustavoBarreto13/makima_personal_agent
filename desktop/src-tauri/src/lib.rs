@@ -7,6 +7,7 @@ mod auth;
 mod bridge;
 mod diagnostics;
 mod hello;
+mod imports;
 mod lock;
 mod mini;
 mod notices;
@@ -32,8 +33,12 @@ pub fn run() {
     tauri::Builder::default()
         // Precisa ser o primeiro: abrir de novo traz a janela que já existe e encerra a cópia nova.
         // Duas cópias usariam a mesma credencial, e o servidor desconectaria o computador.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
-            windows::show_makima(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _folder| {
+            // "Enviar para" e links `makima://` chegam aqui quando o programa já está aberto
+            if !imports::receive(app, &args) || lock::is_locked(app) || !auth::has_account() {
+                windows::show_makima(app);
+            }
+            imports::deliver(app);
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -52,6 +57,7 @@ pub fn run() {
         .manage(auth::AuthState::default())
         .manage(lock::LockState::default())
         .manage(quick::QuickState::default())
+        .manage(imports::ImportState::default())
         .manage(notices::NoticeState::default())
         .on_window_event(|window, event| {
             let (app, label) = (window.app_handle(), window.label());
@@ -81,7 +87,10 @@ pub fn run() {
             updates::restore_previous,
             quick::close_quick,
             mini::open_mini,
-            mini::toggle_pin
+            mini::toggle_pin,
+            imports::take_import,
+            imports::open_import,
+            imports::capture_region
         ])
         .setup(|app| {
             let app = app.handle();
@@ -89,7 +98,9 @@ pub fn run() {
             // Bloqueado, a Makima abre escondida e só aparece depois da identificação
             let locked = lock::start(app);
             let prefs = prefs::current(app);
-            let quiet = prefs.start_minimized && std::env::args().any(|a| a == AUTOSTART);
+            let args: Vec<String> = std::env::args().collect();
+            imports::receive(app, &args);
+            let quiet = prefs.start_minimized && args.iter().any(|a| a == AUTOSTART);
             windows::open_main(app, !locked && !quiet)?;
             if locked && !quiet {
                 lock::open_window(app, false)?;

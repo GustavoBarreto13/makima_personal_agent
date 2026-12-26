@@ -1,7 +1,7 @@
 //! Makima Quick: um painel que abre por cima de qualquer programa com um atalho do teclado.
 
 use crate::bridge::{require_site, SITE};
-use crate::{lock, vault, windows};
+use crate::{auth, lock, windows};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -97,7 +97,7 @@ fn show(window: &WebviewWindow) {
 
 /// Abre o painel. Bloqueada ou sem conta, mostra a tela que resolve isso.
 pub fn open(app: &AppHandle) {
-    if lock::is_locked(app) || !matches!(vault::load(), Ok(Some(_))) {
+    if lock::is_locked(app) || !auth::has_account() {
         windows::show_makima(app);
         return;
     }

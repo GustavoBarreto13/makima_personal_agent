@@ -36,6 +36,8 @@ pub fn site_window<'a>(
     let (for_links, for_popups, own) = (app.clone(), app.clone(), label.to_owned());
     WebviewWindowBuilder::new(app, label, url)
         .title("Makima")
+        // Sem isto, o Tauri segura o arrastar no Windows e a página não recebe nada: nem arquivo, nem tarefa do quadro
+        .disable_drag_drop_handler()
         // Link comum: o site continua na janela; o resto vai para o navegador, que não tem ponte.
         .on_navigation(move |url| match classify(url) {
             Destination::Inside => true,

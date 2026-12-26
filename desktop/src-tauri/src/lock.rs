@@ -8,7 +8,7 @@ use crate::auth::{self, fail, AuthError, AuthState};
 use crate::diagnostics::record;
 use crate::hello::{self, Outcome};
 use crate::prefs::{self, Prefs};
-use crate::{bridge::require_site, tray, vault, windows, MAIN};
+use crate::{bridge::require_site, imports, tray, vault, windows, MAIN};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -122,6 +122,15 @@ pub fn open_window(app: &AppHandle, minimized: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Inclui uma janela entre as que voltam depois da identificação.
+pub fn show_later(app: &AppHandle, label: &str) {
+    let state = app.state::<LockState>();
+    let mut shown = state.shown.lock().unwrap_or_else(|e| e.into_inner());
+    if !shown.iter().any(|l| l == label) {
+        shown.push(label.into());
+    }
+}
+
 /// Mostra a Makima de novo, do jeito que estava.
 fn release(app: &AppHandle) {
     let state = app.state::<LockState>();
@@ -143,6 +152,7 @@ fn release(app: &AppHandle) {
     }
     tray::refresh(app);
     record(app, "desbloqueado", None);
+    imports::deliver(app);
 }
 
 /// Bloqueia ao minimizar, se a pessoa pediu.

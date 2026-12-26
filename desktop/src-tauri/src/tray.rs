@@ -1,7 +1,7 @@
 //! Bandeja: o ícone perto do relógio, com as ações que valem agora, e o que acontece ao fechar.
 
 use crate::prefs::{self, CloseAction};
-use crate::{lock, mini, notices, quick, vault, windows, MAIN};
+use crate::{auth, imports, lock, mini, notices, quick, windows, MAIN};
 use serde::Deserialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -28,11 +28,12 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let prefs = prefs::current(app);
     let mut menu = menu.item(&item("open", "Abrir a Makima")?);
     // Sem conta aberta, estas janelas só mostrariam a tela de login
-    if matches!(vault::load(), Ok(Some(_))) {
+    if auth::has_account() {
         menu = menu
             .item(&item("quick", "Registrar")?)
             .item(&item("focus", "Foco")?)
-            .item(&item("chat", "Conversar")?);
+            .item(&item("chat", "Conversar")?)
+            .item(&item("send", "Enviar arquivo ou texto")?);
         if prefs.notices {
             let text = if notices::silenced(app) {
                 "Voltar a avisar"
@@ -87,6 +88,7 @@ fn run(app: &AppHandle, id: &str) {
         "quick" => quick::open(app),
         "focus" => mini::open(app, mini::Kind::Foco, None),
         "chat" => mini::open(app, mini::Kind::Conversa, None),
+        "send" => imports::open(app),
         "lock" => lock::lock(app, "bloqueado-botao"),
         "silence" => {
             notices::toggle_silence(app);

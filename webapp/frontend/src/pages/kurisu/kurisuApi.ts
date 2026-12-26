@@ -129,10 +129,11 @@ export const kurisuApi = {
     api.put<SectionResult>(`${BASE}/items/${agent}/${type}/${id}/section`, body),
 
   // ── Anexos (fatia 4): multipart e binário, então passam pelo `authFetch` (base da API + bearer do app) ──
-  uploadAttachment: async (file: File): Promise<Attachment> => {
+  /** `isPrivate` = nunca sai da Makima (fica fora do espelho do GitHub). */
+  uploadAttachment: async (file: File, isPrivate = false): Promise<Attachment> => {
     const form = new FormData()
     form.append('file', file)
-    const res = await authFetch(`${BASE}/attachments`, { method: 'POST', body: form })
+    const res = await authFetch(`${BASE}/attachments${isPrivate ? '?private=true' : ''}`, { method: 'POST', body: form })
     if (!res.ok) throw await errorFromResponse(res)
     return res.json()
   },

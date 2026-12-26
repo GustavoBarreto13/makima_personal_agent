@@ -1,4 +1,4 @@
-// Páginas pequenas do programa do Windows (spec 093, histórias 8 e 9): `/janela/registrar`, `/foco`, `/nota` e `/conversa`.
+// Páginas pequenas do programa do Windows (spec 093, histórias 8 e 9): `/janela/registrar`, `/enviar`, `/foco`, `/nota` e `/conversa`.
 //
 // São as mesmas peças do site, sem menu lateral. No navegador também abrem, mas ninguém é levado para cá.
 // Qualquer link para outra tela abre na janela principal, para a janelinha continuar sendo o que é.
@@ -11,6 +11,7 @@ import type { AgentId } from '../design/core/agents'
 import { useTheme } from '../design/headless/useTheme'
 import { openInMain, togglePin, windowName } from '../native/desktop'
 import { Conversa } from './Conversa'
+import { Enviar } from './Enviar'
 import { Foco } from './Foco'
 import { Registrar } from './Registrar'
 import './janela.css'
@@ -70,6 +71,7 @@ export function Janela() {
     <Routes>
       <Route path="registrar" element={<Frame agent="makima"><Registrar /></Frame>} />
       <Route path="foco" element={<Frame agent="kaguya" title="Foco" out="/kaguya/foco"><Foco /></Frame>} />
+      <Route path="enviar" element={<Frame agent="makima" title="Enviar para a Makima"><Enviar /></Frame>} />
       <Route path="nota/:id?" element={<NotaPage />} />
       <Route path="conversa/:id?" element={<ConversaPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

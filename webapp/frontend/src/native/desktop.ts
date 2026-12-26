@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {
@@ -178,6 +178,36 @@ export async function togglePin(): Promise<boolean> {
 /** Esconde o Registrar rápido e devolve o foco ao programa em que a pessoa estava. */
 export async function closeQuick(): Promise<void> {
   await bridge()?.('close_quick')
+}
+
+/** Motivos para recusar um arquivo (`src-tauri/src/imports.rs`). */
+const IMPORT_ERRORS: Record<string, string> = {
+  formato: 'A Makima ainda não importa esse tipo de arquivo. O original continua no lugar.',
+  conteudo: 'O conteúdo não combina com o tipo do arquivo, então não vou abrir. O original continua no lugar.',
+  grande: 'O arquivo passa do limite de 20 MB.',
+  vazio: 'O arquivo está vazio.',
+  sumiu: 'Não consegui ler o arquivo. Confira se ele ainda está no lugar.',
+}
+
+/** Próximo arquivo do "Enviar para", já conferido (`null` = nada esperando). `left` = quantos ainda esperam. */
+export async function takeImport(): Promise<{ file: File; left: number } | null> {
+  if (windowName() !== 'enviar' || !(await hasFeature('imports'))) return null
+  let got: { name: string; data: string; left: number } | null
+  try { got = (await bridge()?.('take_import')) as typeof got } catch (code) {
+    throw new Error(IMPORT_ERRORS[String(code)] ?? 'Não consegui abrir o arquivo. Tente de novo.')
+  }
+  if (!got) return null
+  return { file: new File([Uint8Array.from(atob(got.data), (c) => c.charCodeAt(0))], got.name), left: got.left }
+}
+
+/** Abre a janela Enviar. */
+export async function openImport(): Promise<void> {
+  await bridge()?.('open_import')
+}
+
+/** Abre o recorte de tela do Windows. `true` = recortou, e a imagem espera um Ctrl+V. */
+export async function captureRegion(): Promise<boolean> {
+  return (await bridge()?.('capture_region')) as boolean
 }
 
 /** Versão nova do programa. */

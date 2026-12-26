@@ -10,7 +10,7 @@ import { ACTIVE_AGENTS } from '../design/core/agents'
 import { filterCommands, type CommandProvider } from '../design/headless/commands'
 import { RESUME } from '../lib/NavMemoryObserver'
 import { useQuick } from '../quick/QuickProvider'
-import { hasFeature, isDesktop, openAgentWindow, openMini, toggleFullscreen, type MiniKind } from './desktop'
+import { hasFeature, isDesktop, openAgentWindow, openImport, openMini, toggleFullscreen, type MiniKind } from './desktop'
 
 /** Lista mostrada em Preferências. */
 export const DESKTOP_SHORTCUTS = [
@@ -98,6 +98,13 @@ export function DesktopKeys() {
     }
   }, [mini, note])
   useCommandProvider(minis)
+
+  const imports = useDesktopFeature('imports')
+  useCommandProvider(useMemo<CommandProvider>(() => ({
+    id: 'desktop.imports',
+    commands: imports ? [{ id: 'import.open', label: 'Enviar arquivo ou texto', icon: 'import', keywords: 'pdf imagem extrato recorte captura importar',
+      run: () => void openImport().catch(() => toast('Não consegui abrir a janela. Tente de novo.', { tone: 'error' })) }] : [],
+  }), [imports]))
   return null
 }
 

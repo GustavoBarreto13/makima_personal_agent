@@ -7,7 +7,7 @@
 
 use crate::bridge::{require_site, SITE};
 use crate::diagnostics::record;
-use crate::{notices, tray, vault, vault::VaultError, windows, MAIN};
+use crate::{imports, notices, tray, vault, vault::VaultError, windows, MAIN};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -402,7 +402,14 @@ pub async fn sign_in(window: WebviewWindow) -> Result<(), AuthError> {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+    // Um arquivo pode ter chegado antes de haver conta
+    imports::deliver(app);
     outcome
+}
+
+/// Há uma conta aberta neste computador?
+pub fn has_account() -> bool {
+    matches!(vault::load(), Ok(Some(_)))
 }
 
 /// Desiste do login em andamento e fecha a porta.
@@ -443,6 +450,7 @@ pub async fn sign_out(window: WebviewWindow) -> Result<(), AuthError> {
     }
     // Avisos antigos também mostram dados da conta
     notices::clear(app);
+    imports::forget(app);
     tray::refresh(app);
     record(app, "saiu", None);
     Ok(())

@@ -5,7 +5,7 @@
 
 use crate::bridge::{is_local, SITE};
 use crate::diagnostics::record;
-use crate::{auth, prefs, tray};
+use crate::{auth, imports, prefs, tray};
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{Manager, Url, WebviewWindow};
@@ -84,11 +84,14 @@ pub async fn connect(window: WebviewWindow) -> Result<(), Failure> {
     }
     tray::refresh(app);
     let site: Url = SITE.parse().expect("endereço da Makima inválido");
-    let site = site.join(&prefs::current(app).open_at).unwrap_or(site);
+    let first = imports::first_screen(app).unwrap_or_else(|| prefs::current(app).open_at);
+    let site = site.join(&first).unwrap_or(site);
     window.navigate(site).map_err(|_| {
         record(app, "janela", None);
         Failure::new("servidor", None)
-    })
+    })?;
+    imports::deliver(app);
+    Ok(())
 }
 
 #[cfg(test)]

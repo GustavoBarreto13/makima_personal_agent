@@ -6,7 +6,7 @@
 
 use crate::bridge::SITE;
 use crate::diagnostics::record;
-use crate::{auth, lock, prefs, vault, windows, MAIN};
+use crate::{auth, lock, prefs, windows, MAIN};
 use serde::Deserialize;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -163,7 +163,7 @@ pub fn watch(app: &AppHandle) {
         loop {
             tokio::time::sleep(TICK).await;
             let prefs = prefs::current(&app);
-            if !prefs.notices || silenced(&app) || !matches!(vault::load(), Ok(Some(_))) {
+            if !prefs.notices || silenced(&app) || !auth::has_account() {
                 continue;
             }
             let items = fetch(&app).await.unwrap_or_default();
