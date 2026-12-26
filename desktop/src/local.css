@@ -1,0 +1,72 @@
+/* Visual das telas que vêm dentro do programa.
+   Os valores são cópias dos tokens do Design System (webapp/frontend/src/design/tokens.css, agente
+   "makima"), porque estas telas precisam abrir sem internet. Mudou lá, mude aqui. */
+:root {
+  color-scheme: light dark;
+  --paper: oklch(0.965 0.004 260);
+  --ink-1: oklch(0.17 0.004 260);
+  --ink-2: oklch(0.38 0.004 260);
+  --line: oklch(0.89 0.004 260);
+  --accent: oklch(0.52 0.19 25);
+  --on-accent: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: oklch(0.13 0.004 260);
+    --ink-1: oklch(0.97 0 0);
+    --ink-2: oklch(0.84 0.004 260);
+    --line: oklch(0.32 0.006 260);
+    --accent: oklch(0.72 0.19 25);
+    --on-accent: oklch(0.18 0.01 320);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--ink-1);
+  font: 16px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+main { width: min(26rem, 100%); padding: 24px; text-align: center; }
+.retrato { border-radius: 24px; }
+h1 { font-size: 24px; line-height: 1.25; font-weight: 650; margin: 20px 0 8px; outline: none; }
+p { margin: 0; color: var(--ink-2); }
+
+/* Barra de "conectando": um traço que atravessa a linha */
+.barra { height: 3px; margin: 20px auto 0; width: 160px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.barra::before {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: passar 1.2s ease-in-out infinite alternate;
+}
+@keyframes passar { to { transform: translateX(150%); } }
+
+button {
+  margin: 24px 0 20px;
+  min-height: 44px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.08); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--ink-1); outline-offset: 3px; }
+details { color: var(--ink-2); font-size: 14px; }
+summary { cursor: pointer; padding: 4px; border-radius: 7px; width: max-content; margin: 0 auto; }
+
+/* Quem pediu menos movimento no Windows vê a barra parada */
+@media (prefers-reduced-motion: reduce) {
+  .barra::before { animation: none; width: 100%; }
+}

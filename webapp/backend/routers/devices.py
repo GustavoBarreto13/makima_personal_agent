@@ -24,8 +24,8 @@ def list_connected_devices(user: dict = Depends(require_user)) -> dict:
     """Listar os aparelhos do usuário que ainda estão conectados.
 
     Returns:
-        `{"devices": [{id, name, created_at, last_used_at, current}]}`; `current` marca o
-        aparelho que fez esta requisição (quando veio por bearer).
+        `{"devices": [{id, name, platform, created_at, last_used_at, current}]}`; `current` marca o
+        aparelho que fez esta requisição (app Android ou Makima Desktop).
     """
     devices = mobile_auth.list_devices(user["email"])
     atual = user.get("did")  # só existe quando a requisição veio do app

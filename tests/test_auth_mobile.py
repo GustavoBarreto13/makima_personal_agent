@@ -26,11 +26,11 @@ class FakeDb:
     def __init__(self) -> None:
         self.rows: dict[str, dict] = {}
 
-    def insert(self, device_id, email, name, refresh_hash):
+    def insert(self, device_id, email, name, refresh_hash, platform="android"):
         self.rows[device_id] = {
             "id": device_id, "email": email, "name": name, "refresh_hash": refresh_hash,
             "created_at": datetime.now(timezone.utc), "last_used_at": datetime.now(timezone.utc),
-            "revoked_at": None,
+            "revoked_at": None, "platform": platform,
         }
 
     def get(self, device_id):
@@ -47,7 +47,7 @@ class FakeDb:
 
     def list(self, email):
         return [
-            {k: r[k] for k in ("id", "name", "created_at", "last_used_at")}
+            {k: r[k] for k in ("id", "name", "platform", "created_at", "last_used_at")}
             for r in self.rows.values() if r["email"] == email and r["revoked_at"] is None
         ]
 

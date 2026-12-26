@@ -23,6 +23,7 @@ webapp/
 │   ├── config.py       # todas as env vars do módulo (SESSION_SECRET, ALLOWED_EMAIL, etc.)
 │   ├── deps.py         # require_user() → valida Authorization: Bearer (app Android) OU cookie makima_session (itsdangerous)
 │   ├── mobile_auth.py  # login do app: ID token Google → access token curto + refresh rotativo + aparelhos (docs/planos/app_android)
+│   ├── desktop_auth.py # login do Makima Desktop: código de uso único com PKCE (spec 093)
 │   ├── widget_auth.py  # token dos widgets do Android (salt makima-widget, 120 dias, atrelado ao aparelho; vale só em /api/widgets/*) — spec 079
 │   ├── push_store.py   # tabela push_devices (tokens FCM) — usada pelo router e pelo scheduler
 │   ├── universal_capture.py # motor PURO do registro rápido: uma linha vira gasto/receita/tarefa/nota com prévia (`/api/hub/capture/parse`)
@@ -92,6 +93,7 @@ Fluxo: `GET /auth/login` → Google OIDC → `GET /auth/callback` → cookie `ma
 - **Cookie `makima_session`**: payload `{"email", "name"}` assinado pelo `itsdangerous.URLSafeTimedSerializer` (salt `"makima-session"`, 7 dias). Assinar/validar usa o mesmo salt e `SESSION_SECRET` em `auth.py` e `deps.py` — nunca mudar o salt
 - **Allowlist**: só o email em `ALLOWED_EMAIL` passa; comparação case-insensitive
 - **App Android**: `POST /auth/mobile` troca o ID token do Google por `access_token` (30 min, salt `makima-mobile`, **diferente** do cookie) + `refresh_token` rotativo (hash no banco, 90 dias deslizantes; reuso revoga o aparelho). `require_user` aceita `Authorization: Bearer` **ou** o cookie. CORS libera `https://localhost` (origem do Capacitor). Detalhes: `docs/planos/app_android/` e `webapp/docs/API.md`
+- **Makima Desktop** (spec 093): `/auth/desktop/*`. O programa usa o cookie do site com o id do aparelho (`did`); desconectar o aparelho derruba o cookie em até 1 minuto
 - **`require_user()`** em `deps.py`: extrai o cookie via `Cookie(default=None)`, valida com o serializer, lança 401 para ausente/expirado/inválido
 
 ---
