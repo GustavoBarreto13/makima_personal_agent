@@ -112,4 +112,12 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 - [ ] Bandeja, Esconder widgets. Bloquear: somem todos.
 - [ ] Com dois widgets parados por 10 minutos, rodar `desktop/scripts/medir.ps1` e me mandar os números.
 
+**10. Continuar em outro aparelho (US12)** 🌐
+- [ ] No computador, abrir uma nota, Ctrl+K, "Continuar em outro aparelho", escolher o celular. No celular aparece "Continuar aqui?" e abre a mesma nota.
+- [ ] O inverso, do celular para o computador.
+- [ ] Recusar no destino: quem enviou é avisado, e nada muda.
+- [ ] Enviar com o celular desligado: o aviso diz que ele recebe ao abrir. Desfazer cancela.
+- [ ] Preferências, Aparelhos conectados: desconectar um aparelho de teste. Ele volta para a tela de login em até 1 minuto.
+- [ ] Mesma nota aberta nos dois, escrever nos dois: aparece o aviso com o botão para a cópia.
+
 As próximas histórias: cada uma usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.

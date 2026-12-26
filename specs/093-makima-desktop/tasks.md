@@ -217,11 +217,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 12 na `spec.md`.
 
-- [ ] T063 [US12] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T064 [US12] Criar envio com aceite, validade e recusa em `webapp/backend/routers/devices.py` e `webapp/backend/schema_pg.sql`, com teste
-- [ ] T065 [US12] Criar a central de aparelhos com nome, último uso e revogação em `webapp/frontend/src/pages/makima/`
-- [ ] T066 [US12] Receber e enviar no programa em `desktop/src-tauri/src/bridge.rs` e no Android em `webapp/frontend/src/native/push.ts`
-- [ ] T067 [US12] Avisar sobre edição simultânea sem sobrescrever nos editores de `webapp/frontend/src/pages/kurisu/`
+- [X] T063 [US12] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T064 [US12] Criar envio com aceite, validade e recusa em `webapp/backend/routers/devices.py` e `webapp/backend/schema_pg.sql`, com teste
+- [X] T065 [US12] Criar a central de aparelhos com nome, último uso e revogação em `webapp/frontend/src/pages/makima/`
+- [X] T066 [US12] Receber e enviar no programa em `desktop/src-tauri/src/bridge.rs` e no Android em `webapp/frontend/src/native/push.ts`
+- [X] T067 [US12] Avisar sobre edição simultânea sem sobrescrever nos editores de `webapp/frontend/src/pages/kurisu/`
 
 ---
 

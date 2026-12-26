@@ -88,4 +88,4 @@ Só as telas locais podem usar. O site é recusado.
 
 ## Previsto
 
-`handoff` (US12), `voice` (US13), `routines` (US14).
+`voice` (US13), `routines` (US14).
