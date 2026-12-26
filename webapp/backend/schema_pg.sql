@@ -32,6 +32,25 @@ CREATE TABLE IF NOT EXISTS push_devices (
     last_used_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- De onde o aparelho entra: 'android' (app do celular) ou 'windows' (Makima Desktop, spec 093).
+ALTER TABLE mobile_devices ADD COLUMN IF NOT EXISTS platform TEXT NOT NULL DEFAULT 'android';
+
+-- Login do Makima Desktop: código de uso único que o navegador entrega ao programa (spec 093).
+-- Vale 60 segundos. Os vencidos são apagados a cada login novo.
+CREATE TABLE IF NOT EXISTS desktop_login_codes (
+    -- SHA-256 do código (o código em si nunca é gravado).
+    code_hash   TEXT        PRIMARY KEY,
+    -- Resumo do segredo que só o programa conhece (PKCE, S256).
+    challenge   TEXT        NOT NULL,
+    -- Conta já confirmada pelo Google.
+    email       TEXT        NOT NULL,
+    name        TEXT        NOT NULL DEFAULT '',
+    device_name TEXT        NOT NULL DEFAULT 'Windows',
+    expires_at  TIMESTAMPTZ NOT NULL,
+    -- Preenchido na primeira tentativa de troca, certa ou errada.
+    used_at     TIMESTAMPTZ
+);
+
 -- Acelera "quais aparelhos ativos desse e-mail" e "qual push pertence a esse login".
 CREATE INDEX IF NOT EXISTS idx_mobile_devices_email ON mobile_devices (email) WHERE revoked_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_push_devices_mobile ON push_devices (mobile_device_id);

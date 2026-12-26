@@ -18,7 +18,7 @@ from fastapi import Cookie, HTTPException, Request  # Cookie lê o cookie; Reque
 
 # Importa as constantes compartilhadas com o módulo de autenticação
 from webapp.backend.config import ALLOWED_EMAIL, SESSION_COOKIE_NAME, SESSION_MAX_AGE, SESSION_SECRET
-from webapp.backend.mobile_auth import MobileAuthError, read_access_token  # Login do app Android
+from webapp.backend.mobile_auth import MobileAuthError, is_device_active, read_access_token  # Login do app Android
 
 # --- Serializer para validar os cookies de sessão ---
 
@@ -126,6 +126,11 @@ def require_user(request: Request, makima_session: str | None = Cookie(default=N
             status_code=401,
             detail="Sessão inválida.",
         )
+
+    # Makima Desktop (spec 093): o cookie do programa traz o id do aparelho (`did`). Se ele foi
+    # desconectado, o cookie para de valer. O cookie comum do site não tem `did` e segue igual.
+    if payload.get("did") and not is_device_active(payload["did"]):
+        raise HTTPException(status_code=401, detail="Aparelho desconectado. Faça login novamente.")
 
     # Retorna o payload decodificado com os dados do usuário
     return payload

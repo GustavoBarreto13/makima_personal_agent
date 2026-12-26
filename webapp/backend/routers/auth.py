@@ -5,6 +5,8 @@ Implementa o fluxo OIDC (OpenID Connect) do Google em três etapas:
 2. /auth/callback → o Google devolve o código aqui; validamos o token e emitimos o cookie
 3. /auth/logout → apaga o cookie e redireciona para a página inicial
 
+Os apps têm rotas próprias: /auth/mobile* (Android) e /auth/desktop/* (programa do Windows).
+
 Usage:
     # Em main.py:
     from webapp.backend.routers import auth as auth_router
@@ -17,9 +19,11 @@ from urllib.parse import urlsplit  # Quebra uma URL em partes (scheme, netloc, p
 import itsdangerous  # Biblioteca para assinar dados de forma segura (evita falsificação de cookies)
 from authlib.integrations.starlette_client import OAuth  # Cliente OAuth para Starlette/FastAPI
 from fastapi import APIRouter, HTTPException, Request  # APIRouter agrupa rotas; Request representa a requisição HTTP
+from fastapi.concurrency import run_in_threadpool  # Roda código síncrono sem travar o servidor
 from fastapi.responses import JSONResponse, RedirectResponse  # Tipos de resposta HTTP
 from pydantic import BaseModel  # Valida o corpo JSON das rotas do app
 
+from webapp.backend import desktop_auth  # Código de uso único do Makima Desktop
 from webapp.backend import mobile_auth  # Tokens e aparelhos do app Android
 from webapp.backend.deps import user_from_bearer  # Valida o cabeçalho Authorization
 
@@ -124,6 +128,9 @@ async def login(request: Request, next: str | None = None) -> RedirectResponse:
     Returns:
         Redirecionamento HTTP 302 para a página de autorização do Google.
     """
+    # Um login do site nunca pode terminar como login do programa do Windows
+    request.session.pop("desktop_login", None)
+
     # Sanitiza o destino: qualquer valor suspeito vira "/"
     safe_next = _sanitize_next_path(next)
     if safe_next != "/":
@@ -162,6 +169,11 @@ async def callback(request: Request) -> RedirectResponse:
         JSONResponse: 401 se o token for inválido.
         JSONResponse: 500 se ALLOWED_EMAIL não estiver configurado.
     """
+    # Login começado pelo Makima Desktop (spec 093)? `pop` garante que a tentativa vale uma vez só.
+    attempt = request.session.pop("desktop_login", None)
+    if attempt is not None:
+        return await _desktop_callback(request, attempt)
+
     # Verifica se ALLOWED_EMAIL está configurado — se não, é um erro de configuração
     if not ALLOWED_EMAIL:
         return JSONResponse(
@@ -235,15 +247,27 @@ async def callback(request: Request) -> RedirectResponse:
 
 
 @router.get("/logout")
-async def logout() -> RedirectResponse:
+def logout(request: Request) -> RedirectResponse:
     """Encerrar a sessão do usuário apagando o cookie.
 
     Não há "logout" no Google — apenas removemos o cookie local.
     O usuário continuará logado na conta Google, mas perderá o acesso à webapp.
+    Se o cookie for do Makima Desktop, o aparelho também é desconectado.
+
+    Args:
+        request: Requisição HTTP com o cookie atual.
 
     Returns:
         Redirecionamento para "/" sem o cookie de sessão.
     """
+    # Makima Desktop: sair precisa valer no servidor também, não só apagar o cookie da janela.
+    try:
+        payload = _serializer.loads(request.cookies.get(_COOKIE_NAME, ""), max_age=_COOKIE_MAX_AGE)
+    except itsdangerous.BadData:
+        payload = {}  # sem cookie, vencido ou inválido: não há aparelho para desconectar
+    if payload.get("did"):
+        mobile_auth.revoke_device(payload["did"])
+
     # Determina se a aplicação está rodando em HTTPS (produção).
     # Em produção, o cookie foi criado com Secure=True; para deletá-lo, o request
     # de deleção também precisa incluir Secure=True — caso contrário, o browser ignora
@@ -328,11 +352,144 @@ async def me(request: Request) -> JSONResponse:
             content={"error": "Sessão inválida."},
         )
 
+    # Makima Desktop: o cookie só vale enquanto o aparelho estiver conectado
+    if payload.get("did") and not await run_in_threadpool(
+        mobile_auth.is_device_active, payload["did"]
+    ):
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Aparelho desconectado. Faça login novamente."},
+        )
+
     # Retorna os dados do usuário armazenados no cookie
     return JSONResponse(
         status_code=200,
         content={"email": payload.get("email", ""), "name": payload.get("name", "")},
     )
+
+
+# ─── Login do Makima Desktop (spec 093) ──────────────────────────────────────
+# O programa abre o navegador em /auth/desktop/start. O Google volta no /auth/callback de sempre, e o
+# site entrega ao programa um código de uso único. Contrato: specs/093-makima-desktop/contracts/auth.md.
+
+
+@router.get("/desktop/start")
+async def desktop_start(
+    request: Request, challenge: str, state: str, port: int, device_name: str = "Windows"
+) -> RedirectResponse:
+    """Começar, no navegador, um login pedido pelo programa do Windows.
+
+    Args:
+        request: Requisição HTTP com acesso à sessão.
+        challenge: Resumo PKCE do segredo do programa.
+        state: Valor que o programa confere na volta.
+        port: Porta local em que o programa espera.
+        device_name: Nome do computador (aparece em "aparelhos conectados").
+
+    Returns:
+        Redirecionamento para o Google.
+
+    Raises:
+        HTTPException: 400 se algum valor estiver fora do formato.
+    """
+    try:
+        attempt = desktop_auth.new_attempt(challenge, state, port, device_name)
+    except mobile_auth.MobileAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    request.session.pop("oauth_next", None)  # destino de um login do site não interessa aqui
+    request.session["desktop_login"] = attempt  # substitui uma tentativa anterior
+    return await oauth.google.authorize_redirect(request, OAUTH_REDIRECT_URL)
+
+
+async def _desktop_callback(request: Request, attempt: dict) -> RedirectResponse:
+    """Terminar o login do programa: sempre volta ao programa, com um código ou com o motivo.
+
+    Args:
+        request: Requisição do Google, com `code` ou `error`.
+        attempt: Tentativa guardada por `desktop_start`.
+
+    Returns:
+        Redirecionamento para `127.0.0.1`, sem cookie de sessão no navegador.
+    """
+    def back(**params: str) -> RedirectResponse:
+        return RedirectResponse(url=desktop_auth.return_url(attempt, **params), status_code=302)
+
+    if not desktop_auth.is_attempt_alive(attempt):
+        return back(error="expired")
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except Exception:  # noqa: BLE001 — a pessoa cancelou ou o Google recusou: o programa só precisa saber que não deu
+        return back(error="cancelled")
+
+    userinfo = token.get("userinfo") or {}
+    email: str = userinfo.get("email", "")
+    if not ALLOWED_EMAIL or email.lower() != ALLOWED_EMAIL.lower():
+        return back(error="denied")
+    # O banco é síncrono; em outra thread ele não trava as demais requisições.
+    code = await run_in_threadpool(
+        desktop_auth.create_code,
+        attempt["challenge"], email, userinfo.get("name", ""), attempt["device_name"],
+    )
+    return back(code=code)
+
+
+class DesktopTokenBody(BaseModel):
+    """Corpo de `POST /auth/desktop/token`.
+
+    Attributes:
+        code: Código de uso único recebido em `127.0.0.1`.
+        verifier: Segredo que o programa criou no começo.
+    """
+
+    code: str
+    verifier: str
+
+
+@router.post("/desktop/token")
+def desktop_token(body: DesktopTokenBody) -> dict:
+    """Trocar o código de uso único pelos tokens do aparelho.
+
+    Returns:
+        O mesmo formato de `POST /auth/mobile`.
+
+    Raises:
+        HTTPException: 401 se o código venceu, já foi usado ou o segredo não confere; 403 se a
+            conta não for mais a autorizada.
+    """
+    try:
+        info = desktop_auth.redeem_code(body.code, body.verifier)
+    except mobile_auth.MobileAuthError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    if info["email"].lower() != ALLOWED_EMAIL.lower():
+        raise HTTPException(status_code=403, detail="Acesso negado: e-mail não autorizado.")
+    device_id, refresh = mobile_auth.create_device(
+        info["email"], info["name"], info["device_name"], platform="windows"
+    )
+    return _mobile_tokens(info["email"], info["name"], device_id, refresh)
+
+
+@router.post("/desktop/session")
+def desktop_session(request: Request) -> dict:
+    """Entregar ao programa um cookie de sessão preso a este aparelho.
+
+    O programa põe o cookie direto na janela, sem que a página consiga lê-lo.
+
+    Returns:
+        `{"cookie": {"name", "value", "max_age"}}`.
+
+    Raises:
+        HTTPException: 401 sem um token de acesso válido; 403 se o aparelho não for do Windows.
+    """
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Token de acesso ausente.")
+    user = user_from_bearer(authorization)
+    if not mobile_auth.is_windows_device(user["did"]):
+        raise HTTPException(status_code=403, detail="Só o Makima Desktop usa esta rota.")
+    value = _serializer.dumps(
+        {"email": user["email"], "name": user.get("name", ""), "did": user["did"]}
+    )
+    return {"cookie": {"name": _COOKIE_NAME, "value": value, "max_age": _COOKIE_MAX_AGE}}
 
 
 # ─── Login do app Android (Etapa 2 do docs/planos/app_android) ───────────────

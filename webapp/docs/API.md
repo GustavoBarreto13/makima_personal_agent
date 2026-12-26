@@ -27,6 +27,18 @@ Rotas públicas — não exigem cookie.
 | `GET` | `/auth/logout` | Apaga o cookie e redireciona para `/`. |
 | `GET` | `/auth/me` | Retorna `{"email": "...", "name": "..."}` do usuário logado (cookie **ou** `Authorization: Bearer`), ou `401`. |
 
+### Login do Makima Desktop (`/auth/desktop/*`, spec 093)
+
+O programa do Windows abre o navegador e recebe um código de uso único em `127.0.0.1`. Detalhes: `specs/093-makima-desktop/contracts/auth.md`.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/auth/desktop/start` | Query `challenge`, `state`, `port`, `device_name?`. Leva ao Google; o `/auth/callback` devolve ao programa `code` ou `error` (`cancelled`, `denied`, `expired`). `400` fora do formato. |
+| `POST` | `/auth/desktop/token` | Corpo `{code, verifier}`. Mesma resposta de `/auth/mobile`. O código vale 60 s e uma tentativa. `401` · `403`. |
+| `POST` | `/auth/desktop/session` | Com `Bearer` de um aparelho `windows`. Devolve `{cookie: {name, value, max_age}}`, que deixa de valer quando o aparelho é desconectado. `401` · `403`. |
+
+Renovar e sair usam `/auth/mobile/refresh` e `/auth/mobile/logout`. `/auth/logout` com o cookie do programa também desconecta o aparelho.
+
 ### Login do app Android (`/auth/mobile*`)
 
 Rotas públicas (a prova de identidade é o ID token do Google ou o refresh token). Desligadas
