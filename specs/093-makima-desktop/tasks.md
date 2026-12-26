@@ -137,7 +137,7 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 **Independent Test**: "Independent Test" da história 6 na `spec.md`.
 
 - [X] T036 [US6] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T037 [US6] Decidir o certificado do Windows e guardar as chaves do atualizador nos segredos do GitHub, descrito em `desktop/README.md`. **Parar e mostrar**
+- [X] T037 [US6] Decidir o certificado do Windows e guardar as chaves do atualizador nos segredos do GitHub, descrito em `desktop/README.md`. **Parar e mostrar**. Decidido em 26/12/2026: sem certificado pago; chave guardada no GitHub e no gerenciador de senhas; versão 0.3.0 publicada pelo GitHub
 - [X] T038 [US6] Separar compilação de teste e publicação assinada, com manifesto, em `.github/workflows/desktop.yml`
 - [X] T039 [US6] Criar `desktop/src-tauri/src/updates.rs`: consultar, notas, adiar, reiniciar após salvar, recusar pacote inválido e voltar à versão anterior
 - [X] T040 [US6] Informar o destino de preferências e pendências na desinstalação, em `desktop/src-tauri/tauri.conf.json`
