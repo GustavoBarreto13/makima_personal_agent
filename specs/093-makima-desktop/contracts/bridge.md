@@ -37,6 +37,13 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 | `take_import` | — | Só a janela `enviar`. Entrega o próximo arquivo escolhido no Windows, uma vez: `{name, data, left}`, com `data` em base64, ou nada. Falha: `formato`, `conteudo`, `grande`, `vazio`, `sumiu` ou `janela` |
 | `capture_region` | — | Só a janela `enviar`. Abre o recorte do Windows e volta quando a pessoa recortar. Devolve se houve recorte; a imagem só entra quando ela cola |
 
+| `widgets_list` | — | `{widgets: [{id, kind, reveal}], hidden}` |
+| `widget_add` | `kind` | Cria e abre. Falha com `limite` a partir de oito |
+| `widget_remove`, `widget_restore` | `id`; `widget` | Remove e devolve o widget; o Desfazer recoloca o mesmo, no mesmo lugar |
+| `widget_reveal` | `id`, `reveal` | Mostra ou esconde os itens privados daquele widget |
+| `widgets_hide` | `hidden` | Esconde ou mostra todos |
+| `drag_widget` | — | Só um widget: começa a arrastar a própria janela |
+
 ### Links `makima://`
 
 | Link | Abre |
@@ -52,6 +59,7 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 |---|---|
 | `makima:go` | `detail` é um caminho interno ou um link `makima://` conhecido. O site confere e navega sem recarregar |
 | `makima:import` | Chegou mais um arquivo: a janela Enviar chama `take_import` |
+| `makima:widgets` | A lista mudou: ler de novo |
 | `makima:quick-open` | O Quick reapareceu: pôr o cursor no campo |
 
 ## Regras
@@ -65,6 +73,7 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 - `lock` em `features` indica `lock_now`, `get_prefs` e `set_pref`.
 - `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
 - `imports` indica os três comandos da história 10. Arquivo só chega ao site quando a pessoa o escolheu no Windows.
+- `widgets` indica os comandos da história 11.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa
@@ -79,4 +88,4 @@ Só as telas locais podem usar. O site é recusado.
 
 ## Previsto
 
-`widgets` (US11), `handoff` (US12), `voice` (US13), `routines` (US14).
+`handoff` (US12), `voice` (US13), `routines` (US14).

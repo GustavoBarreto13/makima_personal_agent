@@ -102,4 +102,14 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 - [ ] Bloqueada, enviar um arquivo: pede identificação e só depois mostra a prévia.
 - [ ] Arrastar uma tarefa no quadro da Kaguya continua funcionando.
 
+**9. Widgets (US11)** 🌐
+- [ ] Preferências, Widgets: adicionar "Meu dia" e "Hábitos". Arrastar pelo título e mudar o tamanho.
+- [ ] Reiniciar o programa: os dois voltam no mesmo lugar, sem roubar o teclado.
+- [ ] Levar um para o segundo monitor e desligar o monitor: ele volta para a tela que sobrou.
+- [ ] Concluir uma tarefa pelo widget e desfazer.
+- [ ] Um hábito ou compromisso de saúde aparece como "Item privado" até tocar no olho.
+- [ ] Desligar a internet: o widget diz de que horas são os dados.
+- [ ] Bandeja, Esconder widgets. Bloquear: somem todos.
+- [ ] Com dois widgets parados por 10 minutos, rodar `desktop/scripts/medir.ps1` e me mandar os números.
+
 As próximas histórias: cada uma usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.

@@ -53,11 +53,12 @@ O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. N
 
 **US10, no servidor**: `kurisu_attachments` ganha `private` BOOLEAN. Verdadeiro = nunca sai da Makima. Reenviar o mesmo arquivo como privado marca o que já existe; o contrário nunca acontece sozinho. A pasta `Privado` do Caderno é a mesma regra para notas. No computador, nada é guardado.
 
+**US11, no computador**: `widgets.json` com `hidden`, `next` e a lista `widgets`: `id`, `kind` (`dia`, `agenda`, `foco`, `habitos`) e `reveal` (mostrar itens privados; começa falso). Posição e tamanho ficam no plugin `window-state`, pelo nome `widget-<id>`. O id nunca é reaproveitado.
+
 As demais entram na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |
 |---|---|---|
-| Widget (instância, posição, monitor, privacidade) | US11 | computador |
 | Envio entre aparelhos (destino, estado, validade) | US12 | servidor |
 | Rotina, passo e resultado | US14 | computador |
 | Pendência (rascunho, pendente, sincronizada, conflito) | US14 | computador, por conta |

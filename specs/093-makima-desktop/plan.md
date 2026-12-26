@@ -113,6 +113,8 @@ Cada história entra aqui quando começa.
 - **Saúde (US10)**: a pessoa marca "É assunto de saúde", e a página já sugere quando o texto indica. A nota vai para a pasta `Privado` do Caderno, que fica fora do espelho do GitHub, do índice de conhecimento, da busca geral e das tools do chat. O anexo é marcado como privado e também não é espelhado.
 - **Links (US10)**: `makima://` só abre destinos da lista em `imports.rs`. Nenhum link grava, executa ou carrega arquivo.
 
+- **Widgets (US11)**: `widgets.rs` guarda cada widget em `widgets.json` e abre uma janela sem moldura, atrás dos outros programas, com `/janela/widget/<tipo>/<id>`. São quatro tipos (Meu dia, agenda, foco e hábitos) e no máximo oito janelas. Posição e tamanho ficam no plugin `window-state`; `keep_reachable` traz de volta o que ficou num monitor desligado. Esconder todos fecha as janelas, para não gastar memória. O servidor marca com `private` o que parece saúde, e o widget mostra "Item privado" até a pessoa revelar naquele widget. "Mostrar área de trabalho" (Windows + D) esconde os widgets junto: é um limite do Windows.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

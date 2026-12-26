@@ -204,7 +204,7 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 11 na `spec.md`.
 
-- [ ] T059 [US11] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T059 [US11] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
 - [ ] T060 [US11] Criar `desktop/src-tauri/src/widgets.rs` com configuração por instância e recuperação de posição
 - [ ] T061 [US11] Criar Meu dia, agenda, foco e hábitos em `webapp/frontend/src/pages/makima/`, com privacidade e Desfazer
 - [ ] T062 [US11] Criar a galeria e "ocultar todos" em `webapp/frontend/src/pages/makima/`, e medir o consumo em repouso
