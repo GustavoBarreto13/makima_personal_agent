@@ -41,6 +41,7 @@ import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessã
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
 import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
+import { clearDesktopData, isDesktop, signOutDesktop } from './native/desktop' // Sessão do programa do Windows (spec 093)
 import { ErrorState } from './design/ui/feedback'        // Estado de erro padrão (tela "sem conexão")
 import { AppLock } from './native/AppLock'              // Bloqueio por biometria ao abrir o app Android
 import { NativeBridge } from './native/NativeBridge'    // Deep links, botão voltar, privacidade e push (app Android)
@@ -147,7 +148,11 @@ function App() {
       }
       if (reason === 'logout') {
         if (isNativeApp()) await signOut()
-        else await signOutWeb()
+        else {
+          await signOutWeb()
+          // Programa do Windows: apaga também a credencial guardada no cofre
+          if (isDesktop()) await signOutDesktop()
+        }
         signedOut = true
       } else if (isNativeApp()) await clearNativeSession()
       // A sessão acabou: sem o último usuário e o cache da API, o modo sem internet não reabre os dados.
@@ -166,6 +171,9 @@ function App() {
       if (!cleared && reason === 'logout') throw new Error('Chegaram respostas novas em outra aba.')
       // Com respostas guardadas, o Desfazer delas continua valendo.
       if (cleared) history.clearCardUndo()
+      // Computador que outras pessoas usam: ao sair, a janela esquece tudo. Se falhar, os dados da conta
+      // já foram apagados acima, então não vale prender a pessoa nesta tela.
+      if (reason === 'logout' && isDesktop()) await clearDesktopData().catch(() => {})
       showLogin()
       finished = true
     } catch {

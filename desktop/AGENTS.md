@@ -8,6 +8,8 @@ Programa Tauri 2 (Rust + WebView2) que mostra o site publicado da Makima no Wind
 |---|---|
 | `src-tauri/src/lib.rs` | Abre a janela e decide para onde vão os links |
 | `src-tauri/src/bridge.rs` | Endereço da Makima, regras de origem e comandos liberados ao site |
+| `src-tauri/src/auth.rs` | Entrar pelo navegador, renovar ao abrir e sair. Usa o token uma vez só: repetir desconecta o aparelho |
+| `src-tauri/src/vault.rs` | Token no Gerenciador de Credenciais. Fora do Windows, só na memória |
 | `src-tauri/src/startup.rs` | Confere o servidor antes de abrir o site e explica a falha |
 | `src-tauri/src/diagnostics.rs` | `makima.log`: só códigos fixos, nunca texto livre |
 | `src-tauri/build.rs` | Lista dos comandos que exigem permissão |

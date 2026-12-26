@@ -3,6 +3,7 @@
 //! Sem essa conferência, uma queda de internet mostraria a página de erro do Windows ou uma tela
 //! branca. Aqui a pessoa vê uma explicação e o botão "Tentar novamente".
 
+use crate::auth;
 use crate::bridge::{is_local, SITE};
 use crate::diagnostics::record;
 use serde::Serialize;
@@ -74,6 +75,13 @@ pub async fn connect(window: WebviewWindow) -> Result<(), Failure> {
         return Err(failure);
     }
     record(app, "conectado", None);
+    // Renova a sessão antes de mostrar o site. Se falhar, o site abre mesmo assim: o cookie de antes
+    // pode ainda valer e, se não valer, aparece a tela de login.
+    match auth::resume(&window).await {
+        Ok(true) => record(app, "sessao-renovada", None),
+        Ok(false) => record(app, "sem-sessao", None),
+        Err(_) => record(app, "sessao-nao-renovada", None),
+    }
     let site = SITE.parse().expect("endereço da Makima inválido");
     window.navigate(site).map_err(|_| {
         record(app, "janela", None);

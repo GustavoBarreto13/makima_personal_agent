@@ -5,5 +5,11 @@
   "local": false,
   "remote": { "urls": ["https://makima.gusstavo42-labs.com/*"] },
   "windows": ["main"],
-  "permissions": ["allow-desktop-info"]
+  "permissions": [
+    "allow-desktop-info",
+    "allow-sign-in",
+    "allow-cancel-sign-in",
+    "allow-sign-out",
+    "allow-clear-local-data"
+  ]
 }

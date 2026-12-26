@@ -3,9 +3,11 @@
 //! O programa não copia as telas da Makima. Ele mostra o site, e por isso uma mudança publicada
 //! aparece aqui sem reinstalar. Spec: `specs/093-makima-desktop/`.
 
+mod auth;
 mod bridge;
 mod diagnostics;
 mod startup;
+mod vault;
 
 use bridge::{classify, Destination};
 use tauri::webview::NewWindowResponse;
@@ -63,9 +65,14 @@ fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(auth::AuthState::default())
         .invoke_handler(tauri::generate_handler![
             bridge::desktop_info,
-            startup::connect
+            startup::connect,
+            auth::sign_in,
+            auth::cancel_sign_in,
+            auth::sign_out,
+            auth::clear_local_data
         ])
         .setup(|app| {
             open_main_window(app.handle())?;

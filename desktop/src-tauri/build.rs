@@ -5,7 +5,14 @@
 //! de `capabilities/` permitir. Comando novo entra nesta lista e em `contracts/bridge.md`.
 
 fn main() {
-    let commands = tauri_build::AppManifest::new().commands(&["desktop_info", "connect"]);
+    let commands = tauri_build::AppManifest::new().commands(&[
+        "desktop_info",
+        "connect",
+        "sign_in",
+        "cancel_sign_in",
+        "sign_out",
+        "clear_local_data",
+    ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");
 }

@@ -35,9 +35,9 @@ function clickLogin(native: boolean) {
   return { location, onLoggedIn }
 }
 
-it('na web redireciona ao login com o destino completo', () => {
+it('na web redireciona ao login com o destino completo', async () => {
   const { location, onLoggedIn } = clickLogin(false)
-  expect(location.href).toBe('/auth/login?next=%2Fbooks%3Fq%3D1%23livro%2F12')
+  await waitFor(() => expect(location.href).toBe('/auth/login?next=%2Fbooks%3Fq%3D1%23livro%2F12'))
   expect(signInWithGoogle).not.toHaveBeenCalled()
   expect(onLoggedIn).not.toHaveBeenCalled()
 })
@@ -47,4 +47,22 @@ it('no Android autentica pelo seletor nativo e avisa o App sem redirecionar', as
   await waitFor(() => expect(onLoggedIn).toHaveBeenCalledTimes(1))
   expect(signInWithGoogle).toHaveBeenCalledTimes(1)
   expect(location.href).toBe('')
+})
+
+it('no Windows entra pelo programa; se não der, explica e deixa tentar de novo', async () => {
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'desktop_info') return { version: '0.1.0', features: ['login'] }
+    if (invoke.mock.calls.filter(([c]) => c === 'sign_in').length === 1) throw { code: 'negado' }
+  })
+  ;(window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke }
+  try {
+    const { location, onLoggedIn } = clickLogin(false)
+    expect((await screen.findByRole('alert')).textContent).toBe('Esta conta não tem acesso à Makima.')
+    expect(onLoggedIn).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar com Google' }))
+    await waitFor(() => expect(onLoggedIn).toHaveBeenCalledTimes(1))
+    expect(location.href).toBe('')
+  } finally {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+  }
 })

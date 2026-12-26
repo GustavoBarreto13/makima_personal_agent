@@ -48,3 +48,43 @@ export function desktopInfo(): Promise<DesktopInfo | null> {
 export async function hasFeature(name: string): Promise<boolean> {
   return (await desktopInfo())?.features.includes(name) ?? false
 }
+
+/** Textos para cada motivo de falha que o programa informa (`src-tauri/src/auth.rs`). */
+const LOGIN_ERRORS: Record<string, string> = {
+  cancelado: 'O login não foi concluído. Quando quiser, tente de novo.',
+  expirou: 'O tempo do login acabou. Tente de novo.',
+  negado: 'Esta conta não tem acesso à Makima.',
+  'sem-conexao': 'Sem conexão com a Makima. Confira a internet e tente de novo.',
+  navegador: 'Não consegui abrir o navegador. Confira se há um navegador padrão no Windows.',
+  cofre: 'O Windows não deixou guardar o acesso com segurança. Reinicie o computador e tente de novo.',
+}
+
+/**
+ * Entra na conta pelo navegador padrão. Devolve `false` se a pessoa desistiu, o que não é um erro.
+ * Falha com um `Error` cuja mensagem pode ir para a tela.
+ */
+export async function signInDesktop(): Promise<boolean> {
+  try {
+    await bridge()?.('sign_in')
+    return true
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code ?? ''
+    if (code === 'desistiu') return false
+    throw new Error(LOGIN_ERRORS[code] ?? 'Não foi possível entrar. Tente de novo.')
+  }
+}
+
+/** Desiste do login em andamento. */
+export async function cancelSignInDesktop(): Promise<void> {
+  await bridge()?.('cancel_sign_in')
+}
+
+/** Desconecta este computador no servidor e apaga a credencial. Falha se não houver conexão. */
+export async function signOutDesktop(): Promise<void> {
+  await bridge()?.('sign_out')
+}
+
+/** Apaga tudo o que a janela guardou no computador. Só depois de sair da conta. */
+export async function clearDesktopData(): Promise<void> {
+  await bridge()?.('clear_local_data')
+}
