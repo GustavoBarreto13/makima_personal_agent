@@ -59,6 +59,10 @@ O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. N
 
 **US13, no computador**: `prefs.json` ganha `voice` e `character`, as duas falsas. O áudio nunca é gravado, e o texto falado só existe na memória até ir para o campo do Chat.
 
+**US14, no computador**: `routines.json` tem `programs` (`id`, `name`, `path`) e `routines` (`id`, `name`, `steps`). Passo é `program`, `screen`, `focus` ou `mini`. O caminho do programa nunca sai do computador nem chega ao site.
+
+**US14, no aparelho**: a fila fica em `makima-offline-queue:<conta>`, com `:failed` (recusados, com motivo) e `:conflicts` (nota e cópia a comparar).
+
 As demais entram na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |

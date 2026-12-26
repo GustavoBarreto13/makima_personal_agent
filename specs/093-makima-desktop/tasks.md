@@ -245,11 +245,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 14 na `spec.md`.
 
-- [ ] T073 [US14] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T074 [US14] Criar `desktop/src-tauri/src/routines.rs`: programas cadastrados, prévia, interrupção e resultado por passo
-- [ ] T075 [US14] Criar o editor de rotinas em `webapp/frontend/src/pages/makima/`, com Trabalho, Estudo e Encerrar o dia
-- [ ] T076 [US14] Separar a fila por conta e acrescentar estados e cancelamento em `webapp/frontend/src/lib/offlineWrites.ts`, com teste de envio único
-- [ ] T077 [US14] Criar a comparação de conflito e o aviso ao sair com pendências em `webapp/frontend/src/pwa/PwaPrompt.tsx`
+- [X] T073 [US14] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T074 [US14] Criar `desktop/src-tauri/src/routines.rs`: programas cadastrados, prévia, interrupção e resultado por passo
+- [X] T075 [US14] Criar o editor de rotinas em `webapp/frontend/src/pages/makima/`, com Trabalho, Estudo e Encerrar o dia
+- [X] T076 [US14] Separar a fila por conta e acrescentar estados e cancelamento em `webapp/frontend/src/lib/offlineWrites.ts`, com teste de envio único
+- [X] T077 [US14] Criar a comparação de conflito e o aviso ao sair com pendências em `webapp/frontend/src/pwa/PwaPrompt.tsx`
 
 ---
 

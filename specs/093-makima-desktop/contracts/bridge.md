@@ -50,6 +50,12 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 
 `character_open`, `character_drag` e `character_hide` são só da janela da personagem, que é local.
 
+| `routines_get` | — | Programas (`id`, `name`) e rotinas; `routines: null` = nunca mudadas |
+| `routines_save` | `routines` | Guarda a lista inteira. Recusa passo com tela ou programa desconhecido |
+| `program_add` | — | Abre a escolha do Windows. Devolve `id` e `name`, ou `null` se a pessoa desistiu |
+| `program_remove` / `program_restore` | `id` | Tira do cadastro ou desfaz, até fechar o programa |
+| `program_open` | `id` | Abre um programa cadastrado, sem argumentos vindos do site |
+
 ### Links `makima://`
 
 | Link | Abre |
@@ -80,6 +86,7 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 - `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
 - `imports` indica os três comandos da história 10. Arquivo só chega ao site quando a pessoa o escolheu no Windows.
 - `widgets` indica os comandos da história 11.
+- `routines` indica rotinas e programas cadastrados.
 - `voice` indica a voz e a personagem.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
@@ -92,7 +99,3 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 | `close_choice` | escolha | Só a pergunta do primeiro fechamento, por `capabilities/close.json` |
 
 Só as telas locais podem usar. O site é recusado.
-
-## Previsto
-
-`routines` (US14).

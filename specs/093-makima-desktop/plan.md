@@ -119,6 +119,9 @@ Cada história entra aqui quando começa.
 
 - **Voz e personagem (US13)**: as duas são preferências do computador e vêm desligadas. `voice.rs` usa o reconhecedor do Windows só enquanto o botão está pressionado: soltar, perder a janela, bloquear ou passar de 60 segundos desliga o microfone. O texto volta para o campo do Chat, e a pessoa revisa e envia. Quem transcreve é o Windows, pelo serviço da Microsoft, e a tela avisa para não falar de saúde. `character.rs` mostra a personagem numa janela local transparente: clicar abre a conversa pequena. Ela não tem som nem animação em repouso e some no bloqueio, em tela cheia e em apresentação. A arte é o retrato que o site já usa; trocar depende da T069.
 
+- **Rotinas (US14)**: `routines.rs` guarda programas e rotinas em `routines.json`. Um programa só entra pela janela de escolha do Windows, e o site conhece só o nome e o número dele. A prévia mostra os passos e deixa desmarcar. Depois, um painel executa um passo por vez, espera nas telas, para quando a pessoa quiser e desfaz foco e troca de tela. Programa aberto fica aberto: a Makima nunca fecha nada. Trabalho, Estudo e Encerrar o dia vêm prontas e podem ser mudadas.
+- **Fila sem conexão (US14)**: cada conta tem a sua fila, e nada é enviado antes de o servidor confirmar quem está conectado. Uma janela envia por vez. "Envios guardados" mostra o estado de cada item e deixa cancelar. Se uma nota mudou em outro aparelho, a tela mostra as duas versões lado a lado. Sair tenta enviar antes e só apaga com confirmação.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

@@ -129,4 +129,11 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 - [ ] Vídeo em tela cheia ou apresentação: ela some e volta depois. Bloquear: some.
 - [ ] Olhar a personagem e me dizer se a arte fica (T069).
 
-As próximas histórias: cada uma usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.
+**12. Rotinas e sem conexão (US14)**
+- [ ] Ctrl+K, "Rotinas". Em Trabalho, cadastrar um programa pela janela do Windows e colocá-lo num passo.
+- [ ] Começar: a prévia aparece antes; cada passo mostra o resultado. Parar no meio e desfazer: o foco some e a tela volta. O programa continua aberto.
+- [ ] Apagar uma rotina e um programa, e desfazer os dois.
+- [ ] Sem internet, criar duas tarefas, fechar e abrir o programa. Em "Ver", cancelar uma. Religar a internet duas vezes: só a outra chega, uma vez.
+- [ ] Sem internet, mudar uma nota no computador e a mesma linha no celular. Religar: "Comparar" mostra as duas versões.
+- [ ] Sem internet, criar algo e pedir para sair: a Makima avisa antes de apagar.
+
