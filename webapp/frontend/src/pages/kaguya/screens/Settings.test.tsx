@@ -44,7 +44,7 @@ const open = async () => {
 describe('Ajustes', () => {
   it('mostra as quatro seções, com a agenda de trabalho', async () => {
     await open()
-    for (const name of ['Exibição', 'Agenda de trabalho', 'Menu lateral', 'Barra do celular']) expect(screen.getByRole('heading', { name })).toBeTruthy()
+    for (const name of ['Exibição', 'Agenda de trabalho', 'Menu lateral', 'Ordem das seções no topo']) expect(screen.getByRole('heading', { name })).toBeTruthy()
     expect(await screen.findByRole('group', { name: 'Dias de trabalho' })).toBeTruthy()
   })
 
@@ -58,9 +58,9 @@ describe('Ajustes', () => {
     expect(within(plan).getByRole('button', { name: 'Desafixar Calendário' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('a barra do celular aceita no máximo 3 abas', async () => {
+  it('a faixa do topo aceita no máximo 3 seções na frente', async () => {
     const user = await open()
-    const tabs = screen.getByRole('group', { name: 'Abas do celular' })
+    const tabs = screen.getByRole('group', { name: 'Seções da frente' })
     // O padrão já são 3 (Meu Dia, Inbox, Calendário): tirar uma libera vaga.
     expect(within(tabs).getAllByRole('button', { pressed: true })).toHaveLength(3)
     await user.click(within(tabs).getByRole('button', { name: 'Calendário' }))

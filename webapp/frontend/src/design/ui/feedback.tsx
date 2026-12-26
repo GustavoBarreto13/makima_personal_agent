@@ -1,7 +1,7 @@
 // Feedback: ToastHost, Skeleton, EmptyState, ErrorState.
 // Regra: TODA lista/tela trata os 4 estados: carregando (skeleton), vazio, erro e com dados.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { dismissToast, useToastItems, type ToastItem } from '../headless/toast'
 import { Icon } from './Icon'
@@ -31,33 +31,13 @@ function ToastView({ t }: { t: ToastItem }) {
   )
 }
 
-/**
- * O botão "+" flutuante está mesmo na tela? Cada página pode escondê-lo com `display: none`, e o CSS sozinho não enxerga
- * isso. O ResizeObserver avisa quando ele some ou volta (o tamanho vai a zero), inclusive com o aviso já aberto.
- */
-function useFabVisible(root: HTMLElement | null, active: boolean): boolean {
-  const [visible, setVisible] = useState(false)
-  useLayoutEffect(() => {
-    const fab = active ? root?.querySelector<HTMLElement>('.ds-fab') : null
-    if (!fab) { setVisible(false); return }
-    const measure = () => setVisible(getComputedStyle(fab).display !== 'none')
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(fab)
-    return () => observer.disconnect()
-  }, [root, active])
-  return visible
-}
-
 /** Host global dos avisos. Um por app (o AppShell já inclui). */
 export function ToastHost() {
   const items = useToastItems()
   const root = usePortalRoot()
-  const overFab = useFabVisible(root, items.length > 0)
   if (!root) return null
   return createPortal(
-    <div className="ds-toasts" data-over-fab={overFab || undefined} aria-live="polite">{items.map((t) => <ToastView key={t.id} t={t} />)}</div>,
+    <div className="ds-toasts" aria-live="polite">{items.map((t) => <ToastView key={t.id} t={t} />)}</div>,
     root,
   )
 }
@@ -130,6 +110,20 @@ export function ErrorState({ title = 'Não foi possível carregar', hint = 'A co
       <h3>{title}</h3>
       <p>{hint}</p>
       {onRetry && <Button onClick={onRetry}>Tentar de novo</Button>}
+    </div>
+  )
+}
+
+// ── Rascunho guardado ────────────────────────────────────────────────────────
+
+/** Faixa no alto do formulário: havia algo começado. A pessoa continua dali ou descarta; ignorar também vale. */
+export function DraftNotice({ title, onResume, onDiscard }: { title: string; onResume: () => void; onDiscard: () => void }) {
+  return (
+    <div className="ds-draft" role="group" aria-label="Rascunho guardado">
+      <Icon name="edit" size={16} />
+      <p>Você tinha começado: <b>{title}</b></p>
+      <Button size="sm" onClick={onResume}>Continuar</Button>
+      <Button size="sm" variant="ghost" onClick={onDiscard}>Descartar</Button>
     </div>
   )
 }

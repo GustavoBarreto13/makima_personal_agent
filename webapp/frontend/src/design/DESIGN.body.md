@@ -67,8 +67,9 @@ mais manchas de cor do agente (`.ds-app`), que se estendem por baixo da barra la
 
 `AppShell` com anatomia fixa: sidebar 248px (marca → um CTA primário → navegação → rodapé com
 `BackToMakima`, `AgentSwitcher` e tema) + topbar de vidro (título, busca, `Ctrl+K`, "+").
-Abaixo de 900px a sidebar vira rail de 64px; abaixo de 640px vira gaveta + barra inferior (3 seções +
-"Mais") + botão flutuante. A navegação nunca desaparece. Layout por container query (`ds-frame`).
+Abaixo de 900px a sidebar vira rail de 64px; abaixo de 640px vira gaveta + faixa de seções no
+topo (faz as vezes de título) + barra de baixo igual em todo agente: Hoje, Buscar, Chat e Apps numa pílula, e Registrar
+redondo no canto do polegar. A navegação nunca desaparece. Layout por container query (`ds-frame`).
 Espaço em escala 4/8/12/16/22/32/48 (`--ds-space-1…8`); larguras `prose 680 · content 1120 · wide 1440`.
 Densidade `comfy`/`compact` por `--ds-row-pad`. Listas de linhas viram **listas agrupadas** (um bloco de vidro com
 separadores finos que começam no texto).

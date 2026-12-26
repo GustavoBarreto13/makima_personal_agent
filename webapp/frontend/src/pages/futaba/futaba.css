@@ -385,9 +385,6 @@
   .ft-page {
     padding-bottom: var(--ds-space-8);
   }
-  .ds-frame:has(.ft-page :is(.ds-qc, .ds-dhead)) .ds-fab {
-    display: none;
-  }
   .ft-page .ds-qc:not(:focus-within):has(input:placeholder-shown) :is(.ds-qc-actions, .ds-qc-chips) {
     display: none;
   }

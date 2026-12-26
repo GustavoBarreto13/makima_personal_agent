@@ -1,14 +1,14 @@
 // Retrato com a arte do dia, silhueta padrão e favoritos do Hub (spec 087).
 import { AgentPortrait, PortraitArt, storedFavorites } from './AgentPortrait'
-// Esqueleto de página do padrão: AppShell = Sidebar + Topbar + conteúdo + (celular) barra inferior e FAB.
+// Esqueleto de página do padrão: AppShell = Sidebar + Topbar + conteúdo + (celular) faixa de seções e barra de baixo.
 // A anatomia é FIXA em todos os agentes (o estilo de arte nunca a muda):
 //   Sidebar: marca (retrato + nome + subtítulo) → UM CTA primário → navegação → rodapé
 //            (Voltar à Makima + seletor de agentes · tema · preferências).
 //   Topbar:  título + subtítulo mono · busca · Ctrl+K · "+" contextual.
-//   < 900px: sidebar em rail de 64px · < 640px: gaveta + barra inferior + botão flutuante.
+//   < 900px: sidebar em rail de 64px · < 640px: gaveta + faixa de seções no topo + a barra de baixo do app.
 // Layout por container query (ds-frame): funciona embutido na moldura de celular de /design.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ACTIVE_AGENTS, SOON_AGENTS, type AgentId } from '../core/agents'
 import { SHORTCUTS } from '../core/hotkeys'
 import { useCommandProvider, type Command } from '../headless/commands'
@@ -16,16 +16,17 @@ import { undoLast } from '../headless/toast'
 import { useBreakpoint, useContainerBreakpoint } from '../headless/useBreakpoint'
 import { useHotkeys } from '../headless/useHotkeys'
 import { usePublishPrimary } from '../headless/shellPrimary'
-import { useDismissable, useFocusTrap } from '../headless/overlay'
+import { topLayer, useDismissable, useFocusTrap } from '../headless/overlay'
 import { usePrefs } from '../headless/usePrefs'
 import { useTheme } from '../headless/useTheme'
 import { shortcutLabel } from '../headless/web'
 import { ToastHost } from './feedback'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
+import { MobileNav, type MobileNavItem } from './mobile-nav'
 import { CommandPalette } from './palette'
 import { ConfirmHost, OverlayRootContext, Sheet, usePortalRoot } from './overlay'
-import { Badge, Button, cx, IconButton, SegmentedControl, SettingRow, Toggle } from './primitives'
+import { Button, cx, IconButton, SegmentedControl, SettingRow, Toggle } from './primitives'
 import { usePresence } from '../headless/motion'
 import { createPortal } from 'react-dom'
 
@@ -53,12 +54,23 @@ export const useAgent = (): AgentIdentity | null => useContext(AgentContext)
 const ShellExtrasContext = createContext<ReactNode>(null)
 // Camadas globais (ex.: o painel Registrar): também declaradas na raiz, mas desenhadas DENTRO do AppShell aberto, para
 // herdarem a moldura, a cor do agente e as regras de celular dele.
-const ShellLayersContext = createContext<ReactNode>(null)
-// Registra os itens extras da topbar e as camadas globais para todos os AppShell abaixo.
-export function ShellExtrasProvider({ extra, layers, children }: { extra: ReactNode; layers?: ReactNode; children: ReactNode }) {
+export const ShellLayers = createContext<ReactNode>(null)
+// Itens da barra de baixo do celular, iguais em todos os agentes (spec 097).
+const MobileNavContext = createContext<MobileNavItem[]>([])
+/** Item da barra que abre a busca: quem sabe abri-la é a moldura aberta, então o app só o declara. */
+export const SEARCH_ITEM = 'search'
+/** Itens da barra prontos para desenhar, com o de busca ligado à paleta de quem chama. */
+export function useMobileNav(searchOpen: boolean, openSearch: () => void): MobileNavItem[] {
+  return useContext(MobileNavContext).map((i) => (i.id === SEARCH_ITEM ? { ...i, open: searchOpen, onSelect: openSearch } : i))
+}
+const NO_ITEMS: MobileNavItem[] = []
+// Registra os itens extras da topbar, as camadas globais e a barra do celular para todos os AppShell abaixo.
+export function ShellExtrasProvider({ extra, layers, mobileNav = NO_ITEMS, children }: { extra: ReactNode; layers?: ReactNode; mobileNav?: MobileNavItem[]; children: ReactNode }) {
   return (
     <ShellExtrasContext.Provider value={extra}>
-      <ShellLayersContext.Provider value={layers}>{children}</ShellLayersContext.Provider>
+      <ShellLayers.Provider value={layers}>
+        <MobileNavContext.Provider value={mobileNav}>{children}</MobileNavContext.Provider>
+      </ShellLayers.Provider>
     </ShellExtrasContext.Provider>
   )
 }
@@ -306,8 +318,6 @@ export interface ShellSide {
    * `useShellSide()`: paleta (`openPalette`) e itens globais (`extras`, ex.: o sino de avisos).
    */
   topbar?: boolean
-  /** Tocaram em "Mais" na barra de baixo do celular (além de abrir a gaveta). */
-  onMore?: () => void
 }
 
 /** Com lateral própria, ela vira gaveta até 680 px: abaixo disso não sobra largura para ler ao lado dela. */
@@ -333,6 +343,39 @@ const NO_SIDE: ShellSideControl = { isPhone: false, isRail: false, open: true, s
 const ShellSideContext = createContext<ShellSideControl>(NO_SIDE)
 // Lê o controle da lateral; fora de um AppShell devolve ações vazias.
 export const useShellSide = (): ShellSideControl => useContext(ShellSideContext)
+
+/**
+ * Faixa de seções do celular: o título da tela é a própria faixa. Desliza de lado, a seção aberta fica sempre à vista na
+ * ponta esquerda e, no teclado, as setas andam entre elas (só uma entra no Tab, porque a Kaguya passa de vinte).
+ */
+export function SectionTabs({ label, items, active, onSelect }: { label: string; items: NavEntry[]; active: string; onSelect: (id: string) => void }) {
+  const ref = useRef<HTMLElement>(null)
+  const placed = useRef(false)
+  const at = items.findIndex((i) => i.id === active)
+  useLayoutEffect(() => {
+    const el = ref.current?.children[at] as HTMLElement | undefined
+    // Ao abrir, já nasce no lugar; depois, desliza até a seção escolhida.
+    if (el) ref.current!.scrollTo?.({ left: el.offsetLeft - 16, behavior: placed.current ? 'auto' : 'instant' })
+    placed.current = true
+  }, [at, items.length])
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    const all = [...ref.current!.children] as HTMLElement[]
+    const now = all.indexOf(document.activeElement as HTMLElement)
+    const next = { ArrowRight: now + 1, ArrowLeft: now - 1, Home: 0, End: all.length - 1 }[e.key]
+    if (next === undefined) return
+    e.preventDefault()
+    all[(next + all.length) % all.length].focus()
+  }
+  return (
+    <nav ref={ref} className="ds-sections" aria-label={label} onKeyDown={onKeyDown}>
+      {items.map((i, n) => (
+        <button key={i.id} type="button" tabIndex={n === Math.max(at, 0) ? 0 : -1} aria-current={i.id === active ? 'page' : undefined} onClick={() => onSelect(i.id)}>
+          {i.label}{typeof i.count === 'number' && i.count > 0 && <small> {i.count > 99 ? '99+' : i.count}</small>}
+        </button>
+      ))}
+    </nav>
+  )
+}
 
 // Propriedades do AppShell (a moldura de toda página).
 export interface AppShellProps {
@@ -363,16 +406,18 @@ export interface AppShellProps {
   embedded?: boolean
   /** Agentes extras no seletor (agente fictício). */
   extraAgents?: AgentSwitcherProps['extra']
-  /** Ids do menu na barra inferior do celular (até 3). Padrão: os 3 primeiros. */
+  /** Seções que vêm primeiro na faixa do topo do celular; as outras seguem na ordem do menu. */
   mobileTabs?: string[]
+  /** `false` tira a faixa de seções: o Hub não precisa dela, porque as três telas dele já estão na barra de baixo. */
+  sections?: boolean
   /** Área extra à direita da topbar. */
   topbarExtra?: ReactNode
-  /** Substitui a lista de navegação da barra lateral (o `nav` segue valendo para paleta, atalhos e abas do celular). */
+  /** Substitui a lista de navegação da barra lateral (o `nav` segue valendo para paleta, atalhos e faixa de seções). */
   navSlot?: ReactNode
   /** Substitui a barra lateral INTEIRA (marca, botão primário, navegação e rodapé). Ver `ShellSide`. */
   side?: ShellSide
   /**
-   * Modo imersivo ("zen"): esconde a barra lateral, o topo, a barra de baixo e o botão flutuante do celular,
+   * Modo imersivo ("zen"): esconde a barra lateral, o topo e a barra de baixo do celular,
    * deixando só o conteúdo. Quem liga e desliga é a tela (ex.: Ctrl+\ no Caderno); a tela também oferece um
    * jeito visível de sair, porque o menu some junto.
    */
@@ -383,10 +428,10 @@ export interface AppShellProps {
 /** Moldura padrão das páginas: barra lateral, topo, paleta Ctrl+K, atalhos, preferências e gaveta no celular. */
 export function AppShell({
   agent, nav, active, onNavigate, primary, title, subtitle, search, onGoAgent, preferences, commands = [], art, artValue,
-  embedded, extraAgents, mobileTabs, topbarExtra, navSlot, side, immersive = false, children,
+  embedded, extraAgents, mobileTabs, sections = true, topbarExtra, navSlot, side, immersive = false, children,
 }: AppShellProps) {
   const globalExtra = useContext(ShellExtrasContext)
-  const globalLayers = useContext(ShellLayersContext)
+  const globalLayers = useContext(ShellLayers)
   // A moldura embutida (página /design) não é o agente aberto: não publica a ação dela.
   usePublishPrimary(embedded || primary.capture === false ? null : { agent: agent.id, label: primary.label, icon: primary.icon ?? 'add', run: primary.onClick })
   const frameRef = useRef<HTMLDivElement>(null)
@@ -401,10 +446,18 @@ export function AppShell({
   const searchRef = useRef<HTMLInputElement>(null)
   const { toggle: toggleTheme } = useTheme()
 
-  // Todos os itens do menu numa lista só (atalhos, paleta e abas do celular).
+  // Todos os itens do menu numa lista só (atalhos, paleta e faixa de seções).
   const entries = useMemo(() => nav.flatMap((g) => g.items), [nav])
   // Navega e fecha a gaveta.
   const go = useCallback((id: string) => { setDrawer(false); onNavigate(id) }, [onNavigate])
+  // Trocar de seção pela faixa começa a tela nova do alto. Só por ali: no Voltar, a altura guardada é que vale.
+  const contentRef = useRef<HTMLElement>(null)
+  const fromTop = useRef(false)
+  useLayoutEffect(() => {
+    if (!fromTop.current) return
+    fromTop.current = false
+    contentRef.current?.scrollTo?.({ top: 0, behavior: 'instant' })
+  }, [active])
 
   // Atalhos: Ctrl+K, N (ação primária), / (busca), ? (preferências), g + letra (navegar). Esc fecha a gaveta.
   useHotkeys([
@@ -440,11 +493,26 @@ export function AppShell({
   // Gaveta aberta no celular: o foco fica preso dentro dela (como nos modais) e volta ao botão ao fechar.
   const sideRef = useRef<HTMLElement>(null)
   useFocusTrap(sideRef, isPhone && drawer)
+  // Esc (e o Voltar do Android, que vira Esc) fecha a gaveta antes de sair da tela.
+  useEffect(() => {
+    if (!isPhone || !drawer) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && topLayer() === sideRef.current) setDrawer(false) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isPhone, drawer])
   // Entrar no modo imersivo fecha a gaveta do celular (senão ela ficaria aberta por cima do texto, sem menu para fechar).
   useEffect(() => { if (immersive) setDrawer(false) }, [immersive])
 
-  // Itens da barra inferior do celular (até 3).
-  const tabs = (mobileTabs ?? entries.slice(0, 3).map((e) => e.id)).map((id) => entries.find((e) => e.id === id)).filter((e): e is NavEntry => !!e)
+  // Seções da faixa: as escolhidas primeiro, depois todo o resto do menu. O `Map` tira o repetido (item fixado aparece duas vezes no menu).
+  const strip = useMemo(() => {
+    const byId = new Map(entries.map((e) => [e.id, e]))
+    const first = (mobileTabs ?? []).map((id) => byId.get(id)).filter((e): e is NavEntry => !!e)
+    return [...new Map([...first, ...entries].map((e) => [e.id, e])).values()]
+  }, [entries, mobileTabs])
+  const showStrip = isPhone && sections && strip.length > 1
+  // Quando o título é o nome da seção aberta, a faixa já o mostra: a linha de cima diz só de quem é a tela.
+  const titleInStrip = showStrip && strip.some((e) => e.id === active && e.label === title)
+  const mobileItems = useMobileNav(paletteOpen, useCallback(() => setPaletteOpen(true), []))
   const accentStyle = { ...(agent.hue !== undefined ? { '--ds-accent-h': agent.hue } : {}), ...(agent.chroma !== undefined ? { '--ds-accent-c': agent.chroma } : {}) } as CSSProperties
   // A barra lateral fica fora do alcance (leitor de tela e Tab) quando está fechada no celular ou no modo imersivo.
   const collapsed = !isPhone && !!side?.collapsed
@@ -461,8 +529,6 @@ export function AppShell({
     extras: globalExtra,
   }), [isPhone, bp, side, sideHidden, setCollapsed, globalExtra])
   const bare = side?.topbar === false
-  // "Mais" fica marcada quando a seção atual não está em nenhuma das abas de baixo (só na gaveta).
-  const moreActive = !tabs.some((t) => t.id === active)
 
   return (
     <AgentContext.Provider value={agent}>
@@ -536,11 +602,12 @@ export function AppShell({
             <div className="ds-main" data-ds-bare={bare || undefined}>
               {!bare &&
               /* No modo imersivo o topo some da tela; `inert` tira os botões dele do Tab enquanto isso. */
-              <header className="ds-topbar" inert={immersive}>
+              <header className="ds-topbar" inert={immersive} data-ds-strip={showStrip ? (titleInStrip ? 'title' : 'extra') : undefined}>
                 <IconButton className="ds-menu-btn" icon="menu" label="Abrir menu" size={20} aria-expanded={!sideHidden} aria-controls="ds-side" onClick={sideControl.show} />
                 <div className="ds-tt">
                   <h1>{title}</h1>
                   {subtitle && <span className="ds-mono">{subtitle}</span>}
+                  {titleInStrip && <span className="ds-tt-who">{[agent.name, subtitle].filter(Boolean).join(' · ')}</span>}
                 </div>
                 <div className="ds-tb-right">
                   {search && (
@@ -557,8 +624,6 @@ export function AppShell({
                       <kbd className="ds-kbd">/</kbd>
                     </label>
                   )}
-                  {/* Só no celular (CSS): a busca e o Ctrl+K do topo somem, então a lupa abre a paleta com busca e comandos. */}
-                  <IconButton className="ds-searchbtn" icon="search" label="Buscar e comandos" size={20} onClick={() => setPaletteOpen(true)} />
                   {globalExtra}
                   {topbarExtra}
                   <Button size="sm" className="ds-cmdk" aria-label={`${shortcutLabel('mod+k')} Abrir a paleta de comandos`} title="Busca e comandos" onClick={() => setPaletteOpen(true)}>
@@ -566,17 +631,10 @@ export function AppShell({
                   </Button>
                   <IconButton primary icon="add" label={primary.label} onClick={primary.onClick} />
                 </div>
+                {showStrip && <SectionTabs label={`Seções: ${agent.name}`} items={strip} active={active} onSelect={(id) => { fromTop.current = id !== active; go(id) }} />}
               </header>}
-              <main className="ds-content" id="ds-content" tabIndex={-1}>{bare && <h1 className="ds-sr-only">{title}</h1>}{children}</main>
-              <nav className="ds-bottomnav" aria-label="Navegação principal" inert={immersive}>
-                {tabs.map((n) => (
-                  <button key={n.id} type="button" aria-current={n.id === active ? 'page' : undefined} onClick={() => go(n.id)}>
-                    <span className="ds-bn-ic"><Icon name={n.icon} size={22} />{typeof n.count === 'number' && <Badge count={n.count} className="ds-bn-badge" />}</span>{n.label}
-                  </button>
-                ))}
-                <button type="button" aria-expanded={drawer} aria-controls="ds-side" aria-current={moreActive ? 'page' : undefined} onClick={() => { setDrawer(true); side?.onMore?.() }}><Icon name="menu" size={22} />Mais</button>
-              </nav>
-              <button type="button" className="ds-fab" aria-label={primary.label} onClick={primary.onClick} inert={immersive}><Icon name={primary.icon ?? 'add'} size={26} /></button>
+              <main ref={contentRef} className="ds-content" id="ds-content" tabIndex={-1}>{bare && <h1 className="ds-sr-only">{title}</h1>}{children}</main>
+              <MobileNav items={mobileItems} hidden={immersive} />
             </div>
 
             {prefsOpen && (

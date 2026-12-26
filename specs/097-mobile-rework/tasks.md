@@ -78,20 +78,20 @@ T053 a T055 na Entrega 1 (25/12/2026): feitas, menos o leitor de tela num aparel
 
 **Independent Test**: roteiro "Entrega 2", passos 1, 2 e 5, de `quickstart.md`.
 
-- [ ] T023 [US3] Montar no Laboratório três direções da barra com a faixa de seções em `webapp/frontend/src/pages/design/`. **Parar e mostrar** para escolher uma
-- [ ] T024 [US3] Criar `webapp/frontend/src/design/ui/mobile-nav.tsx` (`MobileNav`), mantendo a classe `.ds-bottomnav`, conforme `contracts/ui.md`
-- [ ] T025 [US3] Criar `SectionTabs` em `webapp/frontend/src/design/ui/shell.tsx`, com todas as seções do agente e os `mobileTabs` primeiro
-- [ ] T026 [US3] Dar um botão de menu ao cabeçalho das notas do Caderno e retirar a dependência de `onMore` em `webapp/frontend/src/pages/kurisu/KurisuShell.tsx`
-- [ ] T027 [US3] Trocar a barra antiga e o botão flutuante pela barra nova em `webapp/frontend/src/design/ui/shell.tsx` e `components.css`, esconder no celular o Registrar do topo e a lupa, e ajustar a posição dos toasts em `webapp/frontend/src/design/ui/feedback.tsx`
-- [ ] T028 [US3] Remover as regras de `.ds-fab` e corrigir os espaços inferiores em `violet.css`, `kurisu.css`, `cards.css`, `futaba.css`, `nami.css`, `makima.css` e `avisos.css`, em `webapp/frontend/src/pages/`
-- [ ] T029 [P] [US3] Marcar `capture: false` em "Marcar tudo como lido" e levá-lo ao topo da tela em `webapp/frontend/src/pages/avisos/AvisosShell.tsx`
-- [ ] T030 [P] [US3] Mudar o texto da escolha de abas da Kaguya para "ordem das seções no topo", mantendo a preferência salva, em `webapp/frontend/src/pages/kaguya/screens/Settings.tsx`
-- [ ] T031 [US3] Criar `LegacyMobileFrame` em `webapp/frontend/src/LegacyMobileFrame.tsx` e envolver Mai e Yato em `webapp/frontend/src/App.tsx`
-- [ ] T032 [US3] Passar a navegação própria para a faixa do topo no celular, sem mudar o visual das telas, em `webapp/frontend/src/pages/mai/mai.css` e `webapp/frontend/src/pages/yato/yato.css`
-- [ ] T033 [US3] Criar `webapp/frontend/src/lib/navMemory.ts` e usá-lo na barra, em Apps e na linha visível do editor de notas (FR-022). Apagar essa memória ao sair da conta, em `endSession` de `webapp/frontend/src/App.tsx`
-- [ ] T034 [US3] Transformar `webapp/frontend/src/pages/makima/screens/Agents.tsx` em Apps: favoritos no topo, categorias, busca por nome ou ação, lista ou grade, ordem editável e menu visível por agente (FR-020, FR-021)
-- [ ] T035 [US3] Acrescentar a escolha da página inicial, aplicada só ao abrir o app no endereço `/`, em `webapp/frontend/src/pages/makima/MakimaShell.tsx` (FR-023)
-- [ ] T036 [US3] Testar em `webapp/frontend/src/design/ui/ui.test.tsx` que toda seção do menu está na faixa, que a barra tem os cinco itens que não há segundo botão de registro e que os endereços antigos do Hub (`#hoje`, `#conversar`, `#conversar/aviso-N`, `#agentes`) abrem o mesmo destino (FR-024)
+- [X] T023 [US3] Montar no Laboratório três direções da barra com a faixa de seções em `webapp/frontend/src/pages/design/`. **Parar e mostrar** para escolher uma
+- [X] T024 [US3] Criar `webapp/frontend/src/design/ui/mobile-nav.tsx` (`MobileNav`), mantendo a classe `.ds-bottomnav`, conforme `contracts/ui.md`
+- [X] T025 [US3] Criar `SectionTabs` em `webapp/frontend/src/design/ui/shell.tsx`, com todas as seções do agente e os `mobileTabs` primeiro
+- [X] T026 [US3] Dar um botão de menu ao cabeçalho das notas do Caderno e retirar a dependência de `onMore` em `webapp/frontend/src/pages/kurisu/KurisuShell.tsx`
+- [X] T027 [US3] Trocar a barra antiga e o botão flutuante pela barra nova em `webapp/frontend/src/design/ui/shell.tsx` e `components.css`, esconder no celular o Registrar do topo e a lupa, e ajustar a posição dos toasts em `webapp/frontend/src/design/ui/feedback.tsx`
+- [X] T028 [US3] Remover as regras de `.ds-fab` e corrigir os espaços inferiores em `violet.css`, `kurisu.css`, `cards.css`, `futaba.css`, `nami.css`, `makima.css` e `avisos.css`, em `webapp/frontend/src/pages/`
+- [X] T029 [P] [US3] Marcar `capture: false` em "Marcar tudo como lido" e levá-lo ao topo da tela em `webapp/frontend/src/pages/avisos/AvisosShell.tsx`
+- [X] T030 [P] [US3] Mudar o texto da escolha de abas da Kaguya para "ordem das seções no topo", mantendo a preferência salva, em `webapp/frontend/src/pages/kaguya/screens/Settings.tsx`
+- [X] T031 [US3] Criar `LegacyMobileFrame` em `webapp/frontend/src/LegacyMobileFrame.tsx` e envolver Mai e Yato em `webapp/frontend/src/App.tsx`
+- [X] T032 [US3] Passar a navegação própria para a faixa do topo no celular, sem mudar o visual das telas, em `webapp/frontend/src/pages/mai/mai.css` e `webapp/frontend/src/pages/yato/yato.css`
+- [X] T033 [US3] Criar `webapp/frontend/src/lib/navMemory.ts` e usá-lo na barra, em Apps e na linha visível do editor de notas (FR-022). Apagar essa memória ao sair da conta, em `endSession` de `webapp/frontend/src/App.tsx`
+- [X] T034 [US3] Transformar `webapp/frontend/src/pages/makima/screens/Agents.tsx` em Apps: favoritos no topo, categorias, busca por nome ou ação, lista ou grade, ordem editável e menu visível por agente (FR-020, FR-021)
+- [X] T035 [US3] Acrescentar a escolha da página inicial, aplicada só ao abrir o app no endereço `/`, em `webapp/frontend/src/pages/makima/MakimaShell.tsx` (FR-023)
+- [X] T036 [US3] Testar em `webapp/frontend/src/design/ui/ui.test.tsx` que toda seção do menu está na faixa, que a barra tem os cinco itens que não há segundo botão de registro e que os endereços antigos do Hub (`#hoje`, `#conversar`, `#conversar/aviso-N`, `#agentes`) abrem o mesmo destino (FR-024)
 
 ---
 
@@ -101,15 +101,17 @@ T053 a T055 na Entrega 1 (25/12/2026): feitas, menos o leitor de tela num aparel
 
 **Independent Test**: roteiro "Entrega 2", passos 3, 4 e 6, de `quickstart.md`.
 
-- [ ] T037 [P] [US4] Guardar e oferecer o rascunho da tarefa em `webapp/frontend/src/pages/kaguya/components/NewTaskModal.tsx`
-- [ ] T038 [P] [US4] Guardar e oferecer o rascunho do lançamento em `webapp/frontend/src/pages/nami/components/EntryForm.tsx`
-- [ ] T039 [US4] Manter filtros e rolagem ao abrir um item e voltar nas listas de tarefas, lançamentos e notas, usando `webapp/frontend/src/lib/navMemory.ts`
-- [ ] T040 [US4] Fixar a barra de ações dos formulários curtos acima do teclado com `useKeyboardInset`, em `webapp/frontend/src/design/ui/overlay.tsx`, conferindo 360 px e fonte a 130%
-- [ ] T041 [US4] Conferir em `webapp/frontend/src/native/backButton.ts` que o Voltar fecha teclado, painel e detalhe nessa ordem com o painel novo, corrigindo se preciso
-- [ ] T042 [US4] Mostrar "Atualizado às HH:MM" quando a atualização falha e já há dados, a partir de `useLoad` em `webapp/frontend/src/pages/makima/lib.ts`, no Hoje e em Apps (FR-029)
-- [ ] T043 [US4] Testar em `webapp/frontend/src/lib/drafts.test.ts` que o rascunho volta após recarregar, é separado por conta e some ao sair
+- [X] T037 [P] [US4] Guardar e oferecer o rascunho da tarefa em `webapp/frontend/src/pages/kaguya/components/NewTaskModal.tsx`
+- [X] T038 [P] [US4] Guardar e oferecer o rascunho do lançamento em `webapp/frontend/src/pages/nami/components/EntryForm.tsx`
+- [X] T039 [US4] Manter filtros e rolagem ao abrir um item e voltar nas listas de tarefas, lançamentos e notas, usando `webapp/frontend/src/lib/navMemory.ts`
+- [X] T040 [US4] Fixar a barra de ações dos formulários curtos acima do teclado com `useKeyboardInset`, em `webapp/frontend/src/design/ui/overlay.tsx`, conferindo 360 px e fonte a 130%
+- [X] T041 [US4] Conferir em `webapp/frontend/src/native/backButton.ts` que o Voltar fecha teclado, painel e detalhe nessa ordem com o painel novo, corrigindo se preciso
+- [X] T042 [US4] Mostrar "Atualizado às HH:MM" quando a atualização falha e já há dados, a partir de `useLoad` em `webapp/frontend/src/pages/makima/lib.ts`, no Hoje e em Apps (FR-029)
+- [X] T043 [US4] Testar em `webapp/frontend/src/lib/drafts.test.ts` que o rascunho volta após recarregar, é separado por conta e some ao sair
 
 **Checkpoint**: Entrega 2 pronta. Rodar T053 a T055 e abrir o PR.
+
+T053 a T055 na Entrega 2 (25/12/2026): feitas, menos o teste num celular real com leitor de tela e o manual no Obsidian, que só recebe o que já está na `master`.
 
 ---
 
@@ -119,11 +121,11 @@ T053 a T055 na Entrega 1 (25/12/2026): feitas, menos o leitor de tela num aparel
 
 **Independent Test**: roteiro "Entrega 3" de `quickstart.md`.
 
-- [ ] T044 [US5] Criar a regra pura `webapp/backend/hub_focus.py` (candidatos, três prioridades, "dia leve") e ligá-la ao `GET /today` em `webapp/backend/routers/hub.py`, com testes do limite, do dia vazio e do foco ativo em `tests/test_hub_today.py`
-- [ ] T045 [US5] Acrescentar ação, foco e viagem ao Continuar em `webapp/backend/hub_week.py`, com o caminho de desfazer de cada agente. Na Mai, usar marcar e desmarcar episódio, porque não há rota para apagar o registro do diário
-- [ ] T046 [US5] Reorganizar `webapp/frontend/src/pages/makima/screens/Today.tsx` em blocos, retirar os retratos e criar o destaque com começar 15 min, dividir, trocar e adiar, cada gravação com Desfazer e textos sem cobrança, contagem de atraso ou culpa (FR-030 a FR-032, FR-036, FR-038)
-- [ ] T047 [US5] Criar as ações diretas de Continuar com Desfazer em `webapp/frontend/src/pages/makima/components/Resume.tsx` (FR-033)
-- [ ] T048 [US5] Permitir ordenar, ocultar, recolher e restaurar blocos, com Desfazer, e ligar "dia leve" em `webapp/frontend/src/pages/makima/lib.ts` e `components/WidgetRows.tsx` (FR-034, FR-035, FR-037)
+- [x] T044 [US5] Criar a regra pura `webapp/backend/hub_focus.py` (candidatos, três prioridades, "dia leve") e ligá-la ao `GET /today` em `webapp/backend/routers/hub.py`, com testes do limite, do dia vazio e do foco ativo em `tests/test_hub_today.py`
+- [x] T045 [US5] Acrescentar ação, foco e viagem ao Continuar em `webapp/backend/hub_week.py`, com o caminho de desfazer de cada agente. Na Mai, usar marcar e desmarcar episódio, porque não há rota para apagar o registro do diário
+- [x] T046 [US5] Reorganizar `webapp/frontend/src/pages/makima/screens/Today.tsx` em blocos, retirar os retratos e criar o destaque com começar 15 min, dividir, trocar e adiar, cada gravação com Desfazer e textos sem cobrança, contagem de atraso ou culpa (FR-030 a FR-032, FR-036, FR-038)
+- [x] T047 [US5] Criar as ações diretas de Continuar com Desfazer em `webapp/frontend/src/pages/makima/components/Resume.tsx` (FR-033)
+- [x] T048 [US5] Permitir ordenar, ocultar, recolher e restaurar blocos, com Desfazer, e ligar "dia leve" em `webapp/frontend/src/pages/makima/lib.ts` e `components/WidgetRows.tsx` (FR-034, FR-035, FR-037)
 
 **Checkpoint**: Entrega 3 pronta. Rodar T053 a T055 e abrir o PR.
 

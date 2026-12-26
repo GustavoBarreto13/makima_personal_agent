@@ -76,6 +76,7 @@ Cada resultado ganha `kind`, `ref_id` e `date`. A resposta segue com `errors`, o
 | `first_steps` | Até 3 candidatos: `{ "task_id", "title", "first_step", "minutes", "reason", "href" }` |
 | `priorities` | Até 3 tarefas, contando a primeira de `first_steps` |
 | `more_count` | Quantas ficaram recolhidas |
+| `more`, `more_count` | Até 10 das tarefas recolhidas e quantas são ao todo |
 | `resume[].action` | `{ "type": "episode" \| "pages" \| "open" \| "focus", "label", "payload" }` |
 
 Parâmetro `light=1` para "dia leve". Continuar inclui foco ativo e viagem em curso, com até 6 itens.

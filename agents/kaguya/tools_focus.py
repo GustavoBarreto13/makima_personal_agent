@@ -204,13 +204,15 @@ def start_session(
     focus_min: int = 25,
     break_min: int = 5,
     force: bool = False,
+    remember: bool = True,
 ) -> dict:
     """Inicia uma sessão de foco — de uma tarefa, de um hábito, ou avulsa (FR-001).
 
     Se já existe uma sessão ativa e ``force`` é falso, recusa (FR-003 — o frontend
     deve confirmar com o usuário antes de reenviar com ``force=True``); a sessão
     forçosamente encerrada vira ``cancelled`` (o usuário trocou de alvo, não abandonou).
-    Sempre grava a escolha de duração em ``focus_prefs`` como o novo padrão (R4).
+    Grava a escolha de duração em ``focus_prefs`` como o novo padrão (R4), a não ser que
+    ``remember`` seja falso.
 
     ``task_id`` e ``habit_id`` podem coexistir (foco numa tarefa que também é o
     movimento de um hábito) — nenhum dos dois exclui o outro; ambos podem ser
@@ -223,6 +225,7 @@ def start_session(
         focus_min: Minutos de foco planejados.
         break_min: Minutos de pausa planejados.
         force: Se ``True``, cancela a sessão ativa existente antes de iniciar.
+        remember: Se ``False``, a duração vale só desta vez (os "15 minutos" do Hoje, spec 097).
 
     Returns:
         A sessão criada (com fase/tempo restante) ou
@@ -243,10 +246,11 @@ def start_session(
             )
 
         # A duração escolhida vira o novo padrão para a próxima sessão.
-        cur.execute(
-            "UPDATE focus_prefs SET focus_min = %s, break_min = %s WHERE id = 1",
-            (focus_min, break_min),
-        )
+        if remember:
+            cur.execute(
+                "UPDATE focus_prefs SET focus_min = %s, break_min = %s WHERE id = 1",
+                (focus_min, break_min),
+            )
         cur.execute(
             "INSERT INTO focus_sessions (task_id, habit_id, duration_planned_min, break_planned_min) "
             "VALUES (%s, %s, %s, %s) RETURNING id",
@@ -327,6 +331,26 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
             (reason, session_id),
         )
         # rowcount 0 = nenhuma sessão aberta com esse id (já encerrada ou id errado).
+        if cur.rowcount == 0:
+            return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
+        return {"status": "ok"}
+
+
+def discard_session(session_id: int) -> dict:
+    """Desfaz o início de uma sessão aberta, sem deixar registro (spec 097).
+
+    Diferente de :func:`cancel_session`: tocar em "Começar" por engano não é desistir do foco,
+    então a sessão some e não entra nas estatísticas.
+
+    Args:
+        session_id: Id da sessão, que ainda precisa estar aberta.
+
+    Returns:
+        Dicionário de status.
+    """
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM focus_sessions WHERE id = %s AND ended_at IS NULL", (session_id,))
         if cur.rowcount == 0:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
         return {"status": "ok"}

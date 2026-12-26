@@ -21,10 +21,10 @@ import { KomiShell }  from './pages/komi/KomiShell'            // Shell de pesso
 import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viagens (Yato, spec 066)
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
 import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Avisos — digests, lembretes e newsletters para ler (spec 078)
-import { NotificationBell } from './pages/avisos/components/NotificationBell' // Sino com contador na topbar de todas as páginas
-import { QuickButton, QuickProvider } from './quick/QuickProvider' // Registrar de qualquer tela (spec 097)
-import { QuickSheet } from './quick/QuickSheet'
-import { Button, ConfirmHost, LoadingState, OverlayRootContext, ShellExtrasProvider, confirm } from './design'                     // Itens globais da topbar do AppShell
+import { MobileBar, StartPage } from './MobileBar'            // Barra de baixo do celular, itens globais do topo e página inicial (spec 097)
+import { LegacyMobileFrame } from './LegacyMobileFrame'       // A mesma barra para Mai e Yato, ainda fora do AppShell
+import { QuickProvider } from './quick/QuickProvider'         // Registrar de qualquer tela (spec 097)
+import { Button, ConfirmHost, LoadingState, OverlayRootContext, confirm } from './design'
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
@@ -37,6 +37,8 @@ import { ApiError, api } from './lib/api'                        // Wrapper de f
 import { checkSession, LAST_USER_KEY, readLastUser, signOutWeb } from './pwa/session'
 import { clearPropertyDrafts } from './pages/kurisu/lib/propertyDrafts'
 import { clearAccountDrafts } from './lib/drafts'
+import { forgetPlaces } from './lib/navMemory'
+import { NavMemory } from './lib/NavMemoryObserver'
 import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
@@ -158,6 +160,7 @@ function App() {
       // A sessão acabou: sem o último usuário e o cache da API, o modo sem internet não reabre os dados.
       // As abas do Caderno guardam só IDs, mas são da conta que está saindo.
       const account = readLastUser(webStorage)?.email
+      if (reason === 'logout') forgetPlaces()
       if (reason === 'logout' && account) { clearTabSessions(window.sessionStorage, account); clearAccountDrafts(account) }
       // Valores de propriedade ainda não salvos são texto da pessoa: não ficam para quem entrar depois.
       if (reason === 'logout') clearPropertyDrafts(window.sessionStorage)
@@ -279,12 +282,15 @@ function App() {
     <BrowserRouter>
       {/* App Android: ponte com o celular (links, voltar, privacidade, push). No site não faz nada. */}
       <NativeBridge />
+      <NavMemory />
       {/* App Android: bloqueio por biometria ao abrir; cobre a tela sem desmontar o que está aberto. */}
       <AppLock />
-      {/* Registrar e o sino de avisos aparecem na topbar de todo AppShell, sem cada shell conhecê-los.
-          O painel Registrar é desenhado dentro do AppShell aberto, por cima da tela em que a pessoa está. */}
+      {/* Página inicial escolhida em Preferências, só na abertura do app. */}
+      <StartPage />
+      {/* Barra de baixo do celular, Registrar e sino de avisos em todo AppShell, sem cada shell conhecê-los.
+          O painel Registrar é desenhado dentro da tela aberta, por cima do que a pessoa estava fazendo. */}
       <QuickProvider>
-      <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<QuickSheet />}>
+      <MobileBar>
       <Routes>
         {/* Rotas canônicas por nome do agente (/frieren, /kaguya…). A tela e o item aberto vivem no caminho
             (/frieren/livro/12); o #hash antigo é convertido pelo useShellRoute. Todas antes do catch-all. */}
@@ -296,11 +302,11 @@ function App() {
         <Route path="/marin/*" element={<MarinShell />} />
         <Route path="/futaba/*" element={<FutabaShell />} />
         <Route path="/maomao/*" element={<MaomaoShell />} />
-        <Route path="/mai/*" element={<MaiShell />} />
+        <Route path="/mai/*" element={<LegacyMobileFrame agent="mai"><MaiShell /></LegacyMobileFrame>} />
         <Route path="/komi/*" element={<KomiShell />} />
         {/* Kurisu · Caderno — notas em Markdown (spec 080). */}
         <Route path="/kurisu/*" element={<Suspense fallback={null}><KurisuShell /></Suspense>} />
-        <Route path="/yato/*" element={<YatoShell />} />
+        <Route path="/yato/*" element={<LegacyMobileFrame agent="yato"><YatoShell /></LegacyMobileFrame>} />
         {/* Central de Avisos (spec 078) — /avisos/notificacoes, /avisos/newsletters, /avisos/notificacoes/ler/12… */}
         <Route path="/avisos/*" element={<AvisosShell />} />
 
@@ -320,7 +326,7 @@ function App() {
         {/* Qualquer outro endereço volta para o Hub. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      </ShellExtrasProvider>
+      </MobileBar>
       </QuickProvider>
     </BrowserRouter>
   )

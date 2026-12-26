@@ -12,7 +12,7 @@ import { confirm } from '../../design/headless/confirm'
 import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
-import { AppShell, Page, SegmentedControl, SettingRow, Toggle, type NavGroup } from '../../design'
+import { AppShell, Page, SEARCH_ITEM, SegmentedControl, SettingRow, ShellExtrasProvider, Toggle, type MobileNavItem, type NavGroup } from '../../design'
 import { ComponentsView } from './views/Components'
 import { HomeView } from './views/Home'
 import { LabView } from './views/Lab'
@@ -109,6 +109,14 @@ export function DesignShell() {
             ? <WidgetsView />
             : null
 
+  // A barra do celular vem do app; aqui, uma de exemplo, que não sai da página.
+  const demo = (label: string) => () => toast(`${label} (exemplo)`)
+  const bar: MobileNavItem[] = [
+    { id: 'today', label: 'Hoje', icon: 'sun', onSelect: demo('Hoje') }, { id: SEARCH_ITEM, label: 'Buscar', icon: 'search', onSelect: demo('Buscar') },
+    { id: 'chat', label: 'Chat', icon: 'journal', onSelect: demo('Chat') }, { id: 'agents', label: 'Apps', icon: 'apps', current: true, onSelect: demo('Apps') },
+    { id: 'register', label: 'Registrar', icon: 'register', main: true, onSelect: () => setForm({ id: null, prefill: null }) },
+  ]
+
   const title = view === 'workouts' && detailId !== null ? workouts.find((w) => w.id === detailId)?.title ?? 'Treino' : TITLES[view]
   const subtitle = view === 'workouts' ? `${workouts.filter((w) => w.status === 'done').length} registrados` : view === 'home' ? new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) : view === 'stats' ? 'Retrospectiva' : view === 'lab' ? '3 direções antes de construir' : view === 'notebook' ? 'Editor de Markdown da Kurisu (protótipo)' : view === 'widgets' ? 'Tela inicial do Android' : 'Biblioteca do padrão'
   const editing = form?.id ? workouts.find((w) => w.id === form.id) ?? null : null
@@ -127,6 +135,7 @@ export function DesignShell() {
       </div>
       <div className="dp-stage">
         <div className={`dp-frame${phone ? ' dp-phone' : ''}`}>
+          <ShellExtrasProvider extra={null} mobileNav={bar}>
           <AppShell
             embedded
             immersive={immersive}
@@ -154,6 +163,7 @@ export function DesignShell() {
               : content}
             {form && <WorkoutForm key={form.id ?? 'new'} workout={editing} prefill={form.prefill} onClose={() => setForm(null)} onSave={save} />}
           </AppShell>
+          </ShellExtrasProvider>
         </div>
       </div>
     </div>

@@ -2,10 +2,10 @@
 // Chat com a Makima (o campo de registrar é testado em src/quick)
 // (texto formatado, cartões em português, Enter no celular, Parar, histórico que não some, erro e desligado).
 
-import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ShellRouter } from '../../design/test-router'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
 import type { ChatMessage, TodayPayload } from './types'
@@ -40,7 +40,7 @@ afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth
 const open = (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><MakimaShell /></MemoryRouter>)
+  render(<ShellRouter base="/"><MakimaShell /></ShellRouter>)
   return user
 }
 

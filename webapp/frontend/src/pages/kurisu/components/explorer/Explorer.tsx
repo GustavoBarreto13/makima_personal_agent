@@ -33,11 +33,10 @@ type Dialog = { kind: 'move-folder' | 'rename-folder'; path: string } | { kind: 
 interface Props {
   spaces: { value: SpaceChoice; label: string; icon: IconName }[]
   onSpace: (space: SpaceChoice) => void
-  menuOpen: boolean
-  setMenuOpen: (open: boolean) => void
 }
 
-export function Explorer({ spaces, onSpace, menuOpen, setMenuOpen }: Props) {
+export function Explorer({ spaces, onSpace }: Props) {
+  const [menuOpen, setMenuOpen] = useState(false) // navegação do cabeçalho Kurisu aberta?
   const k = useKurisu()
   const side = useShellSide()
   const portal = usePortalRoot()

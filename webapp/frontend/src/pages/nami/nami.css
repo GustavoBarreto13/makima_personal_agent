@@ -170,8 +170,6 @@
   /* linha rápida parada: só o campo. Ao tocar (ou com texto), voltam os botões, os exemplos e a legenda */
   .nm-capture .ds-qc:not(:focus-within):has(.ds-qc-in:placeholder-shown) { padding: var(--ds-space-2); }
   .nm-capture .ds-qc:not(:focus-within):has(.ds-qc-in:placeholder-shown) > :is(.ds-qc-actions, .ds-qc-chips, .ds-qc-help) { display: none; }
-  /* a linha "Lançar" já está na tela: o "+" flutuante seria um segundo botão igual, por cima do campo */
-  .ds-app:has(.nm-capture .ds-qc) .ds-fab { display: none; }
 }
 
 /* Minhas dívidas (US 10): ritmos empilhados, ajuda recolhida e guia de palavras */
@@ -194,8 +192,6 @@
 .nm-offer > .nm-note { flex: 1 1 220px; }
 /* celular: sem o retrato, o passo de agora cabe na primeira tela */
 @container ds-frame (max-width: 639px) {
-  /* o "+" flutuante cobriria os botões do fim; lançar gasto continua no Início e em Lançamentos */
-  .ds-app:has(.nm-debts) .ds-fab { display: none; }
   .nm-debts .ds-hero-p { display: none; }
   .nm-debts .ds-hero { min-height: 0; }
 }
@@ -209,19 +205,11 @@ h2.nm-goal-top { font-size: var(--ds-text-xl); font-weight: 700; }
 .nm-goal-top > b, .nm-goal-top > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nm-goal-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ds-space-1) var(--ds-space-3); margin: 0; color: var(--ds-ink-2); }
 .nm-goal-more { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
-/* celular: o "+" flutuante de lançar gasto cobriria os botões do fim da meta */
-@container ds-frame (max-width: 639px) {
-  .ds-app:has(.nm-goals) .ds-fab { display: none; }
-}
 
 /* ─── Minhas regras (spec 092, US 12) ─── */
 .nm-rules-empty { color: var(--ds-ink-2); }
 .nm-rules-history .ds-list { margin-top: var(--ds-space-3); }
 .nm-tip-from { color: var(--ds-ink-2); font-size: var(--ds-text-sm); overflow-wrap: anywhere; }
-@container ds-frame (max-width: 639px) {
-  /* o "+" flutuante cobriria os botões da direita (editar, tirar, Desfazer) */
-  .ds-app:has(#nm-regras) .ds-fab { display: none; }
-}
 .nm-act .ds-t > .nm-rule-hint { display: block; color: var(--ds-ink-2); }
 
 /* Entradas (spec 092, US 2, 9 e 11): boletos, conta que chegou, antigas e importação */

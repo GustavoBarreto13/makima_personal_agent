@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionText, DEFAULT_PREFS, greeting, moveWidget, remaining, threadFromHash, visibleWidgets, WIDGETS } from './lib'
+import { attentionText, DEFAULT_PREFS, greeting, moveWidget, remaining, startPath, threadFromHash, viewFromHash, visibleWidgets, WIDGETS } from './lib'
 
 describe('widgets da home', () => {
   it('mostra todos na ordem padrão', () => {
@@ -48,4 +48,12 @@ describe('threadFromHash', () => {
       expect(threadFromHash(h)).toBeUndefined()
     }
   })
+})
+
+it('endereços antigos do Hub continuam abrindo a mesma tela', () => {
+  expect(['', '#hoje', '#conversar', '#conversar/aviso-41', '#agentes'].map(viewFromHash)).toEqual(['today', 'today', 'chat', 'chat', 'agents'])
+})
+
+it('página inicial: Hub ou agente; escolha que não existe mais cai no Hoje', () => {
+  expect([undefined, 'today', 'chat', 'agents', 'nami', 'sumiu'].map(startPath)).toEqual([null, null, '/#conversar', '/#agentes', '/nami', null])
 })

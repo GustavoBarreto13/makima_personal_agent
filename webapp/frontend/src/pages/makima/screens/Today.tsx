@@ -1,174 +1,265 @@
-import { AgendaRow } from '../components/Agenda'
-import { Favorites } from './Agents'
-import { AgentPortrait } from '../../../design/ui/AgentPortrait'
-import { readJSON } from '../../../design/core/ports'
-import { webStorage } from '../../../design/headless/web'
-// Tela "Hoje": o que está acontecendo agora, o que pede ação e os números escolhidos.
-// Cada bloco vem isolado do backend; um bloco vazio some, nunca derruba a tela. Os dados se renovam sozinhos
-// (ao voltar ao app e a cada minuto) e a contagem do foco anda sem recarregar.
+// Tela "Hoje": uma linha do dia, de cima para baixo (spec 097, Entrega 3, desenho "Linha do dia").
+// Primeiro o que fazer agora, depois até duas prioridades, os compromissos na hora deles e, sem pressa, o que está em
+// andamento. O resto fica recolhido. Cada bloco vem isolado do backend: se um falhar, só ele avisa.
+// Os dados se renovam sozinhos (ao voltar ao app e a cada minuto) e a contagem do foco anda sem recarregar.
 // O título ("Boa noite") e a data ficam na barra do topo (AppShell), não repetidos aqui.
 
-import { useEffect, useState } from 'react'
-import { Button, ErrorState, Icon, LoadingState, Modal, Page, SectionHeader, type IconName } from '../../../design'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, ErrorState, Icon, IconButton, LoadingState, Modal, Page, Toggle, toast, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
+import { todayISO } from '../../../design/core/format'
+import { readJSON } from '../../../design/core/ports'
+import { webStorage } from '../../../design/headless/web'
+import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { CaptureForm } from '../../../quick/CaptureForm'
 import { onCaptured } from '../../../quick/actions'
-import { WidgetRows } from '../components/WidgetRows'
+import { AgendaRow } from '../components/Agenda'
+import { ResumeRow } from '../components/Resume'
+import { Stale } from '../components/Stale'
+import { Lead, TaskRow } from '../components/Tasks'
+import { BlockRows, WidgetRows } from '../components/WidgetRows'
 import { useAutoRefresh, useFocusCountdown } from '../hooks'
+import { blockList, dayName, failuresByBlock, formatClock, remaining, setBlockMode, useLoad, visibleWidgets, type BlockId, type HomePrefs } from '../lib'
 import { makimaApi } from '../makimaApi'
-import { remaining, useLoad, visibleWidgets, type HomePrefs } from '../lib'
-import type { AttentionItem, FocusNow, TodayPayload } from '../types'
+import type { AttentionItem, FocusNow, HubEvent, TodayPayload } from '../types'
 
 // Ícone de cada tipo de item de atenção; se o servidor não mandar tipo, usa o ícone do tom (perigo/aviso/info).
 const ITEM_ICON: Record<NonNullable<AttentionItem['icon']>, IconName> = { task: 'task', money: 'money', cake: 'cake' }
 const TONE_FALLBACK: Record<AttentionItem['tone'], IconName> = { danger: 'warning', warn: 'clock', info: 'info' }
+/** Quantas linhas cada bloco mostra antes do "Ver mais". */
+const SHORT = 3
+const LIGHT_CARDS = '/kurisu/cards/leve'
 
-// Tela Hoje: a captura fica fixa e o painel (carregando/erro/dados) aparece abaixo.
-export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) => void; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }) {
-  const { state, retry, refresh } = useLoad(() => makimaApi.today())
+type Props = { talk: (context: string) => void; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }
+
+// Tela Hoje: a captura fica fixa no topo e a linha do dia (carregando/erro/dados) aparece abaixo.
+export function Today({ prefs, setPrefs, go, talk }: Props) {
+  // "Dia leve" guarda o dia em que foi ligado: amanhã ele já não vale, sem ninguém precisar desligar.
+  const light = prefs.lightDay === todayISO()
+  const { state, retry, refresh } = useLoad(() => makimaApi.today(light))
   // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
   // E na hora em que algo é registrado, corrigido ou desfeito.
   useEffect(() => onCaptured(refresh), [refresh])
+  // Ligar ou desligar o "Dia leve" muda as prioridades. A primeira carga já sai certa, por isso ela é pulada aqui.
+  const asked = useRef(light)
+  useEffect(() => { if (asked.current !== light) { asked.current = light; refresh() } }, [light, refresh])
+  const [organizing, setOrganizing] = useState(false)
 
   // A captura fica sempre no MESMO lugar da árvore (nunca remonta quando o painel termina de carregar):
   // assim o que o usuário já digitou não se perde, e ela segue disponível se o painel falhar.
   return (
     <Page>
-      <div className="mk-stack">
-        <Favorites prefs={prefs} go={go} />
+      <div className="mk-stack mk-today">
         <section className="mk-cap" aria-label="Registrar"><CaptureForm inline name="hoje" onLeave={go} /></section>
-        {/* Fica fora do painel: funciona mesmo se o resumo do dia não carregar. */}
-        <Button className="mk-light" variant="ghost" size="sm" icon="cards" onClick={() => go('/kurisu/cards/leve')}>Começar leve (5 cards)</Button>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
-        {state.status === 'error' && <ErrorState onRetry={retry} />}
-        {state.status === 'ok' && <TodayBody talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
+        {state.status === 'error' && <>
+          <ErrorState onRetry={retry} />
+          {/* Funciona mesmo sem o resumo do dia. */}
+          <Button variant="ghost" size="sm" icon="cards" onClick={() => go(LIGHT_CARDS)}>Começar leve (5 cards)</Button>
+        </>}
+        <Stale state={state} onRetry={refresh} />
+        {state.status === 'ok' && <DayLine talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
+        <div className="mk-foot">
+          <label className="mk-light">Dia leve<Toggle label="Dia leve" checked={light} onChange={(on) => setPrefs({ lightDay: on ? todayISO() : undefined })} /></label>
+          <IconButton icon={prefs.discreet ? 'eye-off' : 'eye'} label={prefs.discreet ? 'Revelar detalhes' : 'Modo discreto'} aria-pressed={!!prefs.discreet} onClick={() => setPrefs({ discreet: !prefs.discreet })} />
+          <IconButton icon="prefs" label="Organizar o Hoje" onClick={() => setOrganizing(true)} />
+        </div>
       </div>
+      {organizing && (
+        <Modal title="Organizar o Hoje" size="sm" onClose={() => setOrganizing(false)} footer={<Button variant="primary" onClick={() => setOrganizing(false)}>Pronto</Button>}>
+          <BlockRows prefs={prefs} setPrefs={setPrefs} />
+          <h3 className="mk-label">Seus números</h3>
+          <WidgetRows prefs={prefs} setPrefs={setPrefs} />
+        </Modal>
+      )}
     </Page>
   )
 }
 
-// Corpo do painel: Agora, Precisa de você e Seus números; cada bloco vazio simplesmente não aparece.
-function TodayBody({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: {
-  talk: (context: string) => void; data: TodayPayload; loadedAt: number; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void; refresh: () => void
-}) {
-  const [editing, setEditing] = useState(false)
-  const hideMoney = readJSON(webStorage, 'ds:prefs:nami', { hide: false }).hide
-  const [expanded, setExpanded] = useState(false)
-  const canQuote = (agent: string) => !prefs.discreet && !(hideMoney && agent === 'nami')
-  const safe = (agent: string, title: string) => prefs.discreet ? 'Detalhes ocultos'
-    : agent === 'nami' && hideMoney ? 'Vencimento · valor oculto' : title
-  const { now, numbers, date } = data
-  const events = (data.events ?? []).map(e => ({ ...e, title: safe(e.agent, e.title) }))
-  const attention = data.attention.map(a => ({ ...a, label: safe(a.agent, a.label) }))
-  const widgets = visibleWidgets(prefs).filter(w => numbers[w.id])
-  const next = now.next
-  const clock = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())
-  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
-  const urgent = attention.find(a => a.tone === 'danger')
-  const until = next ? minutes(next.time) - minutes(clock) : Infinity
-  const priority = next && until >= 0 && until <= 60 ? next :
-    events.find(e => e.overdue) ?? urgent ?? next ?? attention[0] ?? events[0]
-  const selected = now.focus ? undefined : priority
-  const leadEvent = events.find(event => event.id === selected?.id)
-  const remainingEvents = events.filter(e => e.id !== selected?.id)
-  const remainingAttention = attention.filter(a => a.id !== selected?.id)
-  const visibleAttention = expanded ? remainingAttention : remainingAttention.slice(0, 3)
-  const dismissed = prefs.dismissed?.day === date ? prefs.dismissed.ids : []
-  const groups = [
-    { title: 'Hoje', rows: remainingEvents.filter(e => e.day === date || e.overdue) },
-    { title: 'Próximos dias', rows: remainingEvents.filter(e => e.day > date) },
-    { title: 'Continue de onde parou', rows: (data.resume ?? []).filter(e => !dismissed.includes(e.id)), resume: true },
-  ]
+/** Um ponto da linha do dia. Com `onToggle`, tocar no nome abre ou recolhe o bloco. */
+function Stop({ name, now, open = true, onToggle, children }: { name: string; now?: boolean; open?: boolean; onToggle?: () => void; children: ReactNode }) {
   return (
-    <>
-      <section className="mk-lead" aria-label="Agora">
-        <AgentPortrait agent="makima" frame="hero" />
-        <div>
-          <Button size="sm" variant="ghost" onClick={() => setPrefs({ discreet: !prefs.discreet })}>
-            {prefs.discreet ? 'Revelar detalhes' : 'Modo discreto'}
-          </Button>
-          {now.focus ? <FocusRow focus={{ ...now.focus, title: safe('kaguya', now.focus.title) }} loadedAt={loadedAt} go={go} onZero={refresh} />
-            : selected ? <button className="mk-headline" onClick={() => go(selected.href)}>
-              <span>{'label' in selected || ('overdue' in selected && selected.overdue) ? 'Precisa de atenção' :
-                [('day' in selected && selected.day !== date) ? selected.day.slice(5).split('-').reverse().join('/') : 'Hoje', selected.time].filter(Boolean).join(' · ')}</span>
-              <strong>{'label' in selected ? selected.label : safe('kaguya', selected.title)}</strong>
-            </button> : <><h2>{data.errors?.length ? 'Resumo parcial' : 'Seu dia está livre'}</h2><span>Se quiser, registre algo no campo abaixo.</span></>}
-        </div>
-      </section>
-      {leadEvent && <AgendaRow key={leadEvent.id} item={leadEvent} controlsOnly date={date} go={go} refresh={refresh} talk={canQuote(leadEvent.agent) ? talk : undefined} />}
-      {selected && 'label' in selected && canQuote(selected.agent) && <Button size="sm" onClick={() => talk(selected.label)}>Conversar sobre o destaque</Button>}
-      {data.errors?.length ? <small>Fontes indisponíveis · {data.errors.join(', ')}</small> : null}
-      {remainingAttention.length > 0 && <section>
-        <p className="mk-label">Precisa de você <span className="mk-badge" aria-label={remainingAttention.length + ' itens'}>{remainingAttention.length}</span></p>
-        <div className="mk-list">{visibleAttention.map(a => <div key={a.id} className="mk-entry">
-          <AttentionRow item={a} go={go} />
-          {canQuote(a.agent) && <Button size="sm" variant="ghost" onClick={() => talk(a.label)}>Chat</Button>}
-        </div>)}</div>
-        {remainingAttention.length > 3 && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? 'Mostrar menos' : 'Ver mais (' + (remainingAttention.length - 3) + ')'}
-        </Button>}
-      </section>}
-      {now.focus && next && !next.id && <button className="mk-row" onClick={() => go(next.href)}>{safe('kaguya', next.title)}</button>}
-      {groups.map(group => group.rows.length > 0 && <section key={group.title}>
-        <SectionHeader title={group.title} />
-        <div className="mk-list">{group.rows.map(row => <AgendaRow key={row.id} date={date}
-          item={{ ...row, title: safe(row.agent, row.title) }} go={go} refresh={refresh} talk={canQuote(row.agent) ? talk : undefined}
-          dismiss={group.resume ? () => setPrefs({ dismissed: { day: date, ids: [...dismissed, row.id] } }) : undefined} />)}</div>
-      </section>)}
-      {widgets.length > 0 && (
-        <section aria-labelledby="mk-nums">
-          <SectionHeader title="Seus números" id="mk-nums" action={<Button variant="ghost" size="sm" icon="prefs" onClick={() => setEditing(true)}>Editar</Button>} />
-          <div className="mk-nums">
-            {widgets.map((w) => {
-              const s = numbers[w.id]!
-              const agent = getAgent(w.agent as AgentId)
-              return (
-                <button key={w.id} type="button" className="mk-num" data-agent={agent.id} onClick={() => go(s.href ?? agent.route)}>
-                  <span className="mk-label" style={{ margin: 0 }}>{agent.name}</span>
-                  <b>{prefs.discreet || (hideMoney && w.agent === 'nami') ? '••••' : s.v}</b>
-                  <span>{s.k}</span>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {editing && (
-        <Modal title="Seus números" size="sm" onClose={() => setEditing(false)} footer={<Button variant="primary" onClick={() => setEditing(false)}>Pronto</Button>}>
-          <p className="mk-agent-k" style={{ marginTop: 0 }}>Escolha o que aparece na tela Hoje e a ordem.</p>
-          <WidgetRows prefs={prefs} setPrefs={setPrefs} />
-        </Modal>
-      )}
-    </>
+    <li className="mk-stop" data-now={now || undefined}>
+      <h2>{onToggle ? <button type="button" aria-expanded={open} onClick={onToggle}>{name}<Icon name={open ? 'up' : 'down'} size={16} /></button> : name}</h2>
+      {open && children}
+    </li>
   )
 }
 
-// Linha do foco em andamento; a contagem regressiva anda localmente (sem pedir ao servidor) e recarrega ao chegar a zero.
-function FocusRow({ focus, loadedAt, go, onZero }: { focus: FocusNow; loadedAt: number; go: (href: string) => void; onZero: () => void }) {
+/** Lista curta: mostra as primeiras linhas e guarda o resto atrás de "Ver mais". */
+function Rows({ items, limit = SHORT }: { items: ReactNode[]; limit?: number }) {
+  const [all, setAll] = useState(false)
+  if (!items.length) return null
+  return <>
+    <ul className="mk-rows">{all ? items : items.slice(0, limit)}</ul>
+    {items.length > limit && <button type="button" className="mk-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Mostrar menos' : `Ver mais (${items.length - limit})`}</button>}
+  </>
+}
+
+// A linha do dia: monta cada bloco e os coloca na ordem escolhida. Bloco vazio não aparece.
+function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props & { data: TodayPayload; loadedAt: number; refresh: () => void }) {
+  const { now, numbers, date } = data
+  const hide = !!prefs.discreet
+  const hideMoney = readJSON(webStorage, 'ds:prefs:nami', { hide: false }).hide
+  // Título que pode aparecer agora: o modo discreto esconde todos; "esconder valores" da Nami, só os de dinheiro.
+  const safe = (title: string, money: boolean) => hide ? 'Detalhes ocultos' : money && hideMoney ? 'Vencimento · valor oculto' : title
+  const failures = failuresByBlock(data.errors)
+
+  // ── prioridades: o destaque e as próximas, sempre no mesmo total ──
+  const [picked, pick] = useState<number>()
+  const steps = data.first_steps ?? []
+  const priorities = data.priorities ?? []
+  // Com foco em andamento, ele é o destaque. Sem foco, vale a escolha de "Trocar" enquanto ela ainda existir.
+  const lead = now.focus ? undefined : steps.find((s) => s.task_id === picked) ?? steps[0]
+  const others = priorities.filter((s) => s.task_id !== lead?.task_id)
+  const room = lead ? Math.max(0, priorities.length - 1) : priorities.length
+  const next = others.slice(0, room)
+  // Quem saiu para dar lugar ao destaque trocado vai para as recolhidas, em vez de sumir.
+  const folded = [...others.slice(room), ...(data.more ?? [])].filter((s) => s.task_id !== lead?.task_id)
+  const total = priorities.length + (data.more_count ?? 0)
+  const foldedCount = total - next.length - (lead ? 1 : 0)
+  const [showFolded, setShowFolded] = useState(false)
+  const swap = () => pick(steps[(steps.findIndex((s) => s.task_id === lead!.task_id) + 1) % steps.length].task_id)
+
+  // ── o que está em andamento ──
+  const dismissed = prefs.dismissed?.day === date ? prefs.dismissed.ids : []
+  // O foco em andamento já é o destaque; não se repete em "Quando quiser".
+  const resume = (data.resume ?? []).filter((r) => !dismissed.includes(r.id) && !(now.focus && r.id.startsWith('focus-')))
+  // O servidor põe na frente o que mudou por último. Com a tela aberta, cada item fica no lugar em que apareceu:
+  // marcar um episódio não pode trocar a lista de ordem debaixo do dedo.
+  const seen = useRef<string[]>([])
+  seen.current.push(...resume.map((r) => r.id).filter((id) => !seen.current.includes(id)))
+  resume.sort((a, b) => seen.current.indexOf(a.id) - seen.current.indexOf(b.id))
+
+  // ── compromissos: as tarefas de hoje já estão nas prioridades, então só entram aqui se aquele cálculo falhou ──
+  const events = (data.events ?? []).filter((e) => !(e.task && (e.day <= date || e.overdue)) || failures.prioridades)
+  const today = events.filter((e) => e.day <= date)
+  // Só o que ainda vem ganha um ponto com a hora; o que já passou fica quieto em "Ao longo do dia".
+  const clock = formatClock(new Date())
+  const timed = today.filter((e) => e.time && !e.overdue && e.time >= clock)
+  // A viagem em curso já está em "Quando quiser": não aparece duas vezes.
+  const loose = today.filter((e) => !timed.includes(e) && !resume.some((r) => r.href === e.href))
+  const days = [...new Set(events.filter((e) => e.day > date).map((e) => e.day))]
+  const [allDays, setAllDays] = useState(false)
+  const row = (e: HubEvent, showTime = true) => <AgendaRow key={e.id} item={e} title={safe(e.title, e.agent === 'nami' || !!e.payment)} date={date} go={go} refresh={refresh} showTime={showTime} />
+
+  const attention = data.attention
+  const dismiss = (id: string) => {
+    const before = prefs.dismissed
+    setPrefs({ dismissed: { day: date, ids: [...dismissed, id] } })
+    toast('Escondido por hoje', { undo: () => setPrefs({ dismissed: before }) })
+  }
+  const widgets = visibleWidgets(prefs).filter((w) => numbers[w.id])
+
+  const blocks = blockList(prefs.blocks)
+  const isOpen = (id: BlockId) => blocks.find((b) => b.id === id)!.mode === 'open'
+  /** Nome, estado e o toque que abre ou recolhe um bloco. */
+  const fold = (id: BlockId) => ({ open: isOpen(id), onToggle: () => setPrefs({ blocks: setBlockMode(prefs.blocks, id, isOpen(id) ? 'collapsed' : 'open') }) })
+  /** Aviso só do bloco que não carregou inteiro. */
+  const partial = (id: BlockId) => failures[id] && (
+    <p className="mk-stale" role="status"><span>Não carregou agora: {failures[id].join(', ')}.</span><Button variant="ghost" size="sm" onClick={refresh}>Tentar de novo</Button></p>
+  )
+
+  const stops: Record<BlockId, () => ReactNode> = {
+    agora: () => (
+      <Stop key="agora" name="Agora" now {...fold('agora')}>
+        {now.focus ? <FocusLead focus={now.focus} title={safe(now.focus.title, false)} loadedAt={loadedAt} go={go} onZero={refresh} />
+          : lead ? <Lead key={lead.task_id} step={lead} date={date} go={go} refresh={refresh} hide={hide} onSwap={steps.length > 1 ? swap : undefined} onTalk={hide ? undefined : () => talk(lead.title)} />
+            : failures.prioridades ? partial('prioridades')
+              : <div className="mk-now"><h3>Seu dia está livre</h3><p>Se quiser, registre algo no campo acima.</p></div>}
+      </Stop>
+    ),
+    prioridades: () => (next.length > 0 || foldedCount > 0) && (
+      <Stop key="prioridades" name="Depois" {...fold('prioridades')}>
+        <ul className="mk-rows">{next.map((s) => <TaskRow key={s.task_id} step={s} go={go} refresh={refresh} hide={hide} />)}</ul>
+        {foldedCount > 0 && <button type="button" className="mk-more" aria-expanded={showFolded} onClick={() => setShowFolded(!showFolded)}>
+          {showFolded ? 'Recolher' : `Mais ${foldedCount} para outro momento`}
+        </button>}
+        {showFolded && <>
+          <ul className="mk-rows">{folded.map((s) => <TaskRow key={s.task_id} step={s} go={go} refresh={refresh} hide={hide} />)}</ul>
+          {foldedCount > folded.length && <button type="button" className="mk-more" onClick={() => go('/kaguya/hoje')}>Ver todas na Kaguya</button>}
+        </>}
+      </Stop>
+    ),
+    compromissos: () => {
+      if (!timed.length && !loose.length && !days.length && !failures.compromissos) return null
+      if (!isOpen('compromissos')) return <Stop key="compromissos" name="Compromissos" {...fold('compromissos')}>{null}</Stop>
+      return [
+        // Cada compromisso com hora é um ponto da linha.
+        ...timed.map((e) => <Stop key={e.id} name={e.time!}><ul className="mk-rows">{row(e, false)}</ul></Stop>),
+        (loose.length > 0 || failures.compromissos) && <Stop key="solto" name="Ao longo do dia"><Rows items={loose.map((e) => row(e))} />{partial('compromissos')}</Stop>,
+      ]
+    },
+    atencao: () => (attention.length > 0 || failures.atencao) && (
+      <Stop key="atencao" name="Precisa de você" {...fold('atencao')}>
+        <Rows items={attention.map((a) => {
+          const money = a.agent === 'nami'
+          const label = safe(a.label, money)
+          return <li key={a.id}>
+            <span className="mk-ic" data-tone={a.tone}><Icon name={a.icon ? ITEM_ICON[a.icon] : TONE_FALLBACK[a.tone]} size={18} /></span>
+            <button type="button" className="mk-t" onClick={() => go(a.href)}><b>{label}</b></button>
+            {!hide && !(money && hideMoney) && <IconButton icon="journal" size={16} label={`Conversar sobre ${label}`} onClick={() => talk(a.label)} />}
+          </li>
+        })} />
+        {partial('atencao')}
+      </Stop>
+    ),
+    continuar: () => (
+      <Stop key="continuar" name="Quando quiser" {...fold('continuar')}>
+        <Rows items={resume.map((r) => <ResumeRow key={r.id} item={r} go={go} refresh={refresh} hide={hide} onDismiss={() => dismiss(r.id)} />)} />
+        <ul className="mk-rows"><li>
+          <AgentPortrait agent="kurisu" className="mk-avatar" />
+          <button type="button" className="mk-t" onClick={() => go(LIGHT_CARDS)}><b>Começar leve (5 cards)</b></button>
+        </li></ul>
+        {partial('continuar')}
+      </Stop>
+    ),
+    numeros: () => widgets.length > 0 && (
+      <Stop key="numeros" name="Seus números" {...fold('numeros')}>
+        <div className="mk-nums">
+          {widgets.map((w) => {
+            const s = numbers[w.id]!
+            const agent = getAgent(w.agent as AgentId)
+            return (
+              <button key={w.id} type="button" className="mk-num" data-agent={agent.id} onClick={() => go(s.href ?? agent.route)}>
+                <span className="mk-label" style={{ margin: 0 }}>{agent.name}</span>
+                <b>{hide || (hideMoney && w.agent === 'nami') ? '••••' : s.v}</b>
+                <span>{s.k}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Stop>
+    ),
+  }
+
+  // Os próximos dias vêm depois do que é de hoje, mas antes dos números quando eles fecham a linha.
+  const shown = blocks.filter((b) => b.mode !== 'hidden').map((b) => b.id)
+  const at = shown[shown.length - 1] === 'numeros' ? shown.length - 1 : shown.length
+  const ahead = shown.includes('compromissos') && isOpen('compromissos') && days.length > 0 && [
+    ...(allDays ? days : days.slice(0, 1)).map((day) => <Stop key={day} name={dayName(day, date)}><Rows items={events.filter((e) => e.day === day).map((e) => row(e))} /></Stop>),
+    days.length > 1 && <li key="dias" className="mk-stop-more"><button type="button" className="mk-more" aria-expanded={allDays} onClick={() => setAllDays(!allDays)}>{allDays ? 'Só o próximo dia' : 'Ver o resto da semana'}</button></li>,
+  ]
+  return (
+    <ol className="mk-line">
+      {shown.slice(0, at).map((id) => stops[id]())}
+      {ahead}
+      {shown.slice(at).map((id) => stops[id]())}
+    </ol>
+  )
+}
+
+// Foco em andamento no lugar do destaque; a contagem anda no aparelho (sem pedir ao servidor) e recarrega ao chegar a zero.
+function FocusLead({ focus, title, loadedAt, go, onZero }: { focus: FocusNow; title: string; loadedAt: number; go: (href: string) => void; onZero: () => void }) {
   const left = useFocusCountdown(focus.remaining_sec, loadedAt, onZero)
   const what = focus.phase === 'pausa' ? 'Pausa' : 'Foco'
   const time = left === null ? '' : left === 0 ? ' · terminando…' : ` · ${remaining(left)} restantes`
   return (
-    <button type="button" className="mk-row" onClick={() => go(focus.href)}>
-      <span className="mk-ic" data-tone="focus"><Icon name="focus" size={18} /></span>
-      <span className="mk-row-t">
-        <strong>{what}{time}</strong>
-        <span>{focus.title}</span>
-      </span>
-      <span className="mk-row-a">Abrir</span>
-    </button>
-  )
-}
-
-// Linha de algo que pede ação; clicar leva direto ao lugar do problema (`href`).
-function AttentionRow({ item, go }: { item: AttentionItem; go: (href: string) => void }) {
-  return (
-    <button type="button" className="mk-row" onClick={() => go(item.href)}>
-      <span className="mk-ic" data-tone={item.tone}><Icon name={item.icon ? ITEM_ICON[item.icon] : TONE_FALLBACK[item.tone]} size={18} /></span>
-      <span className="mk-row-t"><strong>{item.label}</strong></span>
-      <span className="mk-row-a">{item.action}</span>
-    </button>
+    <div className="mk-now">
+      <h3>{title}</h3>
+      <p>{what}{time}</p>
+      <Button variant="primary" block icon="focus" onClick={() => go(focus.href)}>Voltar ao foco</Button>
+    </div>
   )
 }

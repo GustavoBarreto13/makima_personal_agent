@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addDaysISO, fmtMoney, todayISO } from '../../../design/core/format'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Chip, DatePicker, Field, Input, Modal, MoneyInput, NumberInput, PersonPicker, SegmentedControl, Select, Textarea, type PersonOption } from '../../../design'
+import { Button, Chip, DatePicker, DraftNotice, Field, Input, Modal, MoneyInput, NumberInput, PersonPicker, SegmentedControl, Select, Textarea, type PersonOption } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { komiApi } from '../../komi/komiApi'
 import { useNami } from '../context'
 import { applySuggestion, installmentPreview, MAX_INSTALLMENTS, validateDraftField, type DraftError, type DraftField, type EntryDraft, type EntryKind, type Source } from '../lib/entry'
@@ -29,6 +30,13 @@ const KIND_OPTIONS: { value: EntryKind; label: string; icon: 'expense' | 'income
   { value: 'transferencia', label: 'Transferência', icon: 'transfer' },
 ]
 
+/** O que fica guardado do lançamento que ainda não foi salvo. */
+interface Stored { entry: EntryDraft; people: PersonOption[] }
+
+/** Como chamar o rascunho na faixa "Você tinha começado". */
+const draftTitle = ({ entry }: Stored): string =>
+  [entry.name.trim(), entry.valor ? fmtMoney(entry.valor) : ''].filter(Boolean).join(' · ') || (entry.kind === 'transferencia' ? 'uma transferência' : 'um lançamento')
+
 // Chave única de uma origem (conta e cartão podem ter o mesmo id numérico): `account:3`, `card:3`.
 const keyOf = (s: Source | null) => (s ? `${s.kind}:${s.id}` : '')
 
@@ -46,6 +54,17 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
   const [suggestions, setSuggestions] = useState<EntrySuggestion[]>([])
   // O campo de parcelas guarda o TEXTO: apagar tudo para digitar "10" não pode virar "1" no meio do caminho.
   const [installmentsText, setInstallmentsText] = useState(() => String(initial.installments))
+
+  // Lançamento novo com algo escrito fica guardado no aparelho. Na edição não: o original já está salvo no servidor.
+  const written = !editing && (dirty || !!initial.name.trim() || !!initial.valor)
+  const kept = useFormDraft<Stored>(editing ? null : 'lancamento', written ? { entry: d, people } : null, (s) => {
+    setD(s.entry)
+    setPeople(s.people)
+    setInstallmentsText(String(s.entry.installments))
+    setMore(!!s.entry.notes || s.people.length > 0)
+    setDirty(true)
+    setError(null)
+  })
 
   const today = useMemo(() => todayISO(), [])
   // Todo campo muda por aqui: marca o formulário como alterado e limpa o erro anterior.
@@ -86,6 +105,7 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
     setSaving(true)
     try {
       await nami.save(draft, editing)
+      kept.done()
       setDirty(false)
       onClose()
     } catch (e) {
@@ -104,15 +124,17 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
     <Modal
       title={title}
       onClose={onClose}
-      dirty={dirty}
+      dirty={dirty && !kept.stored}
       footer={
         <>
           {editing && <Button variant="ghost" icon="delete" onClick={() => { void nami.remove(editing).then((deleted) => { if (deleted) { setDirty(false); onClose() } }) }} disabled={saving}>Excluir</Button>}
-          <Button onClick={onClose}>Cancelar</Button>
+          <Button disabled={saving} onClick={() => { if (written) kept.discard(); onClose() }}>{written ? 'Descartar' : 'Cancelar'}</Button>
           <Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Salvar'}</Button>
         </>
       }
     >
+      {kept.offer && <DraftNotice title={draftTitle(kept.offer)} onResume={kept.resume} onDiscard={kept.discardOffer} />}
+
       <SegmentedControl
         label="Tipo de lançamento"
         value={d.kind}

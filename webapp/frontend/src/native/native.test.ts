@@ -36,6 +36,17 @@ describe('overlay no DOM', () => {
     expect(tecla).toBe('Escape')
     d.remove()
   })
+
+  it('com duas janelas abertas, o Esc sai só da que está por cima (a que já está fechando não conta)', () => {
+    document.body.innerHTML = '<div id="baixo" aria-modal="true"></div><div id="cima" aria-modal="true"></div><div class="ds-closing"><div aria-modal="true"></div></div>'
+    let origem = ''
+    const ouvinte = (e: KeyboardEvent) => { origem = (e.target as HTMLElement).id }
+    document.addEventListener('keydown', ouvinte)
+    closeTopOverlay()
+    document.removeEventListener('keydown', ouvinte)
+    expect(origem).toBe('cima')
+    document.body.innerHTML = ''
+  })
 })
 
 describe('isSensitiveRoute', () => {

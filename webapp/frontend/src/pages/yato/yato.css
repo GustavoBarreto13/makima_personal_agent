@@ -457,9 +457,18 @@
 
 /* Celular: a topbar quebra em duas linhas (busca + viagem + checados não cabem em uma) e a engrenagem tem 44px de toque */
 @media (max-width:640px){
-  .yato-shell .yato-topbar{height:auto;min-height:calc(56px + var(--ds-safe-top));flex-wrap:wrap;padding:calc(var(--ds-safe-top) + 6px) 12px 6px;row-gap:6px}
+  .yato-shell .yato-topbar{height:auto;min-height:56px;flex-wrap:wrap;padding:6px 12px;row-gap:6px}
   .yato-shell .topbar-prot{flex-shrink:1;min-width:0}
   .yato-shell .fb-gear{min-width:44px;min-height:44px}
-  .yato-shell{grid-template-rows:1fr calc(44px + var(--ds-safe-bottom))}
-  .yato-shell .footbar{box-sizing:border-box;padding-bottom:var(--ds-safe-bottom)}
+  /* A navegação própria vira uma faixa no topo: embaixo fica a barra do app (LegacyMobileFrame), solta sobre o conteúdo. */
+  .yato-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) calc(128px + var(--ds-safe-bottom))}
+  .yato-shell .yato-side{grid-column:1;grid-row:1;flex-direction:row;align-items:center;border-right:0;border-bottom:1px solid var(--line);padding:var(--ds-safe-top) 4px 0}
+  .yato-shell .side-brand,.yato-shell .side-trip,.yato-shell .side-quote,.yato-shell .back-makima{display:none}
+  .yato-shell .side-nav{display:flex;padding:0;overflow-x:auto;overflow-y:hidden}
+  .yato-shell .nav-item{flex:none;width:auto;min-height:48px;margin:0}
+  .yato-shell .nav-label{display:block}
+  .yato-shell .side-foot{padding:0 4px;border-top:0}
+  .yato-shell .side-new{min-width:44px;min-height:44px;padding:0}
+  .yato-shell .yato-main{grid-column:1;grid-row:2}
+  .yato-shell .footbar{grid-column:1;grid-row:3;box-sizing:border-box;padding:0 12px calc(84px + var(--ds-safe-bottom))}
 }

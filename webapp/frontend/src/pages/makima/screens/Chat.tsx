@@ -259,7 +259,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
         </div>
         {aviso && (
           <div className="mk-chat-top">
-            <Button variant="ghost" size="sm" icon="left" onClick={() => { window.location.hash = '#conversar' }}>Chat do dia</Button>
+            <Button variant="ghost" size="sm" icon="left" onClick={() => go('/#conversar')}>Chat do dia</Button>
             <strong>{threadTitle ? `Sobre: ${threadTitle}` : 'Sobre o aviso'}</strong>
           </div>
         )}

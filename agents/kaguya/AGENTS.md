@@ -518,6 +518,7 @@ Ciclo pomodoro: o usuário inicia uma **sessão de foco** (ligada a uma tarefa, 
 avulsa), escolhe a duração (presets 25/5, 50/10 ou custom — lembrada em `focus_prefs`, tabela
 de 1 linha), e a sessão fica ativa até ser concluída, cancelada, ou fechada automaticamente por
 **abandono**. **Webapp-only** no agente ADK (mesma decisão de 024/029/030/035/036); desde a spec 075 o `toolset.py` expõe ao Hermes `start/finish/cancel_focus_session`, `get_active_focus_session`, `get_focus_today` e `get_focus_stats`.
+O "Começar 15 min" do Hoje usa `remember=False` (não muda a duração de costume) e `discard_session` no Desfazer (spec 097).
 
 **Nada persistido derivado** (mesmo princípio de `goal_progress`/`habit_strength`/
 `experiment_adherence`): o único dado gravado é o registro bruto (`focus_sessions` —
@@ -778,7 +779,8 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
 - **PATCH com `null`**: `update_task` usa a sentinela `_UNSET` — `duration_min=None` e `column_id=None` **limpam**; omitir não mexe. Coluna
   "Concluído" ≡ tarefa concluída (soltar nela conclui; concluir move o card).
 - **Edição em massa** (`bulk_update_tasks(task_ids, action, value)`) numa transação, devolvendo `undo` (snapshot, com `pairs` para recorrentes);
-  `undo_bulk_update(undo)` desfaz. **Histórico** em `task_activity` (mesma transação; `_log_activity` usa SAVEPOINT).
+  `undo_bulk_update(undo)` desfaz (reabre só as subtarefas fechadas junto e devolve a coluna). `postpone` leva para outro dia sem mexer no
+  prazo final; `complete` com `value="ask"` devolve `needs_cascade` sem gravar quando há subtarefas abertas (spec 097). **Histórico** em `task_activity` (mesma transação; `_log_activity` usa SAVEPOINT).
 - **Excluir lista ≠ arquivar** (`deleted_at`); `list_deleted_projects`/`restore_deleted_project`; `list_projects_due_review` (cadência).
 - **Estatísticas** (`tools_stats.get_stats_payload`, `get_planning_insights`): `StatsPayload` + achados com ação sugerida
   ("você conclui só 30% do que coloca no Meu Dia"). O motor puro (`planning_stats.py`) é testado sem banco.

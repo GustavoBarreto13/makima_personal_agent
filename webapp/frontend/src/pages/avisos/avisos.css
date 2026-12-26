@@ -61,8 +61,6 @@
 .av-reader-tools { display: flex; align-items: center; gap: 2px; }
 .av-paper { background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); box-shadow: var(--ds-shadow-sm); padding: var(--ds-space-6) clamp(var(--ds-space-4), 5vw, var(--ds-space-8)); }
 .av-stamp { display: block; margin: calc(-1 * var(--ds-space-2)) 0 var(--ds-space-4); font-size: var(--ds-text-xs); color: var(--ds-ink-3); }
-/* Lendo no celular: o botão flutuante de "marcar tudo como lido" só atrapalha. */
-.ds-app:has(.av-has-sel) .ds-fab { display: none; }
 .av-title { margin: 0 0 var(--ds-space-3); font-family: var(--ds-font-title, var(--ds-font-display)); font-size: var(--ds-text-2xl); line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
 .av-imgbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); margin: 0 0 var(--ds-space-4); padding: var(--ds-space-2) var(--ds-space-3); border-radius: var(--ds-r-sm); background: var(--ds-info-tint); color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
 .av-reader-foot { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }

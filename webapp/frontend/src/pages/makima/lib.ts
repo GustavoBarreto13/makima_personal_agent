@@ -1,7 +1,8 @@
 // Regras puras da home: widgets de números, ações rápidas por agente, saudação e hooks de carga.
 
 import { useCallback, useEffect, useState } from 'react'
-import type { AgentId } from '../../design/core/agents'
+import { ACTIVE_AGENTS, type AgentId } from '../../design/core/agents'
+import { addDaysISO, parseISODate } from '../../design/core/format'
 import type { IconName } from '../../design'
 
 export interface WidgetDef {
@@ -28,25 +29,133 @@ export interface HomePrefs {
   order: string[]
   /** Ids dos widgets ocultos. */
   hidden: string[]
+  /** Como a biblioteca de Apps aparece. Padrão: grade com retratos. */
+  appsView?: 'grid' | 'list'
+  /** Página inicial ao abrir o app: uma tela do Hub ou o id de um agente. Padrão: Hoje. */
+  start?: string
+  /** Ordem, ocultos e recolhidos dos blocos do Hoje. Sem isto, vale o padrão. */
+  blocks?: BlockPrefs
+  /** Dia (AAAA-MM-DD) em que a pessoa ligou o "Dia leve". No dia seguinte deixa de valer sozinho. */
+  lightDay?: string
 }
+
+// ── telas do Hub ─────────────────────────────────────────────────────────────
+
+export type HubView = 'today' | 'chat' | 'agents'
+/** #hash de cada tela. São endereços antigos, usados por avisos e links: não mudam nem quando o nome na tela muda. */
+export const HUB_HASH: Record<HubView, string> = { today: 'hoje', chat: 'conversar', agents: 'agentes' }
+
+/** Tela do Hub de um #hash. `#conversar/aviso-41` também é o Chat (conversa sobre um aviso, spec 082). */
+export function viewFromHash(hash: string): HubView {
+  const h = hash.replace('#', '')
+  return h === HUB_HASH.agents ? 'agents' : h === HUB_HASH.chat || h.startsWith(`${HUB_HASH.chat}/`) ? 'chat' : 'today'
+}
+
+/** Endereço da página inicial escolhida; `null` = ficar no Hoje (o padrão, ou uma escolha que não existe mais). */
+export function startPath(start?: string): string | null {
+  if (start === 'chat' || start === 'agents') return `/#${HUB_HASH[start]}`
+  return ACTIVE_AGENTS.find((a) => a.id === start)?.route ?? null
+}
+
+/** Grupos da biblioteca de Apps. Agente fora da lista aparece em "Outros", para nenhum sumir quando nascer um novo. */
+export const APP_GROUPS: { label: string; ids: AgentId[] }[] = [
+  { label: 'Dia a dia', ids: ['kaguya', 'nami', 'maomao', 'yato'] },
+  { label: 'Pensar e lembrar', ids: ['violet', 'kurisu', 'komi'] },
+  { label: 'Ler, ver e jogar', ids: ['frieren', 'akane', 'marin', 'mai', 'futaba'] },
+]
 
 export const DEFAULT_PREFS: HomePrefs = { order: WIDGETS.map((w) => w.id), hidden: [] }
 
-/** Aplica a ordem e as ocultações; ids novos no catálogo entram no fim (nunca somem por prefs antigas). */
-export function visibleWidgets(prefs: HomePrefs): WidgetDef[] {
-  const byId = new Map(WIDGETS.map((w) => [w.id, w]))
-  const ordered = [...prefs.order.filter((id) => byId.has(id)), ...WIDGETS.map((w) => w.id).filter((id) => !prefs.order.includes(id))]
-  return ordered.filter((id) => !prefs.hidden.includes(id)).map((id) => byId.get(id)!)
+/** Lista completa na ordem escolhida: ids que não existem mais saem, ids novos entram no fim (nunca somem por prefs antigas). */
+const inOrder = (order: string[], all: string[]): string[] => [...order.filter((id) => all.includes(id)), ...all.filter((id) => !order.includes(id))]
+
+/** Troca um item de lugar com o de cima (-1) ou o de baixo (+1). Na ponta, a lista volta igual. */
+function shift(order: string[], all: string[], id: string, dir: -1 | 1): string[] {
+  const list = inOrder(order, all)
+  const i = list.indexOf(id)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= list.length) return list
+  ;[list[i], list[j]] = [list[j], list[i]]
+  return list
 }
 
-/** Move um item para cima (-1) ou para baixo (+1) na ordem completa. */
-export function moveWidget(prefs: HomePrefs, id: string, dir: -1 | 1): string[] {
-  const all = [...prefs.order.filter((x) => WIDGETS.some((w) => w.id === x)), ...WIDGETS.map((w) => w.id).filter((x) => !prefs.order.includes(x))]
-  const i = all.indexOf(id)
-  const j = i + dir
-  if (i < 0 || j < 0 || j >= all.length) return all
-  ;[all[i], all[j]] = [all[j], all[i]]
-  return all
+const WIDGET_IDS = WIDGETS.map((w) => w.id)
+
+/** Números que aparecem, na ordem escolhida e sem os ocultos. */
+export function visibleWidgets(prefs: HomePrefs): WidgetDef[] {
+  return inOrder(prefs.order, WIDGET_IDS).filter((id) => !prefs.hidden.includes(id)).map((id) => WIDGETS.find((w) => w.id === id)!)
+}
+
+/** Move um número para cima (-1) ou para baixo (+1) na ordem completa. */
+export const moveWidget = (prefs: HomePrefs, id: string, dir: -1 | 1): string[] => shift(prefs.order, WIDGET_IDS, id, dir)
+
+// ── blocos do Hoje ───────────────────────────────────────────────────────────
+
+export type BlockId = 'agora' | 'prioridades' | 'compromissos' | 'atencao' | 'continuar' | 'numeros'
+/** Aberto, recolhido (só o nome, um toque abre) ou oculto (só volta pelo "Organizar o Hoje"). */
+export type BlockMode = 'open' | 'collapsed' | 'hidden'
+export interface BlockPrefs { order: string[]; hidden: string[]; collapsed: string[] }
+
+/** Blocos da linha do dia, na ordem padrão. A captura não está aqui: ela fica sempre no topo e não pode ser oculta. */
+export const BLOCKS: { id: BlockId; label: string }[] = [
+  { id: 'agora', label: 'Agora' },
+  { id: 'prioridades', label: 'Depois' },
+  { id: 'compromissos', label: 'Compromissos' },
+  { id: 'atencao', label: 'Precisa de você' },
+  { id: 'continuar', label: 'Quando quiser' },
+  { id: 'numeros', label: 'Seus números' },
+]
+const BLOCK_IDS: string[] = BLOCKS.map((b) => b.id)
+
+/** Como o Hoje nasce: tudo na ordem padrão, com os números recolhidos para a tela começar curta. */
+export const DEFAULT_BLOCKS: BlockPrefs = { order: BLOCK_IDS, hidden: [], collapsed: ['numeros'] }
+
+/** Blocos na ordem escolhida, cada um com o seu estado. */
+export function blockList(blocks: BlockPrefs = DEFAULT_BLOCKS): { id: BlockId; label: string; mode: BlockMode }[] {
+  return inOrder(blocks.order, BLOCK_IDS).map((id) => ({
+    ...BLOCKS.find((b) => b.id === id)!,
+    mode: blocks.hidden.includes(id) ? 'hidden' : blocks.collapsed.includes(id) ? 'collapsed' : 'open',
+  }))
+}
+
+/** Sobe (-1) ou desce (+1) um bloco. */
+export const moveBlock = (blocks: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, dir: -1 | 1): BlockPrefs => ({ ...blocks, order: shift(blocks.order, BLOCK_IDS, id, dir) })
+
+/** Abre, recolhe ou oculta um bloco. */
+export function setBlockMode(blocks: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, mode: BlockMode): BlockPrefs {
+  const without = (list: string[]) => list.filter((x) => x !== id)
+  return {
+    ...blocks,
+    hidden: mode === 'hidden' ? [...without(blocks.hidden), id] : without(blocks.hidden),
+    collapsed: mode === 'collapsed' ? [...without(blocks.collapsed), id] : without(blocks.collapsed),
+  }
+}
+
+/** Nome que a pessoa reconhece para cada fonte que falhou, e o bloco onde o aviso aparece. */
+const SOURCES: Record<string, [BlockId, string]> = {
+  prioridades: ['prioridades', 'prioridades'],
+  'revisão': ['atencao', 'tarefas para rever'], contas: ['atencao', 'contas'], 'aniversários': ['atencao', 'aniversários'],
+  frieren: ['continuar', 'livros'], marin: ['continuar', 'animes'], mai: ['continuar', 'séries'], futaba: ['continuar', 'jogos'],
+  kurisu: ['continuar', 'notas'], foco: ['continuar', 'foco'],
+  agenda: ['compromissos', 'agenda'], kaguya: ['compromissos', 'tarefas'], 'hábitos': ['compromissos', 'hábitos'],
+  yato: ['compromissos', 'viagens'], lucy: ['compromissos', 'e-mails'], violet: ['compromissos', 'diário'],
+}
+
+/** O que não carregou, separado por bloco: a falha de um não mexe nos outros. Fonte desconhecida vai para Compromissos. */
+export function failuresByBlock(errors: string[] = []): Partial<Record<BlockId, string[]>> {
+  const out: Partial<Record<BlockId, string[]>> = {}
+  for (const name of errors) {
+    const [block, label] = SOURCES[name] ?? ['compromissos', 'parte da agenda']
+    if (!out[block]?.includes(label)) (out[block] ??= []).push(label)
+  }
+  return out
+}
+
+/** "Amanhã" ou "Segunda, 28/12", pelas partes locais da data. */
+export function dayName(day: string, today: string): string {
+  if (day === addDaysISO(today, 1)) return 'Amanhã'
+  const week = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(parseISODate(day)).replace('-feira', '')
+  return `${week.charAt(0).toUpperCase()}${week.slice(1)}, ${day.slice(8, 10)}/${day.slice(5, 7)}`
 }
 
 /** Ação rápida (+) de cada agente na grade da home: `label` curto no botão, `long` para leitores de tela. */
@@ -60,7 +169,7 @@ export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: strin
   akane: { label: 'Filme', long: 'Marcar filme', href: '/akane?registrar=1' },
   futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/futaba/sessao' },
   mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai?registrar=1' },
-  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato' },
+  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato?registrar=1' },
 }
 
 /** "Boa noite" etc., pela hora LOCAL do navegador (UTC-3 do usuário; nunca UTC puro). */
@@ -88,7 +197,7 @@ export function attentionText(n: number): string {
   return n === 1 ? '1 coisa pede atenção' : `${n} coisas pedem atenção`
 }
 
-export type Loaded<T> = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: T; /** Instante (ms) em que o dado chegou. */ at: number }
+export type Loaded<T> = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: T; /** Instante (ms) em que o dado chegou. */ at: number; /** A última atualização falhou: o que está na tela é de `at`. */ stale?: boolean }
 
 /** Carrega dados da tela: carregando, erro (com "tentar de novo") e dados; recarregar não pisca a tela pronta. */
 export function useLoad<T>(load: () => Promise<T>): { state: Loaded<T>; retry: () => void; refresh: () => void } {
@@ -98,8 +207,8 @@ export function useLoad<T>(load: () => Promise<T>): { state: Loaded<T>; retry: (
     let live = true
     load()
       .then((data) => { if (live) setState({ status: 'ok', data, at: Date.now() }) })
-      // Recarga silenciosa que falha NÃO derruba o que já está na tela; só vira erro se ainda não havia dado.
-      .catch(() => { if (live) setState((cur) => (cur.status === 'ok' ? cur : { status: 'error' })) })
+      // Recarga que falha NÃO derruba o que já está na tela, só o marca como antigo; vira erro se ainda não havia dado.
+      .catch(() => { if (live) setState((cur) => (cur.status === 'ok' ? { ...cur, stale: true } : { status: 'error' })) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries])

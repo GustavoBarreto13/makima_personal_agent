@@ -17,7 +17,7 @@ Shells ativos por domínio + referência do Design System (`design/`) e `Login.t
 | `mai/` | `MaiShell.tsx` | `maiApi` em `mai/maiApi.ts` | `mai.css` | `/mai/*` |
 | `komi/` | `KomiShell.tsx` (sobre o `AppShell` do DS, spec 077) | `komiApi` em `komi/komiApi.ts` | `komi.css` (só complementos `.km-*` do DS) | `/komi/*` |
 | `yato/` | `YatoShell.tsx` | `yatoApi` em `yato/yatoApi.ts` | `yato.css` | `/yato/*` |
-| `makima/` | `MakimaShell.tsx` (sobre o `AppShell` do DS) | `makimaApi` em `makima/makimaApi.ts` | `makima.css` | `/` (exata, `#hoje`, `#conversar`, `#agentes`) |
+| `makima/` | `MakimaShell.tsx` (sobre o `AppShell` do DS) | `makimaApi` em `makima/makimaApi.ts` | `makima.css` | `/` (exata, `#hoje`, `#conversar`, `#agentes` = tela Apps) |
 | `kurisu/` | `KurisuShell.tsx` (sobre o `AppShell` do DS, spec 080) | `kurisuApi` em `kurisu/kurisuApi.ts` | `kurisu.css` (complementos do DS) | `/kurisu/*` |
 | `avisos/` | `AvisosShell.tsx` (sobre o `AppShell` do DS, spec 078) | `avisosApi` em `avisos/notificationsApi.ts` | `avisos.css` (complementos do DS) | `/avisos/*` |
 | `design/` | `DesignShell.tsx` (referência viva do DS + Laboratório) | — (dados fictícios) | `design/*.css` | `/design` |

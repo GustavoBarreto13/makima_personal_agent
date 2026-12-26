@@ -42,11 +42,45 @@ export interface AttentionItem {
   href: string
 }
 
+/** Tarefa sugerida: destaque do "Agora", prioridade ou uma das recolhidas. */
+export interface Step {
+  task_id: number
+  title: string
+  /** Primeira subtarefa aberta, se a tarefa já foi dividida. */
+  first_step: string | null
+  minutes: number
+  /** Por que ela foi sugerida ("É rápida", "Cabe antes das 14:00"). */
+  reason: string
+  href: string
+}
+
+/** O que o botão de um item de "Quando quiser" faz. Sem ação, o item só abre. */
+export type ResumeAction =
+  | { type: 'episode'; label: string; payload: { agent: 'mai' | 'marin'; id: string; season?: number; episode: number } }
+  | { type: 'pages'; label: string; payload: { agent: 'frieren'; id: string; at: number; total: number | null; unit: string } }
+  | { type: 'focus'; label: string; payload: Record<string, never> }
+
+/** Algo em andamento para continuar: livro, anime, série, jogo, nota, viagem. */
+export interface ResumeItem {
+  id: string
+  agent: string
+  title: string
+  href: string
+  action?: ResumeAction | null
+}
+
 // Payload completo da tela "Hoje" (GET /api/hub/today).
 export interface TodayPayload {
   events?: HubEvent[]
   errors?: string[]
-  resume?: HubEvent[]
+  resume?: ResumeItem[]
+  /** Candidatas ao destaque; "Trocar" passa de uma para a outra. */
+  first_steps?: Step[]
+  /** No máximo três, contando o destaque. */
+  priorities?: Step[]
+  /** Até dez das que ficaram recolhidas; `more_count` diz quantas são ao todo. */
+  more?: Step[]
+  more_count?: number
   date: string
   now: { focus: FocusNow | null; next: NextEvent | null }
   attention: AttentionItem[]
@@ -100,6 +134,10 @@ export interface HubEvent {
   habit?: number
   target?: number
   unit?: string
+  /** Valor já registrado hoje no hábito, para o Desfazer devolver exatamente ele. */
+  value?: number | null
+  /** É um pagamento: abre a Nami e respeita "esconder valores". */
+  payment?: boolean
   overdue?: boolean
 }
 

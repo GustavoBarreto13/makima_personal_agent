@@ -341,12 +341,12 @@ describe('Menu enxuto (FR-026)', () => {
     expect(within(menu()).getByRole('button', { name: 'Mais' }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('no celular, o "Mais" da barra de baixo já mostra as outras telas, sem um segundo toque', async () => {
+  it('no celular, todas as telas estão na faixa do topo, com as quatro principais primeiro', async () => {
     setMockWidth(390)
-    const user = userEvent.setup(); mount()
-    const bar = await screen.findByRole('navigation', { name: 'Navegação principal' })
-    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas', 'Mais'])
-    await user.click(within(bar).getByRole('button', { name: 'Mais' }))
-    expect(names()).toContain('Empréstimos')
+    mount()
+    const strip = await screen.findByRole('navigation', { name: 'Seções: Nami' })
+    const names = within(strip).getAllByRole('button').map((b) => b.textContent)
+    expect(names.slice(0, 4)).toEqual(['Início', 'Lançamentos', 'Cartões', 'Metas'])
+    expect(names).toContain('Empréstimos')
   })
 })

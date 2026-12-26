@@ -57,8 +57,8 @@ export function Settings() {
 
   const toggleTab = (id: string) => {
     if (tabs.includes(id)) { setPrefs({ mobileTabs: tabs.filter((t) => t !== id) }); return }
-    // A barra de baixo do celular comporta no máximo 3 atalhos (o resto vai para "Mais").
-    if (tabs.length >= 3) { toast('A barra do celular tem até 3 abas. Tire uma para escolher outra.'); return }
+    // No máximo 3 na frente: mais que isso não cabe na tela sem deslizar a faixa.
+    if (tabs.length >= 3) { toast('Até 3 seções na frente. Tire uma para escolher outra.'); return }
     setPrefs({ mobileTabs: [...tabs, id] as KaguyaPrefs['mobileTabs'] })
   }
 
@@ -96,9 +96,9 @@ export function Settings() {
       </section>
 
       <section className="kn-card" aria-labelledby="st-tabs">
-        <SectionHeader id="st-tabs" title="Barra do celular" mono={`${tabs.length}/3`} />
-        <p className="ds-hint">Até 3 atalhos na barra de baixo; o resto fica no botão “Mais”.</p>
-        <div className="kn-chips" role="group" aria-label="Abas do celular">
+        <SectionHeader id="st-tabs" title="Ordem das seções no topo" mono={`${tabs.length}/3`} />
+        <p className="ds-hint">No celular, estas 3 vêm primeiro na faixa do topo. As outras seguem depois, na ordem do menu.</p>
+        <div className="kn-chips" role="group" aria-label="Seções da frente">
           {all.map((i) => <Chip key={i.id} on={tabs.includes(i.id)} aria-pressed={tabs.includes(i.id)} icon={i.icon} onClick={() => toggleTab(i.id)}>{i.label}</Chip>)}
         </div>
       </section>

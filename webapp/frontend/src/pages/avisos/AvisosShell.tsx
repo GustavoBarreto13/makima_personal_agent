@@ -6,7 +6,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, useShellRoute, DEFAULT_READER_PREFS, ReaderFontChoice, SettingRow, toast, usePrefs, type NavGroup, type ReaderPrefs } from '../../design'
+import { AppShell, IconButton, useShellRoute, DEFAULT_READER_PREFS, ReaderFontChoice, SettingRow, toast, usePrefs, type NavGroup, type ReaderPrefs } from '../../design'
 import { getAgent } from '../../design/core/agents'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
@@ -106,6 +106,8 @@ export function AvisosShell() {
       onNavigate={(id) => goto({ view: id as View, filter: hasReadFilter(id as View) ? 'unread' : undefined })}
       mobileTabs={['notifications', 'newsletters', 'archived']}
       primary={{ label: 'Marcar tudo como lido', icon: 'check', key: 'm', onClick: () => void markAllRead(), capture: false }}
+      // No celular o botão principal do topo some (lá só existe um botão de registrar), então a ação ganha o próprio.
+      topbarExtra={<IconButton className="ds-narrow-only" icon="check" label="Marcar tudo como lido" onClick={() => void markAllRead()} />}
       title={title}
       subtitle={subtitle}
       onGoAgent={(to) => navigate(to)}

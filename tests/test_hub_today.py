@@ -134,3 +134,46 @@ def test_hub_nami_expoe_livre_da_semana_sem_score():
 
     # A tool de score usada pelo chat continua registrada e intacta.
     assert "get_financial_health_score" in [fn.__name__ for fn in TOOLS]
+
+
+def test_no_maximo_tres_prioridades_e_dia_vazio_sem_cobranca():
+    """Spec 097 (FR-030, FR-037): vinte tarefas viram três, contando o destaque; "dia leve" vira duas; dia vazio não inventa nada."""
+    from webapp.backend.hub_focus import plan
+
+    hoje = "2026-12-25"
+    tarefas = [{"id": n, "title": f"T{n}", "due": hoje, "effort": 3, "priority": 0} for n in range(1, 19)]
+    tarefas += [{"id": 19, "title": "Leve", "due": hoje, "effort": 1}, {"id": 20, "title": "Importante", "due": hoje, "effort": 3, "priority": 3}]
+    r = plan(tarefas, hoje)
+    assert [t["task_id"] for t in r["priorities"]] == [19, 20, 1] and r["more_count"] == 17
+    assert r["first_steps"][0]["task_id"] == 19 and len(r["first_steps"]) == 3
+
+    leve = plan(tarefas, hoje, light=True)
+    assert len(leve["first_steps"]) == len(leve["priorities"]) == 2 and leve["first_steps"][0]["task_id"] == 19
+    assert plan([], hoje) == {"first_steps": [], "priorities": [], "more": [], "more_count": 0}
+
+    # Com um foco em andamento, ele ocupa o destaque: a tarefa dele não se repete e sobram duas prioridades.
+    foco = plan(tarefas, hoje, focus={"task_id": 19})
+    assert len(foco["priorities"]) == 2
+    assert 19 not in [t["task_id"] for t in foco["priorities"] + foco["more"]] and len(foco["more"]) == 10
+
+
+def test_primeiro_passo_cabe_antes_do_compromisso_e_nao_fala_em_atraso():
+    from webapp.backend.hub_focus import plan
+
+    longa = {"id": 1, "title": "Longa", "due": "2026-12-25", "duration_min": 90, "effort": 1}
+    antiga = {"id": 2, "title": "Antiga", "due": "2026-11-01", "duration_min": 20}
+    assert plan([longa, antiga], "2026-12-25")["first_steps"][0]["task_id"] == 1
+    passo = plan([longa, antiga], "2026-12-25", free_min=30, next_time="15:00")["first_steps"][0]
+    assert passo["task_id"] == 2 and passo["reason"] == "Cabe antes das 15:00"
+    assert plan([antiga], "2026-12-25")["first_steps"][0]["reason"] == "Boa para começar"
+
+
+def test_conta_de_saude_aparece_sem_nome():
+    """Spec 097 (FR-035): dado de saúde não aparece no Hoje."""
+    from webapp.backend.routers.hub import _attention_block
+
+    contas = [{"kind": "conta", "id": 1, "name": nome, "valor": 300.0, "due": "2026-12-26", "status": "pendente"} for nome in ("Unimed", "Luz")]
+    with patch("agents.kaguya.tools_tasks.list_tasks_today", return_value={"overdue": [], "today": []}), \
+         patch("agents.nami.tools_plan.get_month_plan", return_value={"status": "ok", "a_pagar": contas}), \
+         patch("agents.komi.tools.upcoming_birthdays", side_effect=RuntimeError("x")):
+        assert [i["label"].split(" · ")[0] for i in _attention_block()] == ["Uma conta", "Luz"]

@@ -3,7 +3,6 @@
  * Em celular (< 640 px de largura do quadro) os alvos de toque ficam com 44 px, como no resto do DS. */
 
 .mk-stack { display: flex; flex-direction: column; gap: var(--ds-space-5); }
-.mk-light { align-self: flex-start; }
 
 .mk-label {
   display: flex;
@@ -18,21 +17,6 @@
 }
 
 /* Contador ao lado de um rótulo de seção. */
-.mk-badge {
-  display: inline-grid;
-  place-items: center;
-  min-width: 20px;
-  height: 20px;
-  margin-left: var(--ds-space-2);
-  padding: 0 6px;
-  border-radius: var(--ds-r-pill);
-  background: var(--ds-accent-tint);
-  color: var(--ds-accent-deep);
-  font-size: var(--ds-text-xs);
-  font-weight: 700;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
 
 .mk-two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--ds-space-5); }
 @container ds-frame (max-width: 760px) { .mk-two { grid-template-columns: minmax(0, 1fr); } }
@@ -60,7 +44,6 @@
 .mk-row-t { flex: 1; min-width: 0; }
 .mk-row-t strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .mk-row-t span { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
-.mk-row-a { color: var(--ds-accent-deep); font-size: var(--ds-text-sm); font-weight: 600; white-space: nowrap; }
 
 /* O ícone carrega o significado (cor nunca é o único sinal): ícone + texto sempre. */
 .mk-ic {
@@ -242,8 +225,6 @@
 /* ── Celular ─────────────────────────────────────────────────────────────── */
 @container ds-frame (max-width: 639px) {
   .mk-idea, .mk-chat-new { min-height: 44px; }
-  /* O botão flutuante "Registrar" cobriria o Enviar do chat; ali o campo de mensagem já é a ação. */
-  .ds-frame:has(.mk-messenger:not([hidden])) .ds-fab { display: none; }
   .mk-chat-in { min-height: 44px; }
   .mk-chat { padding: var(--ds-space-2) var(--ds-space-3); }
   .mk-msg { max-width: 92%; }
@@ -254,7 +235,7 @@
 /* Hub · imagem e prioridade ocupam a mesma faixa, sem texto por cima do rosto. */
 .mk-avatar { width: 34px; height: 34px; object-fit: cover; background: var(--ds-accent-tint); border-radius: var(--ds-r-sm); flex: none; }
 .ds-nav .mk-avatar { width: 28px; height: 28px; }
-.mk-lead, .mk-agent {
+.mk-agent {
   position: relative;
   overflow: hidden;
   border-radius: var(--ds-r-lg);
@@ -262,26 +243,7 @@
     linear-gradient(115deg,var(--ds-card),var(--ds-accent-tint));
   border: 1px solid var(--ds-line);
 }
-.mk-lead {
-  order: -2;
-  min-height: 218px;
-  display: flex;
-  align-items: center;
-  padding: var(--ds-space-5);
-  isolation: isolate;
-}
-.mk-lead > img {
-  position: absolute;
-  right: 5%;
-  bottom: 0;
-  width: 35%;
-  height: 96%;
-  object-fit: contain;
-  z-index: -1;
-}
-.mk-lead > div { width: 62%; }
-.mk-lead .mk-row { padding: 0; border: 0; background: none; }
-.mk-headline, .mk-favorites button, .mk-agent-main {
+.mk-favorites button, .mk-agent-main {
   border: 0;
   padding: 0;
   cursor: pointer;
@@ -289,15 +251,14 @@
   color: var(--ds-ink-1);
   font: inherit;
 }
-.mk-headline { text-align: left; display: grid; gap: var(--ds-space-2); padding: var(--ds-space-2); width: 100%; }
-.mk-headline span, .mk-author { color: var(--ds-accent-deep); font-size: var(--ds-text-md); font-weight: 700; }
-.mk-headline strong { font: 800 var(--ds-text-display)/1.1 var(--ds-font-display); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mk-author { color: var(--ds-accent-deep); font-size: var(--ds-text-md); font-weight: 700; }
 .mk-favorites { display: flex; gap: var(--ds-space-2); justify-content: space-around; }
 .mk-favorites button { display: flex; flex: 1; align-items: center; justify-content: center; gap: var(--ds-space-2); min-width: 0; border-radius: var(--ds-r-md); }
 .mk-favorites img { width: 55px; height: 55px; object-fit: cover; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); }
 .mk-favorites button:hover { background: var(--ds-accent-tint); }
 .mk-agents { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: var(--ds-space-4); }
 .mk-agent { display: flex; flex-direction: column; align-items: stretch; max-width: 360px; }
+.mk-agent > .ds-iconbtn { position: absolute; top: 2px; right: 2px; }
 .mk-agent-main { display: flex; flex-direction: column; align-items: center; flex: 1; gap: var(--ds-space-1); padding: var(--ds-space-2); }
 .mk-agent-main img {
   width: 100%;
@@ -309,9 +270,18 @@
 .mk-agent-main strong { font: 800 var(--ds-text-xl)/1.2 var(--ds-font-display); }
 .mk-agent-main span, .mk-agent-main small { color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
 .mk-agent-main:focus-visible { outline-offset: -4px; }
+/* Em lista: uma linha por agente, com o retrato pequeno e o número à direita. */
+.mk-agents.mk-agents-list { grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); gap: var(--ds-space-2); }
+.mk-agents-list .mk-agent { flex-direction: row; align-items: center; max-width: none; border-radius: var(--ds-r-md); }
+.mk-agents-list .mk-agent > .ds-iconbtn { position: static; }
+.mk-agents-list .mk-agent-main { display: grid; grid-template-columns: 44px 1fr auto; column-gap: var(--ds-space-3); row-gap: 0; justify-items: start; align-items: center; text-align: left; min-width: 0; }
+.mk-agents-list .mk-agent-main img { grid-row: 1 / 3; width: 44px; height: 44px; object-fit: cover; border-radius: var(--ds-r-sm); mask-image: none; }
+.mk-agents-list .mk-agent-main strong { font-size: var(--ds-text-md); align-self: end; }
+.mk-agents-list .mk-agent-main span { grid-column: 2; align-self: start; }
+.mk-agents-list .mk-agent-main small { grid-area: 1 / 3 / 3 / 4; text-align: right; }
+.mk-find { display: flex; gap: var(--ds-space-2); align-items: center; }
+.mk-find .mk-search { flex: 1; min-width: 0; }
 .mk-search { background: var(--ds-card); color: var(--ds-ink-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); font: inherit; width: 100%; min-height: 44px; padding: var(--ds-space-3); }
-.mk-entry { display: flex; align-items: center; background: var(--ds-card); border-radius: var(--ds-r-md); padding-right: var(--ds-space-2); }
-.mk-entry .mk-row { border: 0; flex: 1; min-width: 0; background: none; }
 .mk-tools { display: flex; align-items: center; gap: var(--ds-space-1); flex-wrap: wrap; overflow-wrap: anywhere; }
 .mk-messenger:not([hidden]), .mk-thread:not([hidden]) { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .mk-thread { flex-direction: column; }
@@ -332,9 +302,6 @@
 @media (hover: hover) and (pointer: fine) {
   .mk-msg:not(:hover):not(:focus-within) .mk-meta button[aria-expanded="false"] { opacity: 0; }
 }
-@container ds-frame (min-width: 961px) {
-  .mk-lead > img { height: 115%; bottom: -16%; }
-}
 .mk-receipt { display: grid; gap: var(--ds-space-1); }
 @media (prefers-reduced-motion: no-preference) {
   .ds-app:not([data-ds-motion="off"]) .mk-agent-main:hover img { transform: translateY(-3px) scale(1.04); }
@@ -343,24 +310,15 @@
 @container ds-frame (max-width: 960px) {
   .mk-threads { display: none; }
   .mk-chat .mk-mobile-menu { display: inline-flex; }
-  .mk-entry { padding: var(--ds-space-1); }
-  article.mk-entry { flex-direction: column; align-items: stretch; }
-  .mk-entry .mk-tools { justify-content: flex-end; }
   .mk-favorites button { flex-direction: column; font-size: var(--ds-text-sm); }
 }
 @container ds-frame (max-width: 639px) {
   .mk-agents { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ds-space-2); }
-  .mk-agent-main img { height: clamp(124px,39vw,195px); }
-  .mk-lead { min-height: 160px; padding: var(--ds-space-2); }
-  .mk-lead > img { width: 40%; right: 0; }
-  .mk-headline strong { font-size: var(--ds-text-xl); }
-  .mk-lead .mk-row-a, .mk-lead .mk-ic, .ds-frame:has(.mk-stack) .ds-fab { display: none; }
+  .mk-agents:not(.mk-agents-list) .mk-agent-main img { height: clamp(124px,39vw,195px); }
   .mk-stack { gap: var(--ds-space-3); }
   .mk-favorites img { width: 48px; height: 48px; }
-  .mk-tools button, .mk-agent > button { min-height: 44px; }
+  .mk-tools button { min-height: 44px; }
 }
-.ds-frame:has(.mk-stack, .mk-messenger) .ds-bottomnav [aria-controls="ds-side"] { display: none; }
-.mk-entry:has(> .mk-tools:only-child) { order: -1; margin-top: calc(-1 * var(--ds-space-2)); justify-content: flex-end; }
 .mk-msg .mk-tools button { min-height: 32px; padding: 0 var(--ds-space-2); }
 .mk-msg .mk-tools { align-self: flex-end; }
 .mk-thread > .ds-page { width: 100%; }
@@ -369,6 +327,73 @@
 .mk-conversation { flex: none; gap: var(--ds-space-3); }
 .mk-conversation > strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mk-conversation > .ds-btn:last-child { margin-left: auto; }
-.mk-entry, .mk-threads, .mk-chat-main { min-width: 0; }
-.mk-entry .mk-row-t > span:empty { display: none; }
+.mk-threads, .mk-chat-main { min-width: 0; }
 .ds-frame:has(.mk-stack, .mk-messenger) .ds-side-foot .ds-back-row { display: none; }
+
+/* Dados antigos: aviso discreto, porque o que está na tela continua servindo. */
+.mk-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--ds-ink-3); font-size: 13px; }
+
+/* ── Hoje: linha do dia (spec 097) ─────────────────────────────────────────
+   Um trilho vertical com um ponto por momento. Só "Agora" tem cor cheia e título grande; o resto fica quieto. */
+.mk-today { width: 100%; max-width: 680px; margin-inline: auto; }
+.mk-line, .mk-rows { margin: 0; padding: 0; list-style: none; }
+.mk-line :is(h2, h3, p) { margin: 0; }
+.mk-stop { position: relative; padding: 0 0 var(--ds-space-5) 30px; }
+/* O ponto. */
+.mk-stop::before { content: ''; position: absolute; z-index: 1; left: 5px; top: 5px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--ds-ink-3); border-radius: 50%; background: var(--ds-bg); }
+/* O trilho até o próximo ponto. */
+.mk-stop:not(:last-child)::after { content: ''; position: absolute; left: 10px; top: 17px; bottom: -5px; width: 2px; background: var(--ds-line); }
+.mk-stop[data-now]::before { border-color: var(--ds-accent); background: var(--ds-accent); }
+.mk-stop > h2 { min-height: 22px; font-size: var(--ds-text-md); font-weight: 700; line-height: 22px; color: var(--ds-ink-2); font-variant-numeric: tabular-nums; }
+.mk-stop[data-now] > h2 { color: var(--ds-accent-deep); }
+.mk-stop-more { padding: 0 0 var(--ds-space-4) 30px; }
+/* Botões que parecem texto: nome do bloco, título da tarefa, "Mais N". */
+.mk-stop > h2 button, .mk-now h3 button, .mk-t, .mk-more, .mk-quiet button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* O nome do bloco tem 22 px de altura e 44 px de área de toque. */
+.mk-stop > h2 button { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.mk-stop > h2 button::after { content: ''; position: absolute; inset: -11px -12px; }
+.mk-stop > h2 svg { color: var(--ds-ink-3); }
+.mk-stop :is(h2, h3) button:focus-visible, .mk-t:focus-visible, .mk-more:focus-visible, .mk-quiet button:focus-visible, .mk-check:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; border-radius: var(--ds-r-sm); }
+
+.mk-now { display: grid; gap: var(--ds-space-3); padding-top: var(--ds-space-3); }
+.mk-now-head { display: flex; align-items: flex-start; }
+.mk-now-head > div { flex: 1; min-width: 0; }
+.mk-now h3 { font: 800 24px/1.18 var(--ds-font-display); overflow-wrap: anywhere; text-wrap: balance; }
+.mk-now p { margin-top: 4px; color: var(--ds-ink-2); font-size: var(--ds-text-md); overflow-wrap: anywhere; }
+.mk-now .mk-check { margin: -9px 0 0 -11px; }
+.mk-now-head > .ds-iconbtn { margin-top: -8px; }
+.mk-now .ds-btn { min-height: 48px; }
+.mk-quiet { display: flex; flex-wrap: wrap; margin-top: calc(-1 * var(--ds-space-2)); }
+.mk-quiet button { flex: 1; min-height: 44px; padding: 0 var(--ds-space-1); text-align: center; font-weight: 600; color: var(--ds-accent-deep); }
+
+.mk-check { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+.mk-check i { display: grid; place-items: center; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid var(--ds-ink-3); border-radius: 50%; color: var(--ds-on-accent); }
+.mk-check[data-on] i, .mk-check:active i { border-color: var(--ds-accent); background: var(--ds-accent); }
+@media (hover: hover) { .mk-check:hover i { border-color: var(--ds-accent); } }
+
+.mk-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-height: 52px; }
+.mk-rows .mk-check { margin: 0 -7px 0 -11px; }
+.mk-t { display: grid; flex: 1 1 6.5em; align-content: center; min-width: 0; min-height: 44px; }
+.mk-t b { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mk-t span { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.mk-acts { display: flex; align-items: center; margin-left: auto; gap: var(--ds-space-2); }
+.mk-more { min-height: 44px; color: var(--ds-ink-2); font-size: var(--ds-text-md); }
+.mk-stop > .mk-nums { margin-top: var(--ds-space-3); }
+.mk-sheet { display: grid; gap: var(--ds-space-3); }
+.mk-sheet-day { align-content: start; min-height: 400px; }
+/* Organizar: nome e controles na mesma linha, também no celular. */
+.mk-organize .ds-setrow { flex-flow: row nowrap; align-items: center; }
+.mk-organize .mk-wedit { flex: none; }
+.mk-organize .mk-wedit select { width: 124px; }
+.mk-sheet p { margin: 0; color: var(--ds-ink-2); overflow-wrap: anywhere; }
+
+.mk-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--ds-space-1); color: var(--ds-ink-2); }
+.mk-light { display: inline-flex; align-items: center; gap: var(--ds-space-2); min-height: 44px; margin-right: var(--ds-space-2); cursor: pointer; }
+@container ds-frame (max-width: 639px) {
+  .mk-rows .ds-btn, .mk-stale .ds-btn { min-height: 44px; }
+  .mk-rows .ds-iconbtn, .mk-foot .ds-iconbtn, .mk-now-head .ds-iconbtn { width: 44px; height: 44px; }
+  .mk-acts > .ds-iconbtn { margin: 0 -10px 0 -8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ds-app:not([data-ds-motion="off"]) .mk-now { animation: ds-rise var(--ds-dur-2) var(--ds-ease); }
+}

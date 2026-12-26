@@ -18,8 +18,8 @@ export interface ChatStreamOptions {
 }
 
 export const makimaApi = {
-  /** Painel "Hoje": agora, precisa de você e números (cada bloco já isolado no backend). */
-  today: () => api.get<TodayPayload>('/api/hub/today'),
+  /** Painel "Hoje" (cada bloco já isolado no backend). `light` = "dia leve": menos prioridades, da mais fácil para a mais difícil. */
+  today: (light = false) => api.get<TodayPayload>(`/api/hub/today${light ? '?light=1' : ''}`),
   /** Dois números reais por agente, para a aba Agentes. */
   summary: () => api.get<HubSummary>('/api/hub/summary'),
 

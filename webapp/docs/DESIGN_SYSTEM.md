@@ -106,8 +106,15 @@ Anatomia **fixa** em todos os agentes:
     "Aqui", "Em breve" desabilitados; ↑/↓, Esc devolve o foco ao botão);
   - tema (claro/escuro) e preferências.
 - **Topbar (vidro leve):** título + subtítulo mono · busca · `Ctrl+K` · "+" contextual.
-- **< 900px:** sidebar vira rail de 64px. **< 640px:** gaveta (☰) + barra inferior (3 seções +
-  "Mais") + botão flutuante (ação primária). A nav nunca desaparece.
+- **< 900px:** sidebar vira rail de 64px. **< 640px:** gaveta (☰) + **faixa de seções** no topo + **barra de baixo**.
+  A nav nunca desaparece.
+  - **Barra de baixo** (`MobileNav`, `ui/mobile-nav.tsx`): igual em todo agente. Hoje, Buscar, Chat e Apps numa pílula, e
+    **Registrar** redondo no canto do polegar. Os itens chegam por `ShellExtrasProvider mobileNav`; quem os liga às rotas é
+    `src/MobileBar.tsx`. Buscar (`SEARCH_ITEM`) abre a paleta da própria tela.
+  - **Faixa de seções**: todos os itens de `nav`, com os `mobileTabs` primeiro. Quando o título da tela é o nome da seção, a
+    faixa é o título. `sections={false}` desliga (o Hub usa).
+  - Não existe botão "+" flutuante. Ação que não é registro vai em `topbarExtra` com a classe `ds-narrow-only` (só no
+    celular); `ds-wide-only` faz o contrário.
 - Layout por **container query** (`ds-frame`): funciona dentro da moldura de celular de `/design`.
 - Atalhos (padrão **Windows**; `Ctrl` vira `⌘` só em macOS, via `formatShortcut`): `Ctrl+K`
   paleta · `Ctrl+Enter` salva o formulário · `Ctrl+Z` desfaz · `N` ação primária · `/` busca ·
@@ -275,8 +282,8 @@ tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é 
 - **`ui/reader.tsx`** (+ `reader.css`): `ReaderSettings` (botão "Aa": fonte Limpa/Serifada/Máquina/À mão, tamanho, largura, papel pautado),
   `ReaderFontChoice`, `readerStyle(prefs)` (define `--ds-read-font|size|lh|w`) e `readerClass(prefs)` (`.ds-reader`, `.ds-ruled`).
   Use em qualquer texto longo; as preferências ficam com quem usa (`usePrefs`). *(O `FontPicker` da Violet segue próprio — movê-lo para cá é um follow-up.)*
-- **`Badge`** (`primitives.tsx`): contador (`99+`) ou ponto; some quando `count` é 0. Os itens de nav com `count` numérico ganham o badge também na barra inferior do celular.
-- **`ShellExtrasProvider`** (`shell.tsx`): itens globais declarados uma vez na raiz do app. `extra` vai para a topbar (Registrar e sino) e `layers`, para as camadas por cima da tela (painel Registrar). O `design/` só os desenha, nunca chama a rede.
+- **`Badge`** (`primitives.tsx`): contador (`99+`) ou ponto; some quando `count` é 0. Os itens de nav com `count` numérico ganham a contagem também na faixa de seções do celular.
+- **`ShellExtrasProvider`** (`shell.tsx`): itens globais declarados uma vez na raiz do app. `extra` vai para a topbar (Registrar e sino) e `layers`, para as camadas por cima da tela (painel Registrar), e `mobileNav`, para a barra de baixo do celular. O `design/` só os desenha, nunca chama a rede.
 - **`primary` do `AppShell`**: a ação principal também fica disponível fora do shell (`useShellPrimary`, em `headless/`) e abre com `?registrar=1`. Use `capture: false` quando ela não for um registro (ex.: "Marcar tudo como lido").
 - **`SegmentedMenu`** (`overlay.tsx`): segmentos no computador e, no celular, um botão com menu. Use em `topbarExtra` para não espremer o título.
 - **`Modal bare`**: janela sem cabeçalho nem moldura interna, para painéis que desenham o próprio topo.
@@ -341,7 +348,7 @@ erro aparecem com `reveal`. Receitas do transitions.dev entram **adaptadas** a `
 
 - Breakpoints em token: `sm` < 640 · `md` 640–899 · `lg` 900–1279 · `xl` ≥ 1280
   (`useBreakpoint` na janela; `useContainerBreakpoint` no container).
-- Celular: gaveta, barra inferior, FAB, modal → bottom sheet, tabela → cartões, alvos de 44px em
+- Celular: gaveta, faixa de seções, barra de baixo, modal → bottom sheet, tabela → cartões, alvos de 44px em
   `pointer: coarse`, hover nunca é o único caminho, `100dvh`.
 - **Áreas seguras:** use sempre os tokens `--ds-safe-top/bottom` (`max(env(safe-area-inset-*), var(--safe-area-inset-*))`, definidos em `base.css`; valem 0 no `.ds-embedded`). No app Android o WebView desenha por baixo da barra de status (edge-to-edge) e só o CSS reserva o espaço — topbar, gaveta, painéis, rodapé de modal e avisos precisam somar o token.
 - **Busca no celular:** a lupa do topo abre a paleta, que oferece "Buscar … em <agente>"; nenhum comando pode existir só no Ctrl+K.
@@ -415,7 +422,7 @@ cartões; sem desfoque; pior contraste 4,9:1, calculado em `specs/077-komi-ds/co
 - `core/` (regras puras) e `headless/` (hooks) servem a web e a um app React Native; só `ui/` seria
   reescrito, com a **mesma API de props**.
 - Tokens vivem em JSON (formato de design tokens) → hoje geram CSS; amanhã podem gerar TS/Dart.
-- O layout de celular (barra inferior, FAB, bottom sheet, gaveta, cartões) **é** o modelo de
+- O layout de celular (barra de baixo, faixa de seções, bottom sheet, gaveta, cartões) **é** o modelo de
   navegação do app: mesma intuição, mesmas funcionalidades.
 - URLs estáveis (`/books/123`, filtros em query string) → deep links; `useHaptics/useGesture` e a
   fila offline (`OfflineQueue`) têm portas reservadas; notificações previstas no manifesto de cada
@@ -451,7 +458,7 @@ imediato. Para ativar, use a skill `update-config`.
 - [ ] Estatísticas no `StatsPage` com as métricas mínimas do domínio.
 - [ ] Detalhe no `DetailPage`; formulários com `Field` e validação inline.
 - [ ] Atalhos e paleta (provedor do domínio); nada só por teclado.
-- [ ] Celular verificado (drawer, barra inferior, FAB, bottom sheet); alvos ≥ 44px.
+- [ ] Celular verificado (gaveta, faixa de seções, barra de baixo, bottom sheet); alvos ≥ 44px.
 - [ ] `conformance.json` atualizado; `npm run audit:design` e `npm test` passando.
 
 ## Guia de migração de um shell
@@ -491,7 +498,7 @@ nos vazios, nunca em rótulos funcionais.
   própria; a lateral passa a oferecer `openPalette` e `extras` (sino de avisos).
 - Tokens `--ds-note-{coral,peach,aqua,cyan,lavender}`: tons das pastas e títulos do Caderno, com contraste AA sobre `card` e `paper-2`. Não usar em outras páginas.
 - `AppShell` aceita `immersive` (modo imersivo, o "zen" do Caderno): a `.ds-app` ganha `data-ds-immersive`, a barra lateral encolhe até
-  sumir, o topo recolhe e, no celular, a barra de baixo e o botão `+` descem para fora da tela (todos ficam `inert`). Entra em
+  sumir, o topo recolhe e, no celular, a barra de baixo desce para fora da tela (todos ficam `inert`). Entra em
   `--ds-dur-medium` e sai em `--ds-dur-fast`. A tela liga e desliga (ex.: Ctrl+\\ no Caderno, Esc para sair) e **precisa** oferecer um
   botão visível de saída, porque o menu some junto. Exemplo: interruptor "Modo imersivo" no topo do `/design`.
 

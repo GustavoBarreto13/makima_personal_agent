@@ -115,7 +115,6 @@ function KurisuApp() {
   const [folderAsk, setFolderAsk] = useState<{ title?: string; template?: string; body?: string } | null>(null)
 
   const [undoOpen, setUndoOpen] = useState(false) // lista de ações recentes aberta?
-  const [menuOpen, setMenuOpen] = useState(false) // navegação do cabeçalho Kurisu aberta?
   const [mode, setMode] = useState<SideMode>('files') // modo da lateral
   const [dest, setDest] = useState<string | null>(null) // pasta clicada por último (destino da nota nova)
 
@@ -453,8 +452,7 @@ function KurisuApp() {
       setPrefs({ sideHidden })
     }, width: prefs.sideWidth,
     beside: !tabs.state.layout?.split && route.view === 'notes' && !!route.noteId && !prefs.panelHidden,
-    onMore: () => setMenuOpen(true),
-    content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />,
+    content: <Explorer spaces={SPACE_OPTIONS} onSpace={changeSpace} />,
   }
 
   return (

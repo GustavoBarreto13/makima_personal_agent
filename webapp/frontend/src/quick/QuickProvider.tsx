@@ -49,9 +49,9 @@ export function QuickProvider({ children }: { children: ReactNode }) {
   return <QuickContext.Provider value={useMemo(() => ({ seed, open, close }), [seed, open, close])}>{children}</QuickContext.Provider>
 }
 
-/** Botão ao lado do sino, em toda página com a barra do topo. No Hub não aparece: ali o botão principal já é este. */
+/** Botão ao lado do sino, em telas largas. No Hub não aparece (o botão principal de lá já é este), nem no celular (está na barra de baixo). */
 export function QuickButton() {
   const { open } = useQuick()
   const { pathname } = useLocation()
-  return pathname === '/' ? null : <IconButton icon="register" label="Registrar" onClick={() => open()} />
+  return pathname === '/' ? null : <IconButton className="ds-wide-only" icon="register" label="Registrar" onClick={() => open()} />
 }
