@@ -9,7 +9,10 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 | `desktop_info` | — | `version` e lista `features` |
 | `open_agent_window` | `path` | Abre ou traz à frente a janela do agente |
 | `lock_now` | — | Oculta todas as janelas até a identificação |
-| `sign_out` | — | Revoga, limpa WebView e cofre, volta ao login |
+| `sign_in` | — | Renova pelo cofre ou entra pelo navegador, e põe a sessão na janela. Falha: `{code}`, com `code` em `desistiu`, `cancelado`, `expirou`, `negado`, `sem-conexao`, `servidor`, `navegador`, `cofre` ou `programa` |
+| `cancel_sign_in` | — | Desiste do login em andamento e fecha a porta |
+| `sign_out` | — | Revoga no servidor e apaga cofre e cookie. Sem conexão, falha sem apagar nada |
+| `clear_local_data` | — | Limpa o WebView. Último passo da saída; recusado com a conta aberta |
 | `get_prefs`, `set_pref` | `key`, `value` | Só chaves conhecidas; devolve o valor anterior para o Desfazer |
 
 ## Regras
@@ -19,6 +22,7 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 - Nunca expõe token, arquivo, processo, terminal nem área de transferência.
 - Navegação para outro endereço abre no navegador padrão, sem ponte.
 - `features` decide a tela, não a versão: recurso ausente é oferecido como atualização. Nome publicado não muda de sentido.
+- `login` em `features` indica `sign_in`, `cancel_sign_in`, `sign_out` e `clear_local_data`.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa

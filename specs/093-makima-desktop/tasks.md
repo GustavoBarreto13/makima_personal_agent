@@ -70,12 +70,14 @@ T008, T010 e T011 (26/12/2026): prontas. Falha, demora e volta da rede conferida
 - [X] T015 [US2] Aceitar `platform` em `create_device` e `list_devices` de `webapp/backend/mobile_auth.py`
 - [X] T016 [US2] Expor `/auth/desktop/start`, `/token` e `/session` e adaptar `/callback`, `/login`, `/logout` e `/me` em `webapp/backend/routers/auth.py`, conforme `contracts/auth.md`
 - [X] T017 [US2] Conferir `did` do cookie em `require_user` de `webapp/backend/deps.py`
-- [ ] T018 [US2] Criar `desktop/src-tauri/src/auth.rs`: segredo, porta local, navegador, cancelar, trocar código, cofre, renovar e pôr o cookie
-- [ ] T019 [US2] Usar o login do programa em `webapp/frontend/src/pages/Login.tsx` e `sign_out` em `webapp/frontend/src/App.tsx`, com limpeza de rascunhos, fila e cópias locais
+- [X] T018 [US2] Criar `desktop/src-tauri/src/auth.rs`: segredo, porta local, navegador, cancelar, trocar código, cofre, renovar e pôr o cookie
+- [X] T019 [US2] Usar o login do programa em `webapp/frontend/src/pages/Login.tsx` e `sign_out` em `webapp/frontend/src/App.tsx`, com limpeza de rascunhos, fila e cópias locais
 - [ ] T020 [US2] Criar `desktop/src-tauri/src/lock.rs` e a tela bloqueado em `desktop/src/`: manual, ao minimizar, ao suspender e por inatividade, com nova identificação
 - [ ] T021 [P] [US2] Testar Windows Hello como desbloqueio em `desktop/src-tauri/src/lock.rs`; se não servir, manter a identificação pelo navegador e registrar em `research.md`
 
 T012 a T017 (26/12/2026): servidor pronto e testado, ainda não publicado. Rodar `scripts/setup_schemas.py` **antes** de publicar: o login do Android também passa a ler `mobile_devices.platform`.
+
+T018 e T019 (26/12/2026): prontas. Desistir, entrar, reabrir e sair conferidos no Linux, com servidor e banco descartáveis e o Google simulado. O cofre do Windows só foi compilado: falta entrar de verdade num Windows, o que depende de publicar o servidor.
 
 **Checkpoint**: dados protegidos num computador compartilhado.
 
