@@ -87,7 +87,15 @@ export function missingOf(d: Draft, accounts: number): { field: 'valor' | 'title
 }
 
 /** Prévia montada no aparelho quando não há internet para entender a frase: a pessoa escolhe o tipo. */
-export function offlinePreview(): Preview {
+export function offlinePreview(text = ''): Preview {
+  // O diário é privado: mesmo sem internet, "/diario …" nunca pode virar tarefa ou nota.
+  const diary = /^\s*\/di[áa]rio\s+(\S[\s\S]*)$/i.exec(text)
+  if (diary) {
+    return {
+      kind: 'action', agent: 'violet', confidence: 'high', fields: { do: 'diary' }, people: [], warnings: [], options: { categories: [], accounts: [] },
+      choices: [{ kind: 'do', do: 'diary', label: 'Guardar no diário', args: { content: diary[1].trim() } }],
+    }
+  }
   return {
     kind: 'empty', agent: null, confidence: 'low', fields: {}, people: [], warnings: [], options: { categories: [], accounts: [] },
     choices: [{ kind: 'task', label: 'Tarefa' }, { kind: 'expense', label: 'Gasto' }, { kind: 'note', label: 'Nota' }],

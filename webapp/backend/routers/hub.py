@@ -33,6 +33,7 @@ from agents.kaguya.tz import today_sp
 
 # require_user valida o cookie de sessão e bloqueia rotas não autenticadas (401).
 from webapp.backend.deps import require_user
+from webapp.backend.hub_week import private_ids
 
 # run_select executa SELECT no PostgreSQL compartilhado e retorna lista de dicts.
 from agents.db import run_select
@@ -633,6 +634,7 @@ def _now_block() -> dict:
             "task_id": s.get("task_id"),
             "title": s.get("task_title") or s.get("habit_name") or "Foco livre",
             "phase": s.get("phase"),
+            "paused": bool(s.get("paused_at")),
             "remaining_sec": s.get("remaining_sec"),
             "href": "/kaguya/foco",
         }
@@ -881,6 +883,12 @@ def capture_parse(body: CaptureParseBody, user: dict = Depends(require_user)) ->
 
     r = parse_line(body.text, today_sp())
     r["people"], r["warnings"] = _resolve_mentions(r.pop("mentions", []))
+    r["contacts"] = _contacts(r.pop("contact"))
+    if r["kind"] == "action":
+        try:
+            r["choices"] = _action_choices(r["fields"])
+        except Exception:  # noqa: BLE001 — sem as opções, a tela oferece abrir o agente
+            r["choices"] = []
     # Categorias e contas para os seletores da prévia; sem elas o front só esconde o campo.
     try:
         from agents.nami.tools import CATEGORIES
@@ -894,6 +902,59 @@ def capture_parse(body: CaptureParseBody, user: dict = Depends(require_user)) ->
         except Exception:  # noqa: BLE001 — a sugestão é um extra: sem ela a prévia continua valendo
             pass
     return r
+
+
+def _contacts(name: str) -> list[dict]:
+    """Pessoas que a tarefa parece citar sem `@` (até 3). É só uma pergunta: nada é vinculado sem o toque da pessoa."""
+    if not name:
+        return []
+    try:
+        from agents.komi.integration import resolve_person
+
+        r = resolve_person(name)
+        found = [r["person"]] if r.get("match") == "one" else r.get("people") or []
+        return [{"id": p["id"], "name": p["name"]} for p in found[:3]]
+    except Exception:  # noqa: BLE001 — a sugestão é um extra
+        return []
+
+
+def _action_choices(f: dict) -> list[dict]:
+    """Opções de uma ação direta (até 3): qual livro, qual jogo. Escolher é o que confirma.
+
+    Args:
+        f: Campos da ação, com o nome dela em `do` (ver `universal_capture.parse_line`).
+
+    Returns:
+        `[{"kind": "do", "label", "do", "args"}]`; vazio = nada encontrado, ou ação que a tela resolve sozinha.
+    """
+    def pick(label: str, **args) -> dict:
+        """Uma opção pronta para executar"""
+        return {"kind": "do", "label": label, "do": f["do"], "args": args}
+
+    if f["do"] == "diary":
+        return [pick("Guardar no diário", content=f["content"])] if f["content"] else []
+    if f["do"] == "focus":
+        from agents.kaguya.tools_focus import get_active_session
+
+        if get_active_session():
+            return [{"kind": "open", "agent": "kaguya", "label": "Ver o foco em andamento", "href": "/kaguya/foco"}]
+        return [pick(f"Começar {f['focus_min']} min", focus_min=f["focus_min"])]
+    if f["do"] == "watch":
+        # O nome do filme só vai para a busca externa depois deste toque.
+        return [pick(f"Procurar “{f['title']}”", title=f["title"])]
+    if f["do"] == "reading":
+        # Sem título, só o que está sendo lido; com título, qualquer livro que combine, começando pelos abertos.
+        rows = run_select(
+            "SELECT id::text AS id, title FROM books WHERE deleted = FALSE AND (status = 'lendo' OR %(t)s <> '') "
+            "AND title ILIKE %(q)s ORDER BY (status = 'lendo') DESC, updated_at DESC NULLS LAST LIMIT 3",
+            {"t": f["title"], "q": _like(f["title"])})
+        return [pick(r["title"], id=r["id"], current_page=f["current_page"]) for r in rows]
+    if f["do"] == "play":
+        rows = run_select(
+            "SELECT id::text AS id, title FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) "
+            "ORDER BY (status = 'jogando') DESC, title LIMIT 3", {"q": _like(f["title"])})
+        return [pick(r["title"], game_id=r["id"], duration_minutes=f["duration_minutes"]) for r in rows]
+    return []
 
 
 def _capture_accounts() -> list[dict]:
@@ -1059,6 +1120,7 @@ _SEARCH_SOURCES: list[tuple[str, str, str, str, str, str]] = [
     ("Jogos", "futaba", "SELECT id::text AS id, title AS label FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) ORDER BY title LIMIT 5", "game", "/futaba/jogo/{id}", ""),
     ("Animes", "marin", "SELECT id::text AS id, title AS label FROM anime WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "anime", "/marin/anime/{id}", ""),
     ("Séries", "mai", "SELECT id::text AS id, title AS label FROM series WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "series", "/mai/serie/{id}", ""),
+    ("Notas", "kurisu", "SELECT id::text AS id, title AS label FROM kurisu_notes WHERE deleted_at IS NULL AND title ILIKE %(q)s ORDER BY updated_at DESC LIMIT 5", "notebook", "/kurisu/nota/{id}", ""),
     ("Lançamentos", "nami", "SELECT id::text AS id, name || ' · R$ ' || valor::text AS label FROM transactions WHERE deleted = FALSE AND tipo IN ('Despesa','Receita') AND name ILIKE %(q)s ORDER BY data DESC LIMIT 5", "money", "/nami", ""),
 ]
 
@@ -1085,9 +1147,13 @@ def hub_search(q: str = "", user: dict = Depends(require_user)) -> dict:
     errors: list[str] = []
     for group, agent, sql, icon, href, _ in _SEARCH_SOURCES:
         try:
-            for r in run_select(sql, {"q": like}):
+            rows = run_select(sql, {"q": like})
+            # Tarefa privada é dado de saúde: aparece como existente, sem o título, até a pessoa abrir.
+            hidden = private_ids([int(r["id"]) for r in rows]) if agent == "kaguya" else set()
+            for r in rows:
+                private = agent == "kaguya" and int(r["id"]) in hidden
                 results.append({
-                    "id": f"{agent}:{r['id']}", "group": group, "agent": agent, "label": r["label"], "icon": icon,
+                    "id": f"{agent}:{r['id']}", "group": group, "agent": agent, "label": "Tarefa privada" if private else r["label"], "icon": icon,
                     "href": href.replace("{id}", r["id"]),
                 })
         except Exception:  # noqa: BLE001 — falha de uma fonte nunca derruba a busca

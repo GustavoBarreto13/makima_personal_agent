@@ -10,7 +10,7 @@ import { ACTIVE_AGENTS } from '../design/core/agents'
 import { filterCommands, type CommandProvider } from '../design/headless/commands'
 import { RESUME } from '../lib/NavMemoryObserver'
 import { useQuick } from '../quick/QuickProvider'
-import { hasFeature, isDesktop, openAgentWindow, toggleFullscreen } from './desktop'
+import { hasFeature, isDesktop, openAgentWindow, openMini, toggleFullscreen, type MiniKind } from './desktop'
 
 /** Lista mostrada em Preferências. */
 export const DESKTOP_SHORTCUTS = [
@@ -82,6 +82,22 @@ export function DesktopKeys() {
     }
   }, [windows, pathname, search, hash])
   useCommandProvider(provider)
+
+  // Mini janelas: a nota aberta entra pelo endereço; as outras duas valem em qualquer tela.
+  const mini = useDesktopFeature('mini')
+  const note = /^\/kurisu\/nota\/([\w-]+)$/.exec(pathname)?.[1]
+  const minis = useMemo<CommandProvider>(() => {
+    const open = (kind: MiniKind, id?: string) => () => void openMini(kind, id).catch(() => toast('Não consegui abrir a janela. Tente de novo.', { tone: 'error' }))
+    return {
+      id: 'desktop.mini',
+      commands: mini ? [
+        { id: 'mini.foco', label: 'Foco em janela pequena', icon: 'focus', keywords: 'pomodoro cronômetro mini flutuante', run: open('foco') },
+        { id: 'mini.nota', label: note ? 'Esta nota em janela pequena' : 'Nota em janela pequena', icon: 'notebook', keywords: 'caderno mini flutuante', run: open('nota', note) },
+        { id: 'mini.conversa', label: 'Conversa em janela pequena', icon: 'journal', keywords: 'chat makima mini flutuante', run: open('conversa') },
+      ] : [],
+    }
+  }, [mini, note])
+  useCommandProvider(minis)
   return null
 }
 

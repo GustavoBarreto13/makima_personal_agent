@@ -2,10 +2,11 @@
 // O site se atualiza sozinho ao ser publicado; o programa do Windows só muda instalando outro.
 
 import { useEffect, useState } from 'react'
-import { SettingRow, shortcutLabel } from '../../../design'
+import { Button, SettingRow, shortcutLabel, toast } from '../../../design'
 import { SITE_BUILT_AT, SITE_VERSION } from '../../../lib/siteVersion'
-import { DESKTOP_SHORTCUTS } from '../../../native/DesktopKeys'
-import { desktopInfo, desktopOutdated } from '../../../native/desktop'
+import { DESKTOP_SHORTCUTS, useDesktopFeature } from '../../../native/DesktopKeys'
+import { checkUpdate, desktopInfo, desktopOutdated, type DesktopUpdate } from '../../../native/desktop'
+import { UpdateModal, goBack } from '../../../native/DesktopUpdate'
 
 export function About() {
   const [program, setProgram] = useState<{ version: string; old: boolean } | null>(null)
@@ -14,6 +15,17 @@ export function About() {
     void Promise.all([desktopInfo(), desktopOutdated()]).then(([info, old]) => { if (active && info) setProgram({ version: info.version, old }) })
     return () => { active = false }
   }, [])
+  const canUpdate = useDesktopFeature('updates')
+  const [update, setUpdate] = useState<DesktopUpdate | null>(null)
+  const [looking, setLooking] = useState(false)
+  const look = async () => {
+    setLooking(true)
+    try {
+      const found = await checkUpdate()
+      if (found) setUpdate(found)
+      else toast('Você já está na versão mais nova.')
+    } catch { toast('Não consegui consultar as versões agora. Tente mais tarde.', { tone: 'error' }) } finally { setLooking(false) }
+  }
   return (
     <>
       {program && <>
@@ -27,6 +39,11 @@ export function About() {
           <span>{program.version}</span>
         </SettingRow>
       )}
+      {canUpdate && <>
+        <Button disabled={looking} onClick={() => void look()}>{looking ? 'Procurando…' : 'Procurar atualização do programa'}</Button>
+        <Button variant="ghost" onClick={() => void goBack()}>Voltar à versão anterior</Button>
+      </>}
+      {update && <UpdateModal update={update} onClose={() => setUpdate(null)} />}
     </>
   )
 }

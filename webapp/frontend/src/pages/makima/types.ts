@@ -15,6 +15,8 @@ export interface FocusNow {
   id: number
   title: string
   phase: 'foco' | 'pausa' | null
+  /** Foco pausado: o tempo fica parado. */
+  paused?: boolean
   remaining_sec: number | null
   href: string
 }

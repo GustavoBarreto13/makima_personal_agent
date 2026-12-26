@@ -15,6 +15,9 @@ Regras (pt-BR):
     - qualquer outra coisa                 → tarefa com `confidence="low"` e a pergunta "tarefa ou nota?";
     - datas: hoje, ontem, anteontem, amanhã, depois de amanhã, "dia 20", "20/12", "sábado", "semana que vem".
       Em dinheiro a data olha para trás ("sábado" é o que passou); em tarefa, para a frente;
+    - comandos com barra (`/gasto`, `/task`, `/nota`, `/diario`, `/foco`, `/buscar`, `/abrir`) dizem o destino sem dúvida;
+    - "li até a página 152", "joguei duas horas de X", "quero assistir X" e "o que tenho hoje?" → `action` (spec 093);
+    - dois pedidos na mesma linha: a prévia é do primeiro e o segundo volta em `rest`;
     - `@Nome` fica em `mentions`; quem resolve a pessoa (regra 0/1/2+ da Komi) é o router.
 
 Usage:
@@ -240,7 +243,7 @@ _LONG_TEXT = 140
 def _result(kind: str, agent: str | None, title: str, summary: str, fields: dict, mentions: list[str], *,
             confidence: str = "high", choices: list[dict] | None = None, missing: list[str] | None = None) -> dict:
     """Montar a resposta da prévia sempre com as mesmas chaves"""
-    return {"kind": kind, "agent": agent, "confidence": confidence, "title": title, "summary": summary, "fields": fields,
+    return {"rest": "", "contact": "", "kind": kind, "agent": agent, "confidence": confidence, "title": title, "summary": summary, "fields": fields,
             "mentions": mentions, "choices": choices or [], "missing": missing or []}
 
 
@@ -348,6 +351,117 @@ def match_account(text: str, accounts: list[dict]) -> tuple[str, list[dict]]:
     return text, []
 
 
+# ── comandos e ações diretas (spec 093, história 8) ──────────────────────────
+
+_COMMAND_RE = re.compile(r"^/(?P<name>[\wÀ-ÿ]+)(?:\s+(?P<rest>.*))?$", re.S)
+_COMMANDS = {
+    "gasto": "expense", "receita": "income", "task": "task", "tarefa": "task", "nota": "note",
+    "diario": "diary", "foco": "focus", "buscar": "search", "abrir": "goto",
+}
+_PAGE_RE = re.compile(
+    r"^(?:eu\s+)?li\s+(?:o\s+|a\s+)?(?:(?P<before>.+?)\s+)?at[ée]\s+(?:a\s+|o\s+)?(?:p[áa]g(?:ina)?|p|cap[íi]tulo|cap|volume|vol)\.?\s*(?P<page>\d{1,5})"
+    r"(?:\s+(?:de|do|da)\s+(?P<after>.+))?$", re.I)
+_NUMBER_WORDS = {"uma": 1, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6}
+_PLAY_RE = re.compile(r"^(?:eu\s+)?joguei\s+(?P<time>.+?)\s+(?:de|do|da|no|na|em)\s+(?P<game>.+)$", re.I)
+_WATCHLIST_RE = re.compile(r"^(?:eu\s+)?(?:quero|queria|preciso)\s+(?:assistir|ver)\s+(?:o\s+filme\s+)?(?P<title>\S.*)$", re.I)
+_TODAY_RE = re.compile(r"^(?:o\s+)?que\s+(?:eu\s+)?(?:tenho|tem|temos)\s+(?:pra\s+|para\s+)?hoje$")
+# "Ligar para minha mãe": quem é a pessoa. O vínculo só acontece se quem usa tocar no nome.
+_CONTACT_RE = re.compile(
+    r"^(?:ligar|falar|encontrar|visitar|escrever|responder|mandar\s+(?:mensagem|e-?mail)|avisar)\s+(?:para|pra|pro|com|ao|à|a|o)?\s*"
+    r"(?:a\s+|o\s+)?(?:minha\s+|meu\s+)?(?P<who>[^\d,.;]{2,40})$", re.I)
+
+
+def _minutes(text: str) -> int | None:
+    """Ler uma duração: "2h", "1h30", "duas horas e meia", "meia hora", "45 minutos"
+
+    Example:
+        >>> [_minutes(t) for t in ("1h30", "duas horas e meia", "meia hora", "45 min", "ontem")]
+        [90, 150, 30, 45, None]
+    """
+    t = _norm(text).strip()
+    if t == "meia hora":
+        return 30
+    if m := re.fullmatch(r"(\d{1,3})\s*(?:min|mins|minutos?|m)", t):
+        return int(m.group(1))
+    m = re.fullmatch(r"(\d{1,2}|uma|duas|tres|quatro|cinco|seis)\s*(?:h|hs|horas?)\s*(?:e\s+)?(meia|\d{1,2})?\s*(?:min|minutos?|m)?", t)
+    if not m:
+        return None
+    hours = _NUMBER_WORDS.get(m.group(1)) or int(m.group(1) if m.group(1).isdigit() else 0)
+    return hours * 60 + (30 if m.group(2) == "meia" else int(m.group(2) or 0))
+
+
+def _action(do: str, agent: str | None, **fields) -> dict:
+    """Montar uma ação direta. Quem chama completa com as opções (livros, jogos) que só o banco conhece"""
+    return _result("action", agent, "", "", {"do": do, **fields}, [])
+
+
+def _parse_command(raw: str, today: date) -> dict | None:
+    """Ler um comando com barra; `None` quando não é um dos conhecidos"""
+    m = _COMMAND_RE.match(raw)
+    kind = _COMMANDS.get(_norm(m.group("name"))) if m else None
+    if not kind:
+        return None
+    rest = (m.group("rest") or "").strip()
+    if kind == "note":
+        return _note(rest, [], missing=[] if rest else ["body"])
+    if kind == "diary":
+        return _action("diary", "violet", content=rest)
+    if kind == "focus":
+        minutes = _minutes(rest) or (int(rest) if rest.isdigit() else 25)
+        return _action("focus", "kaguya", focus_min=min(max(minutes, 1), 240))
+    if kind == "search":
+        return _action("search", None, q=rest)
+    if kind == "goto":
+        return _action("goto", None, q=rest)
+    mentions = [x.group(1) for x in _MENTION_RE.finditer(rest)]
+    clean = _MENTION_RE.sub("", rest).strip()
+    if kind == "task":
+        return _task(clean, today, mentions, sure=True)
+    # O comando já disse que é dinheiro: a pergunta "gasto ou tarefa?" não faz sentido.
+    verb = "recebi" if kind == "income" else "gastei"
+    r = _parse_money(f"{verb} {clean}", today, mentions) or _money(kind, None, clean, today, mentions)
+    return {**r, "confidence": "high", "choices": []}
+
+
+def _parse_action(clean: str, norm: str) -> dict | None:
+    """Reconhecer as frases que viram ação direta em outro agente"""
+    if _TODAY_RE.match(norm.rstrip("?!. ")):
+        return _action("today", "makima")
+    if m := _PAGE_RE.match(clean.rstrip(". ")):
+        return _action("reading", "frieren", current_page=int(m.group("page")), title=(m.group("before") or m.group("after") or "").strip())
+    m = _PLAY_RE.match(clean.rstrip(". "))
+    if m and (minutes := _minutes(m.group("time"))):
+        return _action("play", "futaba", duration_minutes=minutes, title=m.group("game").strip())
+    if m := _WATCHLIST_RE.match(clean.rstrip(". ")):
+        return _action("watch", "akane", title=m.group("title").strip())
+    return None
+
+
+def _split_first(text: str, today: date) -> tuple[str, str]:
+    """Separar o primeiro pedido do resto, quando a linha tem mais de um.
+
+    Ponto e vírgula sempre separa. "e" só separa dinheiro de tarefa: "comprar pão e ligar pro João" pode ser uma tarefa só.
+
+    Example:
+        >>> _split_first("gastei 32 no almoço e comprar café amanhã", date(2026, 11, 15))
+        ('gastei 32 no almoço', 'comprar café amanhã')
+    """
+    def is_money(part: str) -> bool:
+        return bool(_EXPENSE_RE.match(part) or _INCOME_RE.match(part) or _MONEY_VERB_RE.match(part))
+
+    for m in re.finditer(r"\s*;\s*|\s+e\s+", text):
+        first, rest = text[: m.start()].strip(), text[m.end():].strip()
+        if not first or not rest:
+            continue
+        a, b = is_money(first), is_money(rest)
+        if ";" in m.group():
+            if a or _TASK_VERB_RE.match(first):
+                return first, rest
+        elif (a and _TASK_VERB_RE.match(rest)) or (b and _TASK_VERB_RE.match(first)):
+            return first, rest
+    return text, ""
+
+
 def parse_line(text: str, today: date) -> dict:
     """Classifica a linha e extrai os campos. Nunca grava nada.
 
@@ -357,7 +471,9 @@ def parse_line(text: str, today: date) -> dict:
 
     Returns:
         ``{"kind", "agent", "confidence": "high"|"low", "title", "summary", "fields", "mentions", "choices", "missing"}``.
-        ``kind``: ``expense``, ``income``, ``task``, ``note``, ``open`` (outro agente), ``chat`` ou ``empty``.
+        ``kind``: ``expense``, ``income``, ``task``, ``note``, ``open`` (outro agente), ``action`` (ação direta, com o nome
+        em ``fields["do"]``), ``chat`` ou ``empty``. ``rest`` é o pedido seguinte da mesma linha, e ``contact``, o nome de
+        quem a tarefa cita sem ``@``.
         ``choices`` traz até 3 opções quando há dúvida; ``missing``, os campos obrigatórios que faltam.
 
     Example:
@@ -369,6 +485,14 @@ def parse_line(text: str, today: date) -> dict:
     raw = (text or "").strip()
     if not raw:
         return _result("empty", None, "", "", {}, [], confidence="low")
+
+    if command := _parse_command(raw, today):
+        return command
+    # Nota e texto de várias linhas são um pedido só, com qualquer pontuação dentro.
+    if "\n" not in raw and not _NOTE_RE.match(raw) and not _IDEA_RE.match(raw):
+        first, rest = _split_first(raw, today)
+        if rest:
+            return {**parse_line(first, today), "rest": rest}
 
     # Guarda as menções e as tira do texto, para o @Nome não virar parte do título nem do estabelecimento.
     mentions = [m.group(1) for m in _MENTION_RE.finditer(raw)]
@@ -393,6 +517,9 @@ def parse_line(text: str, today: date) -> dict:
     if not task_verb and _FEELING_RE.search(norm):
         return _result("open", "violet", "", "", {}, mentions, choices=[_OPEN["violet"], _AS_TASK])
 
+    if not task_verb and (action := _parse_action(clean, norm)):
+        return action
+
     if m := _MEDIA_RE.match(norm):
         if m.group("read"):
             who = ["frieren"]
@@ -410,6 +537,11 @@ def parse_line(text: str, today: date) -> dict:
     if not task_verb and (len(clean) > _LONG_TEXT or "\n" in clean):
         return _note(raw, mentions)
 
+    return _task(clean, today, mentions, sure=task_verb)
+
+
+def _task(clean: str, today: date, mentions: list[str], sure: bool) -> dict:
+    """Montar a prévia de tarefa. `sure` = a frase já deixou claro que é tarefa"""
     rest, d = _extract_date(clean, today)
     title = _clean_title(_TASK_PREFIX_RE.sub("", rest))
     fields: dict = {"title": title}
@@ -417,10 +549,13 @@ def parse_line(text: str, today: date) -> dict:
         fields["due_date"] = d.isoformat()
     when = f" · {_when(d, today)}" if d else ""
     # Verbo de tarefa ou uma data bastam para ter certeza; sem os dois, pergunta se é tarefa ou nota.
-    sure = task_verb or d is not None
-    return _result("task", "kaguya", title, f"Tarefa · {title}{when}" if title else "", fields, mentions,
-                   confidence="high" if sure else "low", choices=[] if sure else [_AS_TASK, _AS_NOTE],
-                   missing=[] if title else ["title"])
+    sure = sure or d is not None
+    contact = _CONTACT_RE.match(title) if not mentions else None
+    r = _result("task", "kaguya", title, f"Tarefa · {title}{when}" if title else "", fields, mentions,
+                confidence="high" if sure else "low", choices=[] if sure else [_AS_TASK, _AS_NOTE],
+                missing=[] if title else ["title"])
+    r["contact"] = contact.group("who").strip() if contact else ""
+    return r
 
 
 def _note(body: str, mentions: list[str], missing: list[str] | None = None) -> dict:

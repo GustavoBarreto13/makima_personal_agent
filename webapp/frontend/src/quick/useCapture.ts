@@ -38,6 +38,7 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<EditField | null>(null) // informação aberta para corrigir
+  const [linked, setLinked] = useState<string[]>([]) // contatos sugeridos que a pessoa confirmou
 
   const attempt = useRef(start.attempt)
   const lock = useRef(false) // trava do toque duplo: vale na hora, antes de o botão ser desativado
@@ -66,7 +67,7 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
       if (mine !== turn.current) return
       if (e instanceof ApiError) { setReading(false); setError(friendly(e, 'Não consegui ler a frase agora. Tente de novo.')); return }
       // Sem internet dá para guardar mesmo assim: a pessoa diz o que é.
-      preview = offlinePreview()
+      preview = offlinePreview(said)
       offline = true
     }
     if (mine !== turn.current) return
@@ -95,8 +96,10 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
 
   const preview = seen?.preview ?? null
   const stale = !!text.trim() && seen?.text !== text
+  // Ação direta em outro agente (diário, foco, busca…): não há rascunho a salvar aqui.
+  const action = preview?.kind === 'action' && !hand.kind && text.trim() ? preview : null
   // Dúvida: pergunta antes de mostrar o que vai ser salvo.
-  const question = preview && !hand.kind && text.trim() && preview.choices.length ? preview : null
+  const question = preview && !action && !hand.kind && text.trim() && preview.choices.length ? preview : null
   const draft: Draft | null = question ? null : hand.kind || (preview && isKind(preview.kind)) ? draftOf(preview, text, hand) : null
 
   /** Volta ao começo. Devolve o que havia, para o Desfazer do "Apagar". */
@@ -104,11 +107,13 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
     const before = { ...latest.current, attempt: attempt.current }
     turn.current++
     attempt.current = null
-    setText(''); setHand({}); setSeen(null); setError(''); setEditing(null); setReading(false)
+    setText(''); setHand({}); setSeen(null); setError(''); setEditing(null); setReading(false); setLinked([])
     return () => { attempt.current = before.attempt; setText(before.text); setHand(before.hand); setSeen(before.seen) }
   }, [])
 
   const patch = (p: Hand) => { setHand((h) => ({ ...h, ...p })); setError('') }
+
+  const people = [...(preview?.people ?? []), ...(preview?.contacts ?? []).filter((p) => linked.includes(p.id))]
 
   const save = async () => {
     if (lock.current || !draft || stale) return
@@ -121,7 +126,7 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
     lock.current = true
     setSaving(true)
     setError('')
-    const body: CommitBody = { kind: draft.kind, fields: fieldsOf(draft), person_ids: draft.kind === 'note' ? [] : (preview?.people ?? []).map((p) => p.id) }
+    const body: CommitBody = { kind: draft.kind, fields: fieldsOf(draft), person_ids: draft.kind === 'note' ? [] : people.map((p) => p.id) }
     const payload = JSON.stringify(body)
     try {
       // A tentativa anterior pode ter gravado sem avisar. Se a pessoa mudou algo desde então, aquela sai antes de esta entrar.
@@ -129,7 +134,10 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
       attempt.current ??= { id: newId(), payload }
       store() // o id vai para o disco antes do envio: se o app fechar no meio, a próxima tentativa usa o mesmo
       await saveCapture(attempt.current.id, body)
+      const next = preview?.rest
       reset()
+      // O segundo pedido da linha ocupa o campo, com a própria prévia e o próprio Desfazer.
+      if (next) { setText(next); return }
       clearDraft(name)
       onSaved?.()
     } catch (e) {
@@ -150,8 +158,10 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
   }
 
   return {
-    text, setText, draft, question, offline: !!seen?.offline, options: preview?.options ?? { categories: [], accounts: [] },
-    people: preview?.people ?? [], warnings: preview?.warnings ?? [], reading, saving, error, editing, setEditing, patch, reset, save, enter,
+    text, setText, draft, question, action, stale, understand, setError, rest: preview?.rest ?? '',
+    contacts: draft?.kind === 'task' ? (preview?.contacts ?? []).filter((p) => !linked.includes(p.id)) : [],
+    link: (id: string) => setLinked((l) => [...l, id]), offline: !!seen?.offline, options: preview?.options ?? { categories: [], accounts: [] },
+    people, warnings: preview?.warnings ?? [], reading, saving, error, editing, setEditing, patch, reset, save, enter,
     ready: !!draft && !stale && !saving,
   }
 }

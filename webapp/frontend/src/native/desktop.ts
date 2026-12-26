@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {
@@ -104,9 +104,25 @@ export interface DesktopPrefs {
   lock_on_minimize: boolean
   /** Minutos parado até bloquear; 0 = nunca. */
   lock_idle_minutes: number
+  /** O que fazer ao fechar a janela principal. */
+  close_action: 'ask' | 'tray' | 'quit'
+  start_with_windows: boolean
+  /** Ao abrir com o Windows, ficar só na bandeja. */
+  start_minimized: boolean
+  /** Tela que aparece ao abrir, como caminho do site. */
+  open_at: string
+  /** Atalho global do Registrar rápido; vazio = desligado. */
+  quick_shortcut: string
+  notices: boolean
+  /** Mostrar o conteúdo no aviso do Windows, e não só um texto genérico. */
+  notices_text: boolean
   /** O Windows Hello está pronto? Sem ele, a identificação é pelo navegador. */
   hello: boolean
+  /** Atalhos que podem ser escolhidos. */
+  shortcuts: string[]
 }
+/** O que a pessoa pode mudar. `hello` e `shortcuts` só informam. */
+export type DesktopPrefKey = Exclude<keyof DesktopPrefs, 'hello' | 'shortcuts'>
 
 /** Preferências do computador, ou `null` se o programa não tiver bloqueio (ou não for o programa). */
 export async function desktopPrefs(): Promise<DesktopPrefs | null> {
@@ -115,7 +131,7 @@ export async function desktopPrefs(): Promise<DesktopPrefs | null> {
 }
 
 /** Muda uma preferência do computador. */
-export async function setDesktopPref<K extends Exclude<keyof DesktopPrefs, 'hello'>>(key: K, value: DesktopPrefs[K]): Promise<void> {
+export async function setDesktopPref<K extends DesktopPrefKey>(key: K, value: DesktopPrefs[K]): Promise<void> {
   await bridge()?.('set_pref', { key, value })
 }
 
@@ -132,4 +148,58 @@ export async function openAgentWindow(path: string): Promise<void> {
 /** Liga e desliga a tela cheia desta janela. */
 export async function toggleFullscreen(): Promise<void> {
   await bridge()?.('toggle_fullscreen')
+}
+
+/** Nome interno desta janela no programa (`main`, `quick`, `mini-foco`…); vazio fora dele. */
+export function windowName(): string {
+  if (typeof window === 'undefined') return ''
+  const tauri = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__
+  return tauri?.metadata?.currentWindow?.label ?? ''
+}
+
+/** Mostra um endereço da Makima na janela principal e a traz à frente. */
+export async function openInMain(path: string): Promise<void> {
+  await bridge()?.('open_in_main', { path })
+}
+
+/** O que cabe numa mini janela. */
+export type MiniKind = 'foco' | 'nota' | 'conversa'
+
+/** Abre uma mini janela, ou traz à frente a que já existe. `id` = qual nota ou conversa. */
+export async function openMini(kind: MiniKind, id?: string): Promise<void> {
+  await bridge()?.('open_mini', { kind, id })
+}
+
+/** Liga ou desliga "ficar por cima" nesta mini janela. Devolve como ficou. */
+export async function togglePin(): Promise<boolean> {
+  return (await bridge()?.('toggle_pin')) as boolean
+}
+
+/** Esconde o Registrar rápido e devolve o foco ao programa em que a pessoa estava. */
+export async function closeQuick(): Promise<void> {
+  await bridge()?.('close_quick')
+}
+
+/** Versão nova do programa. */
+export interface DesktopUpdate {
+  version: string
+  notes: string
+  /** A pessoa já voltou desta versão para a anterior: não oferecer sozinho. */
+  skipped: boolean
+}
+
+/** Procura uma versão nova do programa (`null` = já é a mais nova). Falha se não der para consultar. */
+export async function checkUpdate(): Promise<DesktopUpdate | null> {
+  if (!(await hasFeature('updates'))) return null
+  return (await bridge()?.('check_update')) as DesktopUpdate | null
+}
+
+/** Baixa, confere e instala. Se der certo o programa reinicia; se falhar, nada muda. */
+export async function installUpdate(): Promise<void> {
+  await bridge()?.('install_update')
+}
+
+/** Volta para a versão anterior publicada. O programa reinicia. */
+export async function restorePrevious(): Promise<void> {
+  await bridge()?.('restore_previous')
 }

@@ -15,6 +15,7 @@
     "allow-set-pref",
     "allow-lock-now",
     "allow-open-agent-window",
+    "allow-open-in-main",
     "allow-toggle-fullscreen",
     "allow-check-update",
     "allow-install-update",

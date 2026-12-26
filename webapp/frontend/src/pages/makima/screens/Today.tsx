@@ -252,8 +252,8 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
 
 // Foco em andamento no lugar do destaque; a contagem anda no aparelho (sem pedir ao servidor) e recarrega ao chegar a zero.
 function FocusLead({ focus, title, loadedAt, go, onZero }: { focus: FocusNow; title: string; loadedAt: number; go: (href: string) => void; onZero: () => void }) {
-  const left = useFocusCountdown(focus.remaining_sec, loadedAt, onZero)
-  const what = focus.phase === 'pausa' ? 'Pausa' : 'Foco'
+  const left = useFocusCountdown(focus.paused ? null : focus.remaining_sec, loadedAt, onZero)
+  const what = focus.paused ? 'Foco pausado' : focus.phase === 'pausa' ? 'Pausa' : 'Foco'
   const time = left === null ? '' : left === 0 ? ' · terminando…' : ` · ${remaining(left)} restantes`
   return (
     <div className="mk-now">

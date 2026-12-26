@@ -30,6 +30,8 @@ import { Button, ConfirmHost, LoadingState, OverlayRootContext, confirm } from '
 // para o navegador quando /design é aberta, então nada muda nos shells existentes.
 // Caderno da Kurisu (spec 080): o CodeMirror pesa ~400 kB; carregado só em /kurisu (e o bundle principal fica abaixo do limite de 2 MiB do precache do PWA).
 const KurisuShell = lazy(() => import('./pages/kurisu/KurisuShell').then((m) => ({ default: m.KurisuShell })))
+// Janelas pequenas do programa do Windows (spec 093): fora dele ninguém chega aqui, então só carregam quando abertas.
+const Janela = lazy(() => import('./janela/Janela').then((m) => ({ default: m.Janela })))
 const DesignShell = lazy(() => import('./pages/design/DesignShell').then((m) => ({ default: m.DesignShell })))
 
 import { ExactRedirect, LEGACY_EXACT, LEGACY_PREFIXES, LegacyRedirect } from './lib/legacyRoutes' // Endereços antigos → rotas por nome do agente
@@ -46,6 +48,7 @@ import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/n
 import { clearDesktopData, isDesktop, signOutDesktop } from './native/desktop' // Sessão do programa do Windows (spec 093)
 import { ErrorState } from './design/ui/feedback'        // Estado de erro padrão (tela "sem conexão")
 import { AppLock } from './native/AppLock'              // Bloqueio por biometria ao abrir o app Android
+import { DesktopGo } from './native/DesktopGo'          // Pedidos de tela vindos do programa do Windows
 import { NativeBridge } from './native/NativeBridge'    // Deep links, botão voltar, privacidade e push (app Android)
 
 // Tipo que representa os dados do usuário retornados pelo endpoint /auth/me
@@ -282,6 +285,7 @@ function App() {
     <BrowserRouter>
       {/* App Android: ponte com o celular (links, voltar, privacidade, push). No site não faz nada. */}
       <NativeBridge />
+      <DesktopGo />
       <NavMemory />
       {/* App Android: bloqueio por biometria ao abrir; cobre a tela sem desmontar o que está aberto. */}
       <AppLock />
@@ -289,7 +293,10 @@ function App() {
       <StartPage />
       {/* Barra de baixo do celular, Registrar e sino de avisos em todo AppShell, sem cada shell conhecê-los.
           O painel Registrar é desenhado dentro da tela aberta, por cima do que a pessoa estava fazendo. */}
-      <QuickProvider>
+      <Routes>
+      {/* Janelas pequenas: sem barra de baixo, sem atalhos de navegação e sem o painel Registrar por cima. */}
+      <Route path="/janela/*" element={<Suspense fallback={null}><Janela /></Suspense>} />
+      <Route path="*" element={<QuickProvider>
       <MobileBar>
       <Routes>
         {/* Rotas canônicas por nome do agente (/frieren, /kaguya…). A tela e o item aberto vivem no caminho
@@ -327,7 +334,8 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </MobileBar>
-      </QuickProvider>
+      </QuickProvider>} />
+      </Routes>
     </BrowserRouter>
   )
 }

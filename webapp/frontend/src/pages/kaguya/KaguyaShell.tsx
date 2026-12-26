@@ -29,7 +29,7 @@ import { DateScreen, FilterScreen, GroupListScreen, GroupMatrixScreen, GtdScreen
 import { Archived, Logbook, Tags, Templates, Trash } from './screens/Records'
 import { DisplaySettings, Settings } from './screens/Settings'
 import { Stats } from './screens/Stats'
-import { FocusCancelModal, FocusStartModal, FocusWidget } from './components/FocusSession'
+import { FocusCancelModal, FocusStartModal, FocusWidget, togglePause } from './components/FocusSession'
 import { ContextsModal, GroupModal, ProjectModal, SmartListModal } from './components/OrganizeModals'
 import { InboxWizard, WeeklyReviewModal } from './components/ReviewFlows'
 import { Calendar } from './screens/Calendar'
@@ -294,7 +294,7 @@ export function KaguyaShell() {
             onCancelled={() => { setActiveFocus(null); reload() }}
           />
         )}
-        {activeFocus && <FocusWidget session={activeFocus} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
+        {activeFocus && <FocusWidget session={activeFocus} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
         {dialog?.kind === 'search' && <SearchModal initial={dialog.q} onClose={() => setDialog(null)} />}
       </AppShell>
     </KaguyaContext.Provider>

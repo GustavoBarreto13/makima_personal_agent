@@ -4,13 +4,14 @@
 // Vem em bloco à parte (lazy), como o SectionEditor: o editor não entra no bundle principal.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ErrorState, LoadingState } from '../../../design'
+import { EmptyState, ErrorState, LoadingState } from '../../../design'
 import type { CardKey } from '../../../design/core/noteBlocks'
 import { toast } from '../../../design/headless/toast'
 import { NoteEditor, type NoteEditorHandle } from '../../../design/ui/note-editor'
 import { kurisuApi } from '../kurisuApi'
 import { announceItemNote, onItemNoteChanged } from '../lib/itemNoteSync'
 import { validateFrontmatterSource } from '../lib/frontmatter'
+import { isDrawingNote } from '../lib/excalidrawMd'
 import { sha256Hex } from '../lib/hash'
 import { NoteSaver } from '../lib/saver'
 import type { Note } from '../types'
@@ -25,7 +26,8 @@ const LABEL: Record<Status, string> = { saved: 'Salvo no Caderno', dirty: 'Salva
 const ME = 'full'
 
 // Abre (ou cria) a nota do item e a edita inteira; grava sozinho com atraso (debounce) pelo NoteSaver.
-export function FullNoteEditor({ agent, type, id }: { agent: string; type: string; id: string }) {
+// Com `only`, `id` é uma nota comum do Caderno (mini janela do programa do Windows), e não o item de um agente.
+export function FullNoteEditor({ agent, type, id, only }: { agent: string; type: string; id: string; only?: boolean }) {
   const editorRef = useRef<NoteEditorHandle>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [load, setLoad] = useState<'loading' | 'ok' | 'error'>('loading')
@@ -63,7 +65,7 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
   useEffect(() => {
     let alive = true
     setLoad('loading')
-    kurisuApi.openItemNote(agent, type, id)
+    ;(only ? kurisuApi.get(id).then((n) => ({ note: n })) : kurisuApi.openItemNote(agent, type, id))
       .then((r) => {
         if (!alive) return
         saver.open(r.note.id, r.note.body_md, r.note.content_hash)
@@ -72,19 +74,25 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
       })
       .catch(() => { if (alive) setLoad('error') })
     return () => { alive = false }
-  }, [agent, type, id, saver, tries])
+  }, [agent, type, id, only, saver, tries])
 
   // (efeito) O campo de seção gravou: traz o texto novo para cá (se não há nada digitado aqui ainda).
-  useEffect(() => onItemNoteChanged(agent, type, id, ME, () => {
+  // Voltar a esta janela faz o mesmo: a nota pode ter mudado em outra janela ou no celular.
+  useEffect(() => {
+    if (!note) return
     const current = note
-    if (!current) return
-    const rev = saver.rev(current.id)
-    void kurisuApi.get(current.id).then((fresh) => {
-      // Quem digitou aqui enquanto a nota vinha fica com o próprio texto.
-      if (saver.reconcile(fresh.id, fresh.body_md, fresh.content_hash, editorRef.current?.getText() ?? null, rev) === 'keep') return
-      if (editorRef.current?.getText() !== fresh.body_md) editorRef.current?.replaceText(fresh.body_md)
-    }).catch(() => undefined)
-  }), [agent, type, id, note, saver])
+    const refresh = () => {
+      const rev = saver.rev(current.id)
+      void kurisuApi.get(current.id).then((fresh) => {
+        // Quem digitou aqui enquanto a nota vinha fica com o próprio texto.
+        if (saver.reconcile(fresh.id, fresh.body_md, fresh.content_hash, editorRef.current?.getText() ?? null, rev) === 'keep') return
+        if (editorRef.current?.getText() !== fresh.body_md) editorRef.current?.replaceText(fresh.body_md)
+      }).catch(() => undefined)
+    }
+    window.addEventListener('focus', refresh)
+    const stop = onItemNoteChanged(agent, type, id, ME, refresh)
+    return () => { window.removeEventListener('focus', refresh); stop() }
+  }, [agent, type, id, note, saver])
 
   // Chamado pelo editor a cada pausa na digitação (debounce); entrega o texto ao saver.
   const onChange = useCallback((nid: string, text: string) => { void saver.submit(nid, text) }, [saver])
@@ -92,6 +100,7 @@ export function FullNoteEditor({ agent, type, id }: { agent: string; type: strin
   const onType = useCallback(() => setStatus((s) => (s === 'dirty' ? s : 'dirty')), [])
 
   if (load === 'loading') return <LoadingState />
+  if (only && note && isDrawingNote(note.body_md)) return <EmptyState icon="notebook" title="Esta nota é um desenho" hint="Abra no Caderno para ver e editar." />
   if (load === 'error' || !note) return <ErrorState onRetry={() => setTries((n) => n + 1)} />
   return (
     <div className="kr-sec kr-full" data-status={status}>

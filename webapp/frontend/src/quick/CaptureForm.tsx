@@ -1,10 +1,12 @@
 // Campo de registro: escreve, confere e salva. É a "Barra" do painel Registrar e também o campo do Hoje.
 // No painel a barra fica embaixo, colada no teclado, e a conferência em cima; no Hoje (`inline`) é o contrário.
 
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, IconButton, cx, toast } from '../design'
 import { useVoiceProvider } from '../design/headless/voice'
-import { askInChat } from './actions'
+import { askInChat, friendly, newId } from './actions'
+import { Answer, placesFor } from './Answer'
+import { askAction, findMovie, runDirect } from './direct'
 import { Pill, Review } from './Review'
 import type { Choice, Kind, Preview } from './types'
 import { useCapture } from './useCapture'
@@ -22,7 +24,7 @@ function ask(p: Preview, offline: boolean): string {
   if (p.kind === 'open') return 'Onde registrar?'
   return p.kind === 'expense' ? 'É gasto ou tarefa?' : 'É tarefa ou nota?'
 }
-const CHOICE_ICON = { expense: 'expense', income: 'income', task: 'task', note: 'notebook', open: 'right', chat: 'journal' } as const
+const CHOICE_ICON = { expense: 'expense', income: 'income', task: 'task', note: 'notebook', open: 'right', chat: 'journal', do: 'check' } as const
 
 /** Pergunta com até três respostas. */
 export function Question({ text, choices, onPick }: { text: string; choices: Choice[]; onPick: (c: Choice) => void }) {
@@ -56,10 +58,50 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
   const isNote = c.draft?.kind === 'note'
   const empty = !c.text && !c.draft
 
+  // Filmes encontrados depois do toque em "Procurar". Mudar o texto volta ao começo.
+  const [found, setFound] = useState<Choice[] | null>(null)
+  useEffect(() => setFound(null), [c.text])
+  const [doing, setDoing] = useState(false)
+  // Um id por opção: tocar de novo depois de uma falha não grava duas vezes.
+  const keys = useRef(new Map<string, string>())
+
+  /** Ação direta em outro agente. O texto só sai do campo depois de dar certo. */
+  const act = async (choice: Choice) => {
+    if (doing || c.stale) return // toque duplo, ou opções de um texto que já mudou
+    setDoing(true)
+    c.setError('')
+    try {
+      if (choice.do === 'watch') { setFound(await findMovie(String(choice.args?.title))); return }
+      const what = JSON.stringify(choice)
+      const key = keys.current.get(what) ?? newId()
+      keys.current.set(what, key)
+      await runDirect(choice, key)
+      keys.current.delete(what)
+      const next = c.rest
+      c.reset()
+      if (next) c.setText(next)
+      else onSaved?.()
+    } catch (e) {
+      c.setError(friendly(e, 'Não deu certo agora. O que você escreveu continua aqui.'))
+    } finally { setDoing(false) }
+  }
+  const asked = c.action && (found
+    ? { text: found.length ? 'Qual filme?' : 'Não achei esse filme.', choices: found.length ? found : [{ kind: 'open', label: 'Abrir a Akane', href: '/akane?registrar=1' } satisfies Choice] }
+    : askAction(c.action))
+
   const pick = (choice: Choice) => {
-    if (choice.kind === 'chat') { askInChat(c.text.trim()); c.reset(); onLeave('/#conversar') }
+    if (choice.kind === 'do') void act(choice)
+    else if (choice.kind === 'chat') { askInChat(c.text.trim()); c.reset(); onLeave('/#conversar') }
     else if (choice.kind === 'open') onLeave(choice.href!)
     else { c.patch({ kind: choice.kind }); focus() }
+  }
+
+  /** Enter: com uma única saída possível, segue por ela; nos outros casos, é o Enter do registro. */
+  const enter = () => {
+    if (!c.action || c.stale) { c.enter(); return }
+    const only = c.action.fields.do === 'goto' ? placesFor(String(c.action.fields.q)) : []
+    if (only.length === 1) onLeave(only[0].href)
+    else if (asked?.choices.length === 1) pick(asked.choices[0])
   }
 
   const erase = () => {
@@ -81,8 +123,12 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
       {empty && children?.((kind) => { c.patch({ kind }); focus() })}
       {empty && inline && <div className="qk-pills qk-examples" aria-label="Exemplos">{EXAMPLES.map((ex) => <Pill key={ex} onClick={() => { c.setText(ex); focus() }}>{ex}</Pill>)}</div>}
       {c.question && <Question text={ask(c.question, c.offline)} choices={c.question.choices} onPick={pick} />}
+      {asked && <Question text={asked.text} choices={asked.choices} onPick={pick} />}
+      {c.action && !asked && <Answer fields={c.action.fields} go={onLeave} />}
       {c.draft && <Review draft={c.draft} patch={c.patch} options={c.options} editing={c.editing} setEditing={c.setEditing} onDone={focus} />}
       {c.people.length > 0 && c.draft && !isNote && <p className="qk-hint"><Icon name="person" size={14} />Com {c.people.map((p) => p.name).join(', ')}</p>}
+      {c.contacts.length > 0 && <div className="qk-pills">{c.contacts.map((p) => <Pill key={p.id} icon="person" onClick={() => { c.link(p.id); focus() }}>É {p.name}?</Pill>)}</div>}
+      {c.rest && <p className="qk-hint"><Icon name="right" size={14} />Depois: {c.rest}</p>}
       {c.warnings.map((w) => <p key={w} className="qk-hint" role="status"><Icon name="warning" size={14} />{w}</p>)}
       {c.error && <p className="qk-hint qk-err" role="alert"><Icon name="warning" size={14} />{c.error}</p>}
     </div>
@@ -106,11 +152,11 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
           // Numa nota, Enter pula linha (Ctrl+Enter salva). Nos outros, Enter confirma e Shift+Enter pula linha.
           if (e.key !== 'Enter' || e.nativeEvent.isComposing || (isNote ? !(e.ctrlKey || e.metaKey) : e.shiftKey)) return
           e.preventDefault()
-          c.enter()
+          enter()
         }}
       />
       {voice && !c.draft && <IconButton icon="mic" label="Falar" onClick={() => void speak()} />}
-      {(!voice || c.draft) && <IconButton type="submit" primary icon="check" label={c.saving ? 'Salvando…' : 'Salvar'} aria-busy={c.reading || c.saving || undefined} disabled={!c.ready} />}
+      {(!voice || c.draft) && <IconButton type="submit" primary icon="check" label={c.saving ? 'Salvando…' : 'Salvar'} aria-busy={c.reading || c.saving || doing || undefined} disabled={!c.ready} />}
     </div>
   )
 

@@ -12,7 +12,8 @@ import { quickApi, type CommitBody } from './quickApi'
 import type { Conflict } from './types'
 
 const CAPTURED_EVENT = 'makima:captured'
-const announce = () => window.dispatchEvent(new Event(CAPTURED_EVENT))
+/** Conta às telas abertas que algo mudou. */
+export const announce = () => window.dispatchEvent(new Event(CAPTURED_EVENT))
 
 /** Avisa quando algo foi registrado, corrigido ou desfeito pelo painel, para a tela aberta recarregar. */
 export function onCaptured(run: () => void): () => void {

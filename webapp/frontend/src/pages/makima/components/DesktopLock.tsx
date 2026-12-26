@@ -1,32 +1,13 @@
 // Preferências do bloqueio do Makima Desktop (spec 093). Só aparece dentro do programa do Windows: no
 // navegador e no Android este componente não mostra nada (o Android tem o próprio bloqueio).
 
-import { useEffect, useState } from 'react'
 import { Button, Select, SettingRow, Toggle, toast } from '../../../design'
-import { desktopPrefs, lockDesktop, setDesktopPref, type DesktopPrefs } from '../../../native/desktop'
-
-type Key = Exclude<keyof DesktopPrefs, 'hello'>
+import { lockDesktop } from '../../../native/desktop'
+import { useDesktopPrefs } from '../../../native/useDesktopPrefs'
 
 export function DesktopLock() {
-  const [prefs, setPrefs] = useState<DesktopPrefs | null>(null)
-  useEffect(() => {
-    let active = true
-    // Se o programa não responder, a seção só não aparece
-    desktopPrefs().then((p) => { if (active) setPrefs(p) }, () => {})
-    return () => { active = false }
-  }, [])
+  const { prefs, save } = useDesktopPrefs()
   if (!prefs) return null
-
-  /** Grava no computador e só então muda a tela. `undoTo` = valor para onde o Desfazer volta. */
-  async function save<K extends Key>(key: K, value: DesktopPrefs[K], message: string, undoTo?: DesktopPrefs[K]) {
-    try {
-      await setDesktopPref(key, value)
-      setPrefs((p) => p && { ...p, [key]: value })
-      toast(message, { tone: 'success', undo: undoTo === undefined ? undefined : () => void save(key, undoTo, 'Desfeito.') })
-    } catch {
-      toast('Não deu para guardar. Tente de novo.', { tone: 'error' })
-    }
-  }
 
   const how = prefs.hello
     ? 'Para abrir de novo, use o PIN, a digital ou o rosto do Windows.'

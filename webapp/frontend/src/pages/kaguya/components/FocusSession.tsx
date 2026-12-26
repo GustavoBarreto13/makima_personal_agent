@@ -13,26 +13,41 @@ const reason = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 // Segundos → "MM:SS" (ex.: 90 → "01:30").
 const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
-// Widget flutuante: mostra fase (foco/pausa), contagem regressiva e a árvore crescendo; botões concluir e desistir.
-export function FocusWidget({ session, onFinish, onCancel }: { session: FocusSession; onFinish: () => void; onCancel: () => void }) {
+/** Fase, tempo restante e crescimento da árvore, andando a cada segundo. Pausada, o relógio fica parado na hora da pausa. */
+export function useFocusClock(session: FocusSession) {
   const [now, setNow] = useState(() => Date.now())
   // Atualiza "agora" a cada segundo; o tempo é recalculado a partir de `started_at`, nunca acumulado.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id) }, [])
-  const elapsed = (now - new Date(session.started_at).getTime()) / 1000
+  const at = session.paused_at ? new Date(session.paused_at).getTime() : now
+  const elapsed = (at - new Date(session.started_at).getTime()) / 1000
   const focusSec = session.duration_planned_min * 60
   const breakSec = session.break_planned_min * 60
   // Passou da duração do foco = está na pausa; o restante é contado até o fim da fase atual. `growth` (0–1) é o quanto a árvore já cresceu.
   const phase: 'foco' | 'pausa' = elapsed < focusSec ? 'foco' : 'pausa'
   const remaining = Math.max(0, phase === 'foco' ? focusSec - elapsed : focusSec + breakSec - elapsed)
-  const growth = focusSec ? Math.max(0, Math.min(1, elapsed / focusSec)) : 1
+  const growth = phase === 'pausa' || !focusSec ? 1 : Math.max(0, Math.min(1, elapsed / focusSec))
+  const label = session.paused_at ? 'Pausado' : phase === 'foco' ? 'Foco' : 'Pausa'
+  return { phase, label, growth, time: clock(remaining), elapsedMin: Math.max(0, Math.floor(elapsed / 60)) }
+}
+
+/** Pausa ou retoma no servidor. Vale para todos os aparelhos. Devolve a sessão nova, ou `null` se não deu. */
+export async function togglePause(session: FocusSession): Promise<FocusSession | null> {
+  try { return await (session.paused_at ? kaguyaApi.focus.resume(session.id) : kaguyaApi.focus.pause(session.id)) }
+  catch (e) { toast(reason(e, 'Não foi possível mudar o foco agora.'), { tone: 'error' }); return null }
+}
+
+// Widget flutuante: mostra fase (foco/pausa), contagem regressiva e a árvore crescendo; botões pausar, concluir e desistir.
+export function FocusWidget({ session, onPause, onFinish, onCancel }: { session: FocusSession; onPause: () => void; onFinish: () => void; onCancel: () => void }) {
+  const t = useFocusClock(session)
   return (
     <aside className="kn-fw" aria-label="Sessão de foco em andamento">
-      <FocusTree minutes={session.duration_planned_min} outcome={null} growth={phase === 'foco' ? growth : 1} color={session.project_color ?? undefined} size={44} />
+      <FocusTree minutes={session.duration_planned_min} outcome={null} growth={t.growth} color={session.project_color ?? undefined} size={44} />
       <div className="kn-fw-info">
-        <span className="ds-mono">{phase === 'foco' ? 'Foco' : 'Pausa'}</span>
-        <b className="ds-num" role="timer" aria-label={`${phase === 'foco' ? 'Foco' : 'Pausa'}: ${clock(remaining)} restantes`}>{clock(remaining)}</b>
+        <span className="ds-mono">{t.label}</span>
+        <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
         <span className="kn-fw-task">{session.task_title ?? session.habit_name ?? 'Foco avulso'}</span>
       </div>
+      <IconButton icon={session.paused_at ? 'play' : 'pause'} label={session.paused_at ? 'Retomar foco' : 'Pausar foco'} size={16} onClick={onPause} />
       <IconButton icon="check" label="Concluir sessão" size={16} onClick={onFinish} />
       <IconButton icon="close" label="Desistir da sessão" size={16} onClick={onCancel} />
     </aside>

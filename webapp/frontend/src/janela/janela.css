@@ -1,0 +1,21 @@
+/* Janelas pequenas do programa do Windows (spec 093). Só a moldura; o conteúdo usa o estilo de cada agente. */
+.ds-app.jn-app { display: flex; flex-direction: column; }
+.jn-head { flex: none; display: flex; align-items: center; gap: var(--ds-space-1); padding: var(--ds-space-2) var(--ds-space-2) 0 var(--ds-space-4); }
+.jn-head h1 { flex: 1; margin: 0; font-family: var(--ds-font-display); font-size: var(--ds-text-md); }
+.jn-head .ds-iconbtn[aria-pressed='true'] { color: var(--ds-accent-deep); background: var(--ds-accent-tint); }
+/* Sem a barra de baixo do celular: a folga reservada para ela não existe aqui. */
+.ds-app .ds-content.jn-main { padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-4); }
+.ds-app .ds-content.jn-main:has(.ds-page.ds-fill) { padding: 0; }
+
+.jn-quick { display: flex; flex-direction: column; min-height: 100%; }
+.jn-quick .qk-form { --qk-x: 0px; padding: 0; flex: 1; justify-content: space-between; }
+/* A janela já é pequena: a resposta usa a altura toda e rola por dentro. */
+.jn-quick .qk-view { max-height: none; }
+
+.jn-focus { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ds-space-2); min-height: 100%; text-align: center; }
+.jn-focus p { margin: 0; color: var(--ds-ink-2); overflow-wrap: anywhere; }
+.jn-clock { font-size: var(--ds-text-2xl); line-height: 1.1; color: var(--ds-ink-1); }
+.jn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ds-space-2); }
+
+.jn-note { display: flex; flex-direction: column; align-items: stretch; gap: var(--ds-space-2); }
+.jn-note > .ds-btn { align-self: flex-start; }

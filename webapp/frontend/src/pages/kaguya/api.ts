@@ -496,6 +496,8 @@ export const kaguyaApi = {
       api.post<FocusSession>(`${BASE}/focus/start`, body),
     /** Desfaz o começo: a sessão some, como se não tivesse sido iniciada. */
     discard: (id: number) => api.del<MutationResult>(`${BASE}/focus/${id}`),
+    pause: (id: number) => api.post<FocusSession>(`${BASE}/focus/${id}/pause`, {}),
+    resume: (id: number) => api.post<FocusSession>(`${BASE}/focus/${id}/resume`, {}),
     finish: (id: number, note?: string) =>
       api.post<FinishFocusResult>(`${BASE}/focus/${id}/finish`, { note }),
     cancel: (id: number, reason?: string) =>

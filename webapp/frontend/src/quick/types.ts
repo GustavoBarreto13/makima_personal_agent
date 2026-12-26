@@ -4,19 +4,32 @@
 export type Kind = 'expense' | 'income' | 'task' | 'note'
 
 /** Opção de resposta quando há dúvida. `href` = o registro mora em outro agente. */
-export interface Choice { kind: Kind | 'open' | 'chat'; label: string; href?: string; agent?: string }
+export interface Choice {
+  kind: Kind | 'open' | 'chat' | 'do'
+  label: string
+  href?: string
+  agent?: string
+  /** Só em `do`: qual ação direta (`direct.ts`) e os dados dela. */
+  do?: string
+  args?: Record<string, unknown>
+}
 
 /** Conta ou cartão para o seletor. */
 export interface Account { id: string; name: string; type: 'account' | 'card' }
 
 /** O que o servidor entendeu da frase. Nada foi gravado. */
 export interface Preview {
-  kind: Kind | 'open' | 'chat' | 'empty'
+  /** `action`: vira uma ação direta em outro agente; o nome dela vem em `fields.do`. */
+  kind: Kind | 'open' | 'chat' | 'action' | 'empty'
   agent: string | null
   confidence: 'high' | 'low'
   fields: Record<string, unknown>
   people: { id: string; name: string }[]
   warnings: string[]
+  /** Pessoas que a tarefa parece citar sem `@`. Só entram no registro se a pessoa tocar. */
+  contacts?: { id: string; name: string }[]
+  /** Segundo pedido da mesma linha, que fica para depois deste. */
+  rest?: string
   /** Até 3 opções; vazio = sem dúvida. */
   choices: Choice[]
   options: { categories: string[]; accounts: Account[] }

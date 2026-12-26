@@ -16,6 +16,7 @@ import { RESUME, useOpenAgent } from '../../lib/NavMemoryObserver'
 import { useQuick } from '../../quick/QuickProvider'
 import { About } from './components/About'
 import { DesktopLock } from './components/DesktopLock'
+import { DesktopProgram } from './components/DesktopProgram'
 import { BlockRows, WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
 import { DEFAULT_PREFS, greeting, HUB_HASH, longDate, threadFromHash, viewFromHash, type HomePrefs, type HubView } from './lib'
@@ -110,6 +111,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
         <BlockRows prefs={prefs} setPrefs={setPrefs} />
         <h3 className="mk-label">Seus números</h3>
         <WidgetRows prefs={prefs} setPrefs={setPrefs} />
+        <DesktopProgram />
         <DesktopLock />
         <About />
         {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}

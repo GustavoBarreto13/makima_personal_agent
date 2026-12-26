@@ -958,6 +958,8 @@ export interface FocusSession {
   outcome: FocusOutcome
   cancel_reason: string | null
   note: string | null
+  /** Hora em que foi pausada (null ou ausente = correndo). */
+  paused_at?: string | null
   // Presentes só na sessão ATIVA (GET /focus/active):
   phase?: FocusPhase
   remaining_sec?: number

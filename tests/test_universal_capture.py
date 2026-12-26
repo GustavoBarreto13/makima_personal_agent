@@ -99,6 +99,44 @@ def test_saude_e_sentimento_nunca_vao_para_o_chat(frase):
     assert all(c["kind"] != "chat" for c in r["choices"]) and r["fields"] == {}
 
 
+# Comandos e ações diretas da spec 093. A ação nunca grava: ela volta com os campos, e quem confirma é a pessoa.
+@pytest.mark.parametrize("frase, kind, campos", [
+    ("/gasto 32 almoço", "expense", {"valor": 32.0, "categoria": "Comer Fora"}),
+    ("/gasto 3 maçãs", "expense", {"valor": 3.0}),
+    ("/task Comprar café amanhã", "task", {"title": "Comprar café", "due_date": "2026-11-16"}),
+    ("/nota Ideia para o projeto", "note", {"body": "Ideia para o projeto"}),
+    ("/diario Hoje foi tranquilo", "action", {"do": "diary", "content": "Hoje foi tranquilo"}),
+    ("/foco 15", "action", {"do": "focus", "focus_min": 15}),
+    ("/buscar Japão", "action", {"do": "search", "q": "Japão"}),
+    ("/abrir nami", "action", {"do": "goto", "q": "nami"}),
+    ("Li até a página 152", "action", {"do": "reading", "current_page": 152, "title": ""}),
+    ("li Duna até a página 80", "action", {"do": "reading", "current_page": 80, "title": "Duna"}),
+    ("Joguei duas horas de Persona", "action", {"do": "play", "duration_minutes": 120, "title": "Persona"}),
+    ("Quero assistir Interestelar", "action", {"do": "watch", "title": "Interestelar"}),
+    ("O que tenho hoje?", "action", {"do": "today"}),
+])
+def test_comandos_e_acoes_diretas(frase, kind, campos):
+    r = parse_line(frase, HOJE)
+    assert (r["kind"], r["confidence"]) == (kind, "high")
+    assert {k: r["fields"].get(k) for k in campos} == campos
+
+
+def test_dois_pedidos_na_linha_viram_um_de_cada_vez():
+    r = parse_line("gastei 32 no almoço e comprar café amanhã", HOJE)
+    assert (r["kind"], r["fields"]["valor"], r["rest"]) == ("expense", 32.0, "comprar café amanhã")
+    # Uma tarefa com "e" continua uma só, e nota com ponto e vírgula não perde texto
+    assert parse_line("comprar pão e ligar pro João", HOJE)["rest"] == ""
+    assert parse_line("nota: pão; leite", HOJE)["fields"]["body"] == "pão; leite"
+
+
+def test_contato_sem_arroba_so_pergunta():
+    mae = {"status": "ok", "match": "one", "person": {"id": "p1", "name": "Lúcia"}, "people": []}
+    with patch("agents.komi.integration.resolve_person", return_value=mae) as busca:
+        body = client.post("/api/hub/capture/parse", json={"text": "Ligar para minha mãe amanhã"}).json()
+    busca.assert_called_once_with("mãe")
+    assert body["people"] == [] and body["contacts"] == [{"id": "p1", "name": "Lúcia"}]
+
+
 def test_conta_pelo_nome_mais_completo_e_ambiguidade():
     contas = [{"id": "a", "name": "Nubank"}, {"id": "b", "name": "Nubank PJ"}, {"id": "c", "name": "Nubank"}]
     assert match_account("Almoço no nubank pj", contas) == ("Almoço", [contas[1]])

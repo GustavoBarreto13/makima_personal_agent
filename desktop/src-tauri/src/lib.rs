@@ -73,6 +73,7 @@ pub fn run() {
             lock::unlock,
             lock::cancel_unlock,
             windows::open_agent_window,
+            windows::open_in_main,
             windows::toggle_fullscreen,
             tray::close_choice,
             updates::check_update,

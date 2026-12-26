@@ -19,6 +19,7 @@ fn main() {
         "unlock",
         "cancel_unlock",
         "open_agent_window",
+        "open_in_main",
         "toggle_fullscreen",
         "close_choice",
         "check_update",

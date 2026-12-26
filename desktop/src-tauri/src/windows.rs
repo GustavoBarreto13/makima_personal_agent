@@ -152,6 +152,21 @@ pub async fn open_agent_window(window: WebviewWindow, path: String) -> Result<()
         .map_err(|_| "Não foi possível abrir a janela.".into())
 }
 
+/// Leva a janela principal a uma tela, a pedido do Quick ou de uma mini janela.
+#[tauri::command]
+pub async fn open_in_main(window: WebviewWindow, path: String) -> Result<(), String> {
+    require_site(&window)?;
+    let app = window.app_handle();
+    if !is_agent_path(&path) {
+        return Err("Endereço inválido.".into());
+    }
+    if let (false, Some(main)) = (lock::is_locked(app), app.get_webview_window(MAIN)) {
+        go_to(&main, &path);
+    }
+    show_makima(app);
+    Ok(())
+}
+
 /// Liga ou desliga a tela cheia da janela que pediu.
 #[tauri::command]
 pub async fn toggle_fullscreen(window: WebviewWindow) -> Result<(), String> {
