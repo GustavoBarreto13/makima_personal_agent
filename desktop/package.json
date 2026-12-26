@@ -1,0 +1,15 @@
+{
+  "name": "makima-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Makima para Windows: abre o site publicado e acrescenta recursos do sistema (spec 093)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

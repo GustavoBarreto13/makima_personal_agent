@@ -1,0 +1,28 @@
+# "Lista de ingredientes" do programa: nome, versão e bibliotecas usadas.
+[package]
+name = "makima-desktop"
+version = "0.1.0"
+description = "Makima para Windows"
+edition = "2021"
+
+[lib]
+name = "makima_desktop"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Tauri: abre a janela usando o componente de navegação do próprio Windows (WebView2).
+tauri = { version = "2", features = [] }
+# Abre links externos no navegador padrão.
+tauri-plugin-opener = "2"
+# Transforma os dados em JSON, o formato que a página entende.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Faz pedidos ao servidor. `native-tls` usa a segurança do próprio Windows.
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
+
+[profile.release]
+# Deixa o programa final menor. O preço é uma compilação mais demorada.
+strip = true
+lto = "thin"

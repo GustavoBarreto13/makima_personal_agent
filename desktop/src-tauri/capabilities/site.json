@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/remote-schema.json",
+  "identifier": "site",
+  "description": "O que o site publicado da Makima pode pedir. Só este endereço exato",
+  "local": false,
+  "remote": { "urls": ["https://makima.gusstavo42-labs.com/*"] },
+  "windows": ["main"],
+  "permissions": ["allow-desktop-info"]
+}

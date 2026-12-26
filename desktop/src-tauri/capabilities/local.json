@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local",
+  "description": "Telas que vêm dentro do programa",
+  "windows": ["main"],
+  "permissions": ["allow-desktop-info", "allow-connect"]
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Makima</title>
+    <link rel="stylesheet" href="local.css" />
+    <script src="index.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <img class="retrato" src="makima.png" alt="" width="96" height="96" />
+
+      <!-- Tela 1: conectando. Aparece por um instante ao abrir -->
+      <section id="conectando" role="status">
+        <h1>Abrindo a Makima</h1>
+        <div class="barra" aria-hidden="true"></div>
+      </section>
+
+      <!-- Tela 2: sem conexão. O texto muda conforme o motivo (index.js) -->
+      <section id="falha" hidden>
+        <h1 id="titulo" tabindex="-1"></h1>
+        <p id="explicacao"></p>
+        <button id="tentar" type="button">Tentar novamente</button>
+        <details>
+          <summary>Detalhes</summary>
+          <p id="detalhe"></p>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

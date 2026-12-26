@@ -1,0 +1,44 @@
+# Monta o instalador de TESTE do Makima Desktop para Windows (spec 093).
+#
+# Só roda pelo botão "Run workflow", para não gastar tempo de máquina a cada envio.
+# O instalador sai sem assinatura, então o Windows pode mostrar um alerta. Publicação assinada: US6.
+name: Makima Desktop
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Instala a ferramenta do Tauri na versão travada no package-lock.json
+      - run: npm ci
+
+      # Testa as regras de segurança dos endereços
+      - run: npm test -- --locked
+
+      # Monta o instalador
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: makima-desktop-teste
+          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
