@@ -32,6 +32,8 @@ NOT_YET_MAX_AGE_SECONDS = 15 * 24 * 3600
 
 ACTIONS_BY_KIND: dict[str, tuple[str, ...]] = {
     "task": ("complete", "snooze_1h", "tomorrow"),
+    # O id é o recibo com o antes e o depois da tarefa (agents/kaguya/reminder_undo.py).
+    "task_undo": ("task_undo",),
     "nami_inbox": ("nami_accept", "nami_ignore"),
     "nami_undo": ("nami_undo",),
     # "Pagou a luz?": o id junta conta, vencimento e valor mostrado. "Ainda não"

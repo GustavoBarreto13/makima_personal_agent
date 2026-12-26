@@ -706,6 +706,8 @@ ON CONFLICT (id) DO NOTHING;
 ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL;
 ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS outcome TEXT;
 ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+-- Hora da pausa em andamento (spec 093); NULL = correndo. Ao retomar, `started_at` anda pelo tempo parado.
+ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 
 DO $$
 BEGIN

@@ -65,8 +65,13 @@ _SESSION_COLUMNS = """
     t.project_id AS project_id, p.name AS project_title, p.color AS project_color,
     p.context AS context,
     fs.started_at, fs.ended_at,
-    fs.duration_planned_min, fs.break_planned_min, fs.outcome, fs.cancel_reason, fs.note
+    fs.duration_planned_min, fs.break_planned_min, fs.outcome, fs.cancel_reason, fs.note,
+    -- Lido pelo JSON da linha: num banco sem a coluna (ela nasce na primeira pausa) vem vazio, sem erro
+    (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at
 """
+
+# Uma sessão pausada há mais tempo que isto foi esquecida.
+_PAUSE_LIMIT = timedelta(hours=12)
 
 
 def _today_sp() -> date:
@@ -92,6 +97,7 @@ def _serialize_session(row: dict) -> dict:
         "outcome": row.get("outcome"),
         "cancel_reason": row.get("cancel_reason"),
         "note": row.get("note"),
+        "paused_at": row["paused_at"].isoformat() if row.get("paused_at") else None,
     }
 
 
@@ -102,7 +108,8 @@ def _derive_phase(row: dict) -> dict:
     ``duração_planejada (+ pausa) - decorrido_real``, recalculado a cada chamada (R1).
     """
     # `now` usa o MESMO fuso do started_at, senão subtrair datas com e sem fuso daria erro.
-    now = datetime.now(row["started_at"].tzinfo)
+    # Pausada, o relógio dela parou na hora da pausa.
+    now = row.get("paused_at") or datetime.now(row["started_at"].tzinfo)
     elapsed_sec = (now - row["started_at"]).total_seconds()
     focus_sec = row["duration_planned_min"] * 60
     break_sec = row["break_planned_min"] * 60
@@ -150,6 +157,13 @@ def _close_if_abandoned(cur, row: dict) -> Optional[dict]:
         chamou (mesmo comportamento de antes, só o outcome gravado mudou).
     """
     now = datetime.now(row["started_at"].tzinfo)
+    if row.get("paused_at"):
+        if now - row["paused_at"] > _PAUSE_LIMIT:
+            cur.execute(
+                "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s",
+                (row["paused_at"], row["id"]),
+            )
+        return None
     # Prazo = foco + pausa planejados; antes dele a sessão ainda está legitimamente aberta.
     deadline = row["started_at"] + timedelta(
         minutes=row["duration_planned_min"] + row["break_planned_min"]
@@ -239,6 +253,7 @@ def start_session(
         if active is not None:
             if not force:
                 return {"status": "error", "message": "já existe uma sessão de foco ativa"}
+            _unpause(cur, active["id"])
             cur.execute(
                 "UPDATE focus_sessions SET ended_at = now(), outcome = 'cancelled', "
                 "cancel_reason = 'Substituída por uma nova sessão' WHERE id = %s",
@@ -263,6 +278,49 @@ def start_session(
         return _derive_phase(row)
 
 
+def _unpause(cur, session_id: int) -> None:
+    """Tirar a sessão da pausa, empurrando o início pelo tempo parado.
+
+    Assim todas as contas continuam saindo só de ``started_at``, aqui e nas telas. Sem pausa, não faz nada.
+    """
+    cur.execute(
+        "UPDATE focus_sessions fs SET started_at = started_at + (now() - (to_jsonb(fs)->>'paused_at')::timestamptz) "
+        "WHERE id = %s AND ended_at IS NULL AND to_jsonb(fs)->>'paused_at' IS NOT NULL",
+        (session_id,),
+    )
+    if cur.rowcount:
+        cur.execute("UPDATE focus_sessions SET paused_at = NULL WHERE id = %s", (session_id,))
+
+
+def pause_session(session_id: int, paused: bool) -> dict:
+    """Pausa ou retoma o foco em andamento (spec 093, história 9).
+
+    Pausar uma sessão já pausada, ou retomar uma que já corre, não muda nada.
+
+    Args:
+        session_id: Sessão aberta.
+        paused: ``True`` pausa, ``False`` retoma.
+
+    Returns:
+        A sessão, com fase e tempo restante, ou erro se ela não está mais aberta.
+    """
+    with get_conn() as conn:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        if paused:
+            cur.execute("ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ")
+            cur.execute(
+                "UPDATE focus_sessions SET paused_at = now() WHERE id = %s AND ended_at IS NULL AND paused_at IS NULL",
+                (session_id,),
+            )
+        else:
+            _unpause(cur, session_id)
+        cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s AND fs.ended_at IS NULL", (session_id,))
+        row = cur.fetchone()
+        if row is None:
+            return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
+        return _derive_phase(dict(row))
+
+
 def finish_session(session_id: int, note: Optional[str] = None) -> dict:
     """Conclui a sessão ativa — antecipadamente ou no fim natural (FR-005).
 
@@ -276,6 +334,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
     """
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        _unpause(cur, session_id)
         cur.execute(
             "SELECT started_at, duration_planned_min, habit_id FROM focus_sessions "
             "WHERE id = %s AND ended_at IS NULL",
@@ -325,6 +384,7 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
     """
     with get_conn() as conn:
         cur = conn.cursor()
+        _unpause(cur, session_id)
         cur.execute(
             "UPDATE focus_sessions SET ended_at = now(), outcome = 'cancelled', cancel_reason = %s "
             "WHERE id = %s AND ended_at IS NULL",
@@ -410,7 +470,7 @@ def _query_sessions(
     result = []
     for row in rows:
         # Sessão ainda ativa não tem ended_at: usa "agora" para contar o foco parcial.
-        ended_at = row["ended_at"] or datetime.now(row["started_at"].tzinfo)
+        ended_at = row["ended_at"] or row["paused_at"] or datetime.now(row["started_at"].tzinfo)
         result.append({
             "id": row["id"],
             "task_id": row["task_id"],

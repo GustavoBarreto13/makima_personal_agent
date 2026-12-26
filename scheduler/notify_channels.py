@@ -372,10 +372,26 @@ def _already_sent(dedup_key: str) -> bool:
         return False
 
 
+def _action_of(push_data: dict[str, str] | None) -> dict | None:
+    """Tirar do push o que os botões fazem, para o Makima Desktop desenhar os mesmos (spec 093).
+
+    Guarda o item e as ações, nunca o token: ele autoriza agir e não deve ficar no banco.
+    """
+    if not push_data or not push_data.get("token"):
+        return None
+    from webapp.backend.push_actions import PushActionError, read_action_token
+
+    try:
+        kind, id = read_action_token(push_data["token"])
+    except PushActionError:
+        return None
+    return {"kind": kind, "id": id, "actions": push_data.get("actions", "").split(",")}
+
+
 def _record_in_center(
     message: str, title: str, link: str | None, agent: str | None, long: bool,
     kind: str | None, summary: str | None, dedup_key: str | None,
-    source_ref: str | None = None,
+    source_ref: str | None = None, push_data: dict[str, str] | None = None,
 ) -> int | None:
     """Grava o aviso na Central de Avisos. Melhor esforço: falha só vai para o log, os canais seguem."""
     if not kind or not _inbox_enabled():
@@ -385,7 +401,7 @@ def _record_in_center(
 
         return store.record(
             kind, title, message, agent=agent, summary=summary, link=link, dedup_key=dedup_key,
-            source_ref=source_ref,
+            source_ref=source_ref, action=_action_of(push_data),
         )
     except Exception as exc:  # noqa: BLE001 — a central nunca derruba o envio pelos canais
         # Só o tipo do erro: a mensagem do Postgres pode citar o aviso inteiro (valor e loja de uma compra, por exemplo).
@@ -453,7 +469,7 @@ def send_notification(
         log.info("Aviso %s já enviado antes — nada a reenviar.", dedup_key)
         return True
 
-    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key, source_ref)
+    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key, source_ref, push_data)
 
     if channels is None:
         if kind:

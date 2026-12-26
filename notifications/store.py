@@ -6,6 +6,7 @@ Camada de lógica pura sobre `agents.db` — usada pelo scheduler (que grava) e 
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 
@@ -80,10 +81,12 @@ def record(
     source_ref: str | None = None,
     sender_id: int | None = None,
     dedup_key: str | None = None,
+    action: dict | None = None,
 ) -> int | None:
     """Grava um aviso na central.
 
     O corpo é sanitizado aqui — quem chama manda o texto bruto. `dedup_key` repetido não grava de novo.
+    `action` diz o que os botões podem fazer: `{"kind", "id", "actions"}` (spec 093).
 
     Returns:
         O id do aviso novo, ou `None` se o `dedup_key` já existia.
@@ -97,8 +100,8 @@ def record(
         cur.execute(
             """
             INSERT INTO notifications (kind, agent, title, summary, body, body_format, link,
-                                       source_ref, sender_id, dedup_key)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                       source_ref, sender_id, dedup_key, action)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             -- Mesma dedup_key = mesmo aviso: não grava de novo (e RETURNING volta vazio)
             ON CONFLICT (dedup_key) DO NOTHING
             RETURNING id
@@ -114,6 +117,7 @@ def record(
                 source_ref,
                 sender_id,
                 dedup_key,
+                json.dumps(action) if action else None,
             ),
         )
         row = cur.fetchone()

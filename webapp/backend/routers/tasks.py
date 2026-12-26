@@ -122,7 +122,7 @@ from agents.kaguya.tools_review import (
 from agents.kaguya.tools import create_expense_reminder  # cross-agent (Nami) — spec 047, US4
 from agents.db import run_select  # checagem de duplicidade do lembrete (spec 047)
 from agents.kaguya.tools_focus import (
-    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session,
+    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session, pause_session,
     get_focus_today, get_focus_week, get_focus_history,
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
@@ -1938,6 +1938,18 @@ def finish_focus_route(
     (spec 062) — a resposta ecoa ``habit_checked_in`` para o frontend confirmar.
     """
     return _check_result(finish_session(session_id, body.note))
+
+
+@router.post("/focus/{session_id}/pause")
+def pause_focus_route(session_id: int, user: dict = Depends(require_user)) -> dict:
+    """Pausa o foco em andamento, em qualquer aparelho."""
+    return _check_result(pause_session(session_id, True))
+
+
+@router.post("/focus/{session_id}/resume")
+def resume_focus_route(session_id: int, user: dict = Depends(require_user)) -> dict:
+    """Retoma o foco pausado."""
+    return _check_result(pause_session(session_id, False))
 
 
 @router.post("/focus/{session_id}/cancel")

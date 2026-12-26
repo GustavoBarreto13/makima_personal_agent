@@ -3,6 +3,7 @@
 Rotas (todas exigem login via `require_user`):
     GET   /api/notifications                       — lista paginada (view, read, agent, kind, cursor)
     GET   /api/notifications/unread-count          — contador do sino (notificações) + newsletters não lidas
+    POST  /api/notifications/desktop               — avisos novos para o Makima Desktop, uma vez por computador
     GET   /api/notifications/prefs                 — tipos de aviso + canais extras de cada um
     PUT   /api/notifications/prefs/{kind}          — troca os canais extras de um tipo
     GET   /api/notifications/newsletters           — remetentes de newsletter
@@ -20,7 +21,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from notifications import newsletter, prefs, store
+from notifications import desktop, newsletter, prefs, store
 from notifications.kinds import VALID_CHANNELS
 from webapp.backend.deps import require_user
 
@@ -70,6 +71,15 @@ def list_notifications(
     """Lista os avisos (sem o corpo), do mais novo para o mais antigo."""
     # Só repassa os filtros: a regra de cada visão (lidas, arquivadas, newsletters) vive em notifications/store.py.
     return store.list_(view, agent=agent, kind=kind, read=read, limit=limit, cursor=cursor)
+
+
+@router.post("/desktop")
+def claim_for_desktop(user: dict = Depends(require_user)) -> dict:
+    """Entrega ao Makima Desktop os avisos que este computador ainda não mostrou (spec 093)."""
+    # `did` identifica o aparelho; só o programa instalado tem. Sem ele não há como evitar repetição.
+    if not user.get("did"):
+        raise HTTPException(status_code=400, detail="Só o programa instalado recebe estes avisos.")
+    return {"items": desktop.claim(user["did"])}
 
 
 @router.get("/unread-count")

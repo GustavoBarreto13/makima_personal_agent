@@ -46,3 +46,15 @@ CREATE TABLE IF NOT EXISTS newsletter_senders (
     unsubscribed_at       TIMESTAMPTZ,                       -- descadastro feito (ou aberto) pelo usuário
     last_seen_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- O que os botões do aviso podem fazer (spec 093): {"kind": "task", "id": 42, "actions": ["complete"]}. NULL = sem botões.
+-- O token assinado NÃO é gravado: ele é refeito na hora da entrega.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS action JSONB;
+
+-- Quais avisos já foram entregues a cada computador com o Makima Desktop (spec 093).
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+    notification_id BIGINT      NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+    device_id       TEXT        NOT NULL,                    -- mobile_devices.id
+    delivered_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (notification_id, device_id)                 -- um aviso, uma entrega por aparelho
+);

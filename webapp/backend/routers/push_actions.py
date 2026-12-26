@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agents.db import run_select
-from agents.kaguya import tools_tasks
+from agents.kaguya import reminder_undo, tools_tasks
 from agents.nami import tools_inbox, tools_ritual
 from webapp.backend.push_actions import (
     NOT_YET_MAX_AGE_SECONDS, ACTIONS_BY_KIND, VALID_ACTIONS, PushActionError, read_action_token, sign_action_token,
@@ -37,7 +37,7 @@ def run_push_action(body: PushActionBody) -> dict:
             Conta vencendo: `nami_paid`, que também devolve `link` para corrigir.
 
     Returns:
-        Tarefa: `{"status": "ok", "message": ...}`. Compra: também `undo` e `undo_token`. Repetir um toque
+        `{"status": "ok", "message", "undo", "undo_token", "undo_action"}`; sem `undo_token` não há o que desfazer. Repetir um toque
         devolve ok sem fazer de novo.
 
     Raises:
@@ -54,6 +54,9 @@ def run_push_action(body: PushActionBody) -> dict:
         raise HTTPException(status_code=403, detail="Esse botão não vale para este aviso. Abra o app.")
     if kind == "task":
         return _acao_da_tarefa(id, body.action)
+    if kind == "task_undo":
+        _conferir(reminder_undo.undo(id))
+        return _feito("Desfeito", None)
     if kind == "nami_due" and body.action == "nami_not_yet":
         return _feito(_conferir(tools_ritual.not_yet_due(id))["message"], None)
     if kind == "nami_due":
@@ -65,7 +68,12 @@ def run_push_action(body: PushActionBody) -> dict:
 
 
 def _acao_da_tarefa(task_id: int, action: str) -> dict:
-    """Concluir ou adiar a tarefa do lembrete"""
+    """Concluir ou adiar a tarefa do lembrete, com recibo para o Desfazer"""
+    before = None
+    try:
+        before = reminder_undo.snapshot(task_id)
+    except Exception:  # noqa: BLE001 — sem o recibo a ação ainda vale; só não oferece Desfazer
+        pass
     if action == "complete":
         # Já concluída? Toque repetido não pode reabrir nem gerar a próxima ocorrência de novo.
         rows = run_select(
@@ -88,7 +96,12 @@ def _acao_da_tarefa(task_id: int, action: str) -> dict:
 
     if result.get("status") != "ok":
         raise HTTPException(status_code=404, detail=result.get("message", "Não foi possível."))
-    return {"status": "ok", "message": result.get("message", "Feito.")}
+    recibo = None
+    try:
+        recibo = reminder_undo.receipt(before, result.get("generated_task_id"))
+    except Exception:  # noqa: BLE001 — a tarefa já foi gravada: um erro aqui não pode parecer que não foi
+        pass
+    return _feito(result.get("message", "Feito."), recibo, "task_undo")
 
 
 def _conferir(result: dict) -> dict:
@@ -98,10 +111,11 @@ def _conferir(result: dict) -> dict:
     return result
 
 
-def _feito(message: str, recibo: str | None) -> dict:
-    """Montar a resposta de um botão da Nami; com recibo, o app mostra "Desfazer" """
+def _feito(message: str, recibo: str | None, kind: str = "nami_undo") -> dict:
+    """Montar a resposta de um botão; com recibo, o aviso mostra "Desfazer" """
     return {"status": "ok", "message": message, "undo": recibo is not None,
-            "undo_token": sign_action_token(recibo, "nami_undo") if recibo else None}
+            "undo_token": sign_action_token(recibo, kind) if recibo else None,
+            "undo_action": ACTIONS_BY_KIND[kind][0] if recibo else None}
 
 
 def _acao_da_compra(inbox_id: str, action: str) -> dict:
@@ -132,6 +146,7 @@ def _pagar_conta(alvo: str) -> dict:
     recibo, tx = r["undo_id"], r["transaction_id"]
     return {"status": "ok", "message": r["message"], "undo": recibo is not None,
             "undo_token": sign_action_token(recibo, "nami_due_undo") if recibo else None,
+            "undo_action": "nami_undo" if recibo else None,
             "link": f"makima://nami/corrigir/{tx}" if tx else None}
 
 
