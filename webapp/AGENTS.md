@@ -29,8 +29,10 @@ webapp/
 │   ├── capture_store.py # grava, corrige, desfaz e refaz os registros rápidos (tabela quick_captures, 30 dias) — spec 097
 │   ├── hub_focus.py    # regra PURA do Hoje: primeiro passo, até 3 prioridades e "dia leve" — spec 097
 │   ├── hub_week.py     # agenda de 7 dias, tarefas do dia e "Quando quiser" do Hoje, sem itens privados — specs 087 e 097
+│   ├── hub_search.py   # busca global: uma fonte isolada por tipo, filtros e notas por significado; sem diário e saúde — spec 097
+│   ├── hub_pins.py     # itens fixados no Hoje e em Apps (tabela hub_pins), com retirar e restaurar — spec 097
 │   ├── idempotency.py  # middleware do cabeçalho `Idempotency-Key`: reenvio da fila offline do app nunca grava duas vezes
-│   ├── schema_pg.sql   # mobile_devices, push_devices, idempotency_keys, quick_captures, app_chat_messages
+│   ├── schema_pg.sql   # mobile_devices, push_devices, idempotency_keys, quick_captures, hub_pins, app_chat_messages
 │   └── routers/
 │       ├── auth.py     # /auth/login → /auth/callback → cookie ; /auth/logout ; /auth/me ; /auth/mobile* (app Android)
 │       ├── devices.py  # /api/devices: aparelhos conectados (revogar) e tokens de push

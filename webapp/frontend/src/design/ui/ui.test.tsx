@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe'
 import { mockLayoutApis, mockMatchMedia, setMockWidth, stripIds } from '../test-utils'
 import {
   AppShell, BackToMakima, Button, ConfirmHost, DataTable, DatePicker, EmptyState, ErrorState, Field, Heatmap, Input, LoadingState, ListPicker, MediaCard, Modal, PersonPicker,
-  QuickCapture, RateInput, SEARCH_ITEM, ShellExtrasProvider, Stars, StatsPage, Distribution, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type MobileNavItem, type NavGroup, type PersonOption, type StatsPayload,
+  QuickCapture, RateInput, ShellExtrasProvider, Stars, StatsPage, Distribution, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type MobileNavItem, type NavGroup, type PersonOption, type StatsPayload,
 } from '../index'
 import { __resetToasts } from '../headless/toast'
 
@@ -416,7 +416,7 @@ describe('StatsPage', () => {
 // Menu de exemplo e a barra que o app entrega à moldura no celular.
 const NAV: NavGroup[] = [{ label: 'Seções', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'list', label: 'Lista', icon: 'list', key: 't' }] }]
 const BAR: MobileNavItem[] = [
-  { id: 'today', label: 'Hoje', icon: 'sun', onSelect: () => {} }, { id: SEARCH_ITEM, label: 'Buscar', icon: 'search', open: false, onSelect: () => {} },
+  { id: 'today', label: 'Hoje', icon: 'sun', onSelect: () => {} }, { id: 'search', label: 'Buscar', icon: 'search', open: false, onSelect: () => {} },
   { id: 'chat', label: 'Chat', icon: 'journal', onSelect: () => {} }, { id: 'agents', label: 'Apps', icon: 'apps', current: true, onSelect: () => {} },
   { id: 'register', label: 'Registrar', icon: 'register', main: true, onSelect: () => {} },
 ]
@@ -473,15 +473,12 @@ describe('AppShell', () => {
     expect(screen.getByRole('main').id).toBe('ds-content')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Início')
   })
-  it('celular: a barra de baixo tem os cinco itens do app, Buscar abre a paleta e não há outro botão de registro', async () => {
+  it('celular: a barra de baixo tem os cinco itens do app e não há outro botão de registro', async () => {
     setMockWidth(390)
     const { container } = render(<Shell />, { wrapper: WithBar })
     const bar = within(screen.getByRole('navigation', { name: 'Navegação principal' }))
     expect(bar.getAllByRole('button').map((b) => b.textContent)).toEqual(BAR.map((i) => i.label))
     expect(container.querySelector('.ds-fab')).toBeNull()
-    await userEvent.click(bar.getByRole('button', { name: 'Buscar' }))
-    expect(screen.getByRole('combobox')).toBeTruthy()
-    expect(bar.getByRole('button', { name: 'Buscar', hidden: true }).getAttribute('aria-expanded')).toBe('true')
   })
   it('celular: toda seção do menu está na faixa do topo, com as escolhidas primeiro, e as setas andam por ela', async () => {
     setMockWidth(390)

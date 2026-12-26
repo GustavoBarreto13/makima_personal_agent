@@ -168,7 +168,7 @@ def test_historico_e_limpar():
 
 # ─── busca global ─────────────────────────────────────────────────────────────
 
-R = "webapp.backend.routers.hub"
+R = "webapp.backend.hub_search"
 
 
 def test_busca_curta_nao_consulta_nada():
@@ -177,25 +177,33 @@ def test_busca_curta_nao_consulta_nada():
     m.assert_not_called()
 
 
-def test_busca_junta_fontes_e_isola_falha():
+def _linha(id_, label, context="", day="2026-12-01"):
+    """Linha no formato que toda fonte da busca devolve."""
+    return {"id": id_, "label": label, "context": context, "text": label, "day": day}
+
+
+def test_busca_junta_fontes_isola_falha_e_respeita_filtros():
     def fake(sql, params=None):
         if "FROM people" in sql:
-            return [{"id": "p1", "label": "Beatriz"}]
+            return [_linha("p1", "Beatriz")]
         if "FROM books" in sql:
-            return [{"id": "b1", "label": "Duna"}]
+            return [_linha("b1", "Duna")]
         if "FROM tasks" in sql:
             raise RuntimeError("tabela fora do ar")
         return []
 
-    with patch(f"{R}.run_select", side_effect=fake):
+    with patch(f"{R}.run_select", side_effect=fake), patch(f"{R}._by_meaning", return_value=[]):
         body = client.get("/api/hub/search?q=du").json()
+        so_livros = client.get("/api/hub/search?q=du&kind=book").json()
     labels = {r["label"]: r for r in body["results"]}
     assert labels["Beatriz"]["href"] == "/komi/pessoa/p1" and labels["Duna"]["href"] == "/frieren/livro/b1"
     assert body["errors"] == ["Tarefas"]
+    # Com filtro, a fonte quebrada nem é consultada: nada de aviso sobre o que a pessoa não pediu.
+    assert [r["label"] for r in so_livros["results"]] == ["Duna"] and so_livros["errors"] == []
 
 
 def test_busca_escapa_curingas():
-    with patch(f"{R}.run_select", return_value=[]) as m:
+    with patch(f"{R}.run_select", return_value=[]) as m, patch(f"{R}._by_meaning", return_value=[]):
         client.get("/api/hub/search?q=50%25_x")
     assert m.call_args_list[0].args[1]["q"] == "%50\\%\\_x%"
 

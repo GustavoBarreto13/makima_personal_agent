@@ -110,7 +110,7 @@ Anatomia **fixa** em todos os agentes:
   A nav nunca desaparece.
   - **Barra de baixo** (`MobileNav`, `ui/mobile-nav.tsx`): igual em todo agente. Hoje, Buscar, Chat e Apps numa pílula, e
     **Registrar** redondo no canto do polegar. Os itens chegam por `ShellExtrasProvider mobileNav`; quem os liga às rotas é
-    `src/MobileBar.tsx`. Buscar (`SEARCH_ITEM`) abre a paleta da própria tela.
+    `src/MobileBar.tsx`. Buscar abre a busca global (`src/search/`), em tela cheia.
   - **Faixa de seções**: todos os itens de `nav`, com os `mobileTabs` primeiro. Quando o título da tela é o nome da seção, a
     faixa é o título. `sections={false}` desliga (o Hub usa).
   - Não existe botão "+" flutuante. Ação que não é registro vai em `topbarExtra` com a classe `ds-narrow-only` (só no
@@ -123,7 +123,8 @@ Anatomia **fixa** em todos os agentes:
 Também no esqueleto: **`Hero`** (padrão da Marin: gradiente do tom + véu + pontinhos + retrato com
 halo; toda tela "Início" abre com ele, mostrando o contexto mais relevante do agente),
 **`PreferencesPanel`** (Aparência · seção do agente · Atalhos — substitui os 9 TweaksPanel),
-**`CommandPalette`** (provedores por agente: `useCommandProvider({ commands, search })`).
+**`CommandPalette`** (provedores por agente: `useCommandProvider({ commands, search })`; a busca global é mais um provedor,
+registrado uma vez em `App.tsx`).
 
 ## Componentes
 

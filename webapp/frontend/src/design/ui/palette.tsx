@@ -20,6 +20,9 @@ interface Row {
   run: () => void
 }
 
+/** Teto de itens achados: a lista rola, mas não pode virar um catálogo. */
+const MAX_FOUND = 40
+
 // Provedores informam o ícone como texto; aqui vira o tipo do catálogo (padrão: ícone de comando).
 const asIcon = (n?: string): IconName => (n as IconName | undefined) ?? 'command'
 
@@ -45,9 +48,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const rows: Row[] = useMemo(() => {
     const all: Command[] = providers.flatMap((p) => p.commands ?? [])
     const cmds: Row[] = filterCommands(all, q).map((c) => ({ id: `c-${c.id}`, group: c.group ?? 'Comandos', label: c.label, icon: c.icon, shortcut: c.shortcut, run: c.run }))
-    const found: Row[] = q.trim()
-      ? providers.flatMap((p) => (p.search ? p.search(q.trim()) : [])).slice(0, 8).map((r: SearchResult) => ({ id: `r-${r.id}`, group: r.group, label: r.label, icon: r.icon, run: r.run }))
-      : []
+    const items: SearchResult[] = q.trim() ? providers.flatMap((p) => (p.search ? p.search(q.trim()) : [])) : []
+    // O agente aberto e a busca de todos os agentes podem achar o mesmo item: ele aparece uma vez, no primeiro grupo que o trouxe.
+    const groups = [...new Set(items.map((r) => r.group))]
+    const found: Row[] = [...new Map([...items].reverse().map((r) => [r.id, r])).values()].reverse()
+      .sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group)).slice(0, MAX_FOUND)
+      .map((r) => ({ id: `r-${r.id}`, group: r.group, label: r.label, icon: r.icon, run: r.run }))
     // Resultados do domínio primeiro, comandos depois; agentes por último (são navegação).
     const order = (g: string) => (g === 'Comandos' ? 1 : g === 'Agentes' ? 2 : 0)
     return [...found, ...cmds].sort((a, b) => order(a.group) - order(b.group))

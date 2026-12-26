@@ -26,7 +26,8 @@ export interface IconProps {
 }
 
 export function Icon({ name, size = 'md', label, className, style, strokeWidth }: IconProps) {
-  const Cmp = ICONS[name]
+  // Nome que este app ainda não conhece (servidor mais novo que o aplicativo instalado) vira um ícone neutro, sem derrubar a tela.
+  const Cmp = ICONS[name] ?? ICONS.info
   const px = typeof size === 'number' ? size : PX[size]
   return (
     <Cmp

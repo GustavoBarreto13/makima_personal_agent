@@ -137,10 +137,10 @@ T053 a T055 na Entrega 2 (25/12/2026): feitas, menos o teste num celular real co
 
 **Independent Test**: roteiro "Entrega 4" de `quickstart.md`.
 
-- [ ] T049 [US6] Mover a busca de `webapp/backend/routers/hub.py` para `webapp/backend/hub_search.py` e acrescentar notas, viagens, filtros e busca por significado só nas notas, com teste em `tests/test_chat_and_search.py` de que diário e saúde nunca aparecem (FR-039 a FR-042)
-- [ ] T050 [US6] Criar a tabela `hub_pins` em `webapp/backend/schema_pg.sql`, `webapp/backend/hub_pins.py` e as rotas `/pins` em `webapp/backend/routers/hub.py`, com teste de remover, restaurar e item apagado em `tests/test_hub_pins.py` (FR-043)
-- [ ] T051 [US6] Criar `webapp/frontend/src/search/SearchSheet.tsx` com grupos por agente, filtros, ações entre os resultados e recentes que podem ser apagados, desligados e somem ao sair da conta, e abri-la pelo Buscar da barra (FR-039, FR-040, FR-044)
-- [ ] T052 [US6] Registrar a busca global em `webapp/frontend/src/App.tsx`, movendo `useGlobalSearch.ts` para `webapp/frontend/src/search/`, e mostrar os fixados no Hoje e em Apps, com fixar, retirar e Desfazer
+- [x] T049 [US6] Mover a busca de `webapp/backend/routers/hub.py` para `webapp/backend/hub_search.py` e acrescentar notas, viagens, filtros e busca por significado só nas notas, com teste em `tests/test_chat_and_search.py` de que diário e saúde nunca aparecem (FR-039 a FR-042)
+- [x] T050 [US6] Criar a tabela `hub_pins` em `webapp/backend/schema_pg.sql`, `webapp/backend/hub_pins.py` e as rotas `/pins` em `webapp/backend/routers/hub.py`, com teste de remover, restaurar e item apagado em `tests/test_hub_pins.py` (FR-043)
+- [x] T051 [US6] Criar `webapp/frontend/src/search/SearchSheet.tsx` com grupos por agente, filtros, ações entre os resultados e recentes que podem ser apagados, desligados e somem ao sair da conta, e abri-la pelo Buscar da barra (FR-039, FR-040, FR-044)
+- [x] T052 [US6] Registrar a busca global em `webapp/frontend/src/App.tsx`, movendo `useGlobalSearch.ts` para `webapp/frontend/src/search/`, e mostrar os fixados no Hoje e em Apps, com fixar, retirar e Desfazer
 
 **Checkpoint**: Entrega 4 pronta. Rodar T053 a T055 e abrir o PR.
 
@@ -149,7 +149,7 @@ T053 a T055 na Entrega 2 (25/12/2026): feitas, menos o teste num celular real co
 ## Phase 9: Polish (repetir em cada entrega)
 
 - [ ] T053 Conferir a entrega pelo roteiro de `specs/097-mobile-rework/quickstart.md` em 360 px, dois temas, fonte a 130%, leitor de tela e no computador, com prints de antes e depois
-- [ ] T054 Rodar `./scripts/makima-check affected`, `impeccable detect --json` nos arquivos alterados e `npm run audit:design`, e atualizar `webapp/frontend/src/design/conformance.json`
+- [x] T054 Rodar `./scripts/makima-check affected`, `impeccable detect --json` nos arquivos alterados e `npm run audit:design`, e atualizar `webapp/frontend/src/design/conformance.json`
 - [ ] T055 Atualizar `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `webapp/docs/FEATURE_MAP.md`, `webapp/docs/DESIGN_SYSTEM.md`, `docs/referencia/POSTGRES.md`, `agents/nami/AGENTS.md`, `CHANGELOG.md`, o manual no Obsidian e as tarefas da Kaguya, no que a entrega mudou
 
 ---

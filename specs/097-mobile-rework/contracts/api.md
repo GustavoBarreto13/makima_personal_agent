@@ -55,7 +55,7 @@ Entrada: `{ "force"?: bool }`.
 ### `GET /search?q=&agent=&kind=&since=&limit=` (existente, ampliada)
 
 `agent` e `kind` aceitam vários valores separados por vírgula. `since` é `AAAA-MM-DD`. `limit` é por grupo, de 1 a 20 (padrão 5).
-Cada resultado ganha `kind`, `ref_id` e `date`. A resposta segue com `errors`, os grupos que falharam. Nunca há grupo de diário ou saúde, nem em `errors`.
+Cada resultado ganha `kind`, `ref_id`, `context`, `date` e `pinnable` (se dá para fixar). `private: true` diz que o texto parece de saúde e não deve ficar nas recentes. A resposta segue com `errors`, os grupos que falharam. Nunca há grupo de diário ou saúde, nem em `errors`.
 
 ## Fixados
 

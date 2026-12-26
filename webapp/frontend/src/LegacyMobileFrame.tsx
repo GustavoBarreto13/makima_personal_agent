@@ -1,11 +1,12 @@
 // Barra de baixo, busca e painel Registrar para as telas que ainda não usam o AppShell (Mai e Yato).
 //
-// Provisório: a tela antiga continua como é e, só no celular, recebe por cima uma moldura transparente do Design System.
+// Provisório: a tela antiga continua como é e recebe por cima uma moldura transparente do Design System. A barra só aparece
+// no celular; no computador a moldura serve para a busca abrir com Ctrl+K, como nas outras telas.
 // Sai quando os dois agentes migrarem de vez (tarefa 1200 na Kaguya).
 
 import { useContext, useLayoutEffect, useState, type ReactNode } from 'react'
-import { ConfirmHost, CommandPalette, MobileNav, OverlayRootContext, ShellLayers, ToastHost, useMobileNav } from './design'
-import { useBreakpoint } from './design/headless/useBreakpoint'
+import { ConfirmHost, MobileNav, OverlayRootContext, ShellLayers, ToastHost, useHotkeys, useMobileNav } from './design'
+import { useSearch } from './search/SearchProvider'
 
 /** Tema da tela antiga (claro/escuro é escolha dela, não do app): a moldura copia para não destoar por cima. */
 function useShellTheme(agent: string): string | undefined {
@@ -24,8 +25,9 @@ function useShellTheme(agent: string): string | undefined {
 
 function Overlay({ agent }: { agent: string }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
-  const [search, setSearch] = useState(false)
-  const items = useMobileNav(search, () => setSearch(true))
+  const { open } = useSearch()
+  const items = useMobileNav()
+  useHotkeys([{ keys: 'mod+k', global: true, handler: (e) => { e.preventDefault(); open() } }])
   const layers = useContext(ShellLayers)
   const theme = useShellTheme(agent)
   return (
@@ -33,7 +35,6 @@ function Overlay({ agent }: { agent: string }) {
       <div ref={setRoot} className="ds-app">
         <OverlayRootContext.Provider value={root}>
           <MobileNav items={items} />
-          <CommandPalette open={search} onClose={() => setSearch(false)} />
           {layers}
           <ToastHost />
           <ConfirmHost />
@@ -44,6 +45,5 @@ function Overlay({ agent }: { agent: string }) {
 }
 
 export function LegacyMobileFrame({ agent, children }: { agent: string; children: ReactNode }) {
-  const phone = useBreakpoint() === 'sm'
-  return <>{children}{phone ? <Overlay agent={agent} /> : <ToastHost />}</>
+  return <>{children}<Overlay agent={agent} /></>
 }

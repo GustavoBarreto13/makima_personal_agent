@@ -10,8 +10,10 @@ import { readJSON } from '../../../design/core/ports'
 import { filterCommands } from '../../../design/headless/commands'
 import { webStorage } from '../../../design/headless/web'
 import { useOpenAgent } from '../../../lib/NavMemory'
-import { ACTIONS } from '../../../quick/catalog'
+import { directActions } from '../../../quick/catalog'
 import { useQuick } from '../../../quick/QuickProvider'
+import { Pins } from '../../../search/Pins'
+import { usePins, useSearch } from '../../../search/SearchProvider'
 import { useAutoRefresh } from '../hooks'
 import { makimaApi } from '../makimaApi'
 import { Stale } from '../components/Stale'
@@ -35,6 +37,8 @@ export function Apps({ go, prefs, setPrefs }: Props) {
   useAutoRefresh(refresh)
   const open = useOpenAgent()
   const panel = useQuick()
+  const search = useSearch()
+  const pins = usePins()
   const [query, setQuery] = useState('')
   const [selected, select] = useState<AgentInfo>()
   // Pressão prolongada: um timer de 500 ms abre as opções; `held` impede que o clique ao soltar abra o agente.
@@ -46,10 +50,7 @@ export function Apps({ go, prefs, setPrefs }: Props) {
   // A busca é a mesma da paleta Ctrl+K: sem acento e sem diferença de maiúscula.
   const searching = !!query.trim()
   const found = new Set(filterCommands(ACTIVE_AGENTS.map(a => ({ id: a.id, label: a.name, keywords: a.domain })), query).map(c => c.id))
-  const actions = searching ? filterCommands(ACTIONS.flatMap(a =>
-    // "Assistir" pergunta o que foi; aqui cada resposta já é um resultado direto.
-    a.choices ? a.choices.map(c => ({ id: a.id + c.label, label: c.label, icon: a.icon, keywords: `${a.label} ${a.keywords ?? ''}`, run: () => go(c.href!) }))
-      : [{ id: a.id, label: a.label, icon: a.icon, keywords: a.keywords, run: () => (a.kind ? panel.open({ kind: a.kind }) : go(a.href!)) }]), query) : []
+  const actions = searching ? filterCommands(directActions(), query).map(a => ({ ...a, run: () => (a.kind ? panel.open({ kind: a.kind }) : go(a.href!)) })) : []
   const grouped = new Set(APP_GROUPS.flatMap(g => g.ids))
   const groups = [...APP_GROUPS, { label: 'Outros', ids: ACTIVE_AGENTS.map(a => a.id).filter(id => !grouped.has(id)) }]
     .map(g => ({ ...g, agents: g.ids.flatMap(id => ACTIVE_AGENTS.filter(a => a.id === id && found.has(id))) }))
@@ -90,6 +91,10 @@ export function Apps({ go, prefs, setPrefs }: Props) {
 
   return <Page><div className="mk-stack">
     {!searching && <Favorites prefs={prefs} />}
+    {!searching && pins.list.length > 0 && <section aria-label="Fixados">
+      <SectionHeader title="Fixados" />
+      <Pins go={go} limit={4} hide={prefs.discreet} />
+    </section>}
     <div className="mk-find">
       <input className="mk-search" type="search" aria-label="Buscar agente ou ação" placeholder="Buscar agente ou ação" value={query} onChange={e => setQuery(e.target.value)} />
       <SegmentedControl label="Mostrar em" value={list ? 'list' : 'grid'} onChange={v => setPrefs({ appsView: v })}
@@ -106,6 +111,7 @@ export function Apps({ go, prefs, setPrefs }: Props) {
       <SectionHeader title={g.label} />
       <div className={'mk-agents' + (list ? ' mk-agents-list' : '')}>{g.agents.map(card)}</div>
     </section>)}
+    {!searching && <Button className="mk-agent-add" variant="ghost" icon="pin" onClick={() => search.open()}>Buscar algo para fixar</Button>}
     {!searching && <Button className="mk-agent-add" variant="ghost" icon="bell" onClick={() => go('/avisos')}>Central de Avisos</Button>}
     {selected && <Modal title={selected.name} size="sm" onClose={() => select(undefined)}>
       <div className="mk-list">

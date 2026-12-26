@@ -102,6 +102,10 @@ def _filtros_sql(corpora, domain, tema, tag, tipo, modelo, alias: str = "") -> t
     p: dict = {"modelo": modelo, "corpora": list(corpora)}
     # Filtros opcionais: só entram no WHERE quando informados. Os nomes das colunas são fixos
     # no código; os valores vão como parâmetros (seguro contra injeção de SQL).
+    # `domain` aceita vários valores: a busca do Hub pede só os domínios de notas, nunca o diário.
+    if isinstance(domain, tuple):
+        partes.append(f"{a}domain = ANY(%(domains)s)")
+        p["domains"], domain = list(domain), None
     for coluna, valor in (("domain", domain), ("tema", tema), ("tipo", tipo)):
         if valor:
             partes.append(f"{a}{coluna} = %({coluna})s")
@@ -149,14 +153,14 @@ def _consulta_hibrida(filtros_vec: str, filtros_fts: str, com_vetor: bool) -> st
         ORDER BY rrf DESC LIMIT %(lim)s"""
 
 
-def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str | None = None, tema: str | None = None,
+def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str | tuple[str, ...] | None = None, tema: str | None = None,
            tag: str | None = None, tipo: str | None = None, limite: int = 15, aplicar_piso: bool = True) -> dict:
     """Buscar trechos no índice local.
 
     Args:
         query: Pergunta em linguagem natural.
         corpora: Corpora consultados (``biblioteca`` e/ou ``operacional``).
-        domain/tema/tag/tipo: Filtros opcionais.
+        domain/tema/tag/tipo: Filtros opcionais (`domain` aceita uma tupla: qualquer um deles).
         limite: Quantos pedaços devolver (já fundidos por RRF).
         aplicar_piso: Aplica ``KURISU_RELEVANCE_THRESHOLD`` ao cosseno (o Raio-X desliga para inspecionar tudo).
 

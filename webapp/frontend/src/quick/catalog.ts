@@ -41,6 +41,11 @@ export const ACTIONS: QuickAction[] = [
   { id: 'trip', label: 'Viagem', icon: 'trip', keywords: 'viajar roteiro', href: '/yato?registrar=1', owner: 'yato' },
 ]
 
+/** Ações prontas para abrir direto: "Assistir", que pergunta o que foi, vira Filme, Série e Anime. */
+export const directActions = (): QuickAction[] => ACTIONS.flatMap((a) => (a.choices
+  ? a.choices.map((c) => ({ id: a.id + c.label, label: c.label, icon: a.icon, keywords: `${a.label} ${a.keywords ?? ''}`, href: c.href }))
+  : [a]))
+
 /** Quantos atalhos cabem no painel. */
 export const MAX_PINS = 6
 /** Atalhos do primeiro uso. */

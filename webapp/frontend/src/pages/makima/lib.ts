@@ -91,7 +91,7 @@ export const moveWidget = (prefs: HomePrefs, id: string, dir: -1 | 1): string[] 
 
 // ── blocos do Hoje ───────────────────────────────────────────────────────────
 
-export type BlockId = 'agora' | 'prioridades' | 'compromissos' | 'atencao' | 'continuar' | 'numeros'
+export type BlockId = 'agora' | 'prioridades' | 'compromissos' | 'atencao' | 'continuar' | 'fixados' | 'numeros'
 /** Aberto, recolhido (só o nome, um toque abre) ou oculto (só volta pelo "Organizar o Hoje"). */
 export type BlockMode = 'open' | 'collapsed' | 'hidden'
 export interface BlockPrefs { order: string[]; hidden: string[]; collapsed: string[] }
@@ -103,6 +103,7 @@ export const BLOCKS: { id: BlockId; label: string }[] = [
   { id: 'compromissos', label: 'Compromissos' },
   { id: 'atencao', label: 'Precisa de você' },
   { id: 'continuar', label: 'Quando quiser' },
+  { id: 'fixados', label: 'Fixados' },
   { id: 'numeros', label: 'Seus números' },
 ]
 const BLOCK_IDS: string[] = BLOCKS.map((b) => b.id)

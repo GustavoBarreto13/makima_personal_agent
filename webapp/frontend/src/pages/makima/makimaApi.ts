@@ -2,7 +2,7 @@
 
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { parseSse } from './sse'
-import type { ChatAction, ChatMessage, ChatSession, HubSummary, SearchHit, TodayPayload } from './types'
+import type { ChatAction, ChatMessage, ChatSession, HubSummary, TodayPayload } from './types'
 
 export interface ChatStreamHandlers {
   onDelta: (text: string) => void
@@ -22,9 +22,6 @@ export const makimaApi = {
   today: (light = false) => api.get<TodayPayload>(`/api/hub/today${light ? '?light=1' : ''}`),
   /** Dois números reais por agente, para a aba Agentes. */
   summary: () => api.get<HubSummary>('/api/hub/summary'),
-
-  /** Busca por título/nome em todos os agentes (a partir de 2 letras). */
-  search: (q: string) => api.get<{ q: string; results: SearchHit[]; errors: string[] }>(`/api/hub/search?q=${encodeURIComponent(q)}`),
 
   chatStatus: () => api.get<{ enabled: boolean }>('/api/chat/status'),
   /** Histórico do chat do dia; com `threadId` (ex.: `aviso-41`), o da conversa sobre um aviso. */
