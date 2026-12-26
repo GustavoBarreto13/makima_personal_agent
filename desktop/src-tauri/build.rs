@@ -31,6 +31,13 @@ fn main() {
         "take_import",
         "open_import",
         "capture_region",
+        "widgets_list",
+        "widget_add",
+        "widget_remove",
+        "widget_restore",
+        "widget_reveal",
+        "widgets_hide",
+        "drag_widget",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

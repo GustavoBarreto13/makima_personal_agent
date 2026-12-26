@@ -40,3 +40,8 @@
 .jn-preview pre { margin: 0; padding: var(--ds-space-3); max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--ds-text-sm); background: var(--ds-card-2); border-radius: var(--ds-r-sm); }
 .jn-preview figcaption { font-size: var(--ds-text-xs); color: var(--ds-ink-2); overflow-wrap: anywhere; }
 .jn-error { color: var(--ds-danger); }
+
+/* Widget: sem moldura do Windows, o topo é por onde se arrasta. */
+.jn-head[data-drag] { cursor: grab; user-select: none; }
+.jn-widget { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+.jn-widget p { margin: 0; color: var(--ds-ink-2); }

@@ -7,7 +7,7 @@
 
 use crate::bridge::{require_site, SITE};
 use crate::diagnostics::record;
-use crate::{imports, notices, tray, vault, vault::VaultError, windows, MAIN};
+use crate::{imports, notices, tray, vault, vault::VaultError, widgets, windows, MAIN};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -404,6 +404,7 @@ pub async fn sign_in(window: WebviewWindow) -> Result<(), AuthError> {
     }
     // Um arquivo pode ter chegado antes de haver conta
     imports::deliver(app);
+    widgets::open_all(app);
     outcome
 }
 

@@ -9,11 +9,12 @@ import '../design'
 import { ConfirmHost, IconButton, LoadingState, OverlayRootContext, ToastHost, toast } from '../design'
 import type { AgentId } from '../design/core/agents'
 import { useTheme } from '../design/headless/useTheme'
-import { openInMain, togglePin, windowName } from '../native/desktop'
+import { dragWidget, openInMain, togglePin, windowName } from '../native/desktop'
 import { Conversa } from './Conversa'
 import { Enviar } from './Enviar'
 import { Foco } from './Foco'
 import { Registrar } from './Registrar'
+import { Widget } from './Widget'
 import './janela.css'
 
 // O editor de notas é pesado: só vem quando a nota é aberta.
@@ -28,12 +29,13 @@ export function useOpenOut(): (href: string) => void {
   }, [navigate])
 }
 
-/** Moldura do Design System sem menu: avisos, diálogos e a cor do agente dono. */
-function Frame({ agent, title, out, children }: { agent: AgentId; title?: string; out?: string; children: ReactNode }) {
+/** Moldura do Design System sem menu: avisos, diálogos e a cor do agente dono. `tools` = botões extras no topo. */
+export function Frame({ agent, title, out, tools, children }: { agent: AgentId; title?: string; out?: string; tools?: ReactNode; children: ReactNode }) {
   useTheme() // acompanha a troca de tema feita em outra janela
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const [pinned, setPinned] = useState(true) // a mini janela nasce por cima das outras
   const open = useOpenOut()
+  const isWidget = windowName().startsWith('widget-') // sem moldura do Windows: arrasta pelo título
   useEffect(() => { document.title = title ? `${title} · Makima` : 'Makima' }, [title])
   const pin = () => void togglePin().then(setPinned, () => toast('Não consegui mudar a janela.', { tone: 'error' }))
   return (
@@ -41,8 +43,10 @@ function Frame({ agent, title, out, children }: { agent: AgentId; title?: string
       <div ref={setRoot} className="ds-app jn-app">
         <OverlayRootContext.Provider value={root}>
           {title && (
-            <header className="jn-head">
+            <header className="jn-head" data-drag={isWidget || undefined}
+              onMouseDown={isWidget ? (e) => { if (e.button === 0 && !(e.target as HTMLElement).closest('button')) void dragWidget().catch(() => {}) } : undefined}>
               <h1>{title}</h1>
+              {tools}
               {windowName().startsWith('mini-') && <IconButton icon="pin" size={16} label={pinned ? 'Deixar de ficar por cima' : 'Ficar por cima'} aria-pressed={pinned} onClick={pin} />}
               {out && <IconButton icon="outlink" size={16} label="Abrir na Makima" onClick={() => open(out)} />}
             </header>
@@ -74,6 +78,7 @@ export function Janela() {
       <Route path="enviar" element={<Frame agent="makima" title="Enviar para a Makima"><Enviar /></Frame>} />
       <Route path="nota/:id?" element={<NotaPage />} />
       <Route path="conversa/:id?" element={<ConversaPage />} />
+      <Route path="widget/:kind/:id" element={<Widget />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

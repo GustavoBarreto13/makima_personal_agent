@@ -115,15 +115,19 @@ impl Prefs {
         }
     }
 
-    /// Grava num arquivo ao lado e troca de uma vez, para uma queda de luz não deixar metade gravada.
     fn write(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let draft = file.with_extension("tmp");
-        std::fs::write(&draft, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(draft, file)
+        save_json(file, self)
     }
+}
+
+/// Grava num arquivo ao lado e troca de uma vez, para uma queda de luz não deixar metade gravada.
+pub fn save_json(file: &Path, value: &impl Serialize) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let draft = file.with_extension("tmp");
+    std::fs::write(&draft, serde_json::to_vec_pretty(value)?)?;
+    std::fs::rename(draft, file)
 }
 
 /// Preferências em uso e o arquivo de onde vieram.

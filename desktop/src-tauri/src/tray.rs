@@ -1,7 +1,7 @@
 //! Bandeja: o ícone perto do relógio, com as ações que valem agora, e o que acontece ao fechar.
 
 use crate::prefs::{self, CloseAction};
-use crate::{auth, imports, lock, mini, notices, quick, windows, MAIN};
+use crate::{auth, imports, lock, mini, notices, quick, widgets, windows, MAIN};
 use serde::Deserialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -34,6 +34,14 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             .item(&item("focus", "Foco")?)
             .item(&item("chat", "Conversar")?)
             .item(&item("send", "Enviar arquivo ou texto")?);
+        if let Some(hidden) = widgets::hidden(app) {
+            let text = if hidden {
+                "Mostrar widgets"
+            } else {
+                "Esconder widgets"
+            };
+            menu = menu.item(&item("widgets", text)?);
+        }
         if prefs.notices {
             let text = if notices::silenced(app) {
                 "Voltar a avisar"
@@ -89,6 +97,9 @@ fn run(app: &AppHandle, id: &str) {
         "focus" => mini::open(app, mini::Kind::Foco, None),
         "chat" => mini::open(app, mini::Kind::Conversa, None),
         "send" => imports::open(app),
+        "widgets" => {
+            let _ = widgets::set_hidden(app, widgets::hidden(app) == Some(false));
+        }
         "lock" => lock::lock(app, "bloqueado-botao"),
         "silence" => {
             notices::toggle_silence(app);

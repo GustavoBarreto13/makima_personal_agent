@@ -8,7 +8,7 @@ use crate::auth::{self, fail, AuthError, AuthState};
 use crate::diagnostics::record;
 use crate::hello::{self, Outcome};
 use crate::prefs::{self, Prefs};
-use crate::{bridge::require_site, imports, tray, vault, windows, MAIN};
+use crate::{bridge::require_site, imports, tray, vault, widgets, windows, MAIN};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -69,7 +69,8 @@ pub fn lock(app: &AppHandle, reason: &'static str) {
             shown.push(label);
         }
     }
-    let in_tray = shown.is_empty();
+    // Widgets ficam na mesa mesmo com a Makima na bandeja: eles não contam como "aberta"
+    let in_tray = shown.iter().all(|l| widgets::is_widget(l));
     *state.shown.lock().unwrap_or_else(|e| e.into_inner()) = shown;
     record(app, reason, None);
     tray::refresh(app);
@@ -137,7 +138,7 @@ fn release(app: &AppHandle) {
     state.locked.store(false, Ordering::SeqCst);
     let mut shown = std::mem::take(&mut *state.shown.lock().unwrap_or_else(|e| e.into_inner()));
     // Estava na bandeja, e a pessoa acabou de pedir para abrir
-    if shown.is_empty() {
+    if shown.iter().all(|l| widgets::is_widget(l)) {
         shown.push(MAIN.into());
     }
     for window in shown.iter().filter_map(|l| app.get_webview_window(l)) {
@@ -153,6 +154,7 @@ fn release(app: &AppHandle) {
     tray::refresh(app);
     record(app, "desbloqueado", None);
     imports::deliver(app);
+    widgets::open_all(app);
 }
 
 /// Bloqueia ao minimizar, se a pessoa pediu.

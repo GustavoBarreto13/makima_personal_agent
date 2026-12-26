@@ -40,6 +40,14 @@ def test_today_devolve_blocos_quando_ok():
     assert body["numbers"]["kaguya_hoje"]["v"] == "5"
 
 
+def test_item_de_saude_vem_marcado_para_o_widget_esconder():
+    evento = {"id": "a", "agent": "kaguya", "href": "/kaguya", "day": "2026-12-26", "time": None}
+    semana = {"events": [{**evento, "title": "Tomar remédio"}, {**evento, "id": "b", "title": "Reunião"}], "resume": [], "errors": []}
+    with patch("webapp.backend.hub_week.week", return_value=semana), patch("webapp.backend.hub_week.day_tasks", return_value=[]):
+        body = client.get("/api/hub/today").json()
+    assert [e.get("private", False) for e in body["events"]] == [True, False]
+
+
 def test_attention_block_isola_cada_fonte():
     from webapp.backend.routers.hub import _attention_block
 

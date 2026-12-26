@@ -17,6 +17,7 @@ import { useQuick } from '../../quick/QuickProvider'
 import { About } from './components/About'
 import { DesktopLock } from './components/DesktopLock'
 import { DesktopProgram } from './components/DesktopProgram'
+import { DesktopWidgets } from './components/DesktopWidgets'
 import { BlockRows, WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
 import { DEFAULT_PREFS, greeting, HUB_HASH, longDate, threadFromHash, viewFromHash, type HomePrefs, type HubView } from './lib'
@@ -109,6 +110,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
         <h3 className="mk-label">Seus números</h3>
         <WidgetRows prefs={prefs} setPrefs={setPrefs} />
         <DesktopProgram />
+        <DesktopWidgets />
         <DesktopLock />
         <About />
         {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}

@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {
@@ -208,6 +208,50 @@ export async function openImport(): Promise<void> {
 /** Abre o recorte de tela do Windows. `true` = recortou, e a imagem espera um Ctrl+V. */
 export async function captureRegion(): Promise<boolean> {
   return (await bridge()?.('capture_region')) as boolean
+}
+
+/** O que um widget da área de trabalho mostra. */
+export type WidgetKind = 'dia' | 'agenda' | 'foco' | 'habitos'
+export interface DesktopWidget {
+  id: number
+  kind: WidgetKind
+  /** Mostrar os itens privados. */
+  reveal: boolean
+}
+
+/** Widgets deste computador, ou `null` se o programa não tiver. */
+export async function listWidgets(): Promise<{ widgets: DesktopWidget[]; hidden: boolean } | null> {
+  if (!(await hasFeature('widgets'))) return null
+  return (await bridge()?.('widgets_list')) as { widgets: DesktopWidget[]; hidden: boolean }
+}
+
+/** Cria um widget e o mostra. Falha com `'limite'` quando já há oito. */
+export async function addWidget(kind: WidgetKind): Promise<DesktopWidget> {
+  return (await bridge()?.('widget_add', { kind })) as DesktopWidget
+}
+
+/** Remove um widget e devolve como ele era, para `restoreWidget`. */
+export async function removeWidget(id: number): Promise<DesktopWidget> {
+  return (await bridge()?.('widget_remove', { id })) as DesktopWidget
+}
+
+export async function restoreWidget(widget: DesktopWidget): Promise<void> {
+  await bridge()?.('widget_restore', { widget })
+}
+
+/** Mostra ou esconde os itens privados de um widget. */
+export async function revealWidget(id: number, reveal: boolean): Promise<void> {
+  await bridge()?.('widget_reveal', { id, reveal })
+}
+
+/** Esconde ou mostra todos os widgets. */
+export async function hideWidgets(hidden: boolean): Promise<void> {
+  await bridge()?.('widgets_hide', { hidden })
+}
+
+/** Começa a arrastar este widget. */
+export async function dragWidget(): Promise<void> {
+  await bridge()?.('drag_widget')
 }
 
 /** Versão nova do programa. */

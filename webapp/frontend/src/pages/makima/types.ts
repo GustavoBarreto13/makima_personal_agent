@@ -54,6 +54,8 @@ export interface Step {
   /** Por que ela foi sugerida ("É rápida", "Cabe antes das 14:00"). */
   reason: string
   href: string
+  /** Parece saúde: o widget da área de trabalho esconde o título. */
+  private?: boolean
 }
 
 /** O que o botão de um item de "Quando quiser" faz. Sem ação, o item só abre. */
@@ -131,6 +133,8 @@ export interface HubEvent {
   /** É um pagamento: abre a Nami e respeita "esconder valores". */
   payment?: boolean
   overdue?: boolean
+  /** Parece saúde: o widget da área de trabalho esconde o título. */
+  private?: boolean
 }
 
 export interface ChatSession {

@@ -17,6 +17,7 @@ mod startup;
 mod tray;
 mod updates;
 mod vault;
+mod widgets;
 mod windows;
 
 use tauri::Manager;
@@ -90,11 +91,19 @@ pub fn run() {
             mini::toggle_pin,
             imports::take_import,
             imports::open_import,
-            imports::capture_region
+            imports::capture_region,
+            widgets::widgets_list,
+            widgets::widget_add,
+            widgets::widget_remove,
+            widgets::widget_restore,
+            widgets::widget_reveal,
+            widgets::widgets_hide,
+            widgets::drag_widget
         ])
         .setup(|app| {
             let app = app.handle();
             prefs::load(app)?;
+            widgets::load(app)?;
             // Bloqueado, a Makima abre escondida e só aparece depois da identificação
             let locked = lock::start(app);
             let prefs = prefs::current(app);

@@ -578,7 +578,7 @@ fim se o usuário já estava lá ("Ir para o fim" com aviso). "Limpar conversa" 
 Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 
 **Makima Desktop (spec 093).** Só `src/native/desktop.ts` fala com o programa do Windows; fora dele nada aparece.
-- `src/janela/`: páginas pequenas sem menu (`/janela/registrar`, `/foco`, `/nota/:id?`, `/conversa/:id?`, `/enviar`). Reaproveitam
+- `src/janela/`: páginas pequenas sem menu (`/janela/registrar`, `/foco`, `/nota/:id?`, `/conversa/:id?`, `/enviar`, `/widget/:tipo/:id`). Reaproveitam
   `CaptureForm`, o foco da Kaguya, o `FullNoteEditor` (`only`) e o `Messenger`. Link para outra tela abre na janela principal.
 - `src/quick/direct.ts` executa ações diretas de outros agentes com Desfazer; `Answer.tsx` mostra busca, agentes e o dia.
 - `native/DesktopGo.tsx` recebe pedidos de tela; `DesktopUpdate.tsx` avisa de versão nova; `useDesktopPrefs.ts` guarda

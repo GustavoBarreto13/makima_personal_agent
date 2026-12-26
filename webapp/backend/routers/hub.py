@@ -809,7 +809,16 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
             details["errors"] = sorted({*details["errors"], "prioridades"})
             return plan([], today.isoformat())
 
+    def mark(items: list[dict]) -> list[dict]:
+        """Marca com `private` o que parece saúde: o widget da área de trabalho esconde esses títulos."""
+        from webapp.backend.hub_search import is_health
+
+        return [{**i, "private": True} if is_health(f"{i['title']} {i.get('first_step') or ''}") else i for i in items]
+
     first = steps()
+    for key in ("first_steps", "priorities", "more"):
+        first[key] = mark(first.get(key) or [])
+    details["events"] = mark(details["events"])
     return {"date": today.isoformat(), "now": now, "attention": attention,
             "numbers": seguro(_numbers_block, {}), **first, **details}
 
