@@ -189,10 +189,14 @@ fn open(app: &AppHandle, widget: &Widget) -> tauri::Result<()> {
     // Os novos nascem em escada, para um não cobrir o outro por inteiro
     let step = 60.0 + 36.0 * f64::from(widget.id % 8);
     windows::site_window(app, &label(widget.id), WebviewUrl::External(url))
-        .inner_size(320.0, 360.0)
+        .inner_size(320.0, 440.0)
         .min_inner_size(240.0, 180.0)
         .position(step, step)
         .decorations(false)
+        // O site desenha o cartão arredondado; em volta dele aparece o papel de parede
+        .transparent(true)
+        // A sombra do Windows desenharia um retângulo em volta do cartão
+        .shadow(false)
         .skip_taskbar(true)
         .always_on_bottom(true)
         // Aparecer não pode roubar o teclado de outro programa

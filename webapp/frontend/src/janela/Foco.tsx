@@ -1,7 +1,7 @@
 // Foco em janela pequena: a mesma sessão do site e do celular. O tempo é do servidor, então fechar a janela não para nada.
 
-import { useCallback, useEffect, useState } from 'react'
-import { Button, ErrorState, LoadingState, toast } from '../design'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button, Chip, ErrorState, IconButton, LoadingState, toast } from '../design'
 import { kaguyaApi } from '../pages/kaguya/api'
 import { FocusCancelModal, toastFocusEnded, togglePause, useFocusClock } from '../pages/kaguya/components/FocusSession'
 import { FocusTree } from '../pages/kaguya/components/FocusTree'
@@ -12,13 +12,31 @@ import '../pages/kaguya/kaguya.css'
 const REFRESH_MS = 15_000
 /** Foco e pausa, em minutos. */
 const CHOICES = [[15, 5], [25, 5], [50, 10]] as const
+/** Raio do anel, nas unidades do desenho (viewBox de 120). */
+const RADIUS = 54
 const why = (e: unknown) => (e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não deu certo agora. Tente de novo.')
+
+/** Anel do tempo: enche conforme o foco anda. `done` vai de 0 a 1. */
+function Ring({ done, children }: { done: number; children: ReactNode }) {
+  const length = 2 * Math.PI * RADIUS
+  return (
+    <div className="jn-ring">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r={RADIUS} />
+        {/* Com zero, a ponta redonda ainda deixaria um pontinho. */}
+        {done > 0 && <circle className="jn-ring-on" cx="60" cy="60" r={RADIUS} strokeDasharray={`${done * length} ${length}`} transform="rotate(-90 60 60)" />}
+      </svg>
+      <div>{children}</div>
+    </div>
+  )
+}
 
 /** `discreet` = não mostra em que a pessoa está focando (widget da área de trabalho). */
 export function Foco({ discreet = false }: { discreet?: boolean }) {
   const [session, setSession] = useState<FocusSession | null>()
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [choice, setChoice] = useState<(typeof CHOICES)[number]>(CHOICES[1])
   const [quitting, setQuitting] = useState(0) // minutos focados, enquanto pergunta o motivo
 
   const load = useCallback(async () => {
@@ -48,8 +66,12 @@ export function Foco({ discreet = false }: { discreet?: boolean }) {
   if (!session) {
     return (
       <div className="jn-focus">
-        <p>Quanto tempo?</p>
-        <div className="jn-row">{CHOICES.map(([f, p]) => <Button key={f} disabled={busy} onClick={() => void start(f, p)}>{f} min</Button>)}</div>
+        {/* O botão mora dentro do anel: assim cabe na menor altura em que o widget já foi aberto. */}
+        <Ring done={0}>
+          <b className="jn-clock ds-num">{choice[0]}:00</b>
+          <Button variant="primary" icon="play" disabled={busy} onClick={() => void start(choice[0], choice[1])}>Começar</Button>
+        </Ring>
+        <div className="jn-row" role="group" aria-label="Quanto tempo?">{CHOICES.map((c) => <Chip key={c[0]} on={c === choice} onClick={() => setChoice(c)}>{c[0]} min</Chip>)}</div>
       </div>
     )
   }
@@ -66,14 +88,16 @@ function Running({ session, busy, discreet, onPause, onFinish, onQuit }: { sessi
   const t = useFocusClock(session)
   return (
     <div className="jn-focus">
-      <FocusTree minutes={session.duration_planned_min} outcome={null} growth={t.growth} color={session.project_color ?? undefined} size={72} />
-      <span className="ds-mono">{t.label}</span>
-      <b className="jn-clock ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
+      <Ring done={t.growth}>
+        <FocusTree minutes={session.duration_planned_min} outcome={null} growth={t.growth} color={session.project_color ?? undefined} size={36} />
+        <b className="jn-clock ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
+        <span>{t.label}</span>
+      </Ring>
       {!discreet && <p>{session.task_title ?? session.habit_name ?? 'Foco avulso'}</p>}
       <div className="jn-row">
         <Button variant="primary" icon={session.paused_at ? 'play' : 'pause'} disabled={busy} onClick={onPause}>{session.paused_at ? 'Retomar' : 'Pausar'}</Button>
         <Button icon="check" disabled={busy} onClick={onFinish}>Concluir</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => onQuit(t.elapsedMin)}>Desistir</Button>
+        <IconButton icon="close" label="Desistir" disabled={busy} onClick={() => onQuit(t.elapsedMin)} />
       </div>
     </div>
   )

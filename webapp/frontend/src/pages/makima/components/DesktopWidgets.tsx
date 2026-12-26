@@ -6,8 +6,8 @@ import { WIDGET_KINDS } from '../../../janela/Widget'
 import { addWidget, hideWidgets, listWidgets, removeWidget, restoreWidget, revealWidget, type DesktopWidget, type WidgetKind } from '../../../native/desktop'
 
 const HELP: Record<WidgetKind, string> = {
-  dia: 'Até três prioridades de hoje.',
-  agenda: 'Compromissos e tarefas de hoje.',
+  dia: 'Até três prioridades de hoje, com campo para adicionar.',
+  agenda: 'Compromissos e tarefas de hoje e dos próximos dias.',
   foco: 'O cronômetro, com pausar e concluir.',
   habitos: 'O que falta marcar hoje.',
 }

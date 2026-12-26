@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets', 'voice', 'routines']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets', 'voice', 'routines', 'glass']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {

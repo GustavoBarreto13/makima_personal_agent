@@ -9,7 +9,7 @@ import '../design'
 import { ConfirmHost, IconButton, LoadingState, OverlayRootContext, ToastHost, toast } from '../design'
 import type { AgentId } from '../design/core/agents'
 import { useTheme } from '../design/headless/useTheme'
-import { dragWidget, openInMain, togglePin, windowName } from '../native/desktop'
+import { dragWidget, hasFeature, openInMain, togglePin, windowName } from '../native/desktop'
 import { Conversa } from './Conversa'
 import { Enviar } from './Enviar'
 import { Foco } from './Foco'
@@ -36,15 +36,22 @@ export function Frame({ agent, title, out, tools, children }: { agent: AgentId; 
   const [pinned, setPinned] = useState(true) // a mini janela nasce por cima das outras
   const open = useOpenOut()
   const isWidget = windowName().startsWith('widget-') // sem moldura do Windows: arrasta pelo título
+  // O programa novo cria a janela do widget transparente: aí o cartão deixa ver o papel de parede. No antigo, o fundo é cheio.
+  useEffect(() => {
+    if (!isWidget) return
+    const page = document.documentElement
+    void hasFeature('glass').then((glass) => page.toggleAttribute('data-glass', glass))
+    return () => page.removeAttribute('data-glass')
+  }, [isWidget])
   useEffect(() => { document.title = title ? `${title} · Makima` : 'Makima' }, [title])
   const pin = () => void togglePin().then(setPinned, () => toast('Não consegui mudar a janela.', { tone: 'error' }))
   return (
     <div className="ds-frame" data-agent={agent}>
-      <div ref={setRoot} className="ds-app jn-app">
+      <div ref={setRoot} className="ds-app jn-app" data-widget={isWidget || undefined}>
         <OverlayRootContext.Provider value={root}>
           {title && (
             <header className="jn-head" data-drag={isWidget || undefined}
-              onMouseDown={isWidget ? (e) => { if (e.button === 0 && !(e.target as HTMLElement).closest('button')) void dragWidget().catch(() => {}) } : undefined}>
+              onMouseDown={isWidget ? (e) => { if (e.button === 0 && !(e.target as HTMLElement).closest('button, [role=menu]')) void dragWidget().catch(() => {}) } : undefined}>
               <h1>{title}</h1>
               {tools}
               {windowName().startsWith('mini-') && <IconButton icon="pin" size={16} label={pinned ? 'Deixar de ficar por cima' : 'Ficar por cima'} aria-pressed={pinned} onClick={pin} />}

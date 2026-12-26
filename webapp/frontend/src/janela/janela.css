@@ -41,7 +41,48 @@
 .jn-preview figcaption { font-size: var(--ds-text-xs); color: var(--ds-ink-2); overflow-wrap: anywhere; }
 .jn-error { color: var(--ds-danger); }
 
-/* Widget: sem moldura do Windows, o topo é por onde se arrasta. */
-.jn-head[data-drag] { cursor: grab; user-select: none; }
-.jn-widget { display: flex; flex-direction: column; gap: var(--ds-space-2); }
+/* Anel do foco: o tempo mora no meio. */
+.jn-ring { position: relative; width: min(100%, 188px); aspect-ratio: 1; margin: var(--ds-space-2) 0; }
+.jn-ring > svg { width: 100%; height: 100%; }
+.jn-ring > svg circle { fill: none; stroke: var(--ds-line); stroke-width: 5; }
+.jn-ring > svg .jn-ring-on { stroke: var(--ds-accent); stroke-linecap: round; }
+.jn-ring > div { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--ds-space-1); }
+.jn-ring > div > span { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+
+/* ── Widget da área de trabalho ───────────────────────────────────────────
+   Cartão liso, sem as manchas de cor do site: atrás dele já há um papel de parede. */
+.ds-app.jn-app[data-widget] { background: var(--ds-card); }
+/* Janela transparente: cartão arredondado que deixa ver um pouco do papel de parede. O texto continua sobre fundo quase cheio. */
+html[data-glass], html[data-glass] :is(body, #root, .ds-frame) { background: transparent; }
+html[data-glass] .ds-app.jn-app[data-widget] { background: color-mix(in oklab, var(--ds-card) 86%, transparent); border: 1px solid color-mix(in oklab, var(--ds-ink-1) 12%, transparent); border-radius: 20px; }
+/* Sem moldura do Windows, o topo é por onde se arrasta. */
+.jn-head[data-drag] { padding: var(--ds-space-3) var(--ds-space-2) 0 var(--ds-space-4); cursor: grab; user-select: none; }
+.jn-head[data-drag] h1 { font-size: var(--ds-text-lg); font-weight: 700; }
+.jn-menu { position: relative; }
+
 .jn-widget p { margin: 0; color: var(--ds-ink-2); }
+.jn-widget h2 { margin: 0; font: inherit; }
+.jn-widget .jn-none { padding: var(--ds-space-1) 0 var(--ds-space-2) 22px; font-size: var(--ds-text-sm); }
+.jn-add { display: flex; align-items: center; gap: var(--ds-space-2); margin-bottom: var(--ds-space-2); padding: 0 var(--ds-space-3); border: 1px solid transparent; border-radius: var(--ds-r-md); background: color-mix(in oklab, var(--ds-ink-1) 8%, transparent); color: var(--ds-ink-3); }
+.jn-add:focus-within { border-color: var(--ds-accent); }
+.ds-frame .jn-add input { flex: 1; min-width: 0; height: 38px; padding: 0; border: 0; outline: 0; background: none; color: var(--ds-ink-1); font-size: var(--ds-text-md); }
+.jn-add input::placeholder { color: var(--ds-ink-3); }
+
+.jn-group { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; min-height: 34px; padding: 0; border: 0; background: none; color: var(--ds-ink-1); font-size: var(--ds-text-sm); font-weight: 600; text-align: left; cursor: pointer; }
+.jn-group svg { flex: none; color: var(--ds-ink-3); transition: transform var(--ds-dur-2) var(--ds-ease); }
+.jn-group[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.jn-group span { color: var(--ds-ink-3); font-weight: 500; }
+
+/* Linha do widget: caixinha, título e, na mesma linha, o horário à direita. */
+.jn-widget .mk-rows > li { flex-wrap: nowrap; gap: 0; min-height: 40px; }
+.jn-widget .mk-rows .mk-check { width: 36px; height: 40px; margin: 0 0 0 -8px; }
+.jn-widget .mk-check i { width: 18px; height: 18px; border-width: 1.5px; border-radius: 5px; }
+.jn-widget[data-kind='habitos'] .mk-rows .mk-check { width: 42px; }
+.jn-widget[data-kind='habitos'] .mk-check i { width: 24px; height: 24px; border-color: var(--ds-accent); border-radius: 50%; background: var(--ds-accent-tint); }
+.jn-widget .mk-avatar { flex: none; width: 20px; height: 20px; margin: 0 9px 0 -1px; border-radius: 6px; }
+.jn-widget .mk-t { display: flex; align-items: center; gap: var(--ds-space-3); min-height: 40px; border-bottom: 1px solid var(--ds-line); }
+.jn-widget li:last-child .mk-t { border-bottom: 0; }
+.jn-widget .mk-t b { flex: 1; min-width: 0; font-size: var(--ds-text-md); font-weight: 500; }
+.jn-widget .mk-t span { flex: none; max-width: 45%; font-size: var(--ds-text-sm); font-variant-numeric: tabular-nums; }
+.jn-widget[data-kind='agenda'] .mk-t span, .jn-widget .mk-t span[data-time] { color: var(--ds-accent-deep); }
+.jn-widget .mk-more { min-height: 32px; padding-left: 28px; font-size: var(--ds-text-sm); }
