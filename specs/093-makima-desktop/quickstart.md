@@ -120,7 +120,7 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 - [ ] Preferências, Aparelhos conectados: desconectar um aparelho de teste. Ele volta para a tela de login em até 1 minuto.
 - [ ] Mesma nota aberta nos dois, escrever nos dois: aparece o aviso com o botão para a cópia.
 
-**11. Voz e personagem (US13)**
+**11. Voz e personagem (US13)** 🌐
 - [ ] Instalação nova: nenhuma das duas aparece.
 - [ ] Preferências, "Falar com a Makima". No Chat, segurar o microfone, falar e soltar: o texto cai no campo e nada é enviado.
 - [ ] Durante a fala, o Windows mostra o microfone em uso perto do relógio. Ao soltar, ele some.
@@ -129,7 +129,7 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 - [ ] Vídeo em tela cheia ou apresentação: ela some e volta depois. Bloquear: some.
 - [ ] Olhar a personagem e me dizer se a arte fica (T069).
 
-**12. Rotinas e sem conexão (US14)**
+**12. Rotinas e sem conexão (US14)** 🌐
 - [ ] Ctrl+K, "Rotinas". Em Trabalho, cadastrar um programa pela janela do Windows e colocá-lo num passo.
 - [ ] Começar: a prévia aparece antes; cada passo mostra o resultado. Parar no meio e desfazer: o foco some e a tela volta. O programa continua aberto.
 - [ ] Apagar uma rotina e um programa, e desfazer os dois.

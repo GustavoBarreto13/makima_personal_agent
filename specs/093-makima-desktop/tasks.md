@@ -258,7 +258,7 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 **Goal**: ao fechar cada marco.
 
 - [ ] T078 Conferir o site no navegador e no Android, claro e escuro e abaixo de 640 px, com `npm run audit:design` em `webapp/frontend/`
-- [ ] T079 [P] Atualizar `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `webapp/docs/FEATURE_MAP.md`, `README.md` e o mapa do `AGENTS.md`
+- [X] T079 [P] Atualizar `webapp/docs/API.md`, `webapp/docs/FRONTEND.md`, `webapp/docs/FEATURE_MAP.md`, `README.md` e o mapa do `AGENTS.md`
 - [ ] T080 Atualizar a tarefa Makima Desktop na Kaguya e registrar as medições em `specs/093-makima-desktop/research.md`
 
 ---
