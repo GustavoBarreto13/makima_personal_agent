@@ -38,7 +38,7 @@ import { checkSession, LAST_USER_KEY, readLastUser, signOutWeb } from './pwa/ses
 import { clearPropertyDrafts } from './pages/kurisu/lib/propertyDrafts'
 import { clearAccountDrafts } from './lib/drafts'
 import { forgetPlaces } from './lib/navMemory'
-import { NavMemory } from './lib/NavMemory'
+import { NavMemory } from './lib/NavMemoryObserver'
 import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessão que entende "sem conexão" (PWA/app)
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System

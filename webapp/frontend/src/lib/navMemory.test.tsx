@@ -5,7 +5,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it } from 'vitest'
-import { NavMemory, RESUME } from './NavMemory'
+import { NavMemory, RESUME } from './NavMemoryObserver'
 import { forgetPlaces, lastPath } from './navMemory'
 
 let go: NavigateFunction
