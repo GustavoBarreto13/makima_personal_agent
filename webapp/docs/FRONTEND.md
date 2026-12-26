@@ -545,7 +545,7 @@ descritiva e histórico de experimentos. O botão **Relatório de consulta** mos
 **Roteamento:** rota exata `/` sobre o `AppShell` do DS, com 3 telas por hash: `#hoje`, `#conversar`, `#agentes`
 (barra de baixo no celular). A tela vem sempre do endereço (`viewFromHash` em `lib.ts`). O **título da barra do topo** é a saudação (Bom dia/Boa tarde/Boa noite, hora local) e o
 subtítulo a data de hoje; nada disso se repete na página. `Ctrl+K` abre qualquer agente e busca em todos os dados
-(`useGlobalSearch` → `GET /api/hub/search`).
+(ver **Busca e fixados**, abaixo).
 
 **Hoje** (`screens/Today.tsx`, spec 097, desenho "Linha do dia"): registro rápido no topo (fica sempre no mesmo lugar da árvore,
 então o texto digitado não se perde quando o painel termina de carregar) e uma linha vertical com os blocos, na ordem de
@@ -558,6 +558,7 @@ então o texto digitado não se perde quando o painel termina de carregar) e uma
 - **Precisa de você:** contas, aniversários e revisão, sem contagem de atraso. Pagamento só abre a Nami.
 - **Quando quiser:** o que está em andamento (`components/Resume.tsx`), com "Vi o ep. 12" ou "Avancei", e **Começar leve (5 cards)**.
   Cada item guarda o lugar em que apareceu enquanto a tela está aberta.
+- **Fixados:** até 4 blocos, com **Organizar fixados**. O bloco só aparece quando há algo fixado.
 - **Seus números:** nascem recolhidos.
 
 Toda gravação passa por `undo.ts` (`saved`/`failed`): aviso com Desfazer, que volta a ser oferecido se ele próprio falhar.
@@ -597,7 +598,7 @@ todos os especialistas com o retrato do dia).
   conjunto = um cartão com Kaguya e Nami. Conexão caída mostra "Consultar histórico" e "Revisar e reenviar" (nunca
   reenvia sozinho). Mensagens anteriores paginadas, separador de dia, responder (gesto ou menu), copiar e "Continuar em
   nova sessão".
-- **Apps** (`screens/Apps.tsx`, spec 097): favoritos + todos os agentes por grupo (`APP_GROUPS`), em grade ou lista, com busca
+- **Apps** (`screens/Apps.tsx`, spec 097): favoritos, itens fixados e todos os agentes por grupo (`APP_GROUPS`), em grade ou lista, com busca
   por nome, assunto ("agenda" acha Kaguya) ou ação ("despesa" acha Gasto; `keywords` em `quick/catalog.ts`). Tocar num agente
   abre a **última tela** dele, na altura em que ficou. Números opcionais (a tela funciona sem o resumo) e **Opções** (botão,
   pressão prolongada ou clique direito): ação rápida, adicionar/remover/reordenar favoritos, com Desfazer.
@@ -818,6 +819,21 @@ entrega botão e painel ao `ShellExtrasProvider`.
 - **Rascunho** (`lib/drafts.ts`): por conta, sobrevive a fechar e recarregar, some ao salvar e ao sair da conta.
 - **Chat:** só com toque, e o texto cai na caixa de mensagem sem ser enviado. Assunto de saúde não oferece o Chat.
 - **Atualizar a tela depois de salvar:** `onCaptured(fn)` em `quick/actions.ts` (usado por Hoje, Nami, Kaguya e Kurisu).
+
+## Busca e fixados (`src/search/`, spec 097)
+
+No celular, **Buscar** na barra abre a busca em tela cheia por cima da tela atual, com o campo embaixo, perto do teclado. No
+computador, `Ctrl+K` abre a paleta com os mesmos resultados, e "Ver tudo, filtrar e fixar" abre a busca completa (em Mai e Yato,
+`Ctrl+K` já abre a completa). `App.tsx` monta o `SearchProvider` uma vez.
+
+- **`SearchSheet.tsx`**: resultados por agente; filtros de tipo, período e agente (tocar no nome dele) sem perder o texto. Fonte que
+  não respondeu aparece com "Tentar de novo", e as outras continuam na tela.
+- **`actions.ts`**: ações junto dos resultados ("despesa" mostra Registrar gasto e Abrir Orçamentos). "Buscar em <agente>" leva o texto
+  para a busca própria da tela, inclusive a do diário. Os comandos da tela não entram, porque trazem nomes de listas da pessoa.
+- **`recents.ts`**: até 6 buscas, por conta, só no aparelho. Dá para limpar (com Desfazer) e desligar; somem ao sair da conta, e busca
+  com cara de saúde nunca é guardada.
+- **`Pins.tsx`**: blocos do Hoje, de Apps e da busca. Fixar, retirar e mudar a ordem têm Desfazer. Item apagado no agente explica o que
+  houve e oferece retirar só aquele atalho.
 
 ## Navegação no celular (spec 097)
 

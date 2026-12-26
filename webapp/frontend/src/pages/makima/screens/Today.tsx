@@ -13,6 +13,8 @@ import { webStorage } from '../../../design/headless/web'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { CaptureForm } from '../../../quick/CaptureForm'
 import { onCaptured } from '../../../quick/actions'
+import { Pins } from '../../../search/Pins'
+import { usePins, useSearch } from '../../../search/SearchProvider'
 import { AgendaRow } from '../components/Agenda'
 import { ResumeRow } from '../components/Resume'
 import { Stale } from '../components/Stale'
@@ -39,6 +41,9 @@ export function Today({ prefs, setPrefs, go, talk }: Props) {
   const { state, retry, refresh } = useLoad(() => makimaApi.today(light))
   // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
+  // Os fixados têm lista própria (a mesma da busca e de Apps), então se renovam junto.
+  const { reloadPins } = useSearch()
+  useAutoRefresh(reloadPins)
   // E na hora em que algo é registrado, corrigido ou desfeito.
   useEffect(() => onCaptured(refresh), [refresh])
   // Ligar ou desligar o "Dia leve" muda as prioridades. A primeira carga já sai certa, por isso ela é pulada aqui.
@@ -100,6 +105,8 @@ function Rows({ items, limit = SHORT }: { items: ReactNode[]; limit?: number }) 
 // A linha do dia: monta cada bloco e os coloca na ordem escolhida. Bloco vazio não aparece.
 function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props & { data: TodayPayload; loadedAt: number; refresh: () => void }) {
   const { now, numbers, date } = data
+  const pins = usePins()
+  const { reloadPins } = useSearch()
   const hide = !!prefs.discreet
   const hideMoney = readJSON(webStorage, 'ds:prefs:nami', { hide: false }).hide
   // Título que pode aparecer agora: o modo discreto esconde todos; "esconder valores" da Nami, só os de dinheiro.
@@ -213,6 +220,13 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
           <button type="button" className="mk-t" onClick={() => go(LIGHT_CARDS)}><b>Começar leve (5 cards)</b></button>
         </li></ul>
         {partial('continuar')}
+      </Stop>
+    ),
+    fixados: () => (pins.list.length > 0 || pins.status === 'error') && (
+      <Stop key="fixados" name="Fixados" {...fold('fixados')}>
+        {pins.status === 'error'
+          ? <p className="mk-stale" role="status"><span>Os fixados não carregaram.</span><Button variant="ghost" size="sm" onClick={reloadPins}>Tentar de novo</Button></p>
+          : <Pins go={go} limit={4} hide={hide} />}
       </Stop>
     ),
     numeros: () => widgets.length > 0 && (

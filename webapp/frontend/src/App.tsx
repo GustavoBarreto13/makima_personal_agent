@@ -24,6 +24,7 @@ import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Av
 import { MobileBar, StartPage } from './MobileBar'            // Barra de baixo do celular, itens globais do topo e página inicial (spec 097)
 import { LegacyMobileFrame } from './LegacyMobileFrame'       // A mesma barra para Mai e Yato, ainda fora do AppShell
 import { QuickProvider } from './quick/QuickProvider'         // Registrar de qualquer tela (spec 097)
+import { SearchProvider } from './search/SearchProvider'      // Busca em todos os agentes e itens fixados (spec 097)
 import { Button, ConfirmHost, LoadingState, OverlayRootContext, confirm } from './design'
 
 // Referência viva do Design System (agente fictício). Carregada sob demanda: o CSS do padrão só vai
@@ -297,6 +298,7 @@ function App() {
       {/* Janelas pequenas: sem barra de baixo, sem atalhos de navegação e sem o painel Registrar por cima. */}
       <Route path="/janela/*" element={<Suspense fallback={null}><Janela /></Suspense>} />
       <Route path="*" element={<QuickProvider>
+      <SearchProvider>
       <MobileBar>
       <Routes>
         {/* Rotas canônicas por nome do agente (/frieren, /kaguya…). A tela e o item aberto vivem no caminho
@@ -334,6 +336,7 @@ function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </MobileBar>
+      </SearchProvider>
       </QuickProvider>} />
       </Routes>
     </BrowserRouter>

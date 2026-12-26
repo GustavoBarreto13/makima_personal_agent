@@ -23,7 +23,6 @@ import { DEFAULT_PREFS, greeting, HUB_HASH, longDate, threadFromHash, viewFromHa
 import { Apps } from './screens/Apps'
 import { Messenger } from './screens/Messenger'
 import { Today } from './screens/Today'
-import { useGlobalSearch } from './useGlobalSearch'
 import './makima.css'
 
 // Metadados do agente Makima no catálogo do Design System.
@@ -54,8 +53,6 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
 
   // href de um agente (rota SPA, com ou sem #hash).
   const go = useCallback((href: string) => navigate(href), [navigate])
-  // Ctrl+K também acha tarefas, pessoas, livros, filmes… de todos os agentes.
-  useGlobalSearch(go)
 
   const nav: NavGroup[] = [{
     label: 'Makima',
@@ -66,7 +63,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
     ],
   }]
 
-  // Ctrl+K: abrir qualquer agente (e, pela busca global, itens de todos eles).
+  // Ctrl+K: abrir qualquer agente (a busca de itens de todos eles é do app inteiro, em src/search).
   const commands = useMemo(
     () => ACTIVE_AGENTS.map((a) => ({
       id: `makima.open.${a.id}`, label: `Abrir ${a.name}`, icon: 'apps' as const, keywords: `${a.domain} agente ${a.name}`, run: () => navigate(a.route),

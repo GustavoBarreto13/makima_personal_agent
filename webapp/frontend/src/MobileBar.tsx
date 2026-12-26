@@ -1,9 +1,9 @@
 // Liga a barra de baixo do celular às rotas do app (spec 097). O design/ só desenha; aqui mora o que cada botão faz e
-// quando ele fica marcado. Também monta os itens globais do topo e o painel Registrar em todo AppShell.
+// quando ele fica marcado. Também monta os itens globais do topo, o painel Registrar e a busca em todo AppShell.
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { SEARCH_ITEM, ShellExtrasProvider, type MobileNavItem } from './design'
+import { ShellExtrasProvider, type MobileNavItem } from './design'
 import { readJSON } from './design/core/ports'
 import { webStorage } from './design/headless/web'
 import { RESUME } from './lib/NavMemoryObserver'
@@ -13,12 +13,15 @@ import { QuickButton, useQuick } from './quick/QuickProvider'
 import { QuickSheet } from './quick/QuickSheet'
 import { DesktopUpdate } from './native/DesktopUpdate'
 import { DesktopKeys, DesktopPreferencesKey } from './native/DesktopKeys'
+import { useSearch } from './search/SearchProvider'
+import { SearchSheet } from './search/SearchSheet'
 
 /** Os cinco itens, iguais em todos os agentes. Registrar vem por último porque fica no canto direito da tela. */
 function useMobileItems(): MobileNavItem[] {
   const navigate = useNavigate()
   const { pathname, hash } = useLocation()
   const quick = useQuick()
+  const search = useSearch()
   const here: HubView | null = pathname === '/' ? viewFromHash(hash) : null
   return useMemo(() => {
     // Tocar no lugar em que já se está sobe até o começo dele.
@@ -28,19 +31,19 @@ function useMobileItems(): MobileNavItem[] {
     }
     return [
       { id: 'today', label: 'Hoje', icon: 'sun', current: here === 'today', onSelect: place('today') },
-      { id: SEARCH_ITEM, label: 'Buscar', icon: 'search', open: false, onSelect: () => {} }, // quem abre é a moldura da tela
+      { id: 'search', label: 'Buscar', icon: 'search', open: search.seed !== null, onSelect: () => search.open() },
       { id: 'chat', label: 'Chat', icon: 'journal', current: here === 'chat', onSelect: place('chat') },
       // Dentro de qualquer agente a pessoa está "em Apps": é por ali que se troca de agente.
       { id: 'agents', label: 'Apps', icon: 'apps', current: here === 'agents' || !here, onSelect: place('agents') },
       { id: 'register', label: 'Registrar', icon: 'register', open: !!quick.seed, main: true, onSelect: () => quick.open() },
     ]
-  }, [here, navigate, quick])
+  }, [here, navigate, quick, search])
 }
 
 export function MobileBar({ children }: { children: ReactNode }) {
   const items = useMobileItems()
   return (
-    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><DesktopPreferencesKey /><DesktopUpdate /></>} mobileNav={items}>
+    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /></>} mobileNav={items}>
       <DesktopKeys />
       {children}
     </ShellExtrasProvider>

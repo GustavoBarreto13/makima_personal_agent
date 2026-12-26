@@ -91,16 +91,6 @@ export interface TodayPayload {
 
 // ── Busca global ───────────────────────────────────────────────────────────
 
-// Resultado individual da busca global entre agentes.
-export interface SearchHit {
-  id: string
-  group: string
-  agent: string
-  label: string
-  icon: string
-  href: string
-}
-
 // ── Chat com o Hermes ──────────────────────────────────────────────────────
 
 // Ação executada por uma ferramenta de agente durante uma resposta do chat.

@@ -1735,7 +1735,10 @@ Exige autenticação. Só **lê** dados: SQL direto via `run_select` ou tools j�
 | `PATCH` | `/api/hub/capture/{id}` | Corrige (`{fields, force?}`) tarefa, gasto ou receita; devolve `previous` para o Desfazer. Nota responde `400` e abre no Caderno. | — |
 | `POST` | `/api/hub/capture/{id}/undo` · `/redo` | Desfaz (lixeira) ou refaz (traz de volta). Repetir não muda nada; `found:false` = nunca chegou ao servidor. **`409`** (`detail.message`) se o item mudou no agente depois; `{force:true}` segue após a revisão. | — |
 | `POST` | `/api/hub/capture/undo` | Formato antigo (`{kind, id}`), mantido para apps já instalados. | — |
-| `GET` | `/api/hub/search?q=` | Busca global por título/nome (a partir de 2 letras, até 5 por grupo): tarefas abertas, pessoas, livros, filmes, animes, séries, lançamentos e notas do Caderno. Tarefa privada aparece como "Tarefa privada". Cada fonte isolada (`errors` lista as que falharam). O diário **não** entra. | — |
+| `GET` | `/api/hub/search?q=` | Busca global (spec 097, `webapp/backend/hub_search.py`), a partir de 2 letras e sem ligar para acento: tarefas, listas, pessoas, livros, filmes, animes, séries, jogos, viagens, notas, cadernos, baralhos, contas e lançamentos. Notas também por significado. Devolve `{q, results[{id, kind, ref_id, group, agent, label, context, icon, href, date, pinnable}], errors[], private}`; cada fonte é isolada, e `errors` traz os nomes das que falharam. **Diário e saúde não entram** em resultado nem em contagem; `private: true` avisa que o texto parece de saúde, e o aparelho não o guarda nas recentes. | `agent`, `kind`, `since` (`AAAA-MM-DD`), `limit` |
+| `GET` · `POST` | `/api/hub/pins` | Itens fixados no Hoje e em Apps (`webapp/backend/hub_pins.py`), na ordem escolhida, com o nome atual lido no agente dono. Item apagado volta marcado como ausente. `POST {kind, ref_id}` fixa; item privado é recusado. | — |
+| `PUT` | `/api/hub/pins/order` | Grava a ordem (`{ids}`). | — |
+| `DELETE` · `POST` | `/api/hub/pins/{id}` · `/api/hub/pins/{id}/restore` | Retira dos fixados e desfaz a retirada, no mesmo lugar. O item em si não muda. | — |
 
 
 ## Chat com o Hermes (`/api/chat/*`)

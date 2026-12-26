@@ -51,7 +51,7 @@ pending ──item criado──▶ saved ──desfazer──▶ undone
 | Chave | Conteúdo | Quando some |
 |---|---|---|
 | `makima:draft:<conta>:<tipo>` | Texto, campos e horário do rascunho | Ao salvar, descartar ou sair da conta |
-| `makima:search-recent:<conta>` | Até 10 buscas | Ao apagar, desligar ou sair |
+| `makima:search-recent:<conta>` | Até 6 buscas | Ao apagar, desligar ou sair |
 | `makima:nav` (só na sessão) | Último endereço e rolagem por agente | Ao fechar o app ou sair |
 | `ds:prefs:quick` | Até 6 atalhos do painel | Preferência do aparelho |
 | `ds:prefs:makima` (existente) | Ganha `blocks` (ordem, ocultos, recolhidos), `start`, `appsView` e `lightDay` (data) | `lightDay` de outro dia é ignorado |

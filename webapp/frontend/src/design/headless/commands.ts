@@ -25,6 +25,9 @@ export interface SearchResult {
   run: () => void
 }
 
+/** Id do item "Buscar “texto” em <agente>", que todo AppShell com busca própria oferece. */
+export const AGENT_SEARCH = 'agent-search'
+
 // Provedor registrado por um shell com seus comandos e busca local.
 export interface CommandProvider {
   id: string
@@ -68,10 +71,12 @@ export function useCommandProvider(provider: CommandProvider): void {
   useEffect(() => registerProvider(provider), [provider])
 }
 
+/** Tira acentos e maiúsculas, para "japao" achar "Japão". */
+export const foldText = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 /** Filtra comandos por texto (rótulo + palavras-chave), sem acentos. */
 export function filterCommands<T extends Pick<Command, 'label' | 'keywords'>>(commands: T[], query: string): T[] {
-  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  const q = fold(query.trim())
+  const q = foldText(query.trim())
   if (!q) return commands
-  return commands.filter((c) => fold(`${c.label} ${c.keywords ?? ''}`).includes(q))
+  return commands.filter((c) => foldText(`${c.label} ${c.keywords ?? ''}`).includes(q))
 }

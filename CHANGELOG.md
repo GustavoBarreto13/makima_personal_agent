@@ -34,6 +34,11 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Quando quiser:** marca o próximo episódio ou a página do livro sem sair do Hoje, e inclui foco e viagem em curso.
 - **Organizar o Hoje:** ordenar, recolher, ocultar e restaurar blocos.
 
+- **Buscar em tudo (spec 097, Entrega 4):** na barra do celular, em qualquer tela, com o campo perto do polegar. Agora acha também notas, cadernos, viagens, listas, baralhos, contas e jogos, com filtro por agente, tipo e período. Diário e saúde ficam de fora.
+- **Ações na busca:** "despesa" oferece Registrar gasto e Abrir Orçamentos, e qualquer texto pode virar tarefa.
+- **Buscas recentes:** ficam só no aparelho; dá para limpar e desligar.
+- **Fixados:** livro, viagem, pessoa, caderno, lista, conta e outros itens ficam à mão no Hoje e em Apps, com Desfazer.
+
 ### Changed
 - **Hoje:** os retratos dos agentes ficam só em Apps, os números começam recolhidos, e a tela não conta mais tarefas atrasadas. Conta com cara de saúde aparece como "Uma conta".
 - **Celular:** o botão "+" flutuante e o "Mais" da barra saíram. Em Avisos, "Marcar tudo como lido" foi para o topo.

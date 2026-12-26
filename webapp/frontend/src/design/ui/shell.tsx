@@ -11,7 +11,7 @@ import { AgentPortrait, PortraitArt, storedFavorites } from './AgentPortrait'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { ACTIVE_AGENTS, SOON_AGENTS, type AgentId } from '../core/agents'
 import { SHORTCUTS } from '../core/hotkeys'
-import { useCommandProvider, type Command } from '../headless/commands'
+import { AGENT_SEARCH, useCommandProvider, type Command } from '../headless/commands'
 import { undoLast } from '../headless/toast'
 import { useBreakpoint, useContainerBreakpoint } from '../headless/useBreakpoint'
 import { useHotkeys } from '../headless/useHotkeys'
@@ -57,12 +57,8 @@ const ShellExtrasContext = createContext<ReactNode>(null)
 export const ShellLayers = createContext<ReactNode>(null)
 // Itens da barra de baixo do celular, iguais em todos os agentes (spec 097).
 const MobileNavContext = createContext<MobileNavItem[]>([])
-/** Item da barra que abre a busca: quem sabe abri-la é a moldura aberta, então o app só o declara. */
-export const SEARCH_ITEM = 'search'
-/** Itens da barra prontos para desenhar, com o de busca ligado à paleta de quem chama. */
-export function useMobileNav(searchOpen: boolean, openSearch: () => void): MobileNavItem[] {
-  return useContext(MobileNavContext).map((i) => (i.id === SEARCH_ITEM ? { ...i, open: searchOpen, onSelect: openSearch } : i))
-}
+/** Itens da barra, para a moldura que a desenha. O que cada um faz é decisão do app. */
+export const useMobileNav = (): MobileNavItem[] => useContext(MobileNavContext)
 const NO_ITEMS: MobileNavItem[] = []
 // Registra os itens extras da topbar, as camadas globais e a barra do celular para todos os AppShell abaixo.
 export function ShellExtrasProvider({ extra, layers, mobileNav = NO_ITEMS, children }: { extra: ReactNode; layers?: ReactNode; mobileNav?: MobileNavItem[]; children: ReactNode }) {
@@ -480,13 +476,13 @@ export function AppShell({
     ...ACTIVE_AGENTS.map((a) => ({ id: `agent.${a.id}`, label: `Ir para ${a.name}`, icon: 'apps' as IconName, group: 'Agentes', keywords: a.domain, run: () => onGoAgent(a.route, a) })),
     ...commands,
   ], [primary, entries, go, onGoAgent, commands, toggleTheme])
-  // Provedor da paleta: além dos comandos, oferece "Buscar “texto” em <agente>" — é o que mantém a busca
+  // Provedor da paleta: além dos comandos, oferece "Buscar “texto” em <agente>" — a busca global também o mostra, e é o que mantém a busca
   // do agente acessível no celular, onde o campo de busca do topo some.
   const provider = useMemo(() => ({
     id: `shell:${agent.id}`,
     commands: shellCommands,
     search: search
-      ? (q: string) => [{ id: 'agent-search', group: 'Buscar', label: `Buscar “${q}” em ${agent.name}`, icon: 'search', run: () => search.onSubmit(q) }]
+      ? (q: string) => [{ id: AGENT_SEARCH, group: 'Buscar', label: `Buscar “${q}” em ${agent.name}`, icon: 'search', run: () => search.onSubmit(q) }]
       : undefined,
   }), [agent.id, agent.name, shellCommands, search])
   useCommandProvider(provider)
@@ -512,7 +508,7 @@ export function AppShell({
   const showStrip = isPhone && sections && strip.length > 1
   // Quando o título é o nome da seção aberta, a faixa já o mostra: a linha de cima diz só de quem é a tela.
   const titleInStrip = showStrip && strip.some((e) => e.id === active && e.label === title)
-  const mobileItems = useMobileNav(paletteOpen, useCallback(() => setPaletteOpen(true), []))
+  const mobileItems = useMobileNav()
   const accentStyle = { ...(agent.hue !== undefined ? { '--ds-accent-h': agent.hue } : {}), ...(agent.chroma !== undefined ? { '--ds-accent-c': agent.chroma } : {}) } as CSSProperties
   // A barra lateral fica fora do alcance (leitor de tela e Tab) quando está fechada no celular ou no modo imersivo.
   const collapsed = !isPhone && !!side?.collapsed

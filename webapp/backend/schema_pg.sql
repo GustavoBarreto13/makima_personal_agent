@@ -112,3 +112,17 @@ CREATE TABLE IF NOT EXISTS quick_captures (
     undone_at  TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_quick_captures_email ON quick_captures (email, created_at DESC);
+
+-- Itens fixados no Hoje e em Apps (spec 097, Entrega 4). Lógica em webapp/backend/hub_pins.py.
+CREATE TABLE IF NOT EXISTS hub_pins (
+    id         BIGSERIAL   PRIMARY KEY,
+    email      TEXT        NOT NULL,
+    -- Tipo do item (`hub_search.SOURCES`) e o id dele no agente dono. O nome não é copiado.
+    kind       TEXT        NOT NULL,
+    ref_id     TEXT        NOT NULL,
+    position   INTEGER     NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Preenchido ao retirar; o Desfazer limpa.
+    deleted_at TIMESTAMPTZ,
+    UNIQUE (email, kind, ref_id)
+);

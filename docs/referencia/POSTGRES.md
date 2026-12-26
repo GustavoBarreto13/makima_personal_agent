@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `app_chat_messages`, `app_chat_sessions` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -2925,6 +2925,22 @@ Histórico do painel Registrar (spec 097, `webapp/backend/capture_store.py`; cri
 | `undone_at` | `TIMESTAMPTZ` | Quando foi desfeito. |
 
 **Índice:** `idx_quick_captures_email (email, created_at DESC)`.
+
+#### `hub_pins`
+
+Itens fixados no Hoje e em Apps (spec 097, `webapp/backend/hub_pins.py`; criada também sob demanda). O nome não é copiado: é lido no agente dono a cada consulta.
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `BIGSERIAL` | PK. |
+| `email` | `TEXT NOT NULL` | Dono do atalho (e-mail da sessão). |
+| `kind` | `TEXT NOT NULL` | Tipo do item (`hub_search.SOURCES`). |
+| `ref_id` | `TEXT NOT NULL` | Id no agente dono (ligação lógica). |
+| `position` | `INTEGER NOT NULL` | `DEFAULT 0`. Ordem escolhida. |
+| `created_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. |
+| `deleted_at` | `TIMESTAMPTZ` | Preenchido ao retirar; o Desfazer limpa. |
+
+**Único:** `(email, kind, ref_id)`.
 
 #### `app_chat_messages`
 

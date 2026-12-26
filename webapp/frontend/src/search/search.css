@@ -1,0 +1,49 @@
+/* Busca global e itens fixados (spec 097), desenho "B · Polegar". Reaproveita as peças do painel Registrar (`.qk-*`);
+   `.sr-` é só daqui. */
+
+/* ── moldura ── */
+/* Tela cheia no celular; no computador, uma janela alta de tamanho fixo (não pula enquanto os resultados chegam). */
+.ds-frame .ds-modal:has(> .ds-m-b > .sr) { height: min(720px, 86%); }
+.ds-modal:has(> .ds-m-b > .sr) > .ds-m-b { flex: 1; }
+.sr { flex: 1; display: flex; flex-direction: column; min-height: 0; --qk-x: 16px; }
+.sr-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--ds-space-3) var(--qk-x) var(--ds-space-2); }
+/* Conteúdo curto encosta embaixo, perto do polegar. Com `margin` (e não alinhamento flex), o longo ainda rola até o topo. */
+.sr-in { display: flex; flex-direction: column; gap: var(--ds-space-5); margin-top: auto; }
+.sr-foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px var(--qk-x) 16px; }
+.sr-foot .qk-bar { align-items: center; }
+.ds-frame .sr-foot input { flex: 1; min-width: 0; height: 44px; padding: 0 6px; border: 0; outline: 0; background: none; color: var(--ds-ink-1); font: inherit; font-size: 16px; }
+.ds-frame .sr-foot input:first-of-type { text-overflow: ellipsis; }
+.sr-foot input::placeholder { color: var(--ds-ink-3); opacity: 1; }
+
+/* ── grupos e linhas ── */
+.sr h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ds-ink-2); min-height: 28px; display: flex; align-items: center; }
+.sr ul, .sr-pins ul { list-style: none; margin: 0; padding: 0; }
+.ds-frame .sr h3 button { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+/* A área de toque é maior que o texto, sem afastar o título da lista. */
+.sr h3 button::after { content: ''; position: absolute; inset: -11px -12px; }
+.sr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+/* O interruptor tem 22 px de altura; a área de toque completa os 44. */
+.sr-head .ds-tgl::before { content: ''; position: absolute; inset: -11px -6px; }
+.sr-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sr-tx b { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sr-tx small { color: var(--ds-ink-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-term { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── fixados ── */
+.sr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: var(--ds-space-2); }
+.ds-frame .sr-pin { width: 100%; height: 100%; min-height: 64px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); font: inherit; font-size: 15px; font-weight: 600; line-height: 1.25; text-align: left; cursor: pointer; transition: transform var(--ds-dur-1) var(--ds-ease); }
+.sr-pin svg { flex: none; color: var(--ds-accent-deep); }
+.sr-pin > span { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sr-pin[data-missing] > span { display: block; }
+.sr-pin small { display: block; font-weight: 400; font-size: 13px; color: var(--ds-ink-2); }
+.sr-pin:active { transform: scale(.98); }
+.mk-stop > .sr-pins { margin-top: var(--ds-space-2); }
+.sr-more { display: flex; flex-wrap: wrap; gap: 0 var(--ds-space-4); }
+.ds-frame .sr-more button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ds-ink-2); font: inherit; cursor: pointer; }
+
+@container ds-frame (max-width: 639px) {
+  .ds-frame .ds-modal:has(> .ds-m-b > .sr) { height: 100%; max-height: 100%; border-radius: 0; }
+  .sr { --qk-x: 12px; }
+  .sr-body { padding-top: calc(var(--ds-space-3) + var(--ds-safe-top)); }
+  .sr-foot { padding-bottom: calc(12px + var(--ds-safe-bottom)); }
+}

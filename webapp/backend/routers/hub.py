@@ -20,10 +20,10 @@ Usage:
     app.include_router(hub_router.router, prefix="/api/hub", tags=["hub"])
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 # APIRouter agrupa as rotas; Depends injeta a dependência de autenticação; Header lê o cabeçalho Idempotency-Key.
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,6 @@ from agents.kaguya.tz import today_sp
 
 # require_user valida o cookie de sessão e bloqueia rotas não autenticadas (401).
 from webapp.backend.deps import require_user
-from webapp.backend.hub_week import private_ids
 
 # run_select executa SELECT no PostgreSQL compartilhado e retorna lista de dicts.
 from agents.db import run_select
@@ -904,6 +903,12 @@ def capture_parse(body: CaptureParseBody, user: dict = Depends(require_user)) ->
     return r
 
 
+def _like(q: str) -> str:
+    """Termo seguro para ILIKE: escapa barra invertida, ``%`` e ``_`` digitados pelo usuário."""
+    esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{esc}%"
+
+
 def _contacts(name: str) -> list[dict]:
     """Pessoas que a tarefa parece citar sem `@` (até 3). É só uma pergunta: nada é vinculado sem o toque da pessoa."""
     if not name:
@@ -1106,56 +1111,84 @@ def capture_undo(body: CaptureUndoBody, user: dict = Depends(require_user)) -> d
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# BUSCA GLOBAL — GET /api/hub/search?q=
+# BUSCA GLOBAL E FIXADOS (spec 097) — a regra vive em hub_search.py e hub_pins.py
 # ═════════════════════════════════════════════════════════════════════════════
-# Fan-out por agente, cada fonte isolada (uma tabela fora do ar não derruba as outras).
-# Só título/nome — o diário não entra (privacidade: nada do texto escrito vai para uma busca global).
 
-_SEARCH_SOURCES: list[tuple[str, str, str, str, str, str]] = [
-    # (grupo, agente, SQL, ícone, deep link com {id}, descrição curta)
-    ("Tarefas", "kaguya", "SELECT id::text AS id, title AS label FROM tasks WHERE deleted_at IS NULL AND completed_at IS NULL AND title ILIKE %(q)s ORDER BY updated_at DESC NULLS LAST LIMIT 5", "task", "/kaguya/tarefa/{id}", ""),
-    ("Pessoas", "komi", "SELECT id::text AS id, name AS label FROM people WHERE deleted = FALSE AND (name ILIKE %(q)s OR nickname ILIKE %(q)s OR full_name ILIKE %(q)s) ORDER BY name LIMIT 5", "person", "/komi/pessoa/{id}", ""),
-    ("Livros", "frieren", "SELECT id::text AS id, title AS label FROM books WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "book", "/frieren/livro/{id}", ""),
-    ("Filmes", "akane", "SELECT id::text AS id, title AS label FROM movies WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "movie", "/akane/filme/{id}", ""),
-    ("Jogos", "futaba", "SELECT id::text AS id, title AS label FROM games WHERE deleted = FALSE AND (title ILIKE %(q)s OR normalizado ILIKE %(q)s) ORDER BY title LIMIT 5", "game", "/futaba/jogo/{id}", ""),
-    ("Animes", "marin", "SELECT id::text AS id, title AS label FROM anime WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "anime", "/marin/anime/{id}", ""),
-    ("Séries", "mai", "SELECT id::text AS id, title AS label FROM series WHERE deleted = FALSE AND title ILIKE %(q)s ORDER BY title LIMIT 5", "series", "/mai/serie/{id}", ""),
-    ("Notas", "kurisu", "SELECT id::text AS id, title AS label FROM kurisu_notes WHERE deleted_at IS NULL AND title ILIKE %(q)s ORDER BY updated_at DESC LIMIT 5", "notebook", "/kurisu/nota/{id}", ""),
-    ("Lançamentos", "nami", "SELECT id::text AS id, name || ' · R$ ' || valor::text AS label FROM transactions WHERE deleted = FALSE AND tipo IN ('Despesa','Receita') AND name ILIKE %(q)s ORDER BY data DESC LIMIT 5", "money", "/nami", ""),
-]
+class PinBody(BaseModel):
+    """Item a fixar: tipo e id no agente dono."""
+    kind: str = Field(max_length=30)
+    ref_id: str = Field(min_length=1, max_length=500)
 
 
-def _like(q: str) -> str:
-    """Termo seguro para ILIKE: escapa barra invertida, ``%`` e ``_`` digitados pelo usuário."""
-    esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{esc}%"
+class PinOrderBody(BaseModel):
+    """Ordem nova dos fixados."""
+    ids: list[int] = Field(max_length=200)
 
 
 @router.get("/search")
-def hub_search(q: str = "", user: dict = Depends(require_user)) -> dict:
-    """Busca por título/nome em todos os agentes (até 5 por grupo). Cada fonte é isolada.
+def hub_search(q: str = "", agent: str = "", kind: str = "", since: date | None = None, limit: int = Query(5, ge=1, le=20),
+               user: dict = Depends(require_user)) -> dict:
+    """Busca em todos os agentes, com filtros. Cada fonte é isolada, e diário e saúde nunca entram.
 
-    Returns:
-        ``{"q", "results": [{"id", "group", "agent", "label", "icon", "href"}], "errors": ["Tarefas", ...]}``.
-        Menos de 2 caracteres devolve vazio (a paleta só consulta a partir de 2).
+    Args:
+        q: Texto; com menos de 2 caracteres a resposta vem vazia.
+        agent: Agentes separados por vírgula (vazio = todos).
+        kind: Tipos separados por vírgula (vazio = todos).
+        since: Só itens deste dia em diante.
+        limit: Máximo por grupo.
+        user: Usuário autenticado.
     """
-    termo = (q or "").strip()
-    if len(termo) < 2:
-        return {"q": termo, "results": [], "errors": []}
-    like = _like(termo[:80])
-    results: list[dict] = []
-    errors: list[str] = []
-    for group, agent, sql, icon, href, _ in _SEARCH_SOURCES:
-        try:
-            rows = run_select(sql, {"q": like})
-            # Tarefa privada é dado de saúde: aparece como existente, sem o título, até a pessoa abrir.
-            hidden = private_ids([int(r["id"]) for r in rows]) if agent == "kaguya" else set()
-            for r in rows:
-                private = agent == "kaguya" and int(r["id"]) in hidden
-                results.append({
-                    "id": f"{agent}:{r['id']}", "group": group, "agent": agent, "label": "Tarefa privada" if private else r["label"], "icon": icon,
-                    "href": href.replace("{id}", r["id"]),
-                })
-        except Exception:  # noqa: BLE001 — falha de uma fonte nunca derruba a busca
-            errors.append(group)
-    return {"q": termo, "results": results, "errors": errors}
+    from webapp.backend.hub_search import search
+
+    def values(text: str) -> set[str] | None:
+        return {v.strip() for v in text.split(",") if v.strip()} or None
+
+    return search(q, values(agent), values(kind), since.isoformat() if since else None, limit)
+
+
+@router.get("/pins")
+def pins_list(user: dict = Depends(require_user)) -> list[dict]:
+    """Itens fixados, na ordem escolhida."""
+    from webapp.backend import hub_pins
+
+    return hub_pins.items(user["email"])
+
+
+@router.post("/pins", status_code=201)
+def pins_add(body: PinBody, user: dict = Depends(require_user)) -> dict:
+    """Fixa um item; repetir devolve o mesmo."""
+    from webapp.backend import hub_pins
+
+    try:
+        return hub_pins.add(user["email"], body.kind, body.ref_id)
+    except hub_pins.PinError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/pins/order")
+def pins_order(body: PinOrderBody, user: dict = Depends(require_user)) -> dict:
+    """Grava a ordem dos fixados."""
+    from webapp.backend import hub_pins
+
+    hub_pins.reorder(user["email"], body.ids)
+    return {"status": "ok"}
+
+
+@router.delete("/pins/{pin_id}")
+def pins_remove(pin_id: int, user: dict = Depends(require_user)) -> dict:
+    """Retira um atalho. O item continua no agente, e `/restore` desfaz."""
+    from webapp.backend import hub_pins
+
+    if not hub_pins.remove(user["email"], pin_id):
+        raise HTTPException(status_code=404, detail="Esse atalho não existe mais.")
+    return {"status": "ok"}
+
+
+@router.post("/pins/{pin_id}/restore")
+def pins_restore(pin_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desfaz a retirada, na mesma posição."""
+    from webapp.backend import hub_pins
+
+    if not hub_pins.restore(user["email"], pin_id):
+        raise HTTPException(status_code=404, detail="Esse atalho não existe mais.")
+    return {"status": "ok"}

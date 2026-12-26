@@ -53,11 +53,10 @@ def test_nenhum_link_usa_hash() -> None:
 
 def test_busca_global_usa_links_por_agente() -> None:
     """A busca global do Hub só devolve links /<agente>/..."""
-    from webapp.backend.routers.hub import _SEARCH_SOURCES
+    from webapp.backend.hub_search import SOURCES
 
-    for _grupo, agente, _sql, _icone, href, _desc in _SEARCH_SOURCES:
-        assert href.startswith(f"/{agente}") or href.startswith("/komi"), href
-        assert "#" not in href
+    for source in SOURCES:
+        assert source.href.startswith(f"/{source.agent}/") and "#" not in source.href, source.href
 
 
 def test_hub_week_continue_sem_hash() -> None:

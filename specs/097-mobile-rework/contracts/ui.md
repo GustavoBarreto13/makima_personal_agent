@@ -24,8 +24,16 @@
 ## Hoje
 
 - **Desenho escolhido em 25/12/2026: "B · Linha do dia".** Uma linha vertical com um ponto por bloco e um por horário que ainda vem.
-- Ordem padrão: Agora, Depois, Compromissos, Precisa de você, Quando quiser, Seus números (recolhido). A captura fica sempre no topo.
+- Ordem padrão: Agora, Depois, Compromissos, Precisa de você, Quando quiser, Fixados (se houver), Seus números (recolhido). A captura fica sempre no topo.
 - Rodapé: Dia leve, Modo discreto e Organizar o Hoje. Conversar só no destaque e em "Precisa de você".
+
+## Busca
+
+- **Desenho escolhido em 25/12/2026: "B · Polegar".** Tela cheia por cima da tela atual, com o campo embaixo, perto do teclado, e o
+  conteúdo encostado nele.
+- Vazia: buscas recentes (com Limpar e o interruptor) e Fixados. Com texto: resultados por agente, ações em "Fazer" e os filtros logo
+  acima do campo. O filtro por agente é o toque no nome dele.
+- No computador, `Ctrl+K` abre a paleta com os mesmos resultados e leva à busca completa.
 
 ## Painel Registrar
 

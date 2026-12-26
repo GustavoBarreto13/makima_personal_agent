@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { Chip, EmptyState, ErrorState, Icon, LoadingState, type IconName } from '../design'
 import { ACTIVE_AGENTS } from '../design/core/agents'
 import { makimaApi } from '../pages/makima/makimaApi'
-import type { SearchHit, TodayPayload } from '../pages/makima/types'
+import type { TodayPayload } from '../pages/makima/types'
+import { searchApi, type SearchHit } from '../search/searchApi'
 import { hidesMoney } from './actions'
 
 type Go = (href: string) => void
@@ -35,12 +36,14 @@ function useOnce<T>(load: () => Promise<T>, key: string) {
 }
 
 function Search({ q, go }: { q: string; go: Go }) {
-  const { data, failed, retry } = useOnce(() => makimaApi.search(q), q)
+  const { data, failed, retry } = useOnce(() => searchApi.search(q), q)
   const [group, setGroup] = useState('')
   if (q.length < 2) return <p className="qk-hint">Escreva o que procurar depois de /buscar.</p>
   if (failed) return <ErrorState onRetry={retry} />
   if (!data) return <LoadingState variant="row" count={3} label="Procurando…" />
-  if (!data.results.length) return <EmptyState icon="search" title="Nada encontrado" hint="Tente outra palavra." />
+  // Uma parte fora do ar não pode parecer "não existe".
+  const partial = data.errors.length > 0 && <p className="qk-hint" role="status">Não consegui procurar em: {data.errors.join(', ')}.</p>
+  if (!data.results.length) return partial || <EmptyState icon="search" title="Nada encontrado" hint="Tente outra palavra." />
   const groups = [...new Set(data.results.map((h) => h.group))]
   const hide = hidesMoney()
   // O valor vem no fim do nome do lançamento ("Mercado · R$ 45").
@@ -48,10 +51,11 @@ function Search({ q, go }: { q: string; go: Go }) {
   // Outra busca pode não ter o grupo escolhido antes: aí vale "todos".
   const shown = data.results.filter((h) => !groups.includes(group) || h.group === group)
   return <>
-    {groups.length > 1 && <div className="qk-strip" role="group" aria-label="Filtrar por agente">
+    {groups.length > 1 && <div className="qk-strip" role="group" aria-label="Filtrar por tipo">
       {groups.map((g) => <Chip key={g} on={g === group} aria-pressed={g === group} onClick={() => setGroup(g === group ? '' : g)}>{g}</Chip>)}
     </div>}
-    <Rows go={go} rows={shown.map((h) => ({ id: h.id, label: label(h), hint: h.group, icon: h.icon as IconName, href: h.href }))} />
+    <Rows go={go} rows={shown.map((h) => ({ id: h.id, label: label(h), hint: h.context ? `${h.group} · ${h.context}` : h.group, icon: h.icon, href: h.href }))} />
+    {partial}
   </>
 }
 
