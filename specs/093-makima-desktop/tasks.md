@@ -48,7 +48,7 @@ T007 (26/12/2026): aprovada num Windows pelo Gustavo. O código da prova foi rem
 **Independent Test**: História 1 de `quickstart.md`.
 
 - [X] T008 [US1] Configurar o NSIS em `desktop/src-tauri/tauri.conf.json`: menu Iniciar, instalação por usuário e WebView2 quando faltar
-- [X] T009 [P] [US1] Criar as telas locais conectando e sem conexão em `desktop/src/`, com os tokens do Design System, claro e escuro. **Parar e mostrar**
+- [X] T009 [P] [US1] Criar as telas locais conectando e sem conexão em `desktop/src/`, com os tokens do Design System, claro e escuro. **Parar e mostrar**. *Passos em `desktop/README.md`; falta a decisão e guardar os segredos*
 - [X] T010 [US1] Criar `desktop/src-tauri/src/startup.rs`: testar o servidor, escolher login, Hoje ou recuperação, e "Tentar novamente"
 - [X] T011 [US1] Registrar erros sem credenciais em `desktop/src-tauri/src/diagnostics.rs`, que só aceita códigos fixos e um número
 
@@ -91,11 +91,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: História 3 de `quickstart.md`.
 
-- [ ] T022 [P] [US3] Publicar a versão do site no build em `webapp/frontend/vite.config.ts` e `webapp/frontend/src/vite-env.d.ts`
-- [ ] T023 [US3] Mostrar versão do site e do programa numa seção Ajuda em `webapp/frontend/src/pages/makima/`
-- [ ] T024 [US3] Adiar a recarga quando houver rascunho ou foco em `webapp/frontend/src/pwa/register.ts` e `webapp/frontend/src/pwa/PwaPrompt.tsx`, usando `webapp/frontend/src/lib/drafts.ts` e `/api/tasks/focus/active`
-- [ ] T025 [US3] Oferecer atualização quando faltar um recurso nativo, em `webapp/frontend/src/native/desktop.ts`, sem bloquear o caminho web
-- [ ] T026 [US3] Conferir o resultado antes de reenviar um envio incerto em `webapp/frontend/src/lib/offlineWrites.ts`, pela `Idempotency-Key` existente, com teste
+- [X] T022 [P] [US3] Publicar a versão do site no build em `webapp/frontend/vite.config.ts` e `webapp/frontend/src/vite-env.d.ts`
+- [X] T023 [US3] Mostrar versão do site e do programa numa seção Ajuda em `webapp/frontend/src/pages/makima/`
+- [X] T024 [US3] Adiar a recarga quando houver rascunho ou foco em `webapp/frontend/src/pwa/register.ts` e `webapp/frontend/src/pwa/PwaPrompt.tsx`, usando `webapp/frontend/src/lib/drafts.ts` e `/api/tasks/focus/active`
+- [X] T025 [US3] Oferecer atualização quando faltar um recurso nativo, em `webapp/frontend/src/native/desktop.ts`, sem bloquear o caminho web
+- [X] T026 [US3] Conferir o resultado antes de reenviar um envio incerto em `webapp/frontend/src/lib/offlineWrites.ts`, pela `Idempotency-Key` existente, com teste
 
 **Checkpoint**: duas publicações seguidas aparecem sem reinstalar.
 
@@ -107,11 +107,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: História 4 de `quickstart.md`.
 
-- [ ] T027 [US4] Criar `desktop/src-tauri/src/windows.rs`: instância única, `open_agent_window` e retorno à área visível quando um monitor some
-- [ ] T028 [US4] Ligar o plugin `window-state` em `desktop/src-tauri/src/lib.rs` para tamanho, posição e monitor
-- [ ] T029 [US4] Acrescentar os atalhos de `contracts/ui.md` em `webapp/frontend/src/design/headless/useHotkeys.ts`, cedendo a vez aos editores
-- [ ] T030 [US4] Oferecer "Abrir em outra janela" e ações recentes na paleta em `webapp/frontend/src/design/ui/palette.tsx`
-- [ ] T031 [US4] Criar `desktop/src-tauri/src/prefs.rs` e a seção de preferências do programa em `webapp/frontend/src/pages/makima/`, com Desfazer
+- [X] T027 [US4] Criar `desktop/src-tauri/src/windows.rs`: instância única, `open_agent_window` e retorno à área visível quando um monitor some
+- [X] T028 [US4] Ligar o plugin `window-state` em `desktop/src-tauri/src/lib.rs` para tamanho, posição e monitor
+- [X] T029 [US4] Acrescentar os atalhos de `contracts/ui.md` em `webapp/frontend/src/design/headless/useHotkeys.ts`, cedendo a vez aos editores
+- [X] T030 [US4] Oferecer "Abrir em outra janela" e ações recentes na paleta em `webapp/frontend/src/design/ui/palette.tsx`
+- [X] T031 [US4] Criar `desktop/src-tauri/src/prefs.rs` e a seção de preferências do programa em `webapp/frontend/src/pages/makima/`, com Desfazer
 
 **Checkpoint**: **MVP pronto.** Usar por alguns dias antes de escolher a próxima história.
 
@@ -123,10 +123,10 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 5 na `spec.md`.
 
-- [ ] T032 [US5] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T033 [US5] Criar `desktop/src-tauri/src/tray.rs` com menu só de ações disponíveis e Sair completo
-- [ ] T034 [US5] Acrescentar em `desktop/src-tauri/src/prefs.rs` fechar, início com o Windows (desligado) e destino ao abrir, com explicação no primeiro fechamento
-- [ ] T035 [US5] Medir memória, processamento e reabertura após 30 minutos, contra a PWA, e registrar em `specs/093-makima-desktop/research.md`
+- [X] T032 [US5] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T033 [US5] Criar `desktop/src-tauri/src/tray.rs` com menu só de ações disponíveis e Sair completo
+- [X] T034 [US5] Acrescentar em `desktop/src-tauri/src/prefs.rs` fechar, início com o Windows (desligado) e destino ao abrir, com explicação no primeiro fechamento
+- [ ] T035 [US5] Medir memória, processamento e reabertura após 30 minutos, contra a PWA, e registrar em `specs/093-makima-desktop/research.md`. *Script pronto em `desktop/scripts/medir.ps1`; falta medir no Windows*
 
 ---
 
@@ -136,11 +136,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 6 na `spec.md`.
 
-- [ ] T036 [US6] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T036 [US6] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
 - [ ] T037 [US6] Decidir o certificado do Windows e guardar as chaves do atualizador nos segredos do GitHub, descrito em `desktop/README.md`. **Parar e mostrar**
-- [ ] T038 [US6] Separar compilação de teste e publicação assinada, com manifesto, em `.github/workflows/desktop.yml`
-- [ ] T039 [US6] Criar `desktop/src-tauri/src/updates.rs`: consultar, notas, adiar, reiniciar após salvar, recusar pacote inválido e voltar à versão anterior
-- [ ] T040 [US6] Informar o destino de preferências e pendências na desinstalação, em `desktop/src-tauri/tauri.conf.json`
+- [X] T038 [US6] Separar compilação de teste e publicação assinada, com manifesto, em `.github/workflows/desktop.yml`
+- [X] T039 [US6] Criar `desktop/src-tauri/src/updates.rs`: consultar, notas, adiar, reiniciar após salvar, recusar pacote inválido e voltar à versão anterior
+- [X] T040 [US6] Informar o destino de preferências e pendências na desinstalação, em `desktop/src-tauri/tauri.conf.json`
 
 ---
 
@@ -150,11 +150,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 7 na `spec.md`.
 
-- [ ] T041 [US7] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T042 [US7] Provar botões de aviso no Windows e escolher a biblioteca, em R9 de `specs/093-makima-desktop/research.md`
-- [ ] T043 [US7] Entregar avisos por aparelho, com deduplicação e preferências, em `notifications/` e `webapp/backend/routers/notifications.py`, com teste
-- [ ] T044 [US7] Criar `desktop/src-tauri/src/notices.rs`: texto genérico, silêncio, foco, agrupamento e estado do item conferido antes da ação
-- [ ] T045 [US7] Ligar ações e Desfazer às rotas de `webapp/backend/routers/push_actions.py`
+- [X] T041 [US7] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [ ] T042 [US7] Provar botões de aviso no Windows e escolher a biblioteca, em R9 de `specs/093-makima-desktop/research.md`. *Escolhida e escrita; falta ver funcionar no Windows*
+- [X] T043 [US7] Entregar avisos por aparelho, com deduplicação e preferências, em `notifications/` e `webapp/backend/routers/notifications.py`, com teste
+- [X] T044 [US7] Criar `desktop/src-tauri/src/notices.rs`: texto genérico, silêncio, foco, agrupamento e estado do item conferido antes da ação
+- [X] T045 [US7] Ligar ações e Desfazer às rotas de `webapp/backend/routers/push_actions.py`
 
 ---
 
@@ -164,11 +164,11 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 8 na `spec.md`.
 
-- [ ] T046 [US8] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T047 [US8] Criar `desktop/src-tauri/src/quick.rs`: atalho global configurável, conflito, monitor ativo e retorno de foco
-- [ ] T048 [US8] Criar a rota compacta do Quick em `webapp/frontend/src/quick/`, reaproveitando `CaptureForm.tsx` e `Recents.tsx`
-- [ ] T049 [US8] Ampliar `webapp/backend/universal_capture.py` com os comandos de `contracts/ui.md` e ampliar `tests/test_universal_capture.py`
-- [ ] T050 [US8] Juntar a busca entre agentes ao Quick em `webapp/frontend/src/quick/`, com itens privados protegidos
+- [X] T046 [US8] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T047 [US8] Criar `desktop/src-tauri/src/quick.rs`: atalho global configurável, conflito, monitor ativo e retorno de foco
+- [X] T048 [US8] Criar a rota compacta do Quick em `webapp/frontend/src/quick/`, reaproveitando `CaptureForm.tsx` e `Recents.tsx`
+- [X] T049 [US8] Ampliar `webapp/backend/universal_capture.py` com os comandos de `contracts/ui.md` e ampliar `tests/test_universal_capture.py`
+- [X] T050 [US8] Juntar a busca entre agentes ao Quick em `webapp/frontend/src/quick/`, com itens privados protegidos
 
 ---
 
@@ -178,10 +178,10 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 9 na `spec.md`.
 
-- [ ] T051 [US9] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
-- [ ] T052 [US9] Criar `desktop/src-tauri/src/mini.rs`: tamanho, sempre visível e bloqueio
-- [ ] T053 [US9] Criar a versão compacta do foco em `webapp/frontend/src/pages/kaguya/`
-- [ ] T054 [P] [US9] Criar as versões compactas de nota em `webapp/frontend/src/pages/kurisu/` e de conversa em `webapp/frontend/src/pages/makima/`
+- [X] T051 [US9] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T052 [US9] Criar `desktop/src-tauri/src/mini.rs`: tamanho, sempre visível e bloqueio
+- [X] T053 [US9] Criar a versão compacta do foco em `webapp/frontend/src/pages/kaguya/`
+- [X] T054 [P] [US9] Criar as versões compactas de nota em `webapp/frontend/src/pages/kurisu/` e de conversa em `webapp/frontend/src/pages/makima/`
 
 ---
 

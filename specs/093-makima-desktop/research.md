@@ -53,8 +53,10 @@ Fontes externas consultadas em 25/12/2026. O que não foi provado num Windows es
 
 ## R9. Botões nos avisos (US7)
 
-- **Decision**: em aberto. A documentação não deixa claro o suporte a botões no Windows pelo plugin oficial. A US7 começa com um teste.
-- **Reserva**: `tauri-winrt-notification`, que declara botões no Windows, ou só abrir o destino ao clicar.
+- **Decision**: a interface de avisos do próprio Windows (`ToastNotification`), pelo pacote `windows`, que o programa já usa no Windows Hello.
+- **Rationale**: a documentação do plugin oficial não deixa claro o suporte a botões no Windows, e assim não entra dependência nova.
+- **Limite**: clicar num aviso antigo, com o programa fechado, só o abre.
+- **A conferir**: os botões e o Desfazer, num Windows. Até lá, T042 fica aberta.
 
 ## R10. Desbloqueio
 

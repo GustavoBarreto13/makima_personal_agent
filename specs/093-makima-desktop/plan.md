@@ -95,6 +95,16 @@ tests/test_auth_desktop.py       # NOVO
 
 **Structure Decision**: `desktop/` fica na raiz, separado de `webapp/`. O React não é copiado para o programa: a janela abre o site por HTTPS. Módulos dos marcos 2 e 3 (`tray.rs`, `updates.rs`, `notices.rs`, `quick.rs`, `mini.rs`, `imports.rs`, `widgets.rs`, `routines.rs`) só nascem com a história correspondente.
 
+## Desenho do marco 2
+
+Código escrito em 26/12/2026. O que depende de um Windows real está em [quickstart.md](quickstart.md).
+
+- **Bandeja (US5)**: `tray.rs` monta o menu só com o que vale agora. O primeiro fechamento abre `close.html` e pergunta. Início com o Windows vem desligado.
+- **Atualização (US6)**: `updates.rs` lê `latest.json` e `anterior.json` do release `desktop-atual`. Só instala pacote assinado. O site mostra as novidades e confere texto não salvo e foco antes de reiniciar.
+- **Avisos (US7)**: o programa consulta o servidor a cada minuto. O servidor decide o que entregar e marca por aparelho. Desligado por padrão, com texto genérico.
+- **Quick (US8)**: uma janela escondida com `/janela/registrar`. O atalho global vem desligado e sai de uma lista curta.
+- **Mini janelas (US9)**: `/janela/foco`, `/janela/nota` e `/janela/conversa`, com as peças que já existem no site. O estado fica no servidor.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

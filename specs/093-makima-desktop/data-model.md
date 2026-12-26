@@ -35,13 +35,26 @@ Mesmo formato assinado do site, com `did` (id do aparelho) a mais. Cookie sem `d
 | Preferências | `prefs.json` na pasta do programa | Bloqueio, destino ao abrir, atalhos. Sem segredo |
 | Janelas | plugin `window-state` | Tamanho, posição e monitor |
 
-## Marcos 2 e 3
+## Marco 2, no servidor
+
+| Onde | Campo ou tabela | Regra |
+|---|---|---|
+| `notifications` | `action` JSONB | Botões do aviso: tipo e id do item. Vazio = aviso sem botões |
+| `notification_deliveries` (nova) | `notification_id`, `device_id`, `delivered_at` | Um aviso é entregue uma vez por aparelho |
+| `focus_sessions` | `paused_at` TIMESTAMPTZ | Preenchido = pausada. Ao retomar, `started_at` anda para a frente o tempo da pausa |
+
+O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. Nada novo no banco.
+
+## Marco 2, no computador
+
+`prefs.json` ganha `close_action`, `start_minimized`, `open_at`, `quick_shortcut`, `notices`, `notices_text` e `skip_version`. O início com o Windows fica no registro do Windows. O site guarda só o id da última nota e conversa da mini janela.
+
+## Marco 3
 
 Definir na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |
 |---|---|---|
-| Entrega de aviso por aparelho | US7 | servidor |
 | Widget (instância, posição, monitor, privacidade) | US11 | computador |
 | Envio entre aparelhos (destino, estado, validade) | US12 | servidor |
 | Rotina, passo e resultado | US14 | computador |

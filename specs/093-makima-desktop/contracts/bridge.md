@@ -14,6 +14,27 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 | `sign_out` | — | Revoga no servidor e apaga cofre e cookie. Sem conexão, falha sem apagar nada |
 | `clear_local_data` | — | Limpa o WebView. Último passo da saída; recusado com a conta aberta |
 | `get_prefs`, `set_pref` | `key`, `value` | Só `lock_enabled`, `lock_on_minimize` e `lock_idle_minutes` (0, 5, 15 ou 30). `set_pref` devolve o valor anterior para o Desfazer; `get_prefs` informa também `hello` |
+| `toggle_fullscreen` | — | Liga ou desliga a tela cheia da janela que pediu |
+
+## Marco 2
+
+| Comando | Argumentos | Efeito |
+|---|---|---|
+| `open_in_main` | `path` | Mostra uma tela na janela principal e a traz à frente. Mesmas regras de `open_agent_window` |
+| `check_update` | — | `{version, notes, skipped}` ou nada |
+| `install_update`, `restore_previous` | — | Baixa, confere a assinatura e reinicia. Falha não muda nada |
+| `close_quick` | — | Esconde o Quick e devolve o foco ao programa anterior |
+| `open_mini` | `kind`, `id` | `foco`, `nota` ou `conversa`. `id` só com letras, números, `-` e `_` |
+| `toggle_pin` | — | Liga ou desliga "por cima" na mini janela que pediu. Devolve como ficou |
+
+`set_pref` aceita também `close_action` (`ask`, `tray`, `quit`), `start_with_windows`, `start_minimized`, `open_at`, `quick_shortcut`, `notices` e `notices_text`. Atalho de outro programa falha com `atalho-em-uso` e mantém o anterior. `get_prefs` informa também `shortcuts`.
+
+### Avisos do programa para o site
+
+| Evento na janela | Efeito |
+|---|---|
+| `makima:go` | `detail` é um caminho interno ou um link `makima://` conhecido. O site confere e navega sem recarregar |
+| `makima:quick-open` | O Quick reapareceu: pôr o cursor no campo |
 
 ## Regras
 
@@ -24,6 +45,7 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 - `features` decide a tela, não a versão: recurso ausente é oferecido como atualização. Nome publicado não muda de sentido.
 - `login` em `features` indica `sign_in`, `cancel_sign_in`, `sign_out` e `clear_local_data`.
 - `lock` em `features` indica `lock_now`, `get_prefs` e `set_pref`.
+- `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa
@@ -32,9 +54,10 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 |---|---|---|
 | `connect` | — | Confere o servidor e abre o site. Falha: `{code, status}`, com `code` em `sem-conexao`, `demorou` ou `servidor` |
 | `lock_info`, `unlock`, `cancel_unlock` | — | Só a janela de bloqueio, por `capabilities/lock.json` |
+| `close_choice` | escolha | Só a pergunta do primeiro fechamento, por `capabilities/close.json` |
 
 Só as telas locais podem usar. O site é recusado.
 
 ## Previsto
 
-`tray` (US5), `updates` (US6), `notices` (US7), `quick` (US8), `mini` (US9), `imports` (US10), `widgets` (US11), `handoff` (US12), `voice` (US13), `routines` (US14).
+`imports` (US10), `widgets` (US11), `handoff` (US12), `voice` (US13), `routines` (US14).

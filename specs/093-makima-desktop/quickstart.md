@@ -40,6 +40,54 @@ cd desktop/src-tauri && cargo test                    # roda no GitHub Actions
 3. Ctrl + Z dentro e fora de um editor.
 4. Abrir de novo pelo Iniciar: a mesma janela vem à frente.
 
-## Marcos 2 e 3
+## Lista de testes no Windows
+
+Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os itens com 🌐 só funcionam depois de publicar o site.
+
+**1. Bloqueio (marco 1)** 🌐
+- [ ] Ligar em Preferências, clicar em Bloquear agora: pede o Windows Hello e volta à mesma tela.
+- [ ] Suspender o computador e voltar: está bloqueada.
+- [ ] Com "ao minimizar" ligado, minimizar: está bloqueada.
+- [ ] Sair da conta: pede login de novo e não mostra nada anterior.
+- [ ] Desconectar o computador por outro aparelho: em até 1 minuto pede login.
+
+**2. Janelas (marco 1)**
+- [ ] Abrir sem internet: aparece a explicação. Religar: segue sozinha.
+- [ ] 🌐 Ctrl + K, "Abrir em outra janela": dois agentes lado a lado.
+- [ ] Com dois monitores, desligar um: as janelas voltam para a tela que ficou.
+- [ ] 🌐 Ctrl + Z dentro de uma nota desfaz o texto; fora, desfaz a última ação.
+
+**3. Bandeja (US5)**
+- [ ] Fechar a janela: pergunta o que fazer. Escolher "ficar ao lado do relógio" e abrir pelo ícone.
+- [ ] Botão direito no ícone, Sair: some do Gerenciador de Tarefas.
+- [ ] Reiniciar o Windows: não abre sozinha. 🌐 Ligar "Abrir com o Windows" e reiniciar: abre recolhida.
+- [ ] Depois de 30 minutos aberta e parada, rodar `desktop/scripts/medir.ps1` e me mandar os três números.
+
+**4. Avisos (US7)** 🌐
+- [ ] Ligar em Preferências e esperar um lembrete: chega uma vez, com "Você tem um aviso".
+- [ ] Ligar "Mostrar o conteúdo", tocar em Concluir e depois em Desfazer: a tarefa volta.
+- [ ] Concluir a tarefa no celular antes de tocar no aviso: nada se repete.
+- [ ] Com foco ligado, só lembretes chegam. Com o Não Perturbe do Windows, nada aparece.
+
+**5. Registrar rápido (US8)** 🌐
+- [ ] Escolher o atalho em Preferências. Em outro programa, usar o atalho: abre no monitor em uso.
+- [ ] "32 almoço" e Enter: salva uma vez, com Desfazer. Esc: volta ao programa anterior.
+- [ ] `/diario teste`, `/foco 15`, `/buscar` e `/abrir nami`.
+- [ ] Escolher um atalho que outro programa já usa: avisa e mantém o anterior.
+
+**6. Mini janelas (US9)** 🌐
+- [ ] Ctrl + K, "Foco em janela pequena": pausar e ver a pausa no celular. Retomar.
+- [ ] Fechar a mini janela: o foco continua.
+- [ ] Nota e conversa: fechar, abrir de novo e cair no mesmo ponto.
+- [ ] Bloquear com mini janelas abertas: todas somem.
+
+**7. Atualizar e remover (US6)**, depois de guardar a chave no GitHub
+- [ ] Publicar uma versão maior: aparece o aviso com as novidades. "Depois" só volta no dia seguinte.
+- [ ] Com uma nota sem salvar, atualizar: pergunta antes de reiniciar.
+- [ ] Desligar a internet no meio do download: a versão atual continua.
+- [ ] Em Preferências, "Voltar à versão anterior".
+- [ ] Desinstalar: explica o que fica guardado, e o programa sai do início do Windows.
+
+## Marco 3
 
 Cada história usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.
