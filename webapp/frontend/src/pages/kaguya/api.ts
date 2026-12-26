@@ -28,6 +28,13 @@ interface RecurrenceInput {
 }
 
 // Resposta padrão das mutações (as tools retornam {status, ...}).
+/** Mudança de coluna que o servidor fez sozinho (próxima ação sai do Backlog para To Do). */
+export interface MovedColumn {
+  from: number   // coluna de antes, usada pelo Desfazer
+  to: number     // coluna de agora
+  name: string   // nome da coluna de agora, para o aviso
+}
+
 interface MutationResult {
   status: string
   message?: string
@@ -40,6 +47,8 @@ interface MutationResult {
   // numa recorrente, complete/delete devolvem a próxima ocorrência gerada
   generated_task_id?: number | null
   next_due_date?: string
+  // só vem quando virar próxima ação tirou a tarefa do Backlog
+  moved_column?: MovedColumn
 }
 
 const BASE = '/api/tasks'

@@ -8,6 +8,7 @@ import { Button, Chip, DatePicker, EmptyState, Field, IconButton, Input, Modal, 
 import { addDaysISO, fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
+import { toastMovedColumn } from '../lib/actions'
 import { REVIEW_STEPS } from '../types'
 import type { AggregateResponse, DueReviewProject, InboxDecision, Project, ReviewStep, Task, TaskContext, WaitingReviewItem, WeeklyReview } from '../types'
 import { ProjectOptions } from './ProjectOptions'
@@ -71,6 +72,8 @@ export function InboxWizard({ onClose }: { onClose: () => void }) {
       })
       if (r.status === 'error') { toast(r.message ?? 'Não foi possível processar o item.', { tone: 'error' }); return }
       setDone((d) => d + 1)
+      // Próxima ação sai do Backlog sozinha: avisa e deixa desfazer (o item volta para a fila do Inbox).
+      toastMovedColumn({ reload: () => { k.reload(); void load().catch(() => undefined) } }, current.id, r.moved_column, current.gtd_status)
       k.reload()
       await load()
     } catch (e) { toast(reason(e, 'Não foi possível processar o item.'), { tone: 'error' }) } finally { setBusy(false) }
@@ -344,7 +347,7 @@ export function WeeklyReviewModal({ onClose }: { onClose: () => void }) {
         )}
         {review && step === 'someday' && (
           <Rows items={someday} empty="Nada em incubação" render={(t) => taskRow(t, <span className="kn-quick-i">
-            <IconButton icon="task" label={`Promover a próxima ação: ${t.title}`} size={14} disabled={busy} onClick={() => void act(() => kaguyaApi.updateTask(t.id, { gtd_status: 'next_action' }), 'Não foi possível promover.')} />
+            <IconButton icon="task" label={`Promover a próxima ação: ${t.title}`} size={14} disabled={busy} onClick={() => void act(async () => { const r = await kaguyaApi.updateTask(t.id, { gtd_status: 'next_action' }); toastMovedColumn({ reload: () => { k.reload(); void loadStep(step) } }, t.id, r.moved_column, t.gtd_status); return r }, 'Não foi possível promover.')} />
             <IconButton icon="delete" label={`Excluir ${t.title}`} size={14} disabled={busy} onClick={() => void act(async () => { await kaguyaApi.remove(t.id); toast('Enviada para a lixeira.', { tone: 'success' }) }, 'Não foi possível excluir.')} />
           </span>)} />
         )}

@@ -226,3 +226,43 @@ def test_overdue_sql_e_is_overdue_eligible_tiram_evento():
     assert S.is_overdue_eligible({"type": "event"}) is False
     assert S.is_overdue_eligible({"type": "task"}) is True
     assert S.is_overdue_eligible({}) is True
+
+
+@requires_db
+def test_proxima_acao_sai_do_backlog_e_volta_no_desfazer(board):
+    """Virar próxima ação leva só quem está em Backlog para To Do, e o Desfazer devolve a coluna."""
+    from agents.kaguya import tools_bulk as B
+
+    cols = board["cols"]
+
+    def coluna(task_id: int) -> int:
+        """Ler a coluna atual da tarefa."""
+        return T.get_task(task_id)["column_id"]
+
+    # Uma tarefa: sai do Backlog e a resposta diz de onde saiu, para a tela oferecer Desfazer.
+    uma = _vencida(board, "uma", "Backlog")
+    r = T.update_task(uma, gtd_status="next_action")
+    assert coluna(uma) == cols["To Do"] and r["moved_column"]["from"] == cols["Backlog"]
+    # Desfazer: a coluna enviada junto vence a regra.
+    T.update_task(uma, gtd_status=None, column_id=cols["Backlog"])
+    assert coluna(uma) == cols["Backlog"]
+    # Devolvida ao Backlog já como próxima ação: reenviar o mesmo status não a tira de lá.
+    T.update_task(uma, gtd_status="next_action", column_id=cols["Backlog"])
+    T.update_task(uma, gtd_status="next_action")
+    assert coluna(uma) == cols["Backlog"]
+
+    # Fora do Backlog ninguém se mexe.
+    fazendo = _vencida(board, "fazendo", "Doing")
+    assert "moved_column" not in T.update_task(fazendo, gtd_status="next_action")
+    assert coluna(fazendo) == cols["Doing"]
+
+    # Várias de uma vez: a mesma regra pelos dois caminhos, com Desfazer completo.
+    lote, travada = _vencida(board, "lote", "Backlog"), _vencida(board, "travada", "Blocked")
+    for aplicar in (
+        lambda: B.bulk_update_tasks([lote, travada], "set_gtd_status", "next_action"),
+        lambda: B.classify_tasks([{"id": i, "gtd_status": "next_action"} for i in (lote, travada)]),
+    ):
+        feito = aplicar()
+        assert (coluna(lote), coluna(travada)) == (cols["To Do"], cols["Blocked"])
+        assert B.undo_bulk_update(feito["undo"])["status"] == "ok"
+        assert coluna(lote) == cols["Backlog"] and T.get_task(lote)["gtd_status"] is None

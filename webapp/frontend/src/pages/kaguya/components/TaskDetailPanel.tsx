@@ -246,7 +246,15 @@ function Details({ task, wide }: { task: Task; wide: boolean }) {
         const block = reschedule && day && time
         const data = { ...patch }
         if (block) delete data.duration_min
-        if (Object.keys(data).length) await kaguyaApi.updateTask(task.id, data)
+        if (Object.keys(data).length) {
+          const { moved_column: moved } = await kaguyaApi.updateTask(task.id, data)
+          if (moved) {
+            // O servidor tirou a tarefa do Backlog: solta os valores locais destes dois campos, para o painel
+            // mostrar o que está gravado (agora e também depois do Desfazer).
+            setLocal(({ gtd_status: _status, column_id: _column, ...rest }) => rest)
+            act.toastMovedColumn({ reload: k.reload }, task.id, moved, value.gtd_status)
+          }
+        }
         if (block && day && time)
           await kaguyaApi.setTimeBlock(task.id, {
             ...blockTimes(day, time, next.duration_min || 30),

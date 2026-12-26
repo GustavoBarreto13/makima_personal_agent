@@ -853,6 +853,10 @@ validação), nem uma delegada ou "algum dia". Antes disso o digest, o Conselho 
 - **Não cobra** = coluna `backlog`/`blocked`/`review` **ou** `gtd_status` `waiting`/`someday`.
   `chargeable_sql()` (SQL, exige `LEFT JOIN task_columns c`) e `is_chargeable()` (Python) são a regra única;
   `flow_state()`/`flow_label()` dão o estado para rotular nos prompts.
+- **Próxima ação sai do Backlog:** quando `gtd_status` **vira** `next_action` e a coluna é `backlog`, a tarefa vai para a primeira
+  coluna `todo` da mesma lista (`_todo_column_for_backlog`; vale em `update_task`, `set_gtd_status` em lote e `classify_tasks`). Outras
+  colunas não mudam, `column_id` no mesmo pedido vence e lista sem To Do não move. `update_task` devolve
+  `moved_column={from,to,name}` para a tela oferecer Desfazer; em lote, o `undo` já inclui a coluna.
 - **Quem usa:** `list_tasks_today(only_chargeable=True)` (digest, Violet — `violet_context.kaguya` —, contador
   do Hub; a tela do webapp segue mostrando tudo, com `flow_state` em cada item), `list_tasks_due_for_reminder`
   (alarme pontual, sempre filtrado), sugestões do Meu Dia (ramo por data; o follow-up de delegada continua).

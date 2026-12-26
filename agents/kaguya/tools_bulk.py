@@ -44,6 +44,28 @@ def _snapshot(cur, ids: list[int], fields: tuple[str, ...]) -> list[dict]:
     return [{"id": r[0], **{f: _iso(v) for f, v in zip(fields, r[1:])}} for r in cur.fetchall()]
 
 
+def _move_next_actions_to_todo(cur, ids: list[int]) -> None:
+    """Levar do Backlog para To Do as tarefas que vão virar próxima ação
+
+    Deve rodar **antes** de gravar o novo status: só se move quem ainda não era próxima ação.
+    Quem chama guarda ``column_id`` no snapshot, para o Desfazer devolver a coluna.
+
+    Args:
+        cur: Cursor da transação em andamento.
+        ids: Tarefas que vão receber ``next_action``.
+    """
+    cur.execute(
+        "SELECT id, column_id FROM tasks WHERE id = ANY(%s) AND completed_at IS NULL "
+        "AND gtd_status IS DISTINCT FROM 'next_action'",
+        (ids,),
+    )
+    for task_id, column_id in cur.fetchall():
+        # A regra de quais colunas contam mora em tools_tasks, para valer igual em todo lugar.
+        todo = T._todo_column_for_backlog(cur, column_id)
+        if todo is not None:
+            cur.execute("UPDATE tasks SET column_id = %s WHERE id = %s", (todo["id"], task_id))
+
+
 def bulk_update_tasks(task_ids: list[int], action: str, value: Any = None) -> dict:
     """Aplica ``action`` a todas as ``task_ids`` numa única transação.
 
@@ -278,7 +300,11 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
         cur.execute("SELECT count(*) FROM tasks WHERE id = ANY(%s) AND gtd_status = 'waiting'", (ids,))
         if cur.fetchone()[0]:
             return {"status": "error", "message": "Há tarefa aguardando/delegada na seleção; tire-a do lote."}
-        snap = _snapshot(cur, ids, ("gtd_status",))
+        # A coluna entra no snapshot porque virar próxima ação pode tirar a tarefa do Backlog.
+        next_action = value == "next_action"
+        snap = _snapshot(cur, ids, ("gtd_status", "column_id") if next_action else ("gtd_status",))
+        if next_action:
+            _move_next_actions_to_todo(cur, ids)
         cur.execute("UPDATE tasks SET gtd_status = %s, updated_at = now() WHERE id = ANY(%s)", (value, ids))
         return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
 
@@ -490,7 +516,11 @@ def classify_tasks(items: list[dict]) -> dict:
                     if not cur.fetchone():
                         conn.rollback()
                         return {"status": "error", "message": f"Contexto @ {it['context_id']} não encontrado."}
-                snapshot += _snapshot(cur, [it["id"]], tuple(campos))
+                # Próxima ação pode mudar a coluna (Backlog → To Do): guarda a de antes para o Desfazer.
+                next_action = it.get("gtd_status") == "next_action"
+                snapshot += _snapshot(cur, [it["id"]], (*campos, "column_id") if next_action else tuple(campos))
+                if next_action:
+                    _move_next_actions_to_todo(cur, [it["id"]])
                 # Os nomes de coluna vêm da allowlist fixa (_CLASSIFY_FIELDS), nunca do usuário.
                 sets = ", ".join(f"{_CLASSIFY_FIELDS[c]} = %s" for c in campos)
                 cur.execute(f"UPDATE tasks SET {sets}, updated_at = now() WHERE id = %s", [it[c] for c in campos] + [it["id"]])

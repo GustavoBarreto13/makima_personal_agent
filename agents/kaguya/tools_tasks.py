@@ -246,6 +246,35 @@ def _first_column_id(cur, project_id: int) -> Optional[int]:
     return row[0] if row else None
 
 
+def _todo_column_for_backlog(cur, column_id: Optional[int]) -> Optional[dict]:
+    """Achar a coluna To Do para onde vai uma tarefa que virou próxima ação
+
+    Só responde quando a tarefa está numa coluna do tipo Backlog. Quem já está em Doing, Homolog,
+    Blocked ou outra coluna fica onde está, porque a pessoa a colocou ali de propósito.
+
+    Args:
+        cur: Cursor psycopg2 ativo.
+        column_id: Coluna atual da tarefa (``None`` = fora do quadro).
+
+    Returns:
+        ``{"id": int, "name": str}`` da primeira coluna To Do da mesma lista, ou ``None`` se a tarefa
+        não está em Backlog ou a lista não tem To Do.
+    """
+    # Fora do quadro não existe coluna de origem, então não há o que mover.
+    if column_id is None:
+        return None
+    # "origem" é a coluna atual; "destino" é a To Do da mesma lista. Sem as duas, nada volta.
+    cur.execute(
+        "SELECT destino.id, destino.name FROM task_columns origem "
+        "JOIN task_columns destino ON destino.project_id = origem.project_id AND destino.kind = 'todo' "
+        "WHERE origem.id = %s AND origem.kind = 'backlog' "
+        "ORDER BY destino.position, destino.id LIMIT 1",
+        (column_id,),
+    )
+    row = cur.fetchone()
+    return {"id": row[0], "name": row[1]} if row else None
+
+
 def _attach_subtasks(parents: list[dict]) -> list[dict]:
     """Anexa toda a subárvore (N níveis) de subtarefas vivas a cada tarefa-pai.
 
@@ -1562,7 +1591,7 @@ def update_task(
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT due_date, project_id, gtd_status, completed_at, deadline "
+                "SELECT due_date, project_id, gtd_status, completed_at, deadline, column_id "
                 "FROM tasks WHERE id = %s AND deleted_at IS NULL",
                 (task_id,),
             )
@@ -1690,6 +1719,22 @@ def update_task(
                 elif current_gtd_status == "waiting" and gtd_status != "waiting":
                     sets.append("waiting_since = NULL")
 
+            # Virou próxima ação e está no Backlog → vai sozinha para To Do (pedido do Gustavo).
+            # Só na virada: reenviar o mesmo status não tira do Backlog quem foi devolvido para lá.
+            # Coluna escolhida no mesmo pedido vence, e é assim que o Desfazer devolve ao Backlog.
+            moved_column = None
+            if (gtd_status == "next_action" and current_gtd_status != "next_action"
+                    and column_id is _UNSET and not was_completed):
+                # Se a lista mudou neste pedido, a coluna que vale é a de chegada na lista nova.
+                origin_column = params["column_id"] if "column_id" in params else existing[5]
+                todo = _todo_column_for_backlog(cur, origin_column)
+                if todo is not None:
+                    if "column_id" not in params:
+                        sets.append("column_id = %(column_id)s")
+                    params["column_id"] = todo["id"]
+                    # De onde saiu e para onde foi: a tela usa para avisar e oferecer Desfazer.
+                    moved_column = {"from": origin_column, "to": todo["id"], "name": todo["name"]}
+
             # waiting_note: _UNSET = não mexe · None = limpa · string = grava.
             if waiting_note is not _UNSET:
                 sets.append("waiting_note = %(waiting_note)s")
@@ -1800,6 +1845,9 @@ def update_task(
         _gs.push_task(task_id)
     except Exception:
         pass
+    if moved_column is not None:
+        return {"status": "ok", "message": f"Tarefa atualizada e movida para {moved_column['name']}.",
+                "moved_column": moved_column}
     return {"status": "ok", "message": "Tarefa atualizada."}
 
 

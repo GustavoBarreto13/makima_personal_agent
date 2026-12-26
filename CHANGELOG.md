@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Próxima ação sai do Backlog sozinha:** ao marcar uma tarefa como próxima ação, ela vai do Backlog para To Do, com Desfazer. Quem está em outra coluna não muda.
 - **Makima Desktop, marco 3 (spec 093), ainda sem teste no Windows:** tudo o que muda o computador vem desligado.
 - **Enviar para a Makima:** arquivo pelo menu do Windows, recorte da tela e links `makima://`, sempre com prévia antes de guardar.
 - **Widgets na área de trabalho:** dia, agenda, foco e hábitos. Itens privados ficam escondidos até você pedir.

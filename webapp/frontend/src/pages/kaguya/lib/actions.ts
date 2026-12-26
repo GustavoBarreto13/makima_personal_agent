@@ -5,7 +5,7 @@
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { writeOrQueue } from '../../../lib/offlineWrites'
-import { kaguyaApi } from '../api'
+import { kaguyaApi, type MovedColumn } from '../api'
 import type { BulkAction, BulkUndo, Task } from '../types'
 import { flattenTree } from './taskView'
 
@@ -20,6 +20,25 @@ export const openSubtasks = (task: Task): number => flattenTree(task.subtasks ??
 
 /** Mensagem de erro amigável a partir de qualquer coisa que o `api` lance. */
 const reason = (e: unknown): string => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível salvar. Tente de novo.')
+
+/**
+ * Avisa que a tarefa saiu do Backlog ao virar próxima ação, com "Desfazer" (devolve a coluna e o status de antes).
+ * Sem `moved` (a tarefa não mudou de coluna), não mostra nada.
+ */
+export function toastMovedColumn(
+  deps: ActionDeps, taskId: number, moved: MovedColumn | undefined, previousStatus: Task['gtd_status'],
+): void {
+  if (!moved) return
+  toast(`Foi para ${moved.name}.`, {
+    tone: 'success',
+    undo: () => {
+      // A coluna vai junto no pedido: assim o servidor respeita a escolha em vez de mover de novo.
+      kaguyaApi.updateTask(taskId, { gtd_status: previousStatus ?? null, column_id: moved.from })
+        .then(deps.reload)
+        .catch(() => toast('Não foi possível desfazer. Confira a tarefa.', { tone: 'error' }))
+    },
+  })
+}
 
 /**
  * Aplica uma ação em massa e mostra o aviso com "Desfazer".
