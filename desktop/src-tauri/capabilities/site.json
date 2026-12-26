@@ -32,6 +32,9 @@
     "allow-widget-restore",
     "allow-widget-reveal",
     "allow-widgets-hide",
-    "allow-drag-widget"
+    "allow-drag-widget",
+    "allow-voice-start",
+    "allow-voice-stop",
+    "allow-voice-cancel"
   ]
 }

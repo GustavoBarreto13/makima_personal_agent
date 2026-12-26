@@ -10,6 +10,7 @@ import { AGENTS } from '../../../design/core/agents'
 import { useKeyboardInset } from '../../../design/headless/useKeyboardInset'
 import { useVoiceProvider } from '../../../design/headless/voice'
 import { onQuestion, takeQuestion } from '../../../quick/actions'
+import { HoldToTalk } from '../../../native/HoldToTalk'
 import { makimaApi } from '../makimaApi'
 import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
 import type { ChatAction, ChatMessage, ChatSession } from '../types'
@@ -307,6 +308,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
           />
+          {!sending && <HoldToTalk onText={(said) => { setText((t) => (t ? `${t} ${said}` : said)); area.current?.focus() }} />}
           {voice && !sending && <Button type="button" variant="ghost" icon="mic" aria-label="Falar" onClick={() => void speak()} />}
           {sending
             ? <Button type="button" icon="close" onClick={stop}>Parar</Button>

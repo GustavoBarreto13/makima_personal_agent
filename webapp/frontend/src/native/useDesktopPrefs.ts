@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react'
 import { toast } from '../design/headless/toast'
 import { desktopPrefs, setDesktopPref, type DesktopPrefKey, type DesktopPrefs } from './desktop'
 
+/** Avisa a tela aberta que uma preferência do computador mudou. */
+export const PREFS_CHANGED = 'makima:desktop-prefs'
+
 export function useDesktopPrefs() {
   const [prefs, setPrefs] = useState<DesktopPrefs | null>(null)
   useEffect(() => {
@@ -18,6 +21,7 @@ export function useDesktopPrefs() {
     try {
       await setDesktopPref(key, value)
       setPrefs((p) => p && { ...p, [key]: value })
+      window.dispatchEvent(new Event(PREFS_CHANGED))
       toast(message, { tone: 'success', undo: undoTo === undefined ? undefined : () => void save(key, undoTo, 'Desfeito.') })
     } catch (e) {
       toast(e === 'atalho-em-uso' ? 'Outro programa já usa esse atalho. O anterior continua valendo.' : 'Não deu para guardar. Tente de novo.', { tone: 'error' })

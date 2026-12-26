@@ -1,7 +1,7 @@
 //! Preferências deste computador, guardadas em `prefs.json` na pasta do programa. Nada secreto aqui.
 
 use crate::bridge::require_site;
-use crate::{hello, quick, tray, windows};
+use crate::{character, hello, quick, tray, voice, windows};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,10 @@ pub struct Prefs {
     pub notices: bool,
     /// Mostrar o conteúdo no aviso, e não só "Você tem um aviso".
     pub notices_text: bool,
+    /// Botão de falar no Chat. Desligado, o microfone nunca é usado.
+    pub voice: bool,
+    /// Personagem na tela.
+    pub character: bool,
     /// Versão com defeito, da qual a pessoa voltou.
     pub skip_version: String,
 }
@@ -54,6 +58,8 @@ impl Default for Prefs {
             quick_shortcut: String::new(),
             notices: false,
             notices_text: false,
+            voice: false,
+            character: false,
             skip_version: String::new(),
         }
     }
@@ -96,6 +102,8 @@ impl Prefs {
             "notices_text" => {
                 json!(std::mem::replace(&mut self.notices_text, value.as_bool()?))
             }
+            "voice" => json!(std::mem::replace(&mut self.voice, value.as_bool()?)),
+            "character" => json!(std::mem::replace(&mut self.character, value.as_bool()?)),
             _ => return None,
         };
         Some(previous)
@@ -168,6 +176,14 @@ pub fn remember_close(app: &AppHandle, action: CloseAction) -> Result<(), String
     change(app, |p| p.close_action = action)
 }
 
+/// Mostra ou esconde a personagem, pela bandeja ou por ela mesma.
+pub fn set_character(app: &AppHandle, on: bool) -> Result<(), String> {
+    change(app, |p| p.character = on)?;
+    character::refresh(app);
+    tray::refresh(app);
+    Ok(())
+}
+
 /// Marca uma versão com defeito, para não oferecê-la sozinha de novo.
 pub fn skip_version(app: &AppHandle, version: &str) -> Result<(), String> {
     change(app, |p| p.skip_version = version.into())
@@ -227,6 +243,10 @@ pub async fn set_pref(window: WebviewWindow, key: String, value: Value) -> Resul
     change(app, |p| {
         p.set(&key, &value);
     })?;
+    if key == "voice" {
+        voice::hush(app);
+    }
+    character::refresh(app);
     tray::refresh(app);
     Ok(previous)
 }

@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets', 'voice']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {
@@ -116,6 +116,10 @@ export interface DesktopPrefs {
   notices: boolean
   /** Mostrar o conteúdo no aviso do Windows, e não só um texto genérico. */
   notices_text: boolean
+  /** Botão de falar no Chat. */
+  voice?: boolean
+  /** Personagem na tela. */
+  character?: boolean
   /** O Windows Hello está pronto? Sem ele, a identificação é pelo navegador. */
   hello: boolean
   /** Atalhos que podem ser escolhidos. */
@@ -252,6 +256,21 @@ export async function hideWidgets(hidden: boolean): Promise<void> {
 /** Começa a arrastar este widget. */
 export async function dragWidget(): Promise<void> {
   await bridge()?.('drag_widget')
+}
+
+/** Liga o microfone. Só funciona com a voz ligada em Preferências. */
+export async function startVoice(): Promise<void> {
+  await bridge()?.('voice_start')
+}
+
+/** Desliga o microfone e devolve o que foi dito. */
+export async function stopVoice(): Promise<string> {
+  return ((await bridge()?.('voice_stop')) as string | undefined) ?? ''
+}
+
+/** Desliga o microfone e joga fora o que foi dito. */
+export async function cancelVoice(): Promise<void> {
+  await bridge()?.('voice_cancel')
 }
 
 /** Versão nova do programa. */

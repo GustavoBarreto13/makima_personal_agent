@@ -42,6 +42,12 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             };
             menu = menu.item(&item("widgets", text)?);
         }
+        let text = if prefs.character {
+            "Esconder personagem"
+        } else {
+            "Mostrar personagem"
+        };
+        menu = menu.item(&item("character", text)?);
         if prefs.notices {
             let text = if notices::silenced(app) {
                 "Voltar a avisar"
@@ -99,6 +105,10 @@ fn run(app: &AppHandle, id: &str) {
         "send" => imports::open(app),
         "widgets" => {
             let _ = widgets::set_hidden(app, widgets::hidden(app) == Some(false));
+        }
+        "character" => {
+            let on = prefs::current(app).character;
+            let _ = prefs::set_character(app, !on);
         }
         "lock" => lock::lock(app, "bloqueado-botao"),
         "silence" => {

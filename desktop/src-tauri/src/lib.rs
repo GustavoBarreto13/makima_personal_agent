@@ -5,6 +5,7 @@
 
 mod auth;
 mod bridge;
+mod character;
 mod diagnostics;
 mod hello;
 mod imports;
@@ -17,6 +18,7 @@ mod startup;
 mod tray;
 mod updates;
 mod vault;
+mod voice;
 mod widgets;
 mod windows;
 
@@ -60,11 +62,13 @@ pub fn run() {
         .manage(quick::QuickState::default())
         .manage(imports::ImportState::default())
         .manage(notices::NoticeState::default())
+        .manage(voice::VoiceState::default())
         .on_window_event(|window, event| {
             let (app, label) = (window.app_handle(), window.label());
             lock::on_window_event(app, label, event);
             tray::on_window_event(app, label, event);
             quick::on_window_event(app, label, event);
+            voice::on_window_event(app, event);
         })
         .invoke_handler(tauri::generate_handler![
             bridge::desktop_info,
@@ -98,7 +102,13 @@ pub fn run() {
             widgets::widget_restore,
             widgets::widget_reveal,
             widgets::widgets_hide,
-            widgets::drag_widget
+            widgets::drag_widget,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            character::character_open,
+            character::character_drag,
+            character::character_hide
         ])
         .setup(|app| {
             let app = app.handle();

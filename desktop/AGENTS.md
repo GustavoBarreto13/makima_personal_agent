@@ -23,11 +23,13 @@ Programa Tauri 2 (Rust + WebView2) que mostra o site publicado da Makima no Wind
 | `src-tauri/src/mini.rs` | Mini janelas de foco, nota e conversa |
 | `src-tauri/src/imports.rs` | "Enviar para", links `makima://` e recorte da tela. Um link nunca carrega arquivo nem grava |
 | `src-tauri/src/widgets.rs` | Widgets da área de trabalho: configuração em `widgets.json`, no máximo oito |
+| `src-tauri/src/voice.rs` | Microfone ligado só com o botão pressionado, no máximo 60 segundos |
+| `src-tauri/src/character.rs` | Personagem na tela: some no bloqueio, em tela cheia e em apresentação |
 | `src-tauri/desinstalar.nsh` | O que o instalador registra e o desinstalador limpa e explica |
 | `scripts/publicar.mjs` | Publica a versão assinada; só `desktop.yml` usa |
 | `scripts/medir.ps1` | Mede memória e processador no Windows |
 | `src-tauri/build.rs` | Lista dos comandos que exigem permissão |
-| `src-tauri/capabilities/` | `local.json`, `lock.json` e `close.json` (telas do programa) e `site.json` (site publicado) |
+| `src-tauri/capabilities/` | `local.json`, `lock.json`, `close.json` e `character.json` (telas do programa) e `site.json` (site publicado) |
 | `src/` | Telas locais "conectando" e "sem conexão", que abrem sem internet. As telas dos agentes ficam em `webapp/frontend/` |
 
 No site, só `webapp/frontend/src/native/desktop.ts` conversa com o programa.

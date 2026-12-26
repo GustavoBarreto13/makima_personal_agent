@@ -8,7 +8,7 @@ use crate::auth::{self, fail, AuthError, AuthState};
 use crate::diagnostics::record;
 use crate::hello::{self, Outcome};
 use crate::prefs::{self, Prefs};
-use crate::{bridge::require_site, imports, tray, vault, widgets, windows, MAIN};
+use crate::{bridge::require_site, character, imports, tray, vault, voice, widgets, windows, MAIN};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -51,6 +51,11 @@ pub fn start(app: &AppHandle) -> bool {
     locked
 }
 
+/// Fica na mesa o tempo todo, mesmo com a Makima fechada na bandeja?
+fn is_ambient(label: &str) -> bool {
+    widgets::is_widget(label) || label == character::CHARACTER
+}
+
 /// Esconde tudo e mostra a tela de bloqueio. Não faz nada se estiver desligado ou já bloqueado.
 pub fn lock(app: &AppHandle, reason: &'static str) {
     let state = app.state::<LockState>();
@@ -61,6 +66,7 @@ pub fn lock(app: &AppHandle, reason: &'static str) {
     let minimized = main
         .as_ref()
         .is_some_and(|w| w.is_minimized().unwrap_or(false));
+    voice::hush(app);
     // Esconder vem primeiro: ao suspender, o Windows dá pouco tempo
     let mut shown = Vec::new();
     for (label, window) in app.webview_windows() {
@@ -69,8 +75,8 @@ pub fn lock(app: &AppHandle, reason: &'static str) {
             shown.push(label);
         }
     }
-    // Widgets ficam na mesa mesmo com a Makima na bandeja: eles não contam como "aberta"
-    let in_tray = shown.iter().all(|l| widgets::is_widget(l));
+    // Widgets e personagem não contam como "Makima aberta"
+    let in_tray = shown.iter().all(|l| is_ambient(l));
     *state.shown.lock().unwrap_or_else(|e| e.into_inner()) = shown;
     record(app, reason, None);
     tray::refresh(app);
@@ -138,7 +144,7 @@ fn release(app: &AppHandle) {
     state.locked.store(false, Ordering::SeqCst);
     let mut shown = std::mem::take(&mut *state.shown.lock().unwrap_or_else(|e| e.into_inner()));
     // Estava na bandeja, e a pessoa acabou de pedir para abrir
-    if shown.iter().all(|l| widgets::is_widget(l)) {
+    if shown.iter().all(|l| is_ambient(l)) {
         shown.push(MAIN.into());
     }
     for window in shown.iter().filter_map(|l| app.get_webview_window(l)) {
@@ -155,6 +161,7 @@ fn release(app: &AppHandle) {
     record(app, "desbloqueado", None);
     imports::deliver(app);
     widgets::open_all(app);
+    character::refresh(app);
 }
 
 /// Bloqueia ao minimizar, se a pessoa pediu.
@@ -254,6 +261,7 @@ pub fn watch(app: &AppHandle) {
             lock(&app, "bloqueado-inatividade");
         }
         windows::keep_reachable(&app);
+        character::refresh(&app);
     });
 }
 

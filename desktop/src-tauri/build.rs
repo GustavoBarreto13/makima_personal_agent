@@ -38,6 +38,12 @@ fn main() {
         "widget_reveal",
         "widgets_hide",
         "drag_widget",
+        "voice_start",
+        "voice_stop",
+        "voice_cancel",
+        "character_open",
+        "character_drag",
+        "character_hide",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

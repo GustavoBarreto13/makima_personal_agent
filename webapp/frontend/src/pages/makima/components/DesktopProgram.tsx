@@ -10,6 +10,7 @@ import { useDesktopPrefs } from '../../../native/useDesktopPrefs'
 export function DesktopProgram() {
   const { prefs, save } = useDesktopPrefs()
   const ready = useDesktopFeature('tray')
+  const voice = useDesktopFeature('voice')
   if (!prefs || !ready) return null
   return (
     <>
@@ -54,6 +55,16 @@ export function DesktopProgram() {
             onChange={(on) => void save('notices_text', on, on ? 'Vai mostrar o conteúdo.' : 'Vai esconder o conteúdo.', !on)} />
         </SettingRow>
       )}
+      {voice && <>
+        <SettingRow title="Falar com a Makima" help="Segure o microfone no Chat e fale. O Windows transcreve pelo serviço da Microsoft: não use para assuntos de saúde.">
+          <Toggle label="Falar com a Makima" checked={!!prefs.voice}
+            onChange={(on) => void save('voice', on, on ? 'O microfone aparece no Chat.' : 'Voz desligada.', !on)} />
+        </SettingRow>
+        <SettingRow title="Personagem na tela" help="Clique nela para conversar. Some em tela cheia, em apresentação e no bloqueio.">
+          <Toggle label="Personagem na tela" checked={!!prefs.character}
+            onChange={(on) => void save('character', on, on ? 'A personagem está na tela.' : 'Personagem escondida.', !on)} />
+        </SettingRow>
+      </>}
     </>
   )
 }

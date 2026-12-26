@@ -5,7 +5,7 @@
 
 use crate::bridge::{is_local, SITE};
 use crate::diagnostics::record;
-use crate::{auth, imports, prefs, tray, widgets};
+use crate::{auth, character, imports, prefs, tray, widgets};
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{Manager, Url, WebviewWindow};
@@ -92,6 +92,7 @@ pub async fn connect(window: WebviewWindow) -> Result<(), Failure> {
     })?;
     imports::deliver(app);
     widgets::open_all(app);
+    character::refresh(app);
     Ok(())
 }
 

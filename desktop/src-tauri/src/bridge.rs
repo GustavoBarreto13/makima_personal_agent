@@ -83,7 +83,7 @@ pub async fn desktop_info(window: WebviewWindow) -> Result<DesktopInfo, String> 
         // Cada história acrescenta o seu nome quando ficar pronta.
         features: vec![
             "login", "lock", "windows", "tray", "updates", "notices", "quick", "mini", "imports",
-            "widgets",
+            "widgets", "voice",
         ],
     })
 }
