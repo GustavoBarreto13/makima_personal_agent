@@ -583,6 +583,11 @@ Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 - `src/quick/direct.ts` executa ações diretas de outros agentes com Desfazer; `Answer.tsx` mostra busca, agentes e o dia.
 - `native/DesktopGo.tsx` recebe pedidos de tela; `DesktopUpdate.tsx` avisa de versão nova; `useDesktopPrefs.ts` guarda
   preferências, usadas em `DesktopProgram` e `DesktopLock`.
+- `native/HoldToTalk.tsx`: microfone do Chat, ligado só com o botão pressionado. O texto cai no campo e nunca é enviado sozinho.
+- `src/handoff/` (também no site e no Android): "Continuar em outro aparelho" e, em Preferências, `Devices` com os aparelhos conectados.
+- `src/routines/`: lista, editor, prévia e painel. `run.ts` guarda a execução fora do React, porque trocar de agente remonta a moldura.
+
+**Sem internet (spec 093, história 14).** `lib/offlineWrites.ts` tem uma fila por conta e só envia depois que o servidor confirma quem está conectado. `src/offline/PendingWrites.tsx` ("Envios guardados") lista, cancela e tenta de novo; `CompareNotes.tsx` mostra as duas versões de uma nota. Sair da conta tenta enviar antes e só apaga com confirmação.
 
 **Spec 087 (Hub pessoal).** Telas **Hoje · Chat · Apps** (barra de baixo no celular; no desktop a lateral também lista
 todos os especialistas com o retrato do dia).

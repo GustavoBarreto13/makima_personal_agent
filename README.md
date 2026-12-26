@@ -99,6 +99,8 @@ Painel em `makima.gusstavo42-labs.com`, com login Google restrito ao e-mail do G
 
 **PWA e app Android (em andamento):** o site instala como PWA e o app Android (Capacitor, em `webapp/frontend/android/`) mostra o mesmo site com login nativo do Google, notificações push, biometria e links `makima://`. Já roda no celular; faltam as etapas finais (widgets, entrada rápida, chat). Estado atual e roteiro: [`docs/planos/app_android/README.md`](docs/planos/app_android/README.md).
 
+**Programa para Windows (em teste):** o Makima Desktop abre o mesmo site em janela própria e acrescenta bandeja, avisos, Registrar por atalho, widgets, rotinas e bloqueio com Windows Hello. Código e regras: [`desktop/AGENTS.md`](desktop/AGENTS.md).
+
 ---
 
 ## Estrutura do repositório

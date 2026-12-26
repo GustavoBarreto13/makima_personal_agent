@@ -12,6 +12,13 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Makima Desktop, marco 3 (spec 093), ainda sem teste no Windows:** tudo o que muda o computador vem desligado.
+- **Enviar para a Makima:** arquivo pelo menu do Windows, recorte da tela e links `makima://`, sempre com prévia antes de guardar.
+- **Widgets na área de trabalho:** dia, agenda, foco e hábitos. Itens privados ficam escondidos até você pedir.
+- **Continuar em outro aparelho:** mande a tela aberta para o celular ou o computador, que pergunta antes de abrir. Em Preferências, a lista de aparelhos conectados permite desconectar um deles.
+- **Falar com a Makima e personagem na tela:** segure o botão para falar e revise o texto antes de enviar. Quem transcreve é o Windows, pelo serviço da Microsoft.
+- **Rotinas:** Trabalho, Estudo e Encerrar o dia, ou as suas, com prévia, resultado de cada passo e Desfazer.
+- **Envios guardados:** veja, cancele ou repita o que espera a internet. Se uma nota mudou em dois aparelhos, compare as versões. Sair da conta avisa antes de apagar.
 - **Makima Desktop, marco 2 (spec 093), ainda sem teste no Windows:** ícone ao lado do relógio, início com o Windows, avisos com botões e Desfazer, atualização pelo próprio programa e volta à versão anterior. Tudo o que muda o computador vem desligado.
 - **Registrar rápido no Windows:** um atalho abre o campo por cima de qualquer programa, e Esc devolve você para onde estava.
 - **Mini janelas:** foco, nota e conversa em janelas pequenas que ficam por cima das outras.
