@@ -50,7 +50,7 @@ export async function hasFeature(name: string): Promise<boolean> {
 }
 
 /** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
-const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets', 'voice']
+const KNOWN_FEATURES = ['login', 'lock', 'windows', 'tray', 'updates', 'notices', 'quick', 'mini', 'imports', 'widgets', 'voice', 'routines']
 
 /** O programa instalado é mais antigo que o site? `false` fora do programa. */
 export async function desktopOutdated(): Promise<boolean> {
@@ -271,6 +271,41 @@ export async function stopVoice(): Promise<string> {
 /** Desliga o microfone e joga fora o que foi dito. */
 export async function cancelVoice(): Promise<void> {
   await bridge()?.('voice_cancel')
+}
+
+/** Um programa cadastrado neste computador. O caminho dele fica só no programa da Makima. */
+export interface DesktopApp { id: number; name: string }
+/** Um passo de rotina (`src-tauri/src/routines.rs`). */
+export type RoutineStep =
+  | { kind: 'program'; id: number }
+  | { kind: 'screen'; path: string; label: string }
+  | { kind: 'focus'; minutes: number }
+  | { kind: 'mini'; mini: MiniKind }
+export interface Routine { id: string; name: string; steps: RoutineStep[] }
+
+/** Programas e rotinas. `routines: null` = a pessoa nunca mudou nada. */
+export async function getRoutines(): Promise<{ programs: DesktopApp[]; routines: Routine[] | null }> {
+  return ((await bridge()?.('routines_get')) as { programs: DesktopApp[]; routines: Routine[] | null } | undefined) ?? { programs: [], routines: null }
+}
+
+/** Guarda a lista inteira de rotinas. */
+export async function saveRoutines(routines: Routine[]): Promise<void> {
+  await bridge()?.('routines_save', { routines })
+}
+
+/** Abre a escolha do Windows. `null` = a pessoa desistiu. */
+export async function addProgram(): Promise<DesktopApp | null> {
+  return ((await bridge()?.('program_add')) as DesktopApp | null | undefined) ?? null
+}
+
+/** Tira do cadastro (`true`) ou desfaz (`false`). O programa em si não muda. */
+export async function removeProgram(id: number, removed: boolean): Promise<void> {
+  await bridge()?.(removed ? 'program_remove' : 'program_restore', { id })
+}
+
+/** Abre um programa cadastrado. */
+export async function openProgram(id: number): Promise<void> {
+  await bridge()?.('program_open', { id })
 }
 
 /** Versão nova do programa. */

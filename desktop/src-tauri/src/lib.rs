@@ -14,6 +14,7 @@ mod mini;
 mod notices;
 mod prefs;
 mod quick;
+mod routines;
 mod startup;
 mod tray;
 mod updates;
@@ -103,6 +104,12 @@ pub fn run() {
             widgets::widget_reveal,
             widgets::widgets_hide,
             widgets::drag_widget,
+            routines::routines_get,
+            routines::routines_save,
+            routines::program_add,
+            routines::program_remove,
+            routines::program_restore,
+            routines::program_open,
             voice::voice_start,
             voice::voice_stop,
             voice::voice_cancel,
@@ -114,6 +121,7 @@ pub fn run() {
             let app = app.handle();
             prefs::load(app)?;
             widgets::load(app)?;
+            routines::load(app)?;
             // Bloqueado, a Makima abre escondida e só aparece depois da identificação
             let locked = lock::start(app);
             let prefs = prefs::current(app);

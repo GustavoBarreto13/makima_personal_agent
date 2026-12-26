@@ -128,3 +128,55 @@ describe('writeOrQueue', () => {
     expect(m.ler('makima-offline-queue')).toEqual([])
   })
 })
+
+describe('fila por conta (spec 093, história 14)', () => {
+  const comConta = async (email: string) => {
+    const { webStorage } = await import('../design/headless/web')
+    webStorage.set('makima-last-user', JSON.stringify({ email, name: '' }))
+  }
+
+  it('reiniciar, cancelar um e reconectar duas vezes: só o outro é enviado, uma vez', async () => {
+    let m = await carregar()
+    vi.stubGlobal('navigator', { onLine: false })
+    await m.writeOrQueue('POST', '/api/tasks', { title: 'fica' }, 'k-fica')
+    await m.writeOrQueue('POST', '/api/tasks', { title: 'cancelada' }, 'k-cancelada')
+    const { webStorage } = await import('../design/headless/web')
+    const disco = webStorage.get('makima-offline-queue')!
+    m = await carregar()
+    ;(await import('../design/headless/web')).webStorage.set('makima-offline-queue', disco)
+    expect(await m.cancelOfflineWrite('k-cancelada')).toBe(true)
+    const enviados: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => { enviados.push(new Headers(init.headers).get('Idempotency-Key')); return resposta(201) }))
+    await Promise.all([m.flushOfflineWrites(), m.flushOfflineWrites()])
+    await m.flushOfflineWrites()
+    expect(enviados).toEqual(['k-fica'])
+  })
+
+  it('o que uma conta escreveu não vai para outra, e volta quando ela entra de novo', async () => {
+    const m = await carregar()
+    await comConta('a@x')
+    m.setOfflineOwner('a@x')
+    vi.stubGlobal('navigator', { onLine: false })
+    await m.writeOrQueue('POST', '/api/tasks', { title: 'de A' })
+    vi.stubGlobal('navigator', { onLine: true })
+    const fetchMock = vi.fn().mockImplementation(async () => resposta(201))
+    vi.stubGlobal('fetch', fetchMock)
+    m.setOfflineOwner('b@x')
+    await m.flushOfflineWrites()
+    expect(fetchMock).not.toHaveBeenCalled()
+    m.setOfflineOwner('a@x')
+    await m.flushOfflineWrites()
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('nota que mudou nos dois lados fica guardada para a pessoa comparar', async () => {
+    const m = await carregar()
+    m.setOfflineOwner('a@x')
+    vi.stubGlobal('navigator', { onLine: false })
+    await m.writeOrQueue('PATCH', '/api/kurisu/notes/n1', { body_md: 'meu' })
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(resposta(200, { status: 'conflict', note: { id: 'n1', title: 'Aulas' }, copy: { id: 'c1' } })))
+    await m.flushOfflineWrites()
+    expect(m.ler('makima-offline-queue:a@x:conflicts')).toEqual([{ note: 'n1', copy: 'c1', title: 'Aulas' }])
+  })
+})

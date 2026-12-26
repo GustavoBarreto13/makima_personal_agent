@@ -25,6 +25,7 @@ Programa Tauri 2 (Rust + WebView2) que mostra o site publicado da Makima no Wind
 | `src-tauri/src/widgets.rs` | Widgets da área de trabalho: configuração em `widgets.json`, no máximo oito |
 | `src-tauri/src/voice.rs` | Microfone ligado só com o botão pressionado, no máximo 60 segundos |
 | `src-tauri/src/character.rs` | Personagem na tela: some no bloqueio, em tela cheia e em apresentação |
+| `src-tauri/src/routines.rs` | Rotinas e programas cadastrados em `routines.json`. O site nunca vê o caminho |
 | `src-tauri/desinstalar.nsh` | O que o instalador registra e o desinstalador limpa e explica |
 | `scripts/publicar.mjs` | Publica a versão assinada; só `desktop.yml` usa |
 | `scripts/medir.ps1` | Mede memória e processador no Windows |

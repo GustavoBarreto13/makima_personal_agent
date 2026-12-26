@@ -4,14 +4,14 @@
 
 use crate::bridge::{require_site, SITE};
 use crate::{lock, windows};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow};
 
 /// Começo do nome interno das mini janelas (`capabilities/site.json` usa o mesmo).
 const PREFIX: &str = "mini-";
 
 /// O que a mini janela mostra.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Foco,

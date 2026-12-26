@@ -599,8 +599,10 @@
    baixo, o Salvar das folhas e o Desfazer dos avisos da tela. Sobem para cima da barra e dão lugar aos dois. */
 @media (max-width: 639px) {
   .ds-toasts[data-app] { left: 12px; right: 12px; bottom: calc(84px + var(--ds-safe-bottom)); align-items: stretch; }
-  body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-app] { visibility: hidden; }
 }
+
+/* Os avisos do app inteiro (sem conexão, versão nova) somem enquanto há janela ou aviso da tela: senão cobrem os botões. */
+body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-app] { visibility: hidden; }
 
 /* Rascunho guardado, no alto do formulário: em tela estreita os botões descem para a linha de baixo. */
 .ds-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); font-size: 14px; }

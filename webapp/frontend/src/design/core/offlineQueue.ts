@@ -31,6 +31,8 @@ export interface QueuedRequest {
   attempts: number
   /** O envio chegou a sair e a resposta se perdeu: pode já estar gravado no servidor. */
   uncertain?: boolean
+  /** Por que o servidor recusou, quando recusou. */
+  reason?: string
 }
 
 /** Dados que quem enfileira informa; o resto a fila preenche. */
@@ -51,8 +53,8 @@ export interface PersistentQueueOptions {
   storage: Storage
   /** Envia UMA requisição de verdade. Deve lançar erro se falhar. */
   send: (req: QueuedRequest) => Promise<void>
-  /** Chave no storage (padrão 'makima-offline-queue'); a lista de recusados usa `${key}:failed`. */
-  key?: string
+  /** Chave no storage (padrão 'makima-offline-queue'); a lista de recusados usa `${key}:failed`. Função = pode mudar com a conta. */
+  key?: string | (() => string)
   /** Relógio injetável (testes). */
   now?: () => Date
   /** Gerador de id injetável (testes). */
@@ -89,6 +91,10 @@ export interface PersistentQueue {
   size(): number
   /** Remove um item da fila (ex.: o usuário desistiu). Devolve true se existia. */
   remove(id: string): boolean
+  /** Tira um item dos recusados e o devolve, para tentar de novo ou desfazer. */
+  dropFailed(id: string): QueuedRequest | undefined
+  /** Recoloca um item nos recusados (Desfazer). */
+  keepFailed(item: QueuedRequest): void
   /** Esvazia a lista de recusados (depois do usuário ver). */
   clearFailed(): void
 }
@@ -103,8 +109,8 @@ export interface PersistentQueue {
  */
 export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQueue {
   const { storage, send } = opts
-  const key = opts.key ?? 'makima-offline-queue'
-  const failedKey = `${key}:failed`
+  const keyNow = (): string => (typeof opts.key === 'function' ? opts.key() : opts.key ?? 'makima-offline-queue')
+  const failedNow = (): string => `${keyNow()}:failed`
   const now = opts.now ?? (() => new Date())
   const newId = opts.newId ?? fallbackId
   const isTransient = opts.isTransient ?? defaultIsTransient
@@ -130,6 +136,7 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
 
   return {
     enqueue(input) {
+      const key = keyNow()
       const item: QueuedRequest = {
         id: input.id ?? newId(),
         method: input.method,
@@ -148,6 +155,9 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
     },
 
     async flush() {
+      // A chave fica fixa durante o envio: trocar de conta no meio não pode misturar as filas.
+      const key = keyNow()
+      const failedKey = failedNow()
       if (flushing) return { sent: 0, rejected: 0, pending: read(key).length }
       flushing = true
       let sent = 0
@@ -169,7 +179,7 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
               write(key, read(key).map((i) => (i.id === primeiro.id ? { ...i, attempts: i.attempts + 1 } : i)))
               break // mantém a ordem: não tenta os próximos antes deste
             }
-            write(failedKey, [...read(failedKey), primeiro])
+            write(failedKey, [...read(failedKey), { ...primeiro, reason: err instanceof Error ? err.message : undefined }])
             write(key, semPrimeiro())
             rejected++
           }
@@ -180,11 +190,12 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
       return { sent, rejected, pending: read(key).length }
     },
 
-    pending: () => read(key),
-    failed: () => read(failedKey),
-    size: () => read(key).length,
+    pending: () => read(keyNow()),
+    failed: () => read(failedNow()),
+    size: () => read(keyNow()).length,
 
     remove(id) {
+      const key = keyNow()
       const items = read(key)
       const resto = items.filter((i) => i.id !== id)
       if (resto.length === items.length) return false
@@ -192,6 +203,14 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
       return true
     },
 
-    clearFailed: () => write(failedKey, []),
+    dropFailed(id) {
+      const items = read(failedNow())
+      write(failedNow(), items.filter((i) => i.id !== id))
+      return items.find((i) => i.id === id)
+    },
+
+    keepFailed: (item) => write(failedNow(), [...read(failedNow()).filter((i) => i.id !== item.id), item]),
+
+    clearFailed: () => write(failedNow(), []),
   }
 }

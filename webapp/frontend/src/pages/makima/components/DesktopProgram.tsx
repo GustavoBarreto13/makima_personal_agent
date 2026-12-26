@@ -1,9 +1,10 @@
 // Preferências do programa do Windows (spec 093): início, bandeja, Registrar rápido e avisos. Valem só neste computador.
 // No navegador, no Android e em versões antigas do programa, este componente não mostra nada.
 
-import { Select, SettingRow, Toggle } from '../../../design'
+import { Button, Select, SettingRow, Toggle } from '../../../design'
 import { ACTIVE_AGENTS } from '../../../design/core/agents'
 import type { DesktopPrefs } from '../../../native/desktop'
+import { openRoutines } from '../../../routines/Routines'
 import { useDesktopFeature } from '../../../native/DesktopKeys'
 import { useDesktopPrefs } from '../../../native/useDesktopPrefs'
 
@@ -11,6 +12,7 @@ export function DesktopProgram() {
   const { prefs, save } = useDesktopPrefs()
   const ready = useDesktopFeature('tray')
   const voice = useDesktopFeature('voice')
+  const routines = useDesktopFeature('routines')
   if (!prefs || !ready) return null
   return (
     <>
@@ -53,6 +55,11 @@ export function DesktopProgram() {
         <SettingRow title="Mostrar o conteúdo do aviso" help="Desligado, aparece só “Você tem um aviso”. Ligado, quem estiver por perto pode ler.">
           <Toggle label="Mostrar o conteúdo do aviso" checked={prefs.notices_text}
             onChange={(on) => void save('notices_text', on, on ? 'Vai mostrar o conteúdo.' : 'Vai esconder o conteúdo.', !on)} />
+        </SettingRow>
+      )}
+      {routines && (
+        <SettingRow title="Rotinas" help="Uma sequência de telas, foco e programas que você escolhe.">
+          <Button size="sm" onClick={openRoutines}>Abrir</Button>
         </SettingRow>
       )}
       {voice && <>

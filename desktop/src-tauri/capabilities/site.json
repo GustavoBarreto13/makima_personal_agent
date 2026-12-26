@@ -35,6 +35,12 @@
     "allow-drag-widget",
     "allow-voice-start",
     "allow-voice-stop",
-    "allow-voice-cancel"
+    "allow-voice-cancel",
+    "allow-routines-get",
+    "allow-routines-save",
+    "allow-program-add",
+    "allow-program-remove",
+    "allow-program-restore",
+    "allow-program-open"
   ]
 }

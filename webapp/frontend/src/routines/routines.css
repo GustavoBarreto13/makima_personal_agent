@@ -1,0 +1,24 @@
+/* Rotinas: painel flutuante, prévia e editor. */
+.rt-label { margin: 20px 0 4px; font-size: 13px; color: var(--ds-ink-2); }
+.rt-hint { margin: 0 0 8px; color: var(--ds-ink-2); }
+.rt-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.rt-check input { width: 18px; height: 18px; accent-color: var(--ds-accent); }
+.rt-steps { list-style: none; margin: 16px 0; padding: 0; }
+.rt-steps li { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.rt-steps li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* No canto dos avisos, que passam para o lado dele (computador) ou para o alto (celular) */
+.rt-panel { position: fixed; right: 16px; bottom: 16px; z-index: 30; width: min(340px, calc(100% - 32px)); padding: 12px 16px; border-radius: var(--ds-r-md); background: var(--ds-paper); color: var(--ds-ink-1); box-shadow: var(--ds-shadow-lg); }
+.rt-panel header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.rt-panel ol { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 40vh; overflow: auto; }
+.rt-panel li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; }
+.rt-panel small { display: block; color: var(--ds-ink-2); font-size: 13px; }
+.rt-panel em { flex: none; font-style: normal; color: var(--ds-ink-2); font-size: 13px; }
+.rt-panel li[data-state="done"] em { color: var(--ds-accent-deep); }
+.rt-panel li[data-state="failed"] em { color: var(--ds-danger); }
+.rt-panel footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+body:has(.rt-panel) .ds-toasts { right: 372px; }
+@media (max-width: 899px) {
+  .rt-panel { right: 12px; left: 12px; bottom: calc(84px + var(--ds-safe-bottom)); width: auto; }
+  body:has(.rt-panel) .ds-toasts { top: calc(12px + var(--ds-safe-top)); bottom: auto; right: 12px; }
+}

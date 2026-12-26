@@ -2,13 +2,14 @@
 //   - "Nova versão disponível" com botão Atualizar;
 //   - "Pronto para uso offline" (uma vez, some sozinho);
 //   - "Sem conexão" enquanto o aparelho estiver offline;
-//   - "N alterações aguardando internet" (escritas guardadas no aparelho) e as que o servidor recusou.
+//   - "N alterações aguardando internet", as que o servidor recusou e as notas com duas versões, com "Ver".
 // Fica fora dos shells (montado em main.tsx) para valer em qualquer tela, inclusive no login.
 
 import { useEffect, useState } from 'react'
 import { Icon } from '../design/ui/Icon'
 import { api } from '../lib/api'
-import { discardFailedWrites, usePendingWrites } from '../lib/offlineWrites'
+import { usePendingWrites } from '../lib/offlineWrites'
+import { showPending } from '../offline/PendingWrites'
 import { openWork, type OpenWork } from './openWork'
 import { applyUpdate, dismissPwaNotices, usePwaState } from './register'
 import { isDesktop } from '../native/desktop'
@@ -18,7 +19,9 @@ const OFFLINE_READY_MS = 5000
 
 export function PwaPrompt() {
   const { needRefresh, offlineReady, offline } = usePwaState()
-  const { pending, checking, failed } = usePendingWrites()
+  const { pending, checking, failed, conflicts } = usePendingWrites()
+  // As janelas pequenas do programa não têm onde abrir a lista: lá o aviso só informa.
+  const see = location.pathname.startsWith('/janela') ? null : <button type="button" onClick={showPending}>Ver</button>
   // Algo aberto que a atualização interromperia: pede confirmação antes de recarregar.
   const [holding, setHolding] = useState<OpenWork>(null)
 
@@ -36,7 +39,7 @@ export function PwaPrompt() {
     return () => clearTimeout(t)
   }, [offlineReady, needRefresh])
 
-  if (!needRefresh && !offlineReady && !offline && pending === 0 && failed.length === 0) return null
+  if (!needRefresh && !offlineReady && !offline && pending === 0 && failed.length === 0 && conflicts.length === 0) return null
 
   return (
     // `.ds-toasts` é absoluto dentro dos shells; aqui ancoramos na janela inteira.
@@ -54,12 +57,19 @@ export function PwaPrompt() {
       {pending > 0 && !checking && (
         <div className="ds-toast" role="status">
           <span>{pending} {pending > 1 ? 'alterações aguardam' : 'alteração aguarda'} a internet para ser enviada{pending > 1 ? 's' : ''}.</span>
+          {see}
         </div>
       )}
       {failed.length > 0 && (
         <div className="ds-toast" role="alert">
           <span>{failed.length} {failed.length > 1 ? 'alterações feitas sem internet foram recusadas' : 'alteração feita sem internet foi recusada'} pelo servidor.</span>
-          <button type="button" onClick={discardFailedWrites}>Descartar</button>
+          {see}
+        </div>
+      )}
+      {conflicts.length > 0 && (
+        <div className="ds-toast" role="status">
+          <span>{conflicts.length > 1 ? `${conflicts.length} notas mudaram` : `“${conflicts[0].title}” mudou`} também em outro aparelho. As duas versões estão guardadas.</span>
+          {see}
         </div>
       )}
       {needRefresh && (

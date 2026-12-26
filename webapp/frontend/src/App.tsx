@@ -43,6 +43,7 @@ import { clearAccountDrafts } from './lib/drafts'
 import { forgetPlaces } from './lib/navMemory'
 import { NavMemory } from './lib/NavMemoryObserver'
 import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessão que entende "sem conexão" (PWA/app)
+import { clearOfflineWrites, flushOfflineWrites, setOfflineOwner, unsentWrites } from './lib/offlineWrites' // Fila do que foi feito sem internet
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
 import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
@@ -129,6 +130,18 @@ function App() {
       await Promise.all([history.settled(), history.whenIdle()])
       await runtime.pauseOfflineCards()
       // Só quem escolhe sair decide sobre as respostas. Sessão expirada nunca apaga: elas esperam o próximo login.
+      if (reason === 'logout') {
+        // Última chance de enviar o que esperava internet. Só o que sobrar vira pergunta.
+        await flushOfflineWrites()
+        const left = unsentWrites()
+        if (left && !(await confirm({
+          title: 'Sair e apagar o que não foi enviado?',
+          body: `Tentei enviar agora e ${left === 1 ? '1 registro continua' : `${left} registros continuam`} só neste aparelho. Se você apagar, não dá para recuperar.`,
+          confirmLabel: 'Apagar e sair',
+          cancelLabel: 'Continuar conectado',
+          danger: true,
+        }))) return
+      }
       if (reason === 'logout' && globalThis.indexedDB) {
         const { db } = await runtime.offlineCards()
         const pending = (await db.getAll('revlog_outbox')).length
@@ -168,6 +181,7 @@ function App() {
       if (reason === 'logout' && account) { clearTabSessions(window.sessionStorage, account); clearAccountDrafts(account) }
       // Valores de propriedade ainda não salvos são texto da pessoa: não ficam para quem entrar depois.
       if (reason === 'logout') clearPropertyDrafts(window.sessionStorage)
+      if (reason === 'logout') clearOfflineWrites()
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
       if (discardImages.current) await images.clearKeptImages()
@@ -220,7 +234,7 @@ function App() {
       .then((res) => {
         if (cancelado) return
         if (res.kind === 'anonymous') void endSession('expired')
-        if (res.kind === 'user') setUser(res.user)
+        if (res.kind === 'user') { setOfflineOwner(res.user.email); void flushOfflineWrites(); setUser(res.user) }
         else if (res.kind === 'offline' && res.user) setUser(res.user)
         else setUser(null)
         setOfflineNoUser(res.kind === 'offline' && !res.user ? res.reason : false)

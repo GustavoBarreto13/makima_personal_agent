@@ -12,6 +12,8 @@ import { DEFAULT_PREFS, HUB_HASH, startPath, viewFromHash, type HomePrefs, type 
 import { QuickButton, useQuick } from './quick/QuickProvider'
 import { QuickSheet } from './quick/QuickSheet'
 import { Handoff } from './handoff/Handoff'
+import { PendingWrites } from './offline/PendingWrites'
+import { Routines } from './routines/Routines'
 import { DesktopUpdate } from './native/DesktopUpdate'
 import { DesktopKeys, DesktopPreferencesKey } from './native/DesktopKeys'
 import { useSearch } from './search/SearchProvider'
@@ -44,7 +46,7 @@ function useMobileItems(): MobileNavItem[] {
 export function MobileBar({ children }: { children: ReactNode }) {
   const items = useMobileItems()
   return (
-    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /></>} mobileNav={items}>
+    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /><PendingWrites /><Routines /></>} mobileNav={items}>
       <DesktopKeys />
       {children}
     </ShellExtrasProvider>

@@ -8,12 +8,16 @@
 //      grava de novo (webapp/backend/idempotency.py) — por isso reenviar nunca duplica.
 //   4. O horário/data vai dentro do corpo, no momento em que o usuário agiu (não no do envio).
 //
+//   5. Cada conta tem a sua fila. Antes de enviar, o servidor confirma quem está conectado: o que uma pessoa
+//      escreveu nunca vai para a conta de outra.
+//
 // Só rotas listadas em webapp/backend/idempotency.py participam; outras escritas seguem exigindo internet.
 
 import { useSyncExternalStore } from 'react'
 import { createPersistentQueue, defaultIsTransient, type QueuedRequest, type QueueMethod } from '../design/core/offlineQueue'
 import { webStorage } from '../design/headless/web'
 import { toast } from '../design/headless/toast'
+import { LAST_USER_KEY, readLastUser } from '../pwa/session'
 import { ApiError, authFetch, errorFromResponse } from './api'
 
 /** Evento disparado no `window` depois que a fila enviou algo: as telas recarregam seus dados. */
@@ -46,12 +50,35 @@ function request(method: QueueMethod, path: string, body: unknown, id: string): 
   })
 }
 
+const BASE_KEY = 'makima-offline-queue'
+/** Conta dona da fila, e se o servidor já confirmou que é ela que está conectada. */
+let owner: string | null = readLastUser(webStorage)?.email ?? null
+let confirmed = false
+const queueKey = () => (owner ? `${BASE_KEY}:${owner}` : BASE_KEY)
+
+/** Nota que mudou em dois lugares: o servidor guardou a versão deste aparelho numa cópia. */
+export interface NoteConflict { note: string; copy: string; title: string }
+
+function readConflicts(): NoteConflict[] {
+  try {
+    const saved: unknown = JSON.parse(webStorage.get(`${queueKey()}:conflicts`) ?? '[]')
+    return Array.isArray(saved) ? saved : []
+  } catch { return [] }
+}
+const writeConflicts = (list: NoteConflict[]) => webStorage.set(`${queueKey()}:conflicts`, JSON.stringify(list))
+
 const queue = createPersistentQueue({
+  key: queueKey,
   storage: webStorage,
   isTransient,
   send: async (req) => {
     const res = await request(req.method, req.path, req.body, req.id)
     if (!res.ok) throw await errorFromResponse(res)
+    // Ninguém está olhando esta resposta: sem guardar o conflito, a pessoa nunca saberia que há duas versões.
+    const data = (await res.json().catch(() => null)) as { status?: string; note?: { id: string; title: string }; copy?: { id: string } } | null
+    if (data?.status === 'conflict' && data.note && data.copy) {
+      writeConflicts([...readConflicts(), { note: data.note.id, copy: data.copy.id, title: data.note.title }])
+    }
   },
 })
 
@@ -67,11 +94,13 @@ export interface PendingState {
   /** As escritas que esperam envio, na ordem. */
   items: QueuedRequest[]
   failed: QueuedRequest[]
+  /** Notas com duas versões, esperando a escolha da pessoa. */
+  conflicts: NoteConflict[]
 }
 
 const read = (): PendingState => {
   const items = queue.pending()
-  return { pending: items.length, checking: items.some((i) => i.uncertain) && online(), items, failed: queue.failed() }
+  return { pending: items.length, checking: items.some((i) => i.uncertain) && online(), items, failed: queue.failed(), conflicts: readConflicts() }
 }
 let snapshot: PendingState = read()
 const listeners = new Set<() => void>()
@@ -152,13 +181,48 @@ function checkSoon(step = 0): void {
 
 let flushing: Promise<void> | null = null
 
+/** Uma janela envia por vez: o programa do Windows abre várias com a mesma fila. */
+async function alone<T>(run: () => Promise<T>): Promise<T | null> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks) return run()
+  return locks.request('makima-offline-queue', { ifAvailable: true }, (lock) => (lock ? run() : null)) as Promise<T | null>
+}
+
+/** Define de quem é a fila. Só chamar com a conta que o servidor confirmou. */
+export function setOfflineOwner(email: string): void {
+  if (owner !== email) {
+    // Itens de antes de existir fila por conta passam para quem entrou: só havia uma pessoa neste aparelho.
+    const old = webStorage.get(BASE_KEY)
+    owner = email
+    if (old && old !== '[]' && !webStorage.get(queueKey())) webStorage.set(queueKey(), old)
+    webStorage.remove(BASE_KEY)
+  }
+  confirmed = true
+  notify()
+}
+
+/** O servidor confirma que a conta conectada é a dona da fila? Sem internet, a resposta é não. */
+async function confirmOwner(): Promise<boolean> {
+  if (!owner || confirmed) return true
+  try {
+    const res = await authFetch('/auth/me')
+    if (!res.ok) return false
+    const { email } = (await res.json()) as { email?: string }
+    if (email !== owner) return false // a tela de entrada troca de fila quando a conta nova aparecer
+    confirmed = true
+    return true
+  } catch { return false }
+}
+
 /** Envia a fila agora (ignora se já há envio em andamento). Avisa as telas e mostra o que foi recusado. */
 export function flushOfflineWrites(): Promise<void> {
   if (flushing) return flushing
   if (queue.size() === 0) return Promise.resolve()
   flushing = (async () => {
     try {
-      const r = await queue.flush()
+      if (!(await confirmOwner())) return
+      const r = await alone(() => queue.flush())
+      if (!r) return // outra janela já está enviando
       notify()
       if (r.sent > 0) window.dispatchEvent(new Event(OFFLINE_SYNCED_EVENT))
       if (r.rejected > 0) {
@@ -184,25 +248,58 @@ export async function cancelOfflineWrite(id: string): Promise<boolean> {
   return removed
 }
 
-/** Descarta as escritas que o servidor recusou (depois de o usuário ver o aviso). */
-export function discardFailedWrites(): void {
-  queue.clearFailed()
+/** Descarta uma escrita recusada. Devolve a função que a traz de volta, ou `null` se já não estava lá. */
+export function discardFailedWrite(id: string): (() => void) | null {
+  const item = queue.dropFailed(id)
   notify()
+  return item ? () => { queue.keepFailed(item); notify() } : null
 }
+
+/** Tenta de novo uma escrita recusada, com o mesmo id. */
+export function retryFailedWrite(id: string): Promise<void> {
+  const item = queue.dropFailed(id)
+  if (item) queue.enqueue(item)
+  notify()
+  return flushOfflineWrites()
+}
+
+/** Recoloca na fila uma escrita cancelada (Desfazer). Volta com o mesmo id, no fim da fila. */
+export function requeueWrite(item: QueuedRequest): Promise<void> {
+  queue.enqueue(item)
+  notify()
+  return flushOfflineWrites()
+}
+
+/** A pessoa já escolheu entre as versões. Devolve a função que traz a pergunta de volta. */
+export function settleConflict(conflict: NoteConflict): () => void {
+  writeConflicts(readConflicts().filter((c) => c.copy !== conflict.copy))
+  notify()
+  return () => { writeConflicts([...readConflicts(), conflict]); notify() }
+}
+
+/** Quantas escritas só existem neste aparelho: esperando envio ou recusadas. */
+export const unsentWrites = (): number => queue.size() + queue.failed().length
 
 /** Apaga tudo (logout pedido pelo usuário): nada do que foi escrito fica guardado no aparelho. */
 export function clearOfflineWrites(): void {
   for (const item of queue.pending()) queue.remove(item.id)
   queue.clearFailed()
+  writeConflicts([])
   notify()
 }
 
 /** Liga o reenvio automático: ao abrir e sempre que a internet voltar. Devolve a função que desliga. */
 export function initOfflineWrites(): () => void {
   const flush = () => void flushOfflineWrites()
+  // Outra janela mexeu na fila (ou entrou com outra conta): esta mostra o estado novo.
+  const other = (e: StorageEvent) => {
+    if (e.key === LAST_USER_KEY) { confirmed = false; owner = readLastUser(webStorage)?.email ?? owner }
+    if (e.key === LAST_USER_KEY || e.key?.startsWith(BASE_KEY)) notify()
+  }
   window.addEventListener('online', flush)
+  window.addEventListener('storage', other)
   flush()
-  return () => window.removeEventListener('online', flush)
+  return () => { window.removeEventListener('online', flush); window.removeEventListener('storage', other) }
 }
 
 /** Hook: roda `onSynced` quando a fila enviou algo (para a tela recarregar os dados). */

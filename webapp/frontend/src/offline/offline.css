@@ -1,0 +1,10 @@
+/* Comparação de duas versões de uma nota: lado a lado no computador, uma embaixo da outra no celular. */
+.ofl-hint { margin: 0 0 12px; color: var(--ds-ink-2); }
+.ofl-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.ofl-version { min-width: 0; }
+.ofl-version h3 { margin: 0 0 8px; font-size: 14px; }
+.ofl-text { max-height: 44vh; overflow: auto; padding: 12px; border-radius: var(--ds-r-md); background: var(--ds-card-2); color: var(--ds-ink-1); font-size: 14px; line-height: 1.5; }
+.ofl-text > * { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ofl-text mark { margin: 0 -6px; padding: 0 6px; border-radius: 4px; background: var(--ds-accent-tint); color: inherit; }
+/* Três escolhas não cabem numa linha do celular */
+.ds-modal:has(.ofl-pair) .ds-m-f { flex-wrap: wrap; }
