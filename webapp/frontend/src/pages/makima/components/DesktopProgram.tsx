@@ -24,11 +24,11 @@ export function DesktopProgram() {
             onChange={(on) => void save('start_minimized', on, on ? 'Vai começar recolhida.' : 'Vai começar com a janela aberta.', !on)} />
         </SettingRow>
       )}
-      <SettingRow title="Ao fechar a janela">
+      <SettingRow title="Ao fechar a janela" help="Recolhida, fica só o ícone ao lado do relógio.">
         <Select aria-label="Ao fechar a janela" value={prefs.close_action}
           onChange={(e) => void save('close_action', e.target.value as DesktopPrefs['close_action'], 'Escolha guardada.', prefs.close_action)}>
           <option value="ask">Perguntar</option>
-          <option value="tray">Ficar ao lado do relógio</option>
+          <option value="tray">Recolher</option>
           <option value="quit">Encerrar</option>
         </Select>
       </SettingRow>

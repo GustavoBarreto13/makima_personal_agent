@@ -1,21 +1,32 @@
-# Monta o instalador de TESTE do Makima Desktop para Windows (spec 093).
+# Makima Desktop para Windows (spec 093). Só roda pelo botão "Run workflow".
 #
-# Só roda pelo botão "Run workflow", para não gastar tempo de máquina a cada envio.
-# O instalador sai sem assinatura, então o Windows pode mostrar um alerta. Publicação assinada: US6.
+# Sem marcar "publicar": monta um instalador de TESTE, que fica só nesta execução.
+# Marcando "publicar" (na master): monta, assina e publica. Os programas instalados passam a oferecer a versão.
 name: Makima Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar para os programas já instalados"
+        type: boolean
+        default: false
+      novidades:
+        description: "O que mudou (aparece no aviso de atualização)"
+        type: string
+        default: "Melhorias e correções."
 
 concurrency:
   group: desktop
-  cancel-in-progress: true
+  # Parar uma publicação no meio poderia deixar a versão incompleta
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  instalador:
+  teste:
+    if: ${{ !inputs.publicar }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -31,7 +42,7 @@ jobs:
       # Instala a ferramenta do Tauri na versão travada no package-lock.json
       - run: npm ci
 
-      # Testa as regras de segurança dos endereços
+      # Testa as regras de segurança
       - run: npm test -- --locked
 
       # Monta o instalador
@@ -42,3 +53,39 @@ jobs:
           name: makima-desktop-teste
           path: desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  publicacao:
+    # Só a master publica: o que chega aos programas instalados já passou por revisão
+    if: ${{ inputs.publicar && github.ref == 'refs/heads/master' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # criar o release e enviar os arquivos
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+
+      - run: npm test -- --locked
+
+      # A chave só existe neste passo. Sem ela, a montagem falha e nada é publicado.
+      - name: Montar e assinar
+        shell: bash
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Publicar
+        run: node scripts/publicar.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # O texto vai por variável, e não dentro do comando, para nunca ser executado
+          NOVIDADES: ${{ inputs.novidades }}

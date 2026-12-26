@@ -9,7 +9,7 @@ import { __resetToasts } from '../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../design/test-utils'
 import { cancelQueued, undoCapture } from './actions'
 import { CaptureForm } from './CaptureForm'
-import { draftOf, fieldsOf, missingOf } from './model'
+import { draftOf, fieldsOf, missingOf, offlinePreview } from './model'
 import type { Preview } from './types'
 
 const EXPENSE: Preview = {
@@ -55,6 +55,11 @@ async function write(text: string) {
 it('trocar a dúvida de gasto para tarefa devolve o texto inteiro ("3 maçãs" não perde o 3)', () => {
   const p: Preview = { ...EXPENSE, fields: { name: 'maçãs', valor: 3, data: '2026-12-25' } }
   expect(fieldsOf(draftOf(p, '3 maçãs', { kind: 'task' }))).toEqual({ title: '3 maçãs', due_date: null })
+})
+
+it('sem internet, "/diario" continua sendo diário: o texto privado nunca vira tarefa ou nota', () => {
+  const p = offlinePreview('/diario Hoje foi difícil')
+  expect([p.kind, p.choices.map((c) => c.do)]).toEqual(['action', ['diary']])
 })
 
 it('gasto sem conta pergunta qual é antes de enviar (o servidor recusaria)', () => {

@@ -125,6 +125,8 @@ def test_dois_pedidos_na_linha_viram_um_de_cada_vez():
     r = parse_line("gastei 32 no almoço e comprar café amanhã", HOJE)
     assert (r["kind"], r["fields"]["valor"], r["rest"]) == ("expense", 32.0, "comprar café amanhã")
     # Uma tarefa com "e" continua uma só, e nota com ponto e vírgula não perde texto
+    r = parse_line("32 almoço; comprar pão amanhã", HOJE)
+    assert (r["fields"]["name"], r["rest"]) == ("Almoço", "comprar pão amanhã")
     assert parse_line("comprar pão e ligar pro João", HOJE)["rest"] == ""
     assert parse_line("nota: pão; leite", HOJE)["fields"]["body"] == "pão; leite"
 

@@ -7,12 +7,17 @@
 .ds-app .ds-content.jn-main { padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-4); }
 .ds-app .ds-content.jn-main:has(.ds-page.ds-fill) { padding: 0; }
 
+/* Avisos: no pé da mini janela, e no topo do Registrar, para não cobrir a prévia. */
+.ds-frame .jn-app .ds-toasts { inset: auto var(--ds-space-3) var(--ds-space-3); align-items: stretch; }
+.ds-frame .jn-app:has(.jn-quick) .ds-toasts { inset: var(--ds-space-3) var(--ds-space-3) auto; }
+
 .jn-quick { display: flex; flex-direction: column; min-height: 100%; }
-.jn-quick .qk-form { --qk-x: 0px; padding: 0; flex: 1; justify-content: space-between; }
+/* A prévia fica logo acima do campo, onde a pessoa já está olhando. */
+.jn-quick .qk-form { --qk-x: 0px; padding: 0; flex: 1; justify-content: flex-end; }
 /* A janela já é pequena: a resposta usa a altura toda e rola por dentro. */
 .jn-quick .qk-view { max-height: none; }
 
-.jn-focus { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ds-space-2); min-height: 100%; text-align: center; }
+.jn-focus { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-2); text-align: center; }
 .jn-focus p { margin: 0; color: var(--ds-ink-2); overflow-wrap: anywhere; }
 .jn-clock { font-size: var(--ds-text-2xl); line-height: 1.1; color: var(--ds-ink-1); }
 .jn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ds-space-2); }

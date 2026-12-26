@@ -11,6 +11,7 @@ import { api } from '../lib/api'
 import { discardFailedWrites, usePendingWrites } from '../lib/offlineWrites'
 import { openWork, type OpenWork } from './openWork'
 import { applyUpdate, dismissPwaNotices, usePwaState } from './register'
+import { isDesktop } from '../native/desktop'
 
 /** Quanto tempo o aviso "pronto para uso offline" fica na tela (ms). */
 const OFFLINE_READY_MS = 5000
@@ -72,7 +73,8 @@ export function PwaPrompt() {
           </button>
         </div>
       )}
-      {offlineReady && !needRefresh && (
+      {/* No programa do Windows este recado não ajuda: ele apareceria de novo em cada janelinha. */}
+      {offlineReady && !needRefresh && !isDesktop() && (
         <div className="ds-toast" role="status">
           <span>Pronto: a Makima já abre sem internet.</span>
         </div>

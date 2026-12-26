@@ -96,13 +96,12 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
     else { c.patch({ kind: choice.kind }); focus() }
   }
 
-  /** Enter: com uma única saída possível, segue por ela; nos outros casos, é o Enter do registro. */
-  const enter = () => {
-    if (!c.action || c.stale) { c.enter(); return }
-    const only = c.action.fields.do === 'goto' ? placesFor(String(c.action.fields.q)) : []
-    if (only.length === 1) onLeave(only[0].href)
-    else if (asked?.choices.length === 1) pick(asked.choices[0])
-  }
+  // Comando com uma única saída possível: o Enter e o botão seguem por ela.
+  const places = c.action?.fields.do === 'goto' ? placesFor(String(c.action.fields.q)) : []
+  const single: (() => void) | null = !c.action || c.stale || doing ? null
+    : places.length === 1 ? () => onLeave(places[0].href)
+    : asked?.choices.length === 1 ? () => pick(asked.choices[0]) : null
+  const enter = () => { if (c.action && !c.stale) single?.(); else c.enter() }
 
   const erase = () => {
     const undo = c.reset()
@@ -155,13 +154,13 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
           enter()
         }}
       />
-      {voice && !c.draft && <IconButton icon="mic" label="Falar" onClick={() => void speak()} />}
-      {(!voice || c.draft) && <IconButton type="submit" primary icon="check" label={c.saving ? 'Salvando…' : 'Salvar'} aria-busy={c.reading || c.saving || doing || undefined} disabled={!c.ready} />}
+      {voice && !c.draft && !single && <IconButton icon="mic" label="Falar" onClick={() => void speak()} />}
+      {(!voice || c.draft || single) && <IconButton type="submit" primary icon="check" label={c.saving ? 'Salvando…' : c.action ? 'Confirmar' : 'Salvar'} aria-busy={c.reading || c.saving || doing || undefined} disabled={!c.ready && !single} />}
     </div>
   )
 
   return (
-    <form className={cx('qk-form', inline && 'qk-inline')} aria-label="Registrar" noValidate onSubmit={(e) => { e.preventDefault(); void c.save() }}>
+    <form className={cx('qk-form', inline && 'qk-inline')} aria-label="Registrar" noValidate onSubmit={(e) => { e.preventDefault(); if (single) single(); else void c.save() }}>
       {inline ? <>{bar}{body}</> : <>{body}{bar}</>}
     </form>
   )

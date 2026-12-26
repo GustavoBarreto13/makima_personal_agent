@@ -576,6 +576,13 @@ fizeram (`lib.ts::actionText`), horário por mensagem, indicador de 3 pontos, bo
 fim se o usuário já estava lá ("Ir para o fim" com aviso). "Limpar conversa" fica no topo (com confirmação), longe do
 Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 
+**Makima Desktop (spec 093).** Só `src/native/desktop.ts` fala com o programa do Windows; fora dele nada aparece.
+- `src/janela/`: páginas pequenas sem menu (`/janela/registrar`, `/foco`, `/nota/:id?`, `/conversa/:id?`). Reaproveitam
+  `CaptureForm`, o foco da Kaguya, o `FullNoteEditor` (`only`) e o `Messenger`. Link para outra tela abre na janela principal.
+- `src/quick/direct.ts` executa ações diretas de outros agentes com Desfazer; `Answer.tsx` mostra busca, agentes e o dia.
+- `native/DesktopGo.tsx` recebe pedidos de tela; `DesktopUpdate.tsx` avisa de versão nova; `useDesktopPrefs.ts` guarda
+  preferências, usadas em `DesktopProgram` e `DesktopLock`.
+
 **Spec 087 (Hub pessoal).** Telas **Hoje · Chat · Apps** (barra de baixo no celular; no desktop a lateral também lista
 todos os especialistas com o retrato do dia).
 - **Hoje:** descrito acima. O **Modo discreto** (ícone de olho, guardado no aparelho) esconde títulos, nomes e valores e mantém

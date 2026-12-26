@@ -447,7 +447,11 @@ def _split_first(text: str, today: date) -> tuple[str, str]:
         ('gastei 32 no almoço', 'comprar café amanhã')
     """
     def is_money(part: str) -> bool:
-        return bool(_EXPENSE_RE.match(part) or _INCOME_RE.match(part) or _MONEY_VERB_RE.match(part))
+        if _EXPENSE_RE.match(part) or _INCOME_RE.match(part) or _MONEY_VERB_RE.match(part):
+            return True
+        # "32 almoço" não tem verbo, mas é gasto com certeza; "3 maçãs" é dúvida e não separa.
+        money = _parse_money(part, today, [])
+        return bool(money) and money["confidence"] == "high"
 
     for m in re.finditer(r"\s*;\s*|\s+e\s+", text):
         first, rest = text[: m.start()].strip(), text[m.end():].strip()

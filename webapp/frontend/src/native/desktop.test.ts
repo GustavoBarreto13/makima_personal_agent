@@ -38,3 +38,9 @@ describe('ponte com o Makima Desktop', () => {
     expect((await d.desktopInfo())?.version).toBe('0.1.0')
   })
 })
+
+it('o programa só leva a janela a telas da Makima, nunca a outro site', async () => {
+  const { desktopRoute } = await import('./DesktopGo')
+  expect(['/avisos', 'makima://kaguya/hoje'].map(desktopRoute)).toEqual(['/avisos', '/kaguya/hoje'])
+  expect(['//evil.com', '/\\evil.com', 'https://evil.com', 'javascript:alert(1)', null].map(desktopRoute)).toEqual([null, null, null, null, null])
+})

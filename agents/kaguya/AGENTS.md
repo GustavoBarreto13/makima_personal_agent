@@ -42,7 +42,8 @@ agents/kaguya/
 ├── focus_stats.py        # motor PURO (sem banco): agrega sessões de foco (dia/hora/desfecho/streak/ranking) — spec 037 + 062
 ├── focus_achievements.py # motor PURO (sem banco): catálogo fixo de conquistas de foco — spec 062
 ├── focus_habit_provider.py   # provider da fonte automática "Foco (Kaguya)" p/ habit_source_providers — spec 062
-├── tools_focus.py        # camada de lógica: sessões de foco (start/finish/cancel/stats/heatmap/achievements) — spec 037 + 062
+├── tools_focus.py        # camada de lógica: sessões de foco (start/pause/finish/cancel/stats/heatmap/achievements) — spec 037 + 062 + 093
+├── reminder_undo.py      # Desfazer dos botões de aviso de tarefa (estado anterior no token) — spec 093
 ├── capacity.py           # motor PURO (sem banco): compute_capacity() + compute_free_time() (dois tempos livres) — fatia 016 + spec 075
 ├── tz.py                 # "hoje"/"agora" em America/Sao_Paulo — fonte única de fuso (SP_TODAY_SQL, today_sp, now_sp) — spec 075
 ├── reminder_engine.py    # motor PURO dos lembretes do app (push): quando/o quê avisar, janela de graça, chaves de dedupe

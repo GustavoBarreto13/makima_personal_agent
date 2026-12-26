@@ -1151,6 +1151,7 @@ derivado (motores puros `focus_stats.py`/`focus_achievements.py`, sem banco).
 | `habit_id` | INT | SIM | — | **FK** → `habits(id)` `ON DELETE SET NULL`. Hábito vinculado (spec 062) — concluir a sessão faz o check-in do hábito na mesma transação. |
 | `started_at` | TIMESTAMPTZ | NÃO | `NOW()` | Início da sessão. |
 | `ended_at` | TIMESTAMPTZ | SIM | — | `NULL` = sessão ativa (aberta). |
+| `paused_at` | TIMESTAMPTZ | SIM | — | Preenchido = pausada (spec 093). Ao retomar, `started_at` avança o tempo da pausa e o campo volta a `NULL`. |
 | `duration_planned_min` | INT | NÃO | — | Minutos de foco planejados (congelado no início). |
 | `break_planned_min` | INT | NÃO | — | Minutos de pausa planejados (congelado no início). |
 | `outcome` | TEXT | SIM | — | `'completed'` \| `'cancelled'` \| `'abandoned'`; `NULL` enquanto aberta. **Substitui o antigo `completed` booleano (spec 062)** — distingue desistência ativa do usuário (`cancelled`, com `cancel_reason` opcional) de fechamento automático por timeout (`abandoned`, via `_close_if_abandoned`, sem job/cron). |
@@ -2727,9 +2728,14 @@ Cada aviso enviado por um agente. Sem FKs.
 | `source_ref` | TEXT | Referência livre à origem (X-GM-MSGID, semana…) |
 | `sender_id` | BIGINT | `newsletter_senders.id` (só `kind='newsletter'`; sem FK) |
 | `dedup_key` | TEXT UNIQUE | Impede gravar duas vezes o mesmo aviso (ex.: `lucy_digest:2026-12-01`) |
+| `action` | JSONB | Item que os botões do aviso alteram (spec 093). `NULL` = aviso sem botões |
 | `created_at` / `read_at` / `archived_at` | TIMESTAMPTZ | Lida = `read_at` preenchido; arquivada = `archived_at` |
 
 Índices: feed `(archived_at, id DESC)`, não lidas (parcial) e por `kind`. Retenção (`notifications_purge`): lembretes lidos há mais de 7 dias vão para o arquivo; arquivados há mais de 180 dias são apagados.
+
+### `notification_deliveries`
+
+`notification_id` · `device_id` · `delivered_at`. Diz que o aviso já apareceu naquele computador, para não repetir (Makima Desktop, spec 093).
 
 ### `notification_prefs`
 
