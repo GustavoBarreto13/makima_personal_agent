@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Chip, Field, IconButton, Input, Modal, Select, Textarea, confirm, toast } from '../../../design'
 import { kaguyaApi } from '../api'
-import type { FocusSession, Habit, Task } from '../types'
+import type { CheckInBefore, FocusSession, Habit, Task } from '../types'
 import { FocusTree } from './FocusTree'
 
 // Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
@@ -34,6 +34,15 @@ export function useFocusClock(session: FocusSession) {
 export async function togglePause(session: FocusSession): Promise<FocusSession | null> {
   try { return await (session.paused_at ? kaguyaApi.focus.resume(session.id) : kaguyaApi.focus.pause(session.id)) }
   catch (e) { toast(reason(e, 'Não foi possível mudar o foco agora.'), { tone: 'error' }); return null }
+}
+
+/** Aviso do fim do foco, com o Desfazer que faz a sessão voltar a correr. */
+export function toastFocusEnded(message: string, id: number, before: CheckInBefore | null | undefined, onBack: (s: FocusSession) => void): void {
+  const back = () => void kaguyaApi.focus.reopen(id, before).then(
+    (s) => { onBack(s); toast('O foco voltou de onde parou.') },
+    (e) => toast(reason(e, 'Não deu para voltar ao foco agora.'), { tone: 'error', undo: back }),
+  )
+  toast(message, { tone: 'success', undo: back })
 }
 
 // Widget flutuante: mostra fase (foco/pausa), contagem regressiva e a árvore crescendo; botões pausar, concluir e desistir.

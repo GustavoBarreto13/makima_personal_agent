@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, ErrorState, LoadingState, toast } from '../design'
 import { kaguyaApi } from '../pages/kaguya/api'
-import { FocusCancelModal, togglePause, useFocusClock } from '../pages/kaguya/components/FocusSession'
+import { FocusCancelModal, toastFocusEnded, togglePause, useFocusClock } from '../pages/kaguya/components/FocusSession'
 import { FocusTree } from '../pages/kaguya/components/FocusTree'
 import type { FocusSession } from '../pages/kaguya/types'
 import '../pages/kaguya/kaguya.css'
@@ -55,9 +55,9 @@ export function Foco() {
   return <>
     <Running session={session} busy={busy}
       onPause={() => run(async () => { const s = await togglePause(session); if (s) setSession(s) })}
-      onFinish={() => run(async () => { await kaguyaApi.focus.finish(session.id); setSession(null); toast('Sessão concluída.', { tone: 'success' }) })}
+      onFinish={() => run(async () => { const r = await kaguyaApi.focus.finish(session.id); setSession(null); toastFocusEnded('Sessão concluída.', session.id, r.session.check_in_before, setSession) })}
       onQuit={(min) => setQuitting(min + 1)} />
-    {quitting > 0 && <FocusCancelModal sessionId={session.id} elapsedMin={quitting - 1} onClose={() => setQuitting(0)} onCancelled={() => setSession(null)} />}
+    {quitting > 0 && <FocusCancelModal sessionId={session.id} elapsedMin={quitting - 1} onClose={() => setQuitting(0)} onCancelled={() => { toastFocusEnded('Foco encerrado.', session.id, null, setSession); setSession(null) }} />}
   </>
 }
 

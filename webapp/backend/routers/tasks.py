@@ -122,7 +122,7 @@ from agents.kaguya.tools_review import (
 from agents.kaguya.tools import create_expense_reminder  # cross-agent (Nami) — spec 047, US4
 from agents.db import run_select  # checagem de duplicidade do lembrete (spec 047)
 from agents.kaguya.tools_focus import (
-    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session, pause_session,
+    get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session, pause_session, reopen_session,
     get_focus_today, get_focus_week, get_focus_history,
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
@@ -1903,6 +1903,17 @@ class CancelFocusBody(BaseModel):
     reason: Optional[str] = None  # spec 062 — "o que te tirou do foco?" (pulável)
 
 
+class CheckInBefore(BaseModel):
+    """Como o hábito estava antes de concluir o foco."""
+    existed: bool
+    value: Optional[float] = None
+
+
+class ReopenFocusBody(BaseModel):
+    """Corpo para desfazer o fim do foco."""
+    check_in_before: Optional[CheckInBefore] = None
+
+
 @router.get("/focus/prefs")
 def get_focus_prefs_route(user: dict = Depends(require_user)) -> dict:
     """Preferência atual de duração (foco/pausa), lembrada entre sessões."""
@@ -1950,6 +1961,14 @@ def pause_focus_route(session_id: int, user: dict = Depends(require_user)) -> di
 def resume_focus_route(session_id: int, user: dict = Depends(require_user)) -> dict:
     """Retoma o foco pausado."""
     return _check_result(pause_session(session_id, False))
+
+
+@router.post("/focus/{session_id}/reopen")
+def reopen_focus_route(
+    session_id: int, body: ReopenFocusBody = ReopenFocusBody(), user: dict = Depends(require_user)
+) -> dict:
+    """Desfaz a conclusão ou a desistência recente: o foco volta a correr de onde parou."""
+    return _check_result(reopen_session(session_id, body.check_in_before and body.check_in_before.model_dump()))
 
 
 @router.post("/focus/{session_id}/cancel")

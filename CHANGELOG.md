@@ -16,7 +16,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Registrar rápido no Windows:** um atalho abre o campo por cima de qualquer programa, e Esc devolve você para onde estava.
 - **Mini janelas:** foco, nota e conversa em janelas pequenas que ficam por cima das outras.
 - **Comandos no Registrar:** `/diario`, `/foco 15`, `/buscar`, `/abrir`, "li até a página 152", "joguei duas horas de…" e "quero assistir…", com Desfazer. Dois pedidos na mesma linha são salvos um de cada vez.
-- **Pausar o foco:** pausa e retoma no site e no programa, com a mesma sessão.
+- **Pausar o foco:** pausa e retoma no site e no programa, com a mesma sessão. Concluir e desistir agora têm Desfazer: o foco volta de onde parou.
 - **Janelas e atalhos no Makima Desktop:** cada agente pode abrir em janela própria, e a tela não recarrega enquanto houver texto por salvar ou foco em andamento.
 - **Bloqueio no Makima Desktop (spec 093):** em Preferências, desligado por padrão. Ligado, esconde a Makima ao abrir, ao suspender, depois de 15 minutos parado ou pelo botão, e ao minimizar se você quiser. Abre de novo com o Windows Hello, sem perder o que estava na tela.
 - **Makima Desktop, em teste (spec 093):** programa para Windows que abre a Makima numa janela própria. O login acontece no navegador, a sessão fica no cofre do Windows e sair desconecta o computador. Sem internet, ele explica o motivo e tenta de novo quando a conexão volta.
@@ -42,6 +42,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Kaguya e Komi no celular:** o seletor Tudo, Pessoal e Trabalho virou um botão, e o título deixa de ficar espremido.
 
 ### Fixed
+- **Kaguya:** concluir um foco ligado a um hábito dava erro; agora conclui e marca o hábito.
 - **Kaguya:** desfazer a conclusão em massa reabre também as subtarefas fechadas junto e devolve a tarefa à coluna de antes.
 - **Violet:** o atalho para escrever um novo momento abre o campo já pronto para digitar.
 - **Celular:** o aviso "Sem conexão" não cobre mais a barra de baixo nem o botão Salvar.

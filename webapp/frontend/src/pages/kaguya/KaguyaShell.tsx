@@ -29,7 +29,7 @@ import { DateScreen, FilterScreen, GroupListScreen, GroupMatrixScreen, GtdScreen
 import { Archived, Logbook, Tags, Templates, Trash } from './screens/Records'
 import { DisplaySettings, Settings } from './screens/Settings'
 import { Stats } from './screens/Stats'
-import { FocusCancelModal, FocusStartModal, FocusWidget, togglePause } from './components/FocusSession'
+import { FocusCancelModal, FocusStartModal, FocusWidget, toastFocusEnded, togglePause } from './components/FocusSession'
 import { ContextsModal, GroupModal, ProjectModal, SmartListModal } from './components/OrganizeModals'
 import { InboxWizard, WeeklyReviewModal } from './components/ReviewFlows'
 import { Calendar } from './screens/Calendar'
@@ -138,7 +138,7 @@ export function KaguyaShell() {
       const r = await kaguyaApi.focus.finish(activeFocus.id)
       setActiveFocus(null)
       reload()
-      toast(r.session?.habit_checked_in ? 'Sessão concluída — check-in do hábito registrado.' : 'Sessão concluída.', { tone: 'success' })
+      toastFocusEnded(r.session?.habit_checked_in ? 'Sessão concluída, com check-in do hábito.' : 'Sessão concluída.', activeFocus.id, r.session?.check_in_before, (s) => { setActiveFocus(s); reload() })
     } catch (e) { toast(e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível concluir a sessão.', { tone: 'error' }) }
   }
 
@@ -291,7 +291,7 @@ export function KaguyaShell() {
             sessionId={activeFocus.id}
             elapsedMin={Math.max(0, Math.floor((Date.now() - new Date(activeFocus.started_at).getTime()) / 60000))}
             onClose={() => setDialog(null)}
-            onCancelled={() => { setActiveFocus(null); reload() }}
+            onCancelled={() => { if (activeFocus) toastFocusEnded('Foco encerrado.', activeFocus.id, null, (s) => { setActiveFocus(s); reload() }); setActiveFocus(null); reload() }}
           />
         )}
         {activeFocus && <FocusWidget session={activeFocus} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}

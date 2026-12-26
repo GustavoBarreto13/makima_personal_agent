@@ -726,11 +726,9 @@ def _check_in_on_cursor(cur, habit_id: int, date_iso: str, value: Optional[float
         ``True`` se o hábito existia e estava ativo (check-in gravado/atualizado);
         ``False`` caso contrário.
     """
-    cur.execute("SELECT target_value FROM habits WHERE id = %s AND archived_at IS NULL", (habit_id,))
-    row = cur.fetchone()
-    if not row:
+    cur.execute("SELECT 1 FROM habits WHERE id = %s AND archived_at IS NULL", (habit_id,))
+    if not cur.fetchone():
         return False
-    target_value = row[0]
     # Upsert: cria o check-in; se já existir para o dia, atualiza o valor (idempotente —
     # concluir a mesma sessão duas vezes, ou já ter feito check-in manual hoje, não duplica).
     cur.execute(

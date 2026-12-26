@@ -1025,6 +1025,7 @@ qualquer sessão abandonada antes de responder (crédito no máximo o tempo de f
 | `POST` | `/api/tasks/focus/start` | Inicia uma sessão (`task_id?`, `habit_id?`, `focus_min`, `break_min`, `force?`, `remember?`); 409 se já existe uma ativa e `force` é falso. `remember: false` não muda a duração de costume. |
 | `DELETE` | `/api/tasks/focus/{id}` | Descarta a sessão ativa, como se não tivesse começado (Desfazer do "Começar 15 min"). |
 | `POST` | `/api/tasks/focus/{id}/pause` · `/resume` | Pausa ou retoma em todos os aparelhos; devolve a sessão com `paused_at` (spec 093). |
+| `POST` | `/api/tasks/focus/{id}/reopen` | Desfaz a conclusão ou a desistência de até 10 min: o foco volta de onde parou. `{check_in_before?}` = o que `finish` devolveu, para restaurar o check-in do hábito. |
 | `POST` | `/api/tasks/focus/{id}/finish` | Conclui a sessão ativa (`note?` opcional); registra `outcome='completed'` e, se houver `habit_id`, faz o check-in do hábito na mesma transação (`habit_checked_in` na resposta). |
 | `POST` | `/api/tasks/focus/{id}/cancel` | Cancela a sessão ativa (`reason?` opcional, texto livre) — `outcome='cancelled'`. |
 | `GET` | `/api/tasks/focus/today` | Resumo do dia local: tempo total focado + número de sessões. |

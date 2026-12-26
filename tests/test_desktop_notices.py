@@ -95,3 +95,22 @@ def test_foco_pausado_nao_conta_o_tempo_parado():
     voltou = tools_focus.pause_session(id, False)
     assert voltou["paused_at"] is None and voltou["remaining_sec"] == pytest.approx(15 * 60, abs=5)
     assert tools_focus.finish_session(id)["session"]["duration_focused_min"] == 10
+
+
+@pytest.mark.parametrize("antes", [None, 30.0])
+def test_desfazer_a_conclusao_volta_o_foco_e_o_habito(antes):
+    from agents.kaguya import tools_habits
+
+    habito = run_select("INSERT INTO habits (name) VALUES ('Ler') RETURNING id")[0]["id"]
+    if antes is not None:
+        tools_habits.check_in(habito, value=antes)
+    marcado = f"SELECT value FROM habit_checkins WHERE habit_id = {habito}"
+    estado = run_select(marcado)
+    id = tools_focus.start_session(habit_id=habito, focus_min=25)["id"]
+    run_dml("UPDATE focus_sessions SET started_at = now() - INTERVAL '10 minutes' WHERE id = %(id)s", {"id": id})
+    fim = tools_focus.finish_session(id)["session"]
+    assert fim["habit_checked_in"]
+    assert tools_focus.reopen_session(id, fim["check_in_before"])["remaining_sec"] == pytest.approx(15 * 60, abs=5)
+    assert run_select(marcado) == estado
+    # Segundo toque: o foco já voltou, e nada muda
+    assert tools_focus.reopen_session(id, fim["check_in_before"])["status"] == "error"

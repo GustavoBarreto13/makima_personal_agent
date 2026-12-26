@@ -354,6 +354,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
         )
 
         habit_checked_in = False
+        check_in_before = None  # como o hábito estava, para o Desfazer devolver exatamente isso
         if row.get("habit_id"):
             # Import lazy — evita ciclo entre tools_focus e tools_habits (mesmo
             # padrão do link_person_on_cursor da Komi).
@@ -361,7 +362,12 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
 
             # Dia do check-in = dia LOCAL (SP) do fim da sessão; após as 21h o UTC já seria "amanhã".
             dia_local = ended_at.astimezone(_SP_TZ).date().isoformat()
+            cur.execute("SELECT value FROM habit_checkins WHERE habit_id = %s AND date = %s", (row["habit_id"], dia_local))
+            old = cur.fetchone()
             habit_checked_in = _check_in_on_cursor(cur, row["habit_id"], dia_local)
+            if habit_checked_in:
+                value = old["value"] if old else None
+                check_in_before = {"existed": old is not None, "value": None if value is None else float(value)}
 
         return {
             "status": "ok",
@@ -370,6 +376,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
                 "duration_focused_min": duration_focused_min,
                 "outcome": "completed",
                 "habit_checked_in": habit_checked_in,
+                "check_in_before": check_in_before,
             },
         }
 
@@ -394,6 +401,45 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
         if cur.rowcount == 0:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
         return {"status": "ok"}
+
+
+def reopen_session(session_id: int, check_in_before: Optional[dict] = None) -> dict:
+    """Desfaz a conclusão ou a desistência: a sessão volta a correr de onde parou (spec 093).
+
+    Args:
+        session_id: Sessão encerrada há até 10 minutos por escolha da pessoa.
+        check_in_before: O ``check_in_before`` que :func:`finish_session` devolveu. Com ele, o check-in do
+            hábito volta a ser o que era; sem ele, o hábito não muda.
+
+    Returns:
+        A sessão ativa, ou dicionário de erro se já passou do tempo ou se outro foco começou.
+    """
+    with get_conn() as conn:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT 1 FROM focus_sessions WHERE ended_at IS NULL")
+        if cur.fetchone():
+            return {"status": "error", "message": "Já há outro foco em andamento."}
+        cur.execute(
+            "SELECT habit_id, ended_at FROM focus_sessions WHERE id = %s AND outcome IN ('completed', 'cancelled') "
+            "AND ended_at > now() - INTERVAL '10 minutes' FOR UPDATE",
+            (session_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return {"status": "error", "message": "Não dá mais para voltar a este foco."}
+        # O início anda pelo tempo em que ela esteve encerrada, como na pausa
+        cur.execute(
+            "UPDATE focus_sessions SET started_at = started_at + (now() - ended_at), ended_at = NULL, outcome = NULL, "
+            "cancel_reason = NULL, note = NULL WHERE id = %s",
+            (session_id,),
+        )
+        if row["habit_id"] and check_in_before:
+            dia = row["ended_at"].astimezone(_SP_TZ).date()
+            if check_in_before["existed"]:
+                cur.execute("UPDATE habit_checkins SET value = %s WHERE habit_id = %s AND date = %s", (check_in_before["value"], row["habit_id"], dia))
+            else:
+                cur.execute("DELETE FROM habit_checkins WHERE habit_id = %s AND date = %s", (row["habit_id"], dia))
+    return get_active_session()
 
 
 def discard_session(session_id: int) -> dict:

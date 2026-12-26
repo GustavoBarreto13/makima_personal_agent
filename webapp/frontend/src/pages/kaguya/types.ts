@@ -1105,8 +1105,11 @@ export interface FinishFocusResult {
     duration_focused_min: number
     outcome: 'completed'
     habit_checked_in: boolean
+    /** Como o hábito estava antes, para o Desfazer. */
+    check_in_before?: CheckInBefore | null
   }
 }
+export interface CheckInBefore { existed: boolean; value: number | null }
 
 // Quem executa a tarefa (spec 088): eu, a IA, ou a IA começa e eu termino.
 export type TaskExecutor = 'me' | 'ai' | 'ai_me'
