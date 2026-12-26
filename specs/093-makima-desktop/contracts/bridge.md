@@ -86,6 +86,7 @@ Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos 
 - `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
 - `imports` indica os três comandos da história 10. Arquivo só chega ao site quando a pessoa o escolheu no Windows.
 - `widgets` indica os comandos da história 11.
+- `glass` indica que a janela do widget é transparente. Sem ele, o site pinta o fundo inteiro.
 - `routines` indica rotinas e programas cadastrados.
 - `voice` indica a voz e a personagem.
 - Comando novo exige linha nesta tabela e versão nova do programa.
