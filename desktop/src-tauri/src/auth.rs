@@ -7,8 +7,7 @@
 
 use crate::bridge::{require_site, SITE};
 use crate::diagnostics::record;
-use crate::MAIN;
-use crate::{vault, vault::VaultError};
+use crate::{vault, vault::VaultError, windows, MAIN};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -422,7 +421,19 @@ pub async fn sign_out(window: WebviewWindow) -> Result<(), AuthError> {
         vault::clear()?;
     }
     drop_cookie(&window);
-    record(window.app_handle(), "saiu", None);
+    let app = window.app_handle();
+    // As outras janelas ainda mostram dados da conta: a principal recarrega no login e o resto fecha
+    for other in windows::site_windows(app) {
+        if other.label() == window.label() {
+            continue;
+        }
+        if other.label() == MAIN {
+            let _ = other.navigate(SITE.parse().expect("endereço da Makima inválido"));
+        } else {
+            let _ = other.destroy();
+        }
+    }
+    record(app, "saiu", None);
     Ok(())
 }
 

@@ -86,6 +86,21 @@ describe('writeOrQueue', () => {
     expect(m.ler('makima-offline-queue')).toEqual([])
   })
 
+  it('resposta perdida (504): confere sozinho com o mesmo id, sem criar outro envio', async () => {
+    const m = await carregar()
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn().mockResolvedValueOnce(resposta(504)).mockResolvedValue(resposta(201, { id: 7 }))
+      vi.stubGlobal('fetch', fetchMock)
+      expect(await m.writeOrQueue('POST', '/api/tasks', { title: 'A' })).toEqual({ queued: true })
+      await vi.advanceTimersByTimeAsync(3_000)
+      const ids = fetchMock.mock.calls.map((c) => new Headers(c[1].headers).get('Idempotency-Key'))
+      expect(ids).toHaveLength(2)
+      expect(ids[1]).toBe(ids[0])
+      expect(m.ler('makima-offline-queue')).toEqual([])
+    } finally { vi.useRealTimers() }
+  })
+
   it('flush: sessão expirada (401) mantém o item para depois', async () => {
     const m = await carregar()
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('x')))

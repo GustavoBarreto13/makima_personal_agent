@@ -8,9 +8,10 @@ use crate::auth::{self, fail, AuthError, AuthState};
 use crate::diagnostics::record;
 use crate::hello::{self, Outcome};
 use crate::prefs::{self, Prefs};
-use crate::{bridge::require_site, vault, MAIN};
+use crate::{bridge::require_site, vault, windows, MAIN};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -23,10 +24,14 @@ const SUSPENDED: Duration = Duration::from_secs(60);
 
 /// A Makima está escondida agora?
 #[derive(Default)]
-pub struct LockState(AtomicBool);
+pub struct LockState {
+    locked: AtomicBool,
+    /// Janelas que estavam à vista ao bloquear, para voltar só com elas.
+    shown: Mutex<Vec<String>>,
+}
 
 pub fn is_locked(app: &AppHandle) -> bool {
-    app.state::<LockState>().0.load(Ordering::SeqCst)
+    app.state::<LockState>().locked.load(Ordering::SeqCst)
 }
 
 /// O bloqueio está ligado e há uma conta para proteger?
@@ -40,13 +45,16 @@ fn applies(app: &AppHandle) -> bool {
 /// Decide, ao abrir o programa, se ele já começa bloqueado. Sem isto, bastaria reabrir para entrar.
 pub fn start(app: &AppHandle) -> bool {
     let locked = applies(app);
-    app.state::<LockState>().0.store(locked, Ordering::SeqCst);
+    let state = app.state::<LockState>();
+    state.locked.store(locked, Ordering::SeqCst);
+    *state.shown.lock().unwrap_or_else(|e| e.into_inner()) = vec![MAIN.into()];
     locked
 }
 
 /// Esconde tudo e mostra a tela de bloqueio. Não faz nada se estiver desligado ou já bloqueado.
 pub fn lock(app: &AppHandle, reason: &'static str) {
-    if !applies(app) || app.state::<LockState>().0.swap(true, Ordering::SeqCst) {
+    let state = app.state::<LockState>();
+    if !applies(app) || state.locked.swap(true, Ordering::SeqCst) {
         return;
     }
     let main = app.get_webview_window(MAIN);
@@ -54,11 +62,14 @@ pub fn lock(app: &AppHandle, reason: &'static str) {
         .as_ref()
         .is_some_and(|w| w.is_minimized().unwrap_or(false));
     // Esconder vem primeiro: ao suspender, o Windows dá pouco tempo
-    for window in app.webview_windows().values() {
-        if window.label() != LOCK {
+    let mut shown = Vec::new();
+    for (label, window) in app.webview_windows() {
+        if label != LOCK && window.is_visible().unwrap_or(true) {
             let _ = window.hide();
+            shown.push(label);
         }
     }
+    *state.shown.lock().unwrap_or_else(|e| e.into_inner()) = shown;
     record(app, reason, None);
     // Criar janela dentro de um evento de outra janela trava o Windows; por isso vai à parte.
     let app = app.clone();
@@ -103,12 +114,12 @@ pub fn open_window(app: &AppHandle, minimized: bool) -> tauri::Result<()> {
 
 /// Mostra a Makima de novo, do jeito que estava.
 fn release(app: &AppHandle) {
-    app.state::<LockState>().0.store(false, Ordering::SeqCst);
-    for window in app.webview_windows().values() {
-        if window.label() != LOCK {
-            let _ = window.show();
-            let _ = window.unminimize();
-        }
+    let state = app.state::<LockState>();
+    state.locked.store(false, Ordering::SeqCst);
+    let shown = std::mem::take(&mut *state.shown.lock().unwrap_or_else(|e| e.into_inner()));
+    for window in shown.iter().filter_map(|l| app.get_webview_window(l)) {
+        let _ = window.show();
+        let _ = window.unminimize();
     }
     if let Some(main) = app.get_webview_window(MAIN) {
         let _ = main.set_focus();
@@ -142,8 +153,8 @@ fn idle_expired(prefs: &Prefs, idle: Duration) -> bool {
 /// Há quanto tempo ninguém usa o teclado ou o mouse, em qualquer programa.
 #[cfg(windows)]
 fn idle_time() -> Duration {
-    use windows::Win32::System::SystemInformation::GetTickCount;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use ::windows::Win32::System::SystemInformation::GetTickCount;
+    use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     let mut info = LASTINPUTINFO {
         cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
         dwTime: 0,
@@ -166,12 +177,12 @@ fn idle_time() -> Duration {
 /// Pede ao Windows para avisar antes de suspender.
 #[cfg(windows)]
 fn watch_suspend(app: &AppHandle) {
-    use std::ffi::c_void;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::System::Power::{
+    use ::windows::Win32::Foundation::HANDLE;
+    use ::windows::Win32::System::Power::{
         PowerRegisterSuspendResumeNotification, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_APMSUSPEND};
+    use ::windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_APMSUSPEND};
+    use std::ffi::c_void;
 
     unsafe extern "system" fn notice(app: *const c_void, kind: u32, _: *const c_void) -> u32 {
         if kind == PBT_APMSUSPEND {
@@ -204,7 +215,7 @@ fn watch_suspend(app: &AppHandle) {
 #[cfg(not(windows))]
 fn watch_suspend(_app: &AppHandle) {}
 
-/// Liga a vigia de inatividade e de suspensão.
+/// Liga a vigia de inatividade, de suspensão e de janelas fora da tela.
 pub fn watch(app: &AppHandle) {
     watch_suspend(app);
     let app = app.clone();
@@ -217,6 +228,7 @@ pub fn watch(app: &AppHandle) {
         } else if idle_expired(&prefs::current(&app), idle_time()) {
             lock(&app, "bloqueado-inatividade");
         }
+        windows::keep_reachable(&app);
     });
 }
 

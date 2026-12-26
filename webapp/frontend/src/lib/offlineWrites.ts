@@ -22,6 +22,9 @@ export const OFFLINE_SYNCED_EVENT = 'makima:offline-synced'
 /** Aviso padrão quando uma escrita foi guardada no aparelho. */
 export const QUEUED_MESSAGE = 'Sem internet — salvo no aparelho. Envio quando voltar.'
 
+/** Aviso quando o envio saiu e a resposta não chegou: não dá para dizer que salvou, nem que não salvou. */
+export const CHECKING_MESSAGE = 'A conexão caiu no meio. Vou conferir se foi salvo.'
+
 /** Resultado de uma escrita: enviada agora (com a resposta) ou guardada para depois. */
 export type WriteResult<T> = { queued: false; data: T } | { queued: true }
 
@@ -52,21 +55,30 @@ const queue = createPersistentQueue({
   },
 })
 
+/** O aparelho acha que tem rede? (Pode ter rede e o servidor não responder.) */
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+
 // ─── Estado observável (selo "N aguardando internet") ───────────────────────────────────────────
 
 export interface PendingState {
   pending: number
+  /** Há envio cuja resposta se perdeu, sendo conferido agora. */
+  checking: boolean
   /** As escritas que esperam envio, na ordem. */
   items: QueuedRequest[]
   failed: QueuedRequest[]
 }
 
-let snapshot: PendingState = { pending: queue.size(), items: queue.pending(), failed: queue.failed() }
+const read = (): PendingState => {
+  const items = queue.pending()
+  return { pending: items.length, checking: items.some((i) => i.uncertain) && online(), items, failed: queue.failed() }
+}
+let snapshot: PendingState = read()
 const listeners = new Set<() => void>()
 
 /** Recalcula o estado e avisa quem está olhando. */
 function notify(): void {
-  snapshot = { pending: queue.size(), items: queue.pending(), failed: queue.failed() }
+  snapshot = read()
   listeners.forEach((l) => l())
 }
 
@@ -99,24 +111,43 @@ export function usePendingWrites(): PendingState {
 export async function writeOrQueue<T = unknown>(method: QueueMethod, path: string, body?: unknown, key?: string, quiet = false): Promise<WriteResult<T>> {
   // `key`: quem pode tentar de novo a MESMA escrita manda sempre a mesma chave, e o servidor não grava duas vezes.
   const id = key ?? (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`)
-  const guardar = (): WriteResult<T> => {
-    queue.enqueue({ id, method, path, body })
+  const guardar = (uncertain: boolean): WriteResult<T> => {
+    queue.enqueue({ id, method, path, body, uncertain })
     notify()
-    if (!quiet) toast(QUEUED_MESSAGE, { tone: 'info' })
+    if (!quiet) toast(uncertain ? CHECKING_MESSAGE : QUEUED_MESSAGE, { tone: 'info' })
+    if (uncertain) checkSoon()
     return { queued: true }
   }
   // Aparelho sabidamente offline: nem tenta (evita esperar o tempo limite da rede).
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return guardar()
+  if (!online()) return guardar(false)
 
   let res: Response
   try {
     res = await request(method, path, body, id)
   } catch (e) {
     if (e instanceof ApiError) throw e // ex.: sessão que não renova — não é falta de rede
-    return guardar() // fetch rejeitou (sem rede): guarda com o MESMO id usado acima
+    return guardar(online()) // fetch rejeitou: guarda com o MESMO id usado acima
   }
+  // 502 e 504 vêm do meio do caminho: a Makima pode ter gravado sem conseguir responder. Repetir com outro id duplicaria.
+  if (res.status === 502 || res.status === 504) return guardar(true)
   if (!res.ok) throw await errorFromResponse(res)
   return { queued: false, data: (await res.json()) as T }
+}
+
+/** Esperas até conferir de novo um envio incerto. Depois da última, fica para quando a internet voltar ou o app abrir. */
+const CHECK_AFTER_MS = [3_000, 10_000, 30_000, 60_000]
+let checking: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Confere logo os envios incertos, sem esperar o evento `online` (que não vem quando quem caiu foi o servidor).
+ * Conferir é repetir com o mesmo id: se já estava gravado, o servidor devolve a resposta de antes e não grava outra vez.
+ */
+function checkSoon(step = 0): void {
+  if (checking || step >= CHECK_AFTER_MS.length) return
+  checking = setTimeout(() => {
+    checking = null
+    void flushOfflineWrites().then(() => { if (snapshot.checking) checkSoon(step + 1) })
+  }, CHECK_AFTER_MS[step])
 }
 
 let flushing: Promise<void> | null = null

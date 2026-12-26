@@ -81,7 +81,7 @@ pub async fn desktop_info(window: WebviewWindow) -> Result<DesktopInfo, String> 
     Ok(DesktopInfo {
         version: window.package_info().version.to_string(),
         // Cada história acrescenta o seu nome quando ficar pronta.
-        features: vec!["login", "lock"],
+        features: vec!["login", "lock", "windows"],
     })
 }
 

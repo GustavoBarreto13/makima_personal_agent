@@ -47,8 +47,14 @@ export function applyUpdate(): void {
   void updateSW?.(true)
 }
 
-/** Esconde os avisos sem atualizar (o usuário atualiza depois, na próxima abertura). */
+/** O programa do Windows fica aberto por dias: o aviso adiado volta depois deste tempo, sem depender de reabrir. */
+const REMIND_MS = 4 * 60 * 60 * 1000
+/** De quanto em quanto tempo perguntar ao servidor se saiu versão nova. O navegador só pergunta ao abrir a página. */
+const CHECK_MS = 60 * 60 * 1000
+
+/** Esconde os avisos sem atualizar. O de versão nova volta mais tarde. */
 export function dismissPwaNotices(): void {
+  if (state.needRefresh) setTimeout(() => set({ needRefresh: true }), REMIND_MS)
   set({ needRefresh: false, offlineReady: false })
 }
 
@@ -110,5 +116,7 @@ export async function initPwa(): Promise<void> {
   updateSW = registerSW({
     onNeedRefresh: () => set({ needRefresh: true }),
     onOfflineReady: () => set({ offlineReady: true }),
+    // Uma falha aqui é só falta de internet: a próxima hora tenta de novo
+    onRegisteredSW: (_url, registration) => { if (registration) setInterval(() => void registration.update().catch(() => {}), CHECK_MS) },
   })
 }

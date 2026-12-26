@@ -11,6 +11,7 @@ import { NotificationBell } from './pages/avisos/components/NotificationBell'
 import { DEFAULT_PREFS, HUB_HASH, startPath, viewFromHash, type HomePrefs, type HubView } from './pages/makima/lib'
 import { QuickButton, useQuick } from './quick/QuickProvider'
 import { QuickSheet } from './quick/QuickSheet'
+import { DesktopKeys, DesktopPreferencesKey } from './native/DesktopKeys'
 
 /** Os cinco itens, iguais em todos os agentes. Registrar vem por último porque fica no canto direito da tela. */
 function useMobileItems(): MobileNavItem[] {
@@ -38,7 +39,8 @@ function useMobileItems(): MobileNavItem[] {
 export function MobileBar({ children }: { children: ReactNode }) {
   const items = useMobileItems()
   return (
-    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<QuickSheet />} mobileNav={items}>
+    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><DesktopPreferencesKey /></>} mobileNav={items}>
+      <DesktopKeys />
       {children}
     </ShellExtrasProvider>
   )

@@ -7,6 +7,7 @@ import './index.css'                        // Importa os estilos globais (Tailw
 import App from './App.tsx'                 // Componente principal da aplicação
 import { initTheme } from './design/headless/useTheme'  // Tema global claro/escuro/sistema do Design System
 import { PwaPrompt } from './pwa/PwaPrompt'         // Avisos de nova versão / sem conexão (PWA)
+import { watchOpenWork } from './pwa/openWork'       // Sabe se há texto não salvo antes de recarregar
 import { initPwa } from './pwa/register'            // Registra o service worker (só em produção)
 import { initOfflineWrites } from './lib/offlineWrites' // Reenvia as escritas feitas sem internet quando a conexão volta
 import { initNativeAuth } from './native/nativeAuth' // Login/token do app Android (inerte no site)
@@ -22,6 +23,7 @@ initTheme()
 
 // Registra o service worker (cache offline + aviso de nova versão). Não bloqueia o primeiro render.
 void initPwa()
+watchOpenWork()
 initOfflineWrites()
 
 // Busca o elemento <div id="root"> no HTML e monta o React dentro dele.

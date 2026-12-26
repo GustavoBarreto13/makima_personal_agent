@@ -49,6 +49,15 @@ export async function hasFeature(name: string): Promise<boolean> {
   return (await desktopInfo())?.features.includes(name) ?? false
 }
 
+/** Recursos que o site atual sabe usar. O que faltar no programa instalado é oferecido como atualização. */
+const KNOWN_FEATURES = ['login', 'lock', 'windows']
+
+/** O programa instalado é mais antigo que o site? `false` fora do programa. */
+export async function desktopOutdated(): Promise<boolean> {
+  const info = await desktopInfo()
+  return !!info && KNOWN_FEATURES.some((name) => !info.features.includes(name))
+}
+
 /** Textos para cada motivo de falha que o programa informa (`src-tauri/src/auth.rs`). */
 const LOGIN_ERRORS: Record<string, string> = {
   cancelado: 'O login não foi concluído. Quando quiser, tente de novo.',
@@ -113,4 +122,14 @@ export async function setDesktopPref<K extends Exclude<keyof DesktopPrefs, 'hell
 /** Esconde a Makima até a pessoa se identificar. */
 export async function lockDesktop(): Promise<void> {
   await bridge()?.('lock_now')
+}
+
+/** Abre um endereço da Makima em outra janela, ou traz à frente a que já existe. */
+export async function openAgentWindow(path: string): Promise<void> {
+  await bridge()?.('open_agent_window', { path })
+}
+
+/** Liga e desliga a tela cheia desta janela. */
+export async function toggleFullscreen(): Promise<void> {
+  await bridge()?.('toggle_fullscreen')
 }

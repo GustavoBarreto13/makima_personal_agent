@@ -14,6 +14,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { RESUME, useOpenAgent } from '../../lib/NavMemoryObserver'
 import { useQuick } from '../../quick/QuickProvider'
+import { About } from './components/About'
 import { DesktopLock } from './components/DesktopLock'
 import { BlockRows, WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
@@ -110,6 +111,7 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
         <h3 className="mk-label">Seus números</h3>
         <WidgetRows prefs={prefs} setPrefs={setPrefs} />
         <DesktopLock />
+        <About />
         {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}
       </>}
     >

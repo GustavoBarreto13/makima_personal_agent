@@ -5,9 +5,11 @@
 //   - "N alterações aguardando internet" (escritas guardadas no aparelho) e as que o servidor recusou.
 // Fica fora dos shells (montado em main.tsx) para valer em qualquer tela, inclusive no login.
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../design/ui/Icon'
+import { api } from '../lib/api'
 import { discardFailedWrites, usePendingWrites } from '../lib/offlineWrites'
+import { openWork, type OpenWork } from './openWork'
 import { applyUpdate, dismissPwaNotices, usePwaState } from './register'
 
 /** Quanto tempo o aviso "pronto para uso offline" fica na tela (ms). */
@@ -15,7 +17,16 @@ const OFFLINE_READY_MS = 5000
 
 export function PwaPrompt() {
   const { needRefresh, offlineReady, offline } = usePwaState()
-  const { pending, failed } = usePendingWrites()
+  const { pending, checking, failed } = usePendingWrites()
+  // Algo aberto que a atualização interromperia: pede confirmação antes de recarregar.
+  const [holding, setHolding] = useState<OpenWork>(null)
+
+  const update = async () => {
+    const open = await openWork(async () => !!(await api.get('/api/tasks/focus/active')))
+    if (open) setHolding(open)
+    else applyUpdate()
+  }
+  const later = () => { setHolding(null); dismissPwaNotices() }
 
   // O aviso de "pronto offline" é só informativo: some sozinho.
   useEffect(() => {
@@ -34,7 +45,12 @@ export function PwaPrompt() {
           <span>Sem conexão — mostrando o que está salvo neste aparelho.</span>
         </div>
       )}
-      {pending > 0 && (
+      {checking && (
+        <div className="ds-toast" role="status">
+          <span>A conexão caiu no meio do envio. Conferindo se foi salvo…</span>
+        </div>
+      )}
+      {pending > 0 && !checking && (
         <div className="ds-toast" role="status">
           <span>{pending} {pending > 1 ? 'alterações aguardam' : 'alteração aguarda'} a internet para ser enviada{pending > 1 ? 's' : ''}.</span>
         </div>
@@ -47,9 +63,11 @@ export function PwaPrompt() {
       )}
       {needRefresh && (
         <div className="ds-toast" role="status">
-          <span>Nova versão da Makima disponível.</span>
-          <button type="button" onClick={applyUpdate}>Atualizar</button>
-          <button type="button" className="ds-tx" aria-label="Agora não" onClick={dismissPwaNotices}>
+          <span>{holding === 'writing' ? 'Há um texto que ainda não foi salvo. Atualizar agora pode apagá-lo.'
+            : holding === 'focus' ? 'Você está em foco. O tempo continua contando depois de atualizar.'
+              : 'Nova versão da Makima disponível.'}</span>
+          <button type="button" onClick={holding ? applyUpdate : () => void update()}>{holding ? 'Atualizar mesmo assim' : 'Atualizar'}</button>
+          <button type="button" className="ds-tx" aria-label="Agora não" onClick={later}>
             <Icon name="close" size={14} />
           </button>
         </div>

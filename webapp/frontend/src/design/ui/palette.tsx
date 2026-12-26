@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { filterCommands, useProviders, type Command, type SearchResult } from '../headless/commands'
 import { usePresence } from '../headless/motion'
-import { shortcutLabel } from '../headless/web'
+import { readJSON, writeJSON } from '../core/ports'
+import { shortcutLabel, webStorage } from '../headless/web'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { usePortalRoot } from './overlay'
@@ -19,6 +20,11 @@ interface Row {
   shortcut?: string
   run: () => void
 }
+
+// Últimos comandos usados neste aparelho, para repetir sem procurar. Só comandos: resultado de busca pode ser dado privado.
+const RECENT_KEY = 'ds:palette:recent'
+const RECENT_MAX = 4
+const readRecent = (): string[] => readJSON<{ ids: string[] }>(webStorage, RECENT_KEY, { ids: [] }).ids
 
 // Provedores informam o ícone como texto; aqui vira o tipo do catálogo (padrão: ícone de comando).
 const asIcon = (n?: string): IconName => (n as IconName | undefined) ?? 'command'
@@ -44,14 +50,18 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const rows: Row[] = useMemo(() => {
     const all: Command[] = providers.flatMap((p) => p.commands ?? [])
+    // Um comando que não existe nesta tela simplesmente não aparece entre os recentes.
+    const recent: Row[] = !open || q.trim() ? [] : readRecent()
+      .map((id) => all.find((c) => c.id === id)).filter((c): c is Command => !!c)
+      .map((c) => ({ id: `h-${c.id}`, group: 'Recentes', label: c.label, icon: c.icon, shortcut: c.shortcut, run: c.run }))
     const cmds: Row[] = filterCommands(all, q).map((c) => ({ id: `c-${c.id}`, group: c.group ?? 'Comandos', label: c.label, icon: c.icon, shortcut: c.shortcut, run: c.run }))
     const found: Row[] = q.trim()
       ? providers.flatMap((p) => (p.search ? p.search(q.trim()) : [])).slice(0, 8).map((r: SearchResult) => ({ id: `r-${r.id}`, group: r.group, label: r.label, icon: r.icon, run: r.run }))
       : []
     // Resultados do domínio primeiro, comandos depois; agentes por último (são navegação).
     const order = (g: string) => (g === 'Comandos' ? 1 : g === 'Agentes' ? 2 : 0)
-    return [...found, ...cmds].sort((a, b) => order(a.group) - order(b.group))
-  }, [providers, q])
+    return [...recent, ...[...found, ...cmds].sort((a, b) => order(a.group) - order(b.group))]
+  }, [providers, q, open])
 
   // Se a lista encolher (digitou mais), a seleção não pode ficar além do fim.
   useEffect(() => { setActive((a) => Math.min(a, Math.max(0, rows.length - 1))) }, [rows.length])
@@ -62,7 +72,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   if (!pres.show || !root) return null
 
   // Fecha antes de executar: o comando pode abrir outro modal e não deve competir com a paleta.
-  const run = (r?: Row) => { if (!r) return; onClose(); r.run() }
+  const run = (r?: Row) => {
+    if (!r) return
+    if (!r.id.startsWith('r-')) {
+      const id = r.id.slice(2) // tira o prefixo da linha (`c-` ou `h-`)
+      writeJSON(webStorage, RECENT_KEY, { ids: [id, ...readRecent().filter((x) => x !== id)].slice(0, RECENT_MAX) })
+    }
+    onClose()
+    r.run()
+  }
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)) }

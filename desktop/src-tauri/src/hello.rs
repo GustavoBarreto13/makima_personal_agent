@@ -22,21 +22,21 @@ pub enum Outcome {
 #[cfg(windows)]
 mod system {
     use super::Outcome;
-    use windows::core::{factory, HSTRING};
-    use windows::Security::Credentials::UI::{
+    use ::windows::core::{factory, HSTRING};
+    use ::windows::Security::Credentials::UI::{
         UserConsentVerificationResult as Answer, UserConsentVerifier,
         UserConsentVerifierAvailability as Availability,
     };
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
+    use ::windows::Win32::Foundation::HWND;
+    use ::windows::Win32::System::WinRT::IUserConsentVerifierInterop;
     use windows_future::IAsyncOperation;
 
-    pub fn availability() -> windows::core::Result<Availability> {
+    pub fn availability() -> ::windows::core::Result<Availability> {
         UserConsentVerifier::CheckAvailabilityAsync()?.join()
     }
 
     /// Mostra o pedido do Windows por cima da janela `hwnd` e espera a resposta.
-    fn ask(hwnd: isize) -> windows::core::Result<Answer> {
+    fn ask(hwnd: isize) -> ::windows::core::Result<Answer> {
         let verifier = factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
         let text = HSTRING::from("Confirme que é você para abrir a Makima.");
         // SAFETY: `hwnd` é a janela de bloqueio, que fica aberta até esta função responder.
@@ -65,7 +65,7 @@ mod system {
 /// O Windows Hello está configurado neste computador?
 #[cfg(windows)]
 pub async fn available() -> bool {
-    use windows::Security::Credentials::UI::UserConsentVerifierAvailability as Availability;
+    use ::windows::Security::Credentials::UI::UserConsentVerifierAvailability as Availability;
     let answer = tauri::async_runtime::spawn_blocking(system::availability).await;
     matches!(
         answer,

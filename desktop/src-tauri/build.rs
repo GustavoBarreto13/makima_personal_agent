@@ -18,6 +18,8 @@ fn main() {
         "lock_info",
         "unlock",
         "cancel_unlock",
+        "open_agent_window",
+        "toggle_fullscreen",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

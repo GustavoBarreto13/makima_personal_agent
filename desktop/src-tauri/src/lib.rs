@@ -11,64 +11,30 @@ mod lock;
 mod prefs;
 mod startup;
 mod vault;
+mod windows;
 
-use bridge::{classify, Destination};
-use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_opener::OpenerExt;
+use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
 /// Nome interno da janela principal (os arquivos de `capabilities/` usam o mesmo nome).
 pub const MAIN: &str = "main";
 
-/// Abre um endereço no navegador padrão. Uma falha aqui não pode derrubar o programa.
-fn open_in_browser(app: &AppHandle, url: &Url) {
-    if app.opener().open_url(url.as_str(), None::<&str>).is_err() {
-        // Sem o endereço na mensagem, porque ele pode conter informação pessoal.
-        eprintln!("não foi possível abrir um link no navegador");
-    }
-}
-
-/// Cria a janela principal e define o que acontece quando alguém clica num link.
-fn open_main_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
-    let for_links = app.clone();
-    let for_popups = app.clone();
-
-    // Começa na tela local "conectando"; `startup::connect` troca pelo site quando ele responde.
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
-        .title("Makima")
-        .inner_size(1280.0, 820.0)
-        .min_inner_size(400.0, 560.0)
-        .visible(visible)
-        // Link comum: o site continua na janela; o resto vai para o navegador, que não tem ponte.
-        .on_navigation(move |url| match classify(url) {
-            Destination::Inside => true,
-            Destination::Browser => {
-                open_in_browser(&for_links, url);
-                false
-            }
-            Destination::Blocked => false,
-        })
-        // Link que pediria uma janela nova: nunca cria uma janela sem as regras acima.
-        .on_new_window(move |url, _| {
-            match classify(&url) {
-                Destination::Inside => {
-                    if let Some(window) = for_popups.get_webview_window(MAIN) {
-                        let _ = window.navigate(url);
-                    }
-                }
-                Destination::Browser => open_in_browser(&for_popups, &url),
-                Destination::Blocked => {}
-            }
-            NewWindowResponse::Deny
-        })
-        .build()?;
-    Ok(())
-}
-
 /// Liga o programa e só termina quando ele é fechado.
 pub fn run() {
     tauri::Builder::default()
+        // Precisa ser o primeiro: abrir de novo traz a janela que já existe e encerra a cópia nova.
+        // Duas cópias usariam a mesma credencial, e o servidor desconectaria o computador.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
+            windows::show_makima(app)
+        }))
         .plugin(tauri_plugin_opener::init())
+        // Lembra tamanho e posição. Não lembra "visível", que mostraria a Makima estando bloqueada
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_denylist(&[lock::LOCK])
+                .build(),
+        )
         .manage(auth::AuthState::default())
         .manage(lock::LockState::default())
         .on_window_event(|window, event| {
@@ -86,14 +52,16 @@ pub fn run() {
             lock::lock_now,
             lock::lock_info,
             lock::unlock,
-            lock::cancel_unlock
+            lock::cancel_unlock,
+            windows::open_agent_window,
+            windows::toggle_fullscreen
         ])
         .setup(|app| {
             let app = app.handle();
             prefs::load(app)?;
             // Bloqueado, a Makima abre escondida e só aparece depois da identificação
             let locked = lock::start(app);
-            open_main_window(app, !locked)?;
+            windows::open_main(app, !locked)?;
             if locked {
                 lock::open_window(app, false)?;
             }

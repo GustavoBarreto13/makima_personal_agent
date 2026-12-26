@@ -9,8 +9,7 @@
 //   - Erro temporário (sem rede, 5xx, 408, 429): para o envio e tenta de novo depois, sem perder nada.
 //   - Erro definitivo (4xx, ex.: dado inválido): o item vai para a lista de "não enviados" para o
 //     usuário ver — nunca fica travando a fila nem é apagado em silêncio.
-//   - Cada item tem um `id` único, repassado a quem envia: base para o servidor, no futuro,
-//     ignorar repetição (hoje, se a resposta se perder depois do servidor gravar, o reenvio duplica).
+//   - Cada item tem um `id` único, repassado a quem envia: com ele o servidor reconhece a repetição e não grava de novo.
 //
 // Sem dependência de rede nem de DOM: tudo entra por parâmetro (por isso é testável em vitest).
 
@@ -30,10 +29,12 @@ export interface QueuedRequest {
   createdAt: string
   /** Quantas tentativas de envio já falharam por motivo temporário. */
   attempts: number
+  /** O envio chegou a sair e a resposta se perdeu: pode já estar gravado no servidor. */
+  uncertain?: boolean
 }
 
 /** Dados que quem enfileira informa; o resto a fila preenche. */
-export type QueueInput = Pick<QueuedRequest, 'method' | 'path' | 'body'> & { id?: string }
+export type QueueInput = Pick<QueuedRequest, 'method' | 'path' | 'body' | 'uncertain'> & { id?: string }
 
 // Resumo do resultado retornado ao drenar a fila offline.
 export interface FlushResult {
@@ -136,6 +137,7 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
         body: input.body,
         createdAt: now().toISOString(),
         attempts: 0,
+        ...(input.uncertain ? { uncertain: true } : {}),
       }
       const items = read(key)
       // Mesmo id já enfileirado (toque duplo, reenvio do formulário): não duplica.
