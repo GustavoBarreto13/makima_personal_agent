@@ -151,8 +151,10 @@ mod tests {
             .unwrap()
             .local_addr()
             .unwrap();
+        // O Windows insiste uns 2 segundos antes de desistir da porta. Por isso aqui vale o tempo do
+        // programa de verdade, e não o meio segundo dos outros casos.
         assert_eq!(
-            run(&format!("http://{free}/")),
+            tauri::async_runtime::block_on(probe(&format!("http://{free}/"), TIMEOUT)),
             Err(Failure::new("sem-conexao", None))
         );
     }
