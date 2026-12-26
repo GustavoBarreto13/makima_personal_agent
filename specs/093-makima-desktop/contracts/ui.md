@@ -42,6 +42,8 @@ Comandos conhecidos podem seguir diretamente ao agente. Manter as mesmas regras 
 | Receita | Maomao com processamento restrito à Makima |
 | Documento de viagem | Yato com escolha da viagem |
 
+**O que a janela Enviar faz hoje**: PDF, imagem, texto e Markdown viram nota nova ou entram no fim de uma nota da Kurisu; texto também vai ao Registrar; CSV e OFX vão à Nami, com a prévia dela. EPUB, planilha do Excel e o resto são recusados com explicação. Receita e exame seguem como nota privada: a leitura por foto da Maomao usa um serviço externo e por isso não é oferecida.
+
 Confirmar o conteúdo e o destino antes de transmitir. Permitir cancelar sem upload. Quando não houver importador, informar a limitação e preservar o original. Links propostos como `makima://kaguya/hoje`, `makima://nami`, `makima://kurisu/caderno`, `makima://foco` e `makima://capturar` só abrem destinos permitidos. Uma gravação exige ação dentro do aplicativo.
 
 ## Preferências e comportamento inicial

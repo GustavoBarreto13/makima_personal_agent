@@ -191,7 +191,7 @@ T020 e T021 (26/12/2026): código pronto. Botão, inatividade, reabrir e sair co
 
 **Independent Test**: "Independent Test" da história 10 na `spec.md`.
 
-- [ ] T055 [US10] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
+- [X] T055 [US10] Revisar `plan.md`, `data-model.md` e contratos para esta história e escrever o roteiro em `quickstart.md`, em `specs/093-makima-desktop/`
 - [ ] T056 [US10] Criar `desktop/src-tauri/src/imports.rs`: validar tipo, tamanho e origem, prévia local e limpeza de temporários
 - [ ] T057 [US10] Ligar PDF e texto selecionado à Kurisu em `desktop/src-tauri/src/imports.rs` e `webapp/frontend/src/native/desktop.ts`, com Desfazer
 - [ ] T058 [US10] Acrescentar região da tela, menu Enviar para e links `makima://` com destinos permitidos em `desktop/src-tauri/src/imports.rs`, com teste de link malformado

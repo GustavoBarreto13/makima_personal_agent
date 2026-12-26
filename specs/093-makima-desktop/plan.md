@@ -105,6 +105,14 @@ Código escrito em 26/12/2026. O que depende de um Windows real está em [quicks
 - **Quick (US8)**: uma janela escondida com `/janela/registrar`. O atalho global vem desligado e sai de uma lista curta.
 - **Mini janelas (US9)**: `/janela/foco`, `/janela/nota` e `/janela/conversa`, com as peças que já existem no site. O estado fica no servidor.
 
+## Desenho do marco 3
+
+Cada história entra aqui quando começa.
+
+- **Enviar (US10)**: `imports.rs` abre `/janela/enviar`, uma página do site. O conteúdo chega por arrastar, colar, escolher, "Enviar para" do Windows ou recorte da tela. A prévia é montada no computador e nada é transmitido antes da confirmação. O programa entrega cada arquivo uma vez, só a essa janela, depois de conferir extensão, conteúdo e tamanho (20 MB). Nenhuma cópia vai para o disco, então cancelar não deixa temporário.
+- **Saúde (US10)**: a pessoa marca "É assunto de saúde", e a página já sugere quando o texto indica. A nota vai para a pasta `Privado` do Caderno, que fica fora do espelho do GitHub, do índice de conhecimento, da busca geral e das tools do chat. O anexo é marcado como privado e também não é espelhado.
+- **Links (US10)**: `makima://` só abre destinos da lista em `imports.rs`. Nenhum link grava, executa ou carrega arquivo.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

@@ -51,7 +51,9 @@ O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. N
 
 ## Marco 3
 
-Definir na revisão de cada história. Previsto:
+**US10, no servidor**: `kurisu_attachments` ganha `private` BOOLEAN. Verdadeiro = nunca sai da Makima. Reenviar o mesmo arquivo como privado marca o que já existe; o contrário nunca acontece sozinho. A pasta `Privado` do Caderno é a mesma regra para notas. No computador, nada é guardado.
+
+As demais entram na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |
 |---|---|---|

@@ -29,23 +29,42 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 
 `set_pref` aceita também `close_action` (`ask`, `tray`, `quit`), `start_with_windows`, `start_minimized`, `open_at`, `quick_shortcut`, `notices` e `notices_text`. Atalho de outro programa falha com `atalho-em-uso` e mantém o anterior. `get_prefs` informa também `shortcuts`.
 
+## Marco 3
+
+| Comando | Argumentos | Efeito |
+|---|---|---|
+| `open_import` | — | Abre a janela Enviar, ou avisa a que já existe |
+| `take_import` | — | Só a janela `enviar`. Entrega o próximo arquivo escolhido no Windows, uma vez: `{name, data, left}`, com `data` em base64, ou nada. Falha: `formato`, `conteudo`, `grande`, `vazio`, `sumiu` ou `janela` |
+| `capture_region` | — | Só a janela `enviar`. Abre o recorte do Windows e volta quando a pessoa recortar. Devolve se houve recorte; a imagem só entra quando ela cola |
+
+### Links `makima://`
+
+| Link | Abre |
+|---|---|
+| `capturar`, `foco`, `enviar` | Registrar rápido, foco em janela pequena, Enviar |
+| `makima`, `<agente>/…`, `avisos/<id>` | A tela, na janela principal |
+
+Outro destino, `..`, `%` ou mais de 300 letras: não abre nada. Com um link nos argumentos, qualquer arquivo junto é ignorado.
+
 ### Avisos do programa para o site
 
 | Evento na janela | Efeito |
 |---|---|
 | `makima:go` | `detail` é um caminho interno ou um link `makima://` conhecido. O site confere e navega sem recarregar |
+| `makima:import` | Chegou mais um arquivo: a janela Enviar chama `take_import` |
 | `makima:quick-open` | O Quick reapareceu: pôr o cursor no campo |
 
 ## Regras
 
 - Liberada só para o endereço exato da Makima, por `capabilities/site.json`.
 - `path` precisa começar com `/`, ser interno e estar entre as rotas de agente conhecidas.
-- Nunca expõe token, arquivo, processo, terminal nem área de transferência.
+- Nunca expõe token, caminho de arquivo, processo, terminal nem área de transferência.
 - Navegação para outro endereço abre no navegador padrão, sem ponte.
 - `features` decide a tela, não a versão: recurso ausente é oferecido como atualização. Nome publicado não muda de sentido.
 - `login` em `features` indica `sign_in`, `cancel_sign_in`, `sign_out` e `clear_local_data`.
 - `lock` em `features` indica `lock_now`, `get_prefs` e `set_pref`.
 - `windows`, `tray`, `updates`, `notices`, `quick` e `mini` indicam os recursos das histórias 4 a 9.
+- `imports` indica os três comandos da história 10. Arquivo só chega ao site quando a pessoa o escolheu no Windows.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa
@@ -60,4 +79,4 @@ Só as telas locais podem usar. O site é recusado.
 
 ## Previsto
 
-`imports` (US10), `widgets` (US11), `handoff` (US12), `voice` (US13), `routines` (US14).
+`widgets` (US11), `handoff` (US12), `voice` (US13), `routines` (US14).

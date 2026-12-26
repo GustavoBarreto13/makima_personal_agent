@@ -90,4 +90,16 @@ Para fazer com calma, em qualquer ordem. Cada bloco leva poucos minutos. Os iten
 
 ## Marco 3
 
-Cada história usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.
+**8. Enviar (US10)** 🌐
+- [ ] Botão direito num PDF, Enviar para, Makima: mostra a prévia. Cancelar: nada aparece no Caderno.
+- [ ] De novo, criar a nota e tocar em Desfazer: a nota vai para a lixeira.
+- [ ] Arrastar uma imagem para a janela e colar um texto com Ctrl + V.
+- [ ] "Recortar a tela", recortar e colar com Ctrl + V.
+- [ ] Marcar "É assunto de saúde": a nota fica na pasta Privado e não aparece na busca geral.
+- [ ] Extrato CSV: mostra a prévia da Nami, e o Desfazer retira tudo.
+- [ ] Um `.exe` renomeado para `.txt` e um EPUB: são recusados, e o arquivo continua no lugar.
+- [ ] Windows + R, `makima://kaguya/hoje`: abre a tela. `makima://qualquer`: só mostra a Makima.
+- [ ] Bloqueada, enviar um arquivo: pede identificação e só depois mostra a prévia.
+- [ ] Arrastar uma tarefa no quadro da Kaguya continua funcionando.
+
+As próximas histórias: cada uma usa o "Independent Test" e os cenários da [spec](spec.md). O roteiro detalhado entra aqui quando ela for escolhida.
