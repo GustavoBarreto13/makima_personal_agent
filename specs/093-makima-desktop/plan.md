@@ -1,0 +1,134 @@
+# Implementation Plan: Makima Desktop para Windows
+
+**Branch**: `093-makima-desktop` | **Date**: 2026-12-25 | **Spec**: [spec.md](spec.md)
+
+**Input**: `specs/093-makima-desktop/spec.md`
+
+## Summary
+
+Um programa Tauri 2 abre o site publicado da Makima numa janela do Windows. O Rust cuida só do que o site não alcança: login pelo navegador, cofre, janelas, bandeja, atalhos, avisos e atualização. O login reaproveita os aparelhos e tokens do app Android. O marco 1 (US1 a US4) está detalhado aqui. Os marcos 2 e 3 têm arquitetura e tarefas, e cada história ganha revisão técnica curta antes de começar.
+
+## Technical Context
+
+**Language/Version**: Rust estável (edição 2021) e TypeScript no programa; Python 3.12 e React 19 no que já existe
+
+**Primary Dependencies**: Tauri 2, `keyring` (cofre do Windows), `reqwest`, plugins oficiais `single-instance`, `window-state` e `opener` no marco 1. `autostart`, `global-shortcut`, `notification` e `updater` entram com US5 a US8
+
+**Storage**: PostgreSQL (uma tabela e uma coluna novas); Gerenciador de Credenciais do Windows; arquivo local de preferências sem segredos
+
+**Testing**: `cargo test` nas regras puras, pytest no login, Vitest na detecção de recursos. Conferência manual no Windows por [quickstart.md](quickstart.md)
+
+**Target Platform**: Windows 11 x64 com WebView2
+
+**Project Type**: programa de computador sobre aplicação web existente
+
+**Performance Goals**: medir abertura e memória no marco 1; limites só depois da comparação com a PWA (SC-007)
+
+**Constraints**: o servidor é Linux e não gera nem executa o programa; compilação no GitHub Actions; nenhuma credencial ao alcance do site; navegador e Android sem regressão
+
+**Scale/Scope**: 1 usuário, 14 histórias, MVP com 4
+
+## Constitution Check
+
+*Conferido antes da pesquisa e depois do desenho.*
+
+| Princípio | Situação | Como é atendido |
+|---|---|---|
+| I. Um domínio por agente | Passa | O programa não tem regra de domínio. Tudo passa pelas rotas que já existem |
+| II. Batch e conversa | Passa | Rotinas do servidor não mudam. Fechar o programa não as interrompe |
+| III. Agentes independentes | Passa | Nenhum pacote em `agents/` muda no marco 1 |
+| IV. Português primeiro | Passa | Telas locais e erros em português claro, sem detalhes internos |
+| V. Mínimo necessário | Passa, com justificativa | Projeto novo `desktop/`. Ver Complexity Tracking |
+
+Regras do projeto: Desfazer em toda ação, saúde só dentro da Makima, até três prioridades, fuso de São Paulo, poucos testes, Design System nas telas.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/093-makima-desktop/
+├── spec.md
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   ├── auth.md        # rotas do login do programa
+│   ├── bridge.md      # o que o site pode pedir ao Windows
+│   └── ui.md          # atalhos, Quick, importação, preferências, rotinas
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+desktop/                         # NOVO
+├── AGENTS.md  README.md  package.json
+├── src/                         # telas locais: conectando, sem conexão, bloqueado
+└── src-tauri/
+    ├── Cargo.toml  build.rs  tauri.conf.json
+    ├── capabilities/            # local.json e site.json
+    └── src/
+        ├── main.rs  lib.rs
+        ├── startup.rs           # conexão, sessão e destino inicial
+        ├── auth.rs              # navegador, retorno local, cofre, renovação
+        ├── windows.rs           # janelas, monitores, agentes destacados
+        ├── lock.rs              # bloqueio local
+        ├── bridge.rs            # comandos liberados ao site
+        └── prefs.rs             # preferências deste computador
+
+webapp/backend/
+├── desktop_auth.py              # NOVO: código de uso único e PKCE
+├── mobile_auth.py  deps.py  schema_pg.sql
+└── routers/auth.py
+
+webapp/frontend/src/
+├── native/desktop.ts            # NOVO: detecção de recursos e ponte
+├── pages/Login.tsx  App.tsx
+└── pwa/
+
+.github/workflows/desktop.yml    # NOVO
+tests/test_auth_desktop.py       # NOVO
+```
+
+**Structure Decision**: `desktop/` fica na raiz, separado de `webapp/`. O React não é copiado para o programa: a janela abre o site por HTTPS. Módulos dos marcos 2 e 3 (`tray.rs`, `updates.rs`, `notices.rs`, `quick.rs`, `mini.rs`, `imports.rs`, `widgets.rs`, `routines.rs`) só nascem com a história correspondente.
+
+## Desenho do marco 1
+
+1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.
+2. **Entrar**: Rust cria o segredo da tentativa → navegador padrão → Google → código de uso único volta a `127.0.0.1` → Rust troca por tokens → guarda no cofre → põe o cookie de sessão no WebView. Contrato em [contracts/auth.md](contracts/auth.md).
+3. **Usar**: o site consulta a ponte e adapta a tela. Contrato em [contracts/bridge.md](contracts/bridge.md).
+4. **Atualizar o site**: o aviso da PWA já existe e já permite adiar. Falta proteger rascunho e foco e mostrar as duas versões.
+
+## Arquitetura dos marcos 2 e 3
+
+| História | Base existente | O que falta |
+|---|---|---|
+| US5 Bandeja | rotas do Hub e de foco | `tray.rs`, início opcional, política de fechar |
+| US6 Atualização | padrão de segredos do `android-apk.yml` | chaves do atualizador, manifesto, canal, recuperação |
+| US7 Avisos | `notifications/`, `/api/push/*` | entrega ao programa, deduplicação, botões no Windows |
+| US8 Quick | captura e Desfazer da spec 097 (`capture_store.py`, `src/quick/`) | janela, atalho global e retorno de foco |
+| US9 Mini janelas | `/api/tasks/focus/*`, Caderno e chat | rotas compactas do React em janelas pequenas |
+| US10 Importação | importadores de cada agente | prévia local, seleção, região, links `makima://` |
+| US11 Widgets | dados de `/api/widgets/*` | janelas próprias e configuração por instância |
+| US12 Continuidade | aparelhos e push do Android | envio com aceite, presença opcional |
+| US13 Voz e personagem | chat do Hermes | protótipo, licença da arte, botão de falar |
+| US14 Rotinas e offline | `offlineWrites.ts`, `Idempotency-Key` | cadastro de programas, execução por passo, conflito |
+
+## Riscos
+
+| Risco | Como reduzir |
+|---|---|
+| Sem Windows para testar | Confirmar antes da T001. Sem isso, a história 1 não pode ser aceita |
+| Cookie colocado pelo Rust não funcionar como esperado no WebView2 | T007 prova isso primeiro. Alternativa em R3 da [pesquisa](research.md) |
+| Site com falha alcançar o Windows | Lista curta de comandos, sem arquivo, sem processo, sem token |
+| Alerta do Windows por falta de assinatura | Aceito no teste. Decisão de certificado na US6 |
+
+## Complexity Tracking
+
+| Exceção | Por que é necessária | Alternativa mais simples recusada |
+|---|---|---|
+| Projeto novo em Rust | Bandeja, cofre, atalho global e janelas não existem para um site | PWA: já existe, continua disponível e não faz isso |
+| Tabela `desktop_login_codes` | Código de uso único precisa valer uma vez, mesmo com o servidor reiniciado | Guardar em memória: se perde no reinício e falha com mais de um processo |

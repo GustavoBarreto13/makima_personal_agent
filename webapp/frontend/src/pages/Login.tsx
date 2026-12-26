@@ -3,10 +3,11 @@
 // O login é feito exclusivamente via Google OAuth — não há formulário de senha.
 
 import { useState } from 'react'
+import { cancelSignInDesktop, hasFeature, signInDesktop } from '../native/desktop'
 import { isNativeApp, LoginError, signInWithGoogle } from '../native/nativeAuth'
 
 interface LoginProps {
-  /** App Android: chamado quando o login nativo termina, para o App conferir a sessão. */
+  /** App Android e programa do Windows: chamado quando o login termina, para o App conferir a sessão. */
   onLoggedIn?: () => void
 }
 
@@ -22,6 +23,8 @@ function Login({ onLoggedIn }: LoginProps) {
   // Só no app: o login nativo roda sem sair da tela, então precisa de "entrando…" e de mensagem de erro.
   const [entrando, setEntrando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  // Programa do Windows: o login acontece no navegador, então a tela explica isso e deixa cancelar.
+  const [noNavegador, setNoNavegador] = useState(false)
 
   // Função chamada ao clicar no botão "Entrar com Google".
   // Redireciona o navegador para o endpoint do backend que inicia o fluxo OAuth.
@@ -38,6 +41,20 @@ function Login({ onLoggedIn }: LoginProps) {
         setErro(err instanceof LoginError ? err.message : 'Não foi possível entrar. Tente de novo.')
       } finally {
         setEntrando(false)
+      }
+      return
+    }
+    // Programa do Windows: o Google também recusa login na janela dele. O programa abre o navegador
+    // padrão e espera. Um programa antigo, sem este recurso, segue o caminho do site.
+    if (await hasFeature('login')) {
+      setNoNavegador(true)
+      setErro(null)
+      try {
+        if (await signInDesktop()) onLoggedIn?.()
+      } catch (err) {
+        setErro((err as Error).message)
+      } finally {
+        setNoNavegador(false)
       }
       return
     }
@@ -74,7 +91,7 @@ function Login({ onLoggedIn }: LoginProps) {
       {/* transition-colors: anima a mudança de cor no hover */}
       <button
         onClick={handleLogin}
-        disabled={entrando}
+        disabled={entrando || noNavegador}
         className="flex items-center gap-3 bg-white text-gray-900 font-medium px-6 py-3 rounded-lg hover:bg-gray-100 transition-colors"
       >
         {/* Ícone do Google em SVG inline (não precisa de dependência externa) */}
@@ -108,8 +125,22 @@ function Login({ onLoggedIn }: LoginProps) {
         </svg>
 
         {/* Texto do botão */}
-        {entrando ? 'Entrando…' : 'Entrar com Google'}
+        {entrando || noNavegador ? 'Entrando…' : 'Entrar com Google'}
       </button>
+
+      {/* Programa do Windows: o que fazer agora, e como desistir */}
+      {noNavegador && (
+        <div role="status" className="mt-4 max-w-xs text-center text-sm text-gray-300">
+          <p>Continue no navegador que se abriu. A Makima entra sozinha quando você terminar.</p>
+          <button
+            type="button"
+            onClick={() => void cancelSignInDesktop()}
+            className="mt-2 min-h-[44px] px-4 underline underline-offset-4 hover:text-white"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
 
       {/* Erro do login nativo (cancelou, sem conexão, conta não autorizada…) */}
       {erro && (

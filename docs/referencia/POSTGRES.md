@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -2860,8 +2860,22 @@ canal `push` (`scheduler/notify_channels.py`), fila offline (`idempotency.py`) e
 | `refresh_hash` | `TEXT NOT NULL` | SHA-256 do refresh token **atual**. Muda a cada renovação. |
 | `created_at` / `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Base da expiração deslizante de 90 dias. |
 | `revoked_at` | `TIMESTAMPTZ` | `NULL` = ativo. Preenchido no logout, ao "desconectar" ou reuso de refresh. |
+| `platform` | `TEXT NOT NULL` | `DEFAULT 'android'`. `android` (app do celular) ou `windows` (Makima Desktop, spec 093). |
 
 **Índice:** `idx_mobile_devices_email (email) WHERE revoked_at IS NULL`.
+
+#### `desktop_login_codes`
+
+Código de uso único do login do Makima Desktop (`webapp/backend/desktop_auth.py`, spec 093). Os vencidos são apagados a cada login novo.
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `code_hash` | `TEXT` | PK. SHA-256 do código; o código nunca é gravado. |
+| `challenge` | `TEXT NOT NULL` | Resumo PKCE (S256) do segredo do programa. |
+| `email` / `name` | `TEXT NOT NULL` | Conta confirmada pelo Google. |
+| `device_name` | `TEXT NOT NULL` | `DEFAULT 'Windows'`. |
+| `expires_at` | `TIMESTAMPTZ NOT NULL` | Criação + 60 s. |
+| `used_at` | `TIMESTAMPTZ` | Preenchido na primeira tentativa de troca, certa ou errada. |
 
 #### `push_devices`
 

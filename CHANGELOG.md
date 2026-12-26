@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Makima Desktop, em teste (spec 093):** programa para Windows que abre a Makima numa janela própria. O login acontece no navegador, a sessão fica no cofre do Windows e sair desconecta o computador. Sem internet, ele explica o motivo e tenta de novo quando a conexão volta.
 - **Registrar de qualquer tela (spec 097, Entrega 1):** na barra de baixo do celular e ao lado do sino no computador (Mai e Yato, só no celular por enquanto). Escreva "32 almoço", confira a prévia e salve; serve para gasto, receita, tarefa e nota, com o atalho do agente aberto em primeiro.
 - **Recentes do Registrar:** os últimos 30 dias, com Editar, Desfazer e Refazer. Se o item mudou depois, a Makima mostra antes de mexer.
 - **Rascunho e falta de internet:** o texto não se perde ao fechar, trocar de agente ou recarregar, e o que ainda não foi enviado pode ser cancelado.

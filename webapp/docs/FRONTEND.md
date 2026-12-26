@@ -832,7 +832,7 @@ computador, `Ctrl+K` abre a paleta com os mesmos resultados, e "Ver tudo, filtra
 
 - **`src/MobileBar.tsx`** — os cinco itens da barra (Hoje, Buscar, Chat, Apps, Registrar), quando cada um fica marcado, e a
   `StartPage` (página inicial). Tocar no lugar em que já se está sobe até o começo.
-- **`src/lib/navMemory.ts` + `NavMemory.tsx`** — última tela e rolagem de cada agente, só na memória da sessão; some ao sair da
+- **`src/lib/navMemory.ts` + `NavMemoryObserver.tsx`** — última tela e rolagem de cada agente, só na memória da sessão; some ao sair da
   conta. `useOpenAgent()` abre um agente onde a pessoa parou; `navigate(url, { state: RESUME })` repõe a rolagem.
 - **`src/LegacyMobileFrame.tsx`** — provisório: põe a barra, a busca e o painel Registrar por cima de Mai e Yato, abaixo de
   640 px. Sai quando os dois migrarem para o `AppShell`. A navegação própria deles virou uma faixa no topo.

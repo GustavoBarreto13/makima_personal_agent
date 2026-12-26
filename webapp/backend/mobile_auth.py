@@ -174,14 +174,17 @@ def split_refresh_token(refresh_token: str) -> str:
 
 # ─── Banco de dados (funções finas, fáceis de simular nos testes) ─────────────
 
-def _db_insert_device(device_id: str, email: str, name: str, refresh_hash: str) -> None:
+def _db_insert_device(
+    device_id: str, email: str, name: str, refresh_hash: str, platform: str = "android"
+) -> None:
     """Grava um aparelho novo com o hash do refresh token."""
     from agents.db import get_conn
 
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO mobile_devices (id, email, name, refresh_hash) VALUES (%s, %s, %s, %s)",
-            (device_id, email, name, refresh_hash),
+            "INSERT INTO mobile_devices (id, email, name, refresh_hash, platform) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (device_id, email, name, refresh_hash, platform),
         )
 
 
@@ -193,7 +196,7 @@ def _db_get_device(device_id: str) -> dict | None:
 
     with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            "SELECT id, email, name, refresh_hash, last_used_at, revoked_at "
+            "SELECT id, email, name, refresh_hash, last_used_at, revoked_at, platform "
             "FROM mobile_devices WHERE id = %s",
             (device_id,),
         )
@@ -231,7 +234,7 @@ def _db_list_devices(email: str) -> list[dict]:
 
     with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            "SELECT id, name, created_at, last_used_at FROM mobile_devices "
+            "SELECT id, name, platform, created_at, last_used_at FROM mobile_devices "
             "WHERE email = %s AND revoked_at IS NULL ORDER BY last_used_at DESC",
             (email,),
         )
@@ -240,13 +243,16 @@ def _db_list_devices(email: str) -> list[dict]:
 
 # ─── Operações de alto nível ──────────────────────────────────────────────────
 
-def create_device(email: str, name: str, device_name: str) -> tuple[str, str]:
+def create_device(
+    email: str, name: str, device_name: str, platform: str = "android"
+) -> tuple[str, str]:
     """Registrar um aparelho novo (primeiro login) e gerar seu primeiro refresh token.
 
     Args:
         email: E-mail já validado contra `ALLOWED_EMAIL`.
         name: Nome do usuário (vai no token de acesso).
         device_name: Nome amigável do aparelho.
+        platform: `android` (app do celular) ou `windows` (Makima Desktop).
 
     Returns:
         Tupla `(device_id, refresh_token)`.
@@ -254,7 +260,9 @@ def create_device(email: str, name: str, device_name: str) -> tuple[str, str]:
     device_id = uuid.uuid4().hex
     refresh = new_refresh_token(device_id)
     # `name` aqui é o nome do APARELHO; o nome da pessoa só circula no token de acesso.
-    _db_insert_device(device_id, email, device_name[:80] or "Android", hash_refresh(refresh))
+    _db_insert_device(
+        device_id, email, device_name[:80] or "Android", hash_refresh(refresh), platform
+    )
     return device_id, refresh
 
 
@@ -303,6 +311,12 @@ def revoke_device(device_id: str) -> None:
 def list_devices(email: str) -> list[dict]:
     """Listar os aparelhos ativos de um e-mail (para a tela "aparelhos conectados")."""
     return _db_list_devices(email)
+
+
+def is_windows_device(device_id: str) -> bool:
+    """Dizer se o aparelho está ativo e é um Makima Desktop."""
+    device = _db_get_device(device_id)
+    return device is not None and device["revoked_at"] is None and device["platform"] == "windows"
 
 
 def is_device_active(device_id: str) -> bool:

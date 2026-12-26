@@ -74,6 +74,7 @@ Regra do usuário (2026-12-25). **Vale acima de skills e fluxos que mandem testa
 | `scheduler/` | Jobs recorrentes (APScheduler, `makima-scheduler`) | `scheduler/AGENTS.md` |
 | `notifications/` | Central de Avisos (store, prefs, sanitização, newsletters) | `notifications/AGENTS.md` |
 | `webapp/` | Backend FastAPI + Frontend React/TS | `webapp/AGENTS.md` · `webapp/frontend/src/pages/AGENTS.md` |
+| `desktop/` | Makima Desktop: programa para Windows (Tauri 2) que abre o site publicado (spec 093) | `desktop/AGENTS.md` |
 | `services/makima_embed/` | Serviço interno de embeddings (FastEmbed/ONNX) do RAG local | `services/makima_embed/AGENTS.md` |
 | `coordinator/` | Bot Telegram ADK legado (uso local/dev) | `coordinator/AGENTS.md` |
 | `claude_ai/` | Skills empacotadas para `claude.ai` via `/mcp/makima` | `claude_ai/AGENTS.md` |
