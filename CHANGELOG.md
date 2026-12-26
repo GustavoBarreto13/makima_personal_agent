@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Bloqueio no Makima Desktop (spec 093):** em Preferências, desligado por padrão. Ligado, esconde a Makima ao abrir, ao suspender, depois de 15 minutos parado ou pelo botão, e ao minimizar se você quiser. Abre de novo com o Windows Hello, sem perder o que estava na tela.
 - **Makima Desktop, em teste (spec 093):** programa para Windows que abre a Makima numa janela própria. O login acontece no navegador, a sessão fica no cofre do Windows e sair desconecta o computador. Sem internet, ele explica o motivo e tenta de novo quando a conexão volta.
 - **Registrar de qualquer tela (spec 097, Entrega 1):** na barra de baixo do celular e ao lado do sino no computador (Mai e Yato, só no celular por enquanto). Escreva "32 almoço", confira a prévia e salve; serve para gasto, receita, tarefa e nota, com o atalho do agente aberto em primeiro.
 - **Recentes do Registrar:** os últimos 30 dias, com Editar, Desfazer e Refazer. Se o item mudou depois, a Makima mostra antes de mexer.

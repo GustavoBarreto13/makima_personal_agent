@@ -6,6 +6,9 @@
 mod auth;
 mod bridge;
 mod diagnostics;
+mod hello;
+mod lock;
+mod prefs;
 mod startup;
 mod vault;
 
@@ -26,7 +29,7 @@ fn open_in_browser(app: &AppHandle, url: &Url) {
 }
 
 /// Cria a janela principal e define o que acontece quando alguém clica num link.
-fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+fn open_main_window(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     let for_links = app.clone();
     let for_popups = app.clone();
 
@@ -35,6 +38,7 @@ fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
         .title("Makima")
         .inner_size(1280.0, 820.0)
         .min_inner_size(400.0, 560.0)
+        .visible(visible)
         // Link comum: o site continua na janela; o resto vai para o navegador, que não tem ponte.
         .on_navigation(move |url| match classify(url) {
             Destination::Inside => true,
@@ -66,16 +70,34 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(auth::AuthState::default())
+        .manage(lock::LockState::default())
+        .on_window_event(|window, event| {
+            lock::on_window_event(window.app_handle(), window.label(), event)
+        })
         .invoke_handler(tauri::generate_handler![
             bridge::desktop_info,
             startup::connect,
             auth::sign_in,
             auth::cancel_sign_in,
             auth::sign_out,
-            auth::clear_local_data
+            auth::clear_local_data,
+            prefs::get_prefs,
+            prefs::set_pref,
+            lock::lock_now,
+            lock::lock_info,
+            lock::unlock,
+            lock::cancel_unlock
         ])
         .setup(|app| {
-            open_main_window(app.handle())?;
+            let app = app.handle();
+            prefs::load(app)?;
+            // Bloqueado, a Makima abre escondida e só aparece depois da identificação
+            let locked = lock::start(app);
+            open_main_window(app, !locked)?;
+            if locked {
+                lock::open_window(app, false)?;
+            }
+            lock::watch(app);
             Ok(())
         })
         .run(tauri::generate_context!())

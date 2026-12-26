@@ -10,6 +10,9 @@
     "allow-sign-in",
     "allow-cancel-sign-in",
     "allow-sign-out",
-    "allow-clear-local-data"
+    "allow-clear-local-data",
+    "allow-get-prefs",
+    "allow-set-pref",
+    "allow-lock-now"
   ]
 }

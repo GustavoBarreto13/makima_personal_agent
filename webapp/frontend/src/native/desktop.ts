@@ -88,3 +88,29 @@ export async function signOutDesktop(): Promise<void> {
 export async function clearDesktopData(): Promise<void> {
   await bridge()?.('clear_local_data')
 }
+
+/** Preferências guardadas neste computador (`src-tauri/src/prefs.rs`). */
+export interface DesktopPrefs {
+  lock_enabled: boolean
+  lock_on_minimize: boolean
+  /** Minutos parado até bloquear; 0 = nunca. */
+  lock_idle_minutes: number
+  /** O Windows Hello está pronto? Sem ele, a identificação é pelo navegador. */
+  hello: boolean
+}
+
+/** Preferências do computador, ou `null` se o programa não tiver bloqueio (ou não for o programa). */
+export async function desktopPrefs(): Promise<DesktopPrefs | null> {
+  if (!(await hasFeature('lock'))) return null
+  return (await bridge()?.('get_prefs')) as DesktopPrefs
+}
+
+/** Muda uma preferência do computador. */
+export async function setDesktopPref<K extends Exclude<keyof DesktopPrefs, 'hello'>>(key: K, value: DesktopPrefs[K]): Promise<void> {
+  await bridge()?.('set_pref', { key, value })
+}
+
+/** Esconde a Makima até a pessoa se identificar. */
+export async function lockDesktop(): Promise<void> {
+  await bridge()?.('lock_now')
+}

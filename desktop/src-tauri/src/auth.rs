@@ -5,8 +5,9 @@
 //! O código sozinho não serve: a troca exige um segredo que nunca saiu daqui (técnica "PKCE").
 //! Contrato: `specs/093-makima-desktop/contracts/auth.md`.
 
-use crate::bridge::{is_site, SITE};
+use crate::bridge::{require_site, SITE};
 use crate::diagnostics::record;
+use crate::MAIN;
 use crate::{vault, vault::VaultError};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ pub struct AuthState {
 
 impl AuthState {
     /// Troca o login em andamento; o anterior, se existir, é cancelado.
-    fn replace_attempt(&self, next: Option<oneshot::Sender<()>>) {
+    pub fn replace_attempt(&self, next: Option<oneshot::Sender<()>>) {
         *self.attempt.lock().unwrap_or_else(|e| e.into_inner()) = next;
     }
 }
@@ -51,8 +52,15 @@ pub struct AuthError {
     code: &'static str,
 }
 
-const fn fail(code: &'static str) -> AuthError {
+pub const fn fail(code: &'static str) -> AuthError {
     AuthError { code }
+}
+
+/// Pedido vindo de uma página que não é a Makima.
+impl From<&'static str> for AuthError {
+    fn from(_: &'static str) -> Self {
+        fail("programa")
+    }
 }
 
 impl From<VaultError> for AuthError {
@@ -306,14 +314,6 @@ pub async fn resume(window: &WebviewWindow) -> Result<bool, AuthError> {
     }
 }
 
-/// Só a página da Makima pode entrar ou sair.
-fn require_site(window: &WebviewWindow) -> Result<(), AuthError> {
-    match window.url() {
-        Ok(url) if is_site(&url) => Ok(()),
-        _ => Err(fail("programa")),
-    }
-}
-
 /// Nome do computador, para reconhecê-lo em "aparelhos conectados".
 fn device_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows".into())
@@ -351,6 +351,24 @@ async fn browser_login(app: &AppHandle) -> Result<Tokens, AuthError> {
     }
 }
 
+/// Confirma a identidade pelo navegador, para desbloquear sem Windows Hello.
+///
+/// O servidor só entrega acesso à conta autorizada. O acesso novo substitui o anterior, que é
+/// desconectado para não sobrar um aparelho repetido na lista.
+pub async fn identify(app: &AppHandle) -> Result<(), AuthError> {
+    let tokens = browser_login(app).await?;
+    let main = app.get_webview_window(MAIN).ok_or(fail("programa"))?;
+    let state: State<AuthState> = app.state();
+    let _only_one = state.token_in_use.lock().await;
+    let previous = vault::load()?;
+    start_session(&main, tokens).await?;
+    if let Some(token) = previous {
+        let body = serde_json::json!({ "refresh_token": token });
+        let _ = post("auth/mobile/logout", body, None).await;
+    }
+    Ok(())
+}
+
 /// Entra na conta. Quando termina, a janela já está com a sessão.
 #[tauri::command]
 pub async fn sign_in(window: WebviewWindow) -> Result<(), AuthError> {
@@ -372,9 +390,11 @@ pub async fn sign_in(window: WebviewWindow) -> Result<(), AuthError> {
         outcome.as_ref().map_or_else(|e| e.code, |()| "entrou"),
         None,
     );
-    // A pessoa estava no navegador: traz a Makima de volta à frente
-    let _ = window.unminimize();
-    let _ = window.set_focus();
+    // A pessoa estava no navegador: traz a Makima de volta à frente, a não ser que tenha bloqueado
+    if !crate::lock::is_locked(app) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
     outcome
 }
 

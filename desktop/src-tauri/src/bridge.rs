@@ -41,6 +41,14 @@ pub fn is_local(url: &Url) -> bool {
     }
 }
 
+/// Recusa o pedido se a janela não estiver mostrando a Makima.
+pub fn require_site(window: &WebviewWindow) -> Result<(), &'static str> {
+    match window.url() {
+        Ok(url) if is_site(&url) => Ok(()),
+        _ => Err("Esta página não pode usar os recursos do programa."),
+    }
+}
+
 /// Decide para onde vai um link.
 pub fn classify(url: &Url) -> Destination {
     if is_site(url) || is_local(url) {
@@ -73,7 +81,7 @@ pub async fn desktop_info(window: WebviewWindow) -> Result<DesktopInfo, String> 
     Ok(DesktopInfo {
         version: window.package_info().version.to_string(),
         // Cada história acrescenta o seu nome quando ficar pronta.
-        features: vec!["login"],
+        features: vec!["login", "lock"],
     })
 }
 

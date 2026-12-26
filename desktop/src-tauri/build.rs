@@ -12,6 +12,12 @@ fn main() {
         "cancel_sign_in",
         "sign_out",
         "clear_local_data",
+        "get_prefs",
+        "set_pref",
+        "lock_now",
+        "lock_info",
+        "unlock",
+        "cancel_unlock",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("falha ao preparar o programa");

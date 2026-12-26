@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "lock",
+  "description": "Tela de bloqueio. Só ela pode pedir para desbloquear",
+  "windows": ["lock"],
+  "permissions": ["allow-lock-info", "allow-unlock", "allow-cancel-unlock"]
+}

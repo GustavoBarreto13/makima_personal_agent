@@ -31,6 +31,17 @@ base64 = "0.23"
 # Gerenciador de Credenciais: o cofre do próprio Windows.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
+# Bloqueio: Windows Hello, aviso de suspensão e tempo sem uso (o Tauri já usa esta biblioteca).
+windows = { version = "0.62", features = [
+    "Security_Credentials_UI",
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_System_WinRT",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-future = "0.3"
 
 [profile.release]
 # Deixa o programa final menor. O preço é uma compilação mais demorada.

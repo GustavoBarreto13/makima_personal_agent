@@ -8,7 +8,7 @@
     "windows": [],
     "security": {
       "csp": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
-      "capabilities": ["local", "site"]
+      "capabilities": ["local", "lock", "site"]
     }
   },
   "bundle": {

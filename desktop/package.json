@@ -1,7 +1,7 @@
 {
   "name": "makima-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Makima para Windows: abre o site publicado e acrescenta recursos do sistema (spec 093)",
   "scripts": {
     "tauri": "tauri",
