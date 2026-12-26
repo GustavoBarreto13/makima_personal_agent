@@ -115,6 +115,8 @@ Cada história entra aqui quando começa.
 
 - **Widgets (US11)**: `widgets.rs` guarda cada widget em `widgets.json` e abre uma janela sem moldura, atrás dos outros programas, com `/janela/widget/<tipo>/<id>`. São quatro tipos (Meu dia, agenda, foco e hábitos) e no máximo oito janelas. Posição e tamanho ficam no plugin `window-state`; `keep_reachable` traz de volta o que ficou num monitor desligado. Esconder todos fecha as janelas, para não gastar memória. O servidor marca com `private` o que parece saúde, e o widget mostra "Item privado" até a pessoa revelar naquele widget. "Mostrar área de trabalho" (Windows + D) esconde os widgets junto: é um limite do Windows.
 
+- **Continuar em outro aparelho (US12)**: fica todo no site e no servidor, sem comando novo no programa. A tela atual vira um envio em `device_handoffs`, válido por 24 horas. O destino pergunta "Continuar aqui?" ao voltar para a janela e a cada minuto com ela à vista. O Android também recebe um aviso sem dizer qual é a tela, porque ele passa pelo Google. Vai o endereço da tela e do item, não a posição da rolagem. O navegador comum envia, mas não recebe: ele não tem identidade de aparelho. Não há presença: a central mostra só o último uso. Na nota, quem salva por último nunca apaga: a versão vira cópia, com um aviso que leva até ela.
+
 ## Desenho do marco 1
 
 1. **Abrir**: tela local → testa o servidor → há sessão no cofre? Renova e abre o Hoje. Não há? Oferece entrar. Sem servidor? Tela de recuperação.

@@ -55,6 +55,8 @@ O Desfazer do botão de tarefa viaja num token assinado com o estado anterior. N
 
 **US11, no computador**: `widgets.json` com `hidden`, `next` e a lista `widgets`: `id`, `kind` (`dia`, `agenda`, `foco`, `habitos`) e `reveal` (mostrar itens privados; começa falso). Posição e tamanho ficam no plugin `window-state`, pelo nome `widget-<id>`. O id nunca é reaproveitado.
 
+**US12, no servidor**: `device_handoffs` com `id`, `email`, `from_device` (vazio = navegador), `from_name`, `to_device`, `path`, `title`, `status` (`pending`, `accepted`, `refused`, `cancelled`), `created_at`, `answered_at` e `expires_at` (24 horas). Só o destino responde, e uma vez. Recusado volta a `pending` pelo Desfazer enquanto vale. Desconectar um aparelho recusa o que o esperava. Envios com mais de 7 dias são apagados.
+
 As demais entram na revisão de cada história. Previsto:
 
 | Entidade | História | Onde |
