@@ -8,6 +8,7 @@ import { AgentPortrait } from '../../design/ui/AgentPortrait'
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usePublishPrimary } from '../../design/headless/shellPrimary'
 import { useShellRoute } from '../../design/headless/useShellRoute'
 import { navFromSub, subFromNav } from './lib/routes'
 import { useNavigate as useRouterNavigate } from 'react-router-dom'
@@ -101,6 +102,8 @@ export function YatoShell() {
 
   const [showTweaks, setShowTweaks] = useState(false) // painel de ajustes aberto?
   const [newTripOpen, setNewTripOpen] = useState(false) // modal de nova viagem aberto?
+  // O Yato ainda não usa o AppShell: publica a própria ação para o painel Registrar e para `/yato?registrar=1`.
+  usePublishPrimary({ agent: 'yato', label: 'Nova viagem', icon: 'trip', run: () => setNewTripOpen(true) })
   const [newItem, setNewItem] = useState<{ tripId: string; day: string; period: Period } | null>(null) // modal de novo item do roteiro (viagem, dia e período)
   const [logExpOpen, setLogExpOpen] = useState(false) // modal de registrar gasto aberto?
   const [wizard, setWizard] = useState<{ uf: string; city: string; key: CheckKey } | null>(null) // assistente de protocolo aberto (cidade e passo)

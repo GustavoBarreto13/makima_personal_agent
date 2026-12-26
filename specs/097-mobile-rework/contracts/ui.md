@@ -11,12 +11,14 @@
 | Apps | `/#agentes` | Aba Apps ou dentro de qualquer agente |
 
 - Some com teclado aberto e em tela cheia. Alvo mínimo de 48 px, com ícone e rótulo.
+- **Desenho escolhido em 26/12/2026: "C · Polegar".** Hoje, Buscar, Chat e Apps ficam numa pílula solta; Registrar é um botão
+  redondo separado, no canto direito. Ele mostra só o ícone, e o nome continua disponível para o leitor de tela.
 - Os endereços do Hub não mudam, então links e avisos antigos continuam valendo.
 
 ## Faixa de seções (`SectionTabs`)
 
-- Abaixo do título, rolagem lateral, aba ativa sempre à vista, navegável por setas.
-- Contém todos os itens do menu do agente. Escondida quando o agente tem uma seção só.
+- A própria faixa faz as vezes do título (desenho "C · Polegar"), rolagem lateral, aba ativa sempre à vista, navegável por setas.
+- Contém todos os itens do menu do agente. Escondida quando o agente tem uma seção só e no Hub, cujas três telas já estão na barra.
 - Telas sem barra do topo (notas do Caderno) não mostram a faixa e mantêm o botão de menu próprio.
 
 ## Painel Registrar

@@ -1,0 +1,64 @@
+// Liga a barra de baixo do celular às rotas do app (spec 097). O design/ só desenha; aqui mora o que cada botão faz e
+// quando ele fica marcado. Também monta os itens globais do topo e o painel Registrar em todo AppShell.
+
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { SEARCH_ITEM, ShellExtrasProvider, type MobileNavItem } from './design'
+import { readJSON } from './design/core/ports'
+import { webStorage } from './design/headless/web'
+import { RESUME } from './lib/NavMemory'
+import { NotificationBell } from './pages/avisos/components/NotificationBell'
+import { DEFAULT_PREFS, HUB_HASH, startPath, viewFromHash, type HomePrefs, type HubView } from './pages/makima/lib'
+import { QuickButton, useQuick } from './quick/QuickProvider'
+import { QuickSheet } from './quick/QuickSheet'
+
+/** Os cinco itens, iguais em todos os agentes. Registrar vem por último porque fica no canto direito da tela. */
+function useMobileItems(): MobileNavItem[] {
+  const navigate = useNavigate()
+  const { pathname, hash } = useLocation()
+  const quick = useQuick()
+  const here: HubView | null = pathname === '/' ? viewFromHash(hash) : null
+  return useMemo(() => {
+    // Tocar no lugar em que já se está sobe até o começo dele.
+    const place = (view: HubView) => () => {
+      if (here === view) document.querySelector('.ds-content')?.scrollTo({ top: 0 })
+      else navigate(`/#${HUB_HASH[view]}`, { state: RESUME })
+    }
+    return [
+      { id: 'today', label: 'Hoje', icon: 'sun', current: here === 'today', onSelect: place('today') },
+      { id: SEARCH_ITEM, label: 'Buscar', icon: 'search', open: false, onSelect: () => {} }, // quem abre é a moldura da tela
+      { id: 'chat', label: 'Chat', icon: 'journal', current: here === 'chat', onSelect: place('chat') },
+      // Dentro de qualquer agente a pessoa está "em Apps": é por ali que se troca de agente.
+      { id: 'agents', label: 'Apps', icon: 'apps', current: here === 'agents' || !here, onSelect: place('agents') },
+      { id: 'register', label: 'Registrar', icon: 'register', open: !!quick.seed, main: true, onSelect: () => quick.open() },
+    ]
+  }, [here, navigate, quick])
+}
+
+export function MobileBar({ children }: { children: ReactNode }) {
+  const items = useMobileItems()
+  return (
+    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<QuickSheet />} mobileNav={items}>
+      {children}
+    </ShellExtrasProvider>
+  )
+}
+
+/**
+ * Página inicial escolhida em Preferências. Só vale ao abrir o app no endereço `/`: links, avisos e atalhos trazem o
+ * próprio destino, e voltar ao Hub depois continua levando ao Hoje.
+ */
+export function StartPage() {
+  const navigate = useNavigate()
+  const { pathname, search, hash } = useLocation()
+  const done = useRef(false)
+  // useEffect, e não useLayoutEffect: na primeira montagem o roteador só começa a escutar trocas depois dos layout effects.
+  useEffect(() => {
+    if (done.current) return
+    done.current = true
+    if (pathname !== '/' || search || hash) return
+    const to = startPath(readJSON<HomePrefs>(webStorage, 'ds:prefs:makima', DEFAULT_PREFS).start)
+    if (to) navigate(to, { replace: true })
+  }, [pathname, search, hash, navigate])
+  return null
+}

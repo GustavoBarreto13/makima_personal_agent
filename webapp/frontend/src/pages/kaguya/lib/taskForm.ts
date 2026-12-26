@@ -21,6 +21,15 @@ export function draft(defaults?: NewTaskDefaults): Draft {
   return { id: --nextDraft, defaults, fields: { title: defaults?.title ?? '' }, children: [], pending: '' }
 }
 
+/** Rascunho que voltou do aparelho: as próximas subtarefas não podem repetir os números que ele já usa. */
+export function reviveDrafts(items: Draft[]): Draft[] {
+  for (const d of items) {
+    nextDraft = Math.min(nextDraft, d.id)
+    reviveDrafts(d.children)
+  }
+  return items
+}
+
 export function editValues(task: Task, today: string): TaskValues {
   const start = task.start_at
   return {

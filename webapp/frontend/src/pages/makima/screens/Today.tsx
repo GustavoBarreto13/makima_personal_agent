@@ -1,5 +1,5 @@
 import { AgendaRow } from '../components/Agenda'
-import { Favorites } from './Agents'
+import { Favorites } from './Apps'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { readJSON } from '../../../design/core/ports'
 import { webStorage } from '../../../design/headless/web'
@@ -16,6 +16,7 @@ import { onCaptured } from '../../../quick/actions'
 import { WidgetRows } from '../components/WidgetRows'
 import { useAutoRefresh, useFocusCountdown } from '../hooks'
 import { makimaApi } from '../makimaApi'
+import { Stale } from '../components/Stale'
 import { remaining, useLoad, visibleWidgets, type HomePrefs } from '../lib'
 import type { AttentionItem, FocusNow, TodayPayload } from '../types'
 
@@ -36,12 +37,13 @@ export function Today({ prefs, setPrefs, go, talk }: { talk: (context: string) =
   return (
     <Page>
       <div className="mk-stack">
-        <Favorites prefs={prefs} go={go} />
+        <Favorites prefs={prefs} />
         <section className="mk-cap" aria-label="Registrar"><CaptureForm inline name="hoje" onLeave={go} /></section>
         {/* Fica fora do painel: funciona mesmo se o resumo do dia não carregar. */}
         <Button className="mk-light" variant="ghost" size="sm" icon="cards" onClick={() => go('/kurisu/cards/leve')}>Começar leve (5 cards)</Button>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
         {state.status === 'error' && <ErrorState onRetry={retry} />}
+        <Stale state={state} onRetry={refresh} />
         {state.status === 'ok' && <TodayBody talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
       </div>
     </Page>

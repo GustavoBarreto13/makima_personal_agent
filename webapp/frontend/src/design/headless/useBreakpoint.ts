@@ -1,10 +1,10 @@
 // Breakpoints do padrão — definidos em tokens.json (sm 640 · md 900 · lg 1280).
-//   sm  < 640   celular: gaveta + barra inferior + FAB
+//   sm  < 640   celular: gaveta + faixa de seções + barra de baixo
 //   md  640–899 tablet: sidebar em rail de 64px
 //   lg  900–1279 desktop
 //   xl  >= 1280 desktop largo
 
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
 import { BREAKPOINTS } from '../core/tokens.generated'
 
 export type Breakpoint = 'sm' | 'md' | 'lg' | 'xl'
@@ -34,7 +34,8 @@ export function useBreakpoint(): Breakpoint {
  */
 export function useContainerBreakpoint(ref: RefObject<HTMLElement | null>, phoneBelow: number = BREAKPOINTS.sm): Breakpoint {
   const [bp, setBp] = useState<Breakpoint>('lg')
-  useEffect(() => {
+  // Mede antes de pintar: trocar de agente no celular não pode piscar a versão de computador.
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver((entries) => {

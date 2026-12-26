@@ -3,6 +3,15 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { motionMs } from './motion'
 
+/**
+ * Camada que está por cima de todas (janela, painel, paleta ou a gaveta do menu no celular); `null` se não há.
+ * As que já estão saindo da tela não contam.
+ */
+export function topLayer(doc: Document = document): HTMLElement | null {
+  const open = [...doc.querySelectorAll<HTMLElement>('[aria-modal="true"], .ds-drawer-open > .ds-side')]
+  return open.filter((el) => !el.closest('.ds-closing')).at(-1) ?? null
+}
+
 /** Fecha com Esc e com mousedown fora do elemento. */
 export function useDismissable(ref: RefObject<HTMLElement | null>, onDismiss: () => void, enabled = true, ignore?: RefObject<HTMLElement | null>): void {
   const cb = useRef(onDismiss)
@@ -93,14 +102,18 @@ export function useScrollFocusIntoView(ref: RefObject<HTMLElement | null>, enabl
     if (!enabled || !root) return
     let t: ReturnType<typeof setTimeout> | undefined
     // Ao focar um campo de texto, espera o teclado subir e rola o campo para a vista.
-    const onFocus = (e: FocusEvent) => {
-      const el = e.target as HTMLElement
-      if (!el.matches?.(TEXT_ENTRY)) return
+    const show = (el: HTMLElement | null, wait: number) => {
+      if (!el?.matches?.(TEXT_ENTRY) || !root.contains(el)) return
       clearTimeout(t)
-      t = setTimeout(() => el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 320)
+      t = setTimeout(() => el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), wait)
     }
+    const onFocus = (e: FocusEvent) => show(e.target as HTMLElement, 320)
+    // O teclado pode demorar mais que isso, ou abrir com o campo já em foco: quando a altura muda, confere de novo.
+    const onResize = () => show(document.activeElement as HTMLElement | null, 60)
+    const view = window.visualViewport
     root.addEventListener('focusin', onFocus)
-    return () => { root.removeEventListener('focusin', onFocus); clearTimeout(t) }
+    view?.addEventListener('resize', onResize)
+    return () => { root.removeEventListener('focusin', onFocus); view?.removeEventListener('resize', onResize); clearTimeout(t) }
   }, [ref, enabled])
 }
 

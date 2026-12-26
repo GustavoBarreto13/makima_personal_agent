@@ -1,7 +1,7 @@
 // Regras puras da home: widgets de números, ações rápidas por agente, saudação e hooks de carga.
 
 import { useCallback, useEffect, useState } from 'react'
-import type { AgentId } from '../../design/core/agents'
+import { ACTIVE_AGENTS, type AgentId } from '../../design/core/agents'
 import type { IconName } from '../../design'
 
 export interface WidgetDef {
@@ -28,7 +28,36 @@ export interface HomePrefs {
   order: string[]
   /** Ids dos widgets ocultos. */
   hidden: string[]
+  /** Como a biblioteca de Apps aparece. Padrão: grade com retratos. */
+  appsView?: 'grid' | 'list'
+  /** Página inicial ao abrir o app: uma tela do Hub ou o id de um agente. Padrão: Hoje. */
+  start?: string
 }
+
+// ── telas do Hub ─────────────────────────────────────────────────────────────
+
+export type HubView = 'today' | 'chat' | 'agents'
+/** #hash de cada tela. São endereços antigos, usados por avisos e links: não mudam nem quando o nome na tela muda. */
+export const HUB_HASH: Record<HubView, string> = { today: 'hoje', chat: 'conversar', agents: 'agentes' }
+
+/** Tela do Hub de um #hash. `#conversar/aviso-41` também é o Chat (conversa sobre um aviso, spec 082). */
+export function viewFromHash(hash: string): HubView {
+  const h = hash.replace('#', '')
+  return h === HUB_HASH.agents ? 'agents' : h === HUB_HASH.chat || h.startsWith(`${HUB_HASH.chat}/`) ? 'chat' : 'today'
+}
+
+/** Endereço da página inicial escolhida; `null` = ficar no Hoje (o padrão, ou uma escolha que não existe mais). */
+export function startPath(start?: string): string | null {
+  if (start === 'chat' || start === 'agents') return `/#${HUB_HASH[start]}`
+  return ACTIVE_AGENTS.find((a) => a.id === start)?.route ?? null
+}
+
+/** Grupos da biblioteca de Apps. Agente fora da lista aparece em "Outros", para nenhum sumir quando nascer um novo. */
+export const APP_GROUPS: { label: string; ids: AgentId[] }[] = [
+  { label: 'Dia a dia', ids: ['kaguya', 'nami', 'maomao', 'yato'] },
+  { label: 'Pensar e lembrar', ids: ['violet', 'kurisu', 'komi'] },
+  { label: 'Ler, ver e jogar', ids: ['frieren', 'akane', 'marin', 'mai', 'futaba'] },
+]
 
 export const DEFAULT_PREFS: HomePrefs = { order: WIDGETS.map((w) => w.id), hidden: [] }
 
@@ -60,7 +89,7 @@ export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: strin
   akane: { label: 'Filme', long: 'Marcar filme', href: '/akane?registrar=1' },
   futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/futaba/sessao' },
   mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai?registrar=1' },
-  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato' },
+  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato?registrar=1' },
 }
 
 /** "Boa noite" etc., pela hora LOCAL do navegador (UTC-3 do usuário; nunca UTC puro). */
@@ -88,7 +117,7 @@ export function attentionText(n: number): string {
   return n === 1 ? '1 coisa pede atenção' : `${n} coisas pedem atenção`
 }
 
-export type Loaded<T> = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: T; /** Instante (ms) em que o dado chegou. */ at: number }
+export type Loaded<T> = { status: 'loading' } | { status: 'error' } | { status: 'ok'; data: T; /** Instante (ms) em que o dado chegou. */ at: number; /** A última atualização falhou: o que está na tela é de `at`. */ stale?: boolean }
 
 /** Carrega dados da tela: carregando, erro (com "tentar de novo") e dados; recarregar não pisca a tela pronta. */
 export function useLoad<T>(load: () => Promise<T>): { state: Loaded<T>; retry: () => void; refresh: () => void } {
@@ -98,8 +127,8 @@ export function useLoad<T>(load: () => Promise<T>): { state: Loaded<T>; retry: (
     let live = true
     load()
       .then((data) => { if (live) setState({ status: 'ok', data, at: Date.now() }) })
-      // Recarga silenciosa que falha NÃO derruba o que já está na tela; só vira erro se ainda não havia dado.
-      .catch(() => { if (live) setState((cur) => (cur.status === 'ok' ? cur : { status: 'error' })) })
+      // Recarga que falha NÃO derruba o que já está na tela, só o marca como antigo; vira erro se ainda não havia dado.
+      .catch(() => { if (live) setState((cur) => (cur.status === 'ok' ? { ...cur, stale: true } : { status: 'error' })) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries])

@@ -120,7 +120,7 @@ referência, cada uma no que tem de melhor. Só as **Regras duras** (abaixo) sã
    de animações e que proibiam campo de data nativo, `alert/confirm/prompt` e emoji.
 6. **Rodar** (em `webapp/frontend`): `npm run audit:design` e `npm test`; corrigir até passar.
    Para ver o resultado: `npm run dev` e abrir a página (e `/design` para comparar), verificando
-   tema claro/escuro e celular (< 640px: gaveta, barra inferior, FAB, bottom sheet).
+   tema claro/escuro e celular (< 640px: gaveta, faixa de seções, barra de baixo, bottom sheet).
 7. **Revisão visual (obrigatória):** `impeccable detect --json <arquivos alterados>` e a skill
    `impeccable` em *critique/audit* (ou `polish`) sobre a tela pronta; aplicar os achados respeitando
    as regras do passo 5. Se a tela tem movimento, rodar antes `transitions polish` (timing pelos tokens do DS).

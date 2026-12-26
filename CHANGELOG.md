@@ -12,11 +12,18 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
-- **Registrar de qualquer tela (spec 097, Entrega 1):** botão ao lado do sino em todos os agentes, menos Mai e Yato por enquanto. Escreva "32 almoço", confira a prévia e salve; serve para gasto, receita, tarefa e nota, com o atalho do agente aberto em primeiro.
+- **Registrar de qualquer tela (spec 097, Entrega 1):** na barra de baixo do celular e ao lado do sino no computador (Mai e Yato, só no celular por enquanto). Escreva "32 almoço", confira a prévia e salve; serve para gasto, receita, tarefa e nota, com o atalho do agente aberto em primeiro.
 - **Recentes do Registrar:** os últimos 30 dias, com Editar, Desfazer e Refazer. Se o item mudou depois, a Makima mostra antes de mexer.
 - **Rascunho e falta de internet:** o texto não se perde ao fechar, trocar de agente ou recarregar, e o que ainda não foi enviado pode ser cancelado.
 
+- **Barra nova no celular (spec 097, Entrega 2):** Hoje, Buscar, Chat e Apps, iguais em todos os agentes, com o Registrar no canto do polegar. As seções de cada agente ficam numa faixa no topo.
+- **Apps:** todos os agentes por grupo, em grade ou lista, com busca por nome, assunto ou ação ("despesa" acha Gasto). Tocar num agente volta para onde você parou.
+- **Página inicial:** escolha em Preferências qual tela abre com o app.
+- **Rascunho de tarefa e de lançamento:** o que ficou pela metade é oferecido de volta ao abrir o formulário.
+
 ### Changed
+- **Celular:** o botão "+" flutuante e o "Mais" da barra saíram. Em Avisos, "Marcar tudo como lido" foi para o topo.
+- **Voltar:** a lista reaparece na mesma altura, e o Hoje mostra "Atualizado às" quando não consegue atualizar.
 - **Registro rápido:** pergunta só o que falta, sugere a última conta usada e nunca oferece o Chat para assunto de saúde.
 - **Kaguya e Komi no celular:** o seletor Tudo, Pessoal e Trabalho virou um botão, e o título deixa de ficar espremido.
 

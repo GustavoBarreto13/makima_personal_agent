@@ -71,7 +71,8 @@ span.vl-chip { cursor: default; }
 .vl-fontopt-name { font-size: var(--ds-text-xs); color: var(--ds-ink-2); font-family: var(--ds-font-sans); }
 
 /* ── Escrever ──────────────────────────────────────────────────────────── */
-.vl-write { display: grid; gap: var(--ds-space-4); max-width: calc(var(--ds-w-prose) + 160px); margin: 0 auto; width: 100%; }
+/* minmax(0,1fr): um botão comprido não alarga a página inteira no celular */
+.vl-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-4); max-width: calc(var(--ds-w-prose) + 160px); margin: 0 auto; width: 100%; }
 .vl-daynav { display: flex; align-items: center; gap: var(--ds-space-1); flex-wrap: wrap; }
 .vl-daypick { min-width: 132px; }
 .vl-dream { display: flex; gap: var(--ds-space-2); align-items: flex-start; padding: var(--ds-space-3) var(--ds-space-4); border-left: 2px solid var(--ds-star); background: color-mix(in oklab, var(--ds-star) 7%, transparent); border-radius: 0 var(--ds-r-md) var(--ds-r-md) 0; color: var(--ds-ink-2); }
@@ -122,8 +123,8 @@ span.vl-chip { cursor: default; }
 
 @media (max-width: 639px) {
   .vl-write { gap: var(--ds-space-3); }
-  /* Escrevendo no celular, a navegação e o botão flutuante saem da frente do teclado. */
-  .ds-main:has(.vl-bullet-input:focus, .vl-dream textarea:focus) .ds-bottomnav, .ds-main:has(.vl-bullet-input:focus, .vl-dream textarea:focus) .ds-fab { display: none; }
+  /* Escrevendo no celular, a barra de baixo sai da frente do teclado. */
+  .ds-main:has(.vl-bullet-input:focus, .vl-dream textarea:focus) .ds-bottomnav { display: none; }
   .vl-bullet { grid-template-columns: 36px 1fr auto; }
   .vl-mark { width: 36px; height: 36px; margin-top: -3px; }
   .vl-kindchip { min-height: 40px; }

@@ -9,7 +9,7 @@ import { axe } from 'vitest-axe'
 import { mockLayoutApis, mockMatchMedia, setMockWidth, stripIds } from '../test-utils'
 import {
   AppShell, BackToMakima, Button, ConfirmHost, DataTable, DatePicker, EmptyState, ErrorState, Field, Heatmap, Input, LoadingState, ListPicker, MediaCard, Modal, PersonPicker,
-  QuickCapture, RateInput, Stars, StatsPage, Distribution, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type PersonOption, type StatsPayload,
+  QuickCapture, RateInput, SEARCH_ITEM, ShellExtrasProvider, Stars, StatsPage, Distribution, Tabs, TagInput, ToastHost, confirm, createCaptureParser, toast, undoLast, type MobileNavItem, type NavGroup, type PersonOption, type StatsPayload,
 } from '../index'
 import { __resetToasts } from '../headless/toast'
 
@@ -413,12 +413,22 @@ describe('StatsPage', () => {
 
 // ── AppShell ─────────────────────────────────────────────────────────────────
 
-function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art, navSlot, immersive }: { onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string; navSlot?: React.ReactNode; immersive?: boolean }) {
+// Menu de exemplo e a barra que o app entrega à moldura no celular.
+const NAV: NavGroup[] = [{ label: 'Seções', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'list', label: 'Lista', icon: 'list', key: 't' }] }]
+const BAR: MobileNavItem[] = [
+  { id: 'today', label: 'Hoje', icon: 'sun', onSelect: () => {} }, { id: SEARCH_ITEM, label: 'Buscar', icon: 'search', open: false, onSelect: () => {} },
+  { id: 'chat', label: 'Chat', icon: 'journal', onSelect: () => {} }, { id: 'agents', label: 'Apps', icon: 'apps', current: true, onSelect: () => {} },
+  { id: 'register', label: 'Registrar', icon: 'register', main: true, onSelect: () => {} },
+]
+const WithBar = ({ children }: { children: React.ReactNode }) => <ShellExtrasProvider extra={null} mobileNav={BAR}>{children}</ShellExtrasProvider>
+
+function Shell({ mobileTabs, onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}, art, navSlot, immersive }: { mobileTabs?: string[]; onGoAgent?: (r: string, a?: { id: string; name: string }) => void; onNavigate?: (id: string) => void; primary?: () => void; art?: string; navSlot?: React.ReactNode; immersive?: boolean }) {
   return (
     <AppShell
       embedded
       agent={{ id: 'nami', name: 'Nami', subtitle: 'Finanças' }}
-      nav={[{ label: 'Seções', items: [{ id: 'home', label: 'Início', icon: 'home', key: 'h' }, { id: 'list', label: 'Lista', icon: 'list', key: 't' }] }]}
+      nav={NAV}
+      mobileTabs={mobileTabs}
       navSlot={navSlot}
       immersive={immersive}
       active="home"
@@ -437,15 +447,15 @@ function Shell({ onGoAgent = () => {}, onNavigate = () => {}, primary = () => {}
 }
 
 describe('AppShell', () => {
-  it('modo imersivo: marca a .ds-app e tira do alcance o menu, o topo, a barra de baixo e o botão +', () => {
+  it('modo imersivo: marca a .ds-app e tira do alcance o menu, o topo e a barra de baixo', () => {
     setMockWidth(390)
-    const { container, rerender } = render(<Shell />)
+    const { container, rerender } = render(<Shell />, { wrapper: WithBar })
     const app = container.querySelector('.ds-app') as HTMLElement
     expect(app.hasAttribute('data-ds-immersive')).toBe(false)
     expect(container.querySelector('.ds-topbar')!.hasAttribute('inert')).toBe(false)
     rerender(<Shell immersive />)
     expect(app.getAttribute('data-ds-immersive')).toBe('true')
-    for (const sel of ['aside.ds-side', '.ds-topbar', '.ds-bottomnav', '.ds-fab']) expect(container.querySelector(sel)!.hasAttribute('inert')).toBe(true)
+    for (const sel of ['aside.ds-side', '.ds-topbar', '.ds-bottomnav']) expect(container.querySelector(sel)!.hasAttribute('inert')).toBe(true)
     // o conteúdo da página continua lá
     expect(screen.getByText('conteúdo da página')).toBeTruthy()
     rerender(<Shell />)
@@ -463,15 +473,36 @@ describe('AppShell', () => {
     expect(screen.getByRole('main').id).toBe('ds-content')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Início')
   })
-  it('celular (< 640px): a sidebar vira gaveta fechada; o menu abre e Esc fecha; barra inferior e FAB existem', async () => {
+  it('celular: a barra de baixo tem os cinco itens do app, Buscar abre a paleta e não há outro botão de registro', async () => {
+    setMockWidth(390)
+    const { container } = render(<Shell />, { wrapper: WithBar })
+    const bar = within(screen.getByRole('navigation', { name: 'Navegação principal' }))
+    expect(bar.getAllByRole('button').map((b) => b.textContent)).toEqual(BAR.map((i) => i.label))
+    expect(container.querySelector('.ds-fab')).toBeNull()
+    await userEvent.click(bar.getByRole('button', { name: 'Buscar' }))
+    expect(screen.getByRole('combobox')).toBeTruthy()
+    expect(bar.getByRole('button', { name: 'Buscar', hidden: true }).getAttribute('aria-expanded')).toBe('true')
+  })
+  it('celular: toda seção do menu está na faixa do topo, com as escolhidas primeiro, e as setas andam por ela', async () => {
+    setMockWidth(390)
+    const onNavigate = vi.fn()
+    render(<Shell onNavigate={onNavigate} mobileTabs={['list']} />)
+    const strip = within(screen.getByRole('navigation', { name: /^Seções: / }))
+    const names = strip.getAllByRole('button').map((b) => b.textContent)
+    expect(names[0]).toMatch(/^Lista/)
+    expect(new Set(names.map((n) => n!.replace(/ \d+\+?$/, '')))).toEqual(new Set(NAV.flatMap((g) => g.items.map((i) => i.label))))
+    const now = strip.getByRole('button', { name: /^Início/ })
+    expect(now.getAttribute('aria-current')).toBe('page')
+    now.focus()
+    await userEvent.keyboard('{ArrowLeft}{Enter}')
+    expect(onNavigate).toHaveBeenCalledWith('list')
+  })
+  it('celular (< 640px): a sidebar vira gaveta fechada; o menu abre e Esc fecha', async () => {
     setMockWidth(390)
     const { container } = render(<Shell />)
     const side = container.querySelector('aside.ds-side') as HTMLElement
     expect(side.getAttribute('aria-hidden')).toBe('true')
     expect(side.hasAttribute('inert')).toBe(true)
-    const bottom = within(screen.getByRole('navigation', { name: 'Navegação principal' }))
-    for (const n of ['Início', 'Lista', 'Mais']) expect(bottom.getByRole('button', { name: n })).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Novo item' }).length).toBeGreaterThanOrEqual(2)
     await userEvent.click(screen.getByRole('button', { name: 'Abrir menu' }))
     expect(side.hasAttribute('inert')).toBe(false)
     expect(container.querySelector('.ds-app')!.className).toContain('ds-drawer-open')

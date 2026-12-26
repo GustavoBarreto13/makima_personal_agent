@@ -3,6 +3,8 @@
 // Sem tratamento, o voltar fecha o app inteiro mesmo com um modal aberto. Aqui seguimos o
 // comportamento esperado de um app Android: fecha o que está por cima → volta de tela → minimiza.
 
+import { topLayer } from '../design/headless/overlay'
+
 /** O que fazer quando o usuário aperta "voltar". */
 export type BackAction = 'close-overlay' | 'history-back' | 'minimize'
 
@@ -18,15 +20,16 @@ export function decideBack(s: { overlayOpen: boolean; canGoBack: boolean }): Bac
   return 'minimize'
 }
 
-/** Existe alguma camada sobreposta aberta? Todas as do Design System usam `aria-modal="true"`. */
+/** Existe alguma camada sobreposta aberta? Todas as do Design System usam `aria-modal="true"`, menos a gaveta. */
 export function hasOpenOverlay(doc: Document = document): boolean {
-  return doc.querySelector('[aria-modal="true"]') !== null
+  return topLayer(doc) !== null
 }
 
 /**
- * Fecha a camada do topo simulando a tecla Esc — o `useDismissable` do Design System
- * (`design/headless/overlay.ts`) já escuta isso, então nenhum modal precisa ser alterado.
+ * Fecha a camada do topo simulando a tecla Esc a partir dela. Janelas e painéis escutam o Esc no documento, e a paleta
+ * de comandos escuta nela mesma: saindo da camada, a tecla chega aos dois. Com o teclado aberto, o próprio Android usa
+ * o primeiro Voltar para fechá-lo e nem avisa o app; por isso a ordem é teclado, camada e só depois a tela.
  */
 export function closeTopOverlay(doc: Document = document): void {
-  doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  ;(topLayer(doc) ?? doc).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 }

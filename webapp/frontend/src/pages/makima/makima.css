@@ -242,8 +242,6 @@
 /* ── Celular ─────────────────────────────────────────────────────────────── */
 @container ds-frame (max-width: 639px) {
   .mk-idea, .mk-chat-new { min-height: 44px; }
-  /* O botão flutuante "Registrar" cobriria o Enviar do chat; ali o campo de mensagem já é a ação. */
-  .ds-frame:has(.mk-messenger:not([hidden])) .ds-fab { display: none; }
   .mk-chat-in { min-height: 44px; }
   .mk-chat { padding: var(--ds-space-2) var(--ds-space-3); }
   .mk-msg { max-width: 92%; }
@@ -298,6 +296,7 @@
 .mk-favorites button:hover { background: var(--ds-accent-tint); }
 .mk-agents { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: var(--ds-space-4); }
 .mk-agent { display: flex; flex-direction: column; align-items: stretch; max-width: 360px; }
+.mk-agent > .ds-iconbtn { position: absolute; top: 2px; right: 2px; }
 .mk-agent-main { display: flex; flex-direction: column; align-items: center; flex: 1; gap: var(--ds-space-1); padding: var(--ds-space-2); }
 .mk-agent-main img {
   width: 100%;
@@ -309,6 +308,17 @@
 .mk-agent-main strong { font: 800 var(--ds-text-xl)/1.2 var(--ds-font-display); }
 .mk-agent-main span, .mk-agent-main small { color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
 .mk-agent-main:focus-visible { outline-offset: -4px; }
+/* Em lista: uma linha por agente, com o retrato pequeno e o número à direita. */
+.mk-agents.mk-agents-list { grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); gap: var(--ds-space-2); }
+.mk-agents-list .mk-agent { flex-direction: row; align-items: center; max-width: none; border-radius: var(--ds-r-md); }
+.mk-agents-list .mk-agent > .ds-iconbtn { position: static; }
+.mk-agents-list .mk-agent-main { display: grid; grid-template-columns: 44px 1fr auto; column-gap: var(--ds-space-3); row-gap: 0; justify-items: start; align-items: center; text-align: left; min-width: 0; }
+.mk-agents-list .mk-agent-main img { grid-row: 1 / 3; width: 44px; height: 44px; object-fit: cover; border-radius: var(--ds-r-sm); mask-image: none; }
+.mk-agents-list .mk-agent-main strong { font-size: var(--ds-text-md); align-self: end; }
+.mk-agents-list .mk-agent-main span { grid-column: 2; align-self: start; }
+.mk-agents-list .mk-agent-main small { grid-area: 1 / 3 / 3 / 4; text-align: right; }
+.mk-find { display: flex; gap: var(--ds-space-2); align-items: center; }
+.mk-find .mk-search { flex: 1; min-width: 0; }
 .mk-search { background: var(--ds-card); color: var(--ds-ink-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); font: inherit; width: 100%; min-height: 44px; padding: var(--ds-space-3); }
 .mk-entry { display: flex; align-items: center; background: var(--ds-card); border-radius: var(--ds-r-md); padding-right: var(--ds-space-2); }
 .mk-entry .mk-row { border: 0; flex: 1; min-width: 0; background: none; }
@@ -350,16 +360,15 @@
 }
 @container ds-frame (max-width: 639px) {
   .mk-agents { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ds-space-2); }
-  .mk-agent-main img { height: clamp(124px,39vw,195px); }
+  .mk-agents:not(.mk-agents-list) .mk-agent-main img { height: clamp(124px,39vw,195px); }
   .mk-lead { min-height: 160px; padding: var(--ds-space-2); }
   .mk-lead > img { width: 40%; right: 0; }
   .mk-headline strong { font-size: var(--ds-text-xl); }
-  .mk-lead .mk-row-a, .mk-lead .mk-ic, .ds-frame:has(.mk-stack) .ds-fab { display: none; }
+  .mk-lead .mk-row-a, .mk-lead .mk-ic { display: none; }
   .mk-stack { gap: var(--ds-space-3); }
   .mk-favorites img { width: 48px; height: 48px; }
-  .mk-tools button, .mk-agent > button { min-height: 44px; }
+  .mk-tools button { min-height: 44px; }
 }
-.ds-frame:has(.mk-stack, .mk-messenger) .ds-bottomnav [aria-controls="ds-side"] { display: none; }
 .mk-entry:has(> .mk-tools:only-child) { order: -1; margin-top: calc(-1 * var(--ds-space-2)); justify-content: flex-end; }
 .mk-msg .mk-tools button { min-height: 32px; padding: 0 var(--ds-space-2); }
 .mk-msg .mk-tools { align-self: flex-end; }
@@ -372,3 +381,6 @@
 .mk-entry, .mk-threads, .mk-chat-main { min-width: 0; }
 .mk-entry .mk-row-t > span:empty { display: none; }
 .ds-frame:has(.mk-stack, .mk-messenger) .ds-side-foot .ds-back-row { display: none; }
+
+/* Dados antigos: aviso discreto, porque o que está na tela continua servindo. */
+.mk-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--ds-ink-3); font-size: 13px; }

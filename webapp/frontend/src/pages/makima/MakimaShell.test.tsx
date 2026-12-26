@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // Home "Hoje" de ponta a ponta no jsdom, com a API simulada: título único, blocos, vazio, erro, dados que se
-// renovam sozinhos, foco que conta, editor de widgets e a aba Agentes.
+// renovam sozinhos, foco que conta, editor de widgets e a tela Apps.
 
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ShellRouter } from '../../design/test-router'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
+import { remember } from '../../lib/navMemory'
 import { __resetToasts } from '../../design/headless/toast'
 import type { HubSummary, TodayPayload } from './types'
 
@@ -38,7 +40,7 @@ const Where = () => <output data-testid="where">{useLocation().pathname}</output
 const open = (hash = '') => {
   window.location.hash = hash
   const user = userEvent.setup()
-  render(<MemoryRouter><MakimaShell /></MemoryRouter>)
+  render(<ShellRouter base="/"><MakimaShell /></ShellRouter>)
   return user
 }
 
@@ -135,11 +137,13 @@ describe('dados vivos', () => {
     expect(api.today).toHaveBeenCalledTimes(2)
     // a recarga falhou, mas o que já estava na tela continua lá
     expect(screen.getByText('2 tarefas vencidas')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).toBeNull()
+    // …com a hora em que aqueles dados chegaram
+    expect(screen.getByText(/^Atualizado às \d{2}:\d{2}/)).toBeTruthy()
 
     api.today.mockResolvedValueOnce({ ...TODAY, attention: [{ ...TODAY.attention[0], label: '3 tarefas vencidas' }] })
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(await screen.findByText('3 tarefas vencidas')).toBeTruthy()
+    expect(screen.queryByText(/^Atualizado às/)).toBeNull()
   })
 
   it('a contagem do foco anda sem recarregar', async () => {
@@ -166,7 +170,7 @@ describe('Seus números', () => {
   })
 })
 
-describe('aba Agentes', () => {
+describe('tela Apps', () => {
   it('lista os agentes, mostra o número só quando existe e tem ação rápida curta', async () => {
     const user = open('#agentes')
     // Card da Nami (spec 092, FR-027): o livre da semana, sem nota de 0 a 100.
@@ -174,9 +178,32 @@ describe('aba Agentes', () => {
     expect(screen.queryByText(/saúde/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Abrir Nami' })).toBeTruthy()
     expect(screen.queryByText('sem número agora')).toBeNull()
-    expect(screen.getByLabelText('Buscar por nome ou domínio')).toBeTruthy()
+    expect(screen.getByLabelText('Buscar agente ou ação')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Opções de Nami' }))
     expect(await screen.findByRole('button', { name: 'Novo gasto' })).toBeTruthy()
+  })
+
+  it('acha pelo nome da ação ("despesa") e abre o agente onde a pessoa parou', async () => {
+    remember('nami', '/nami/cartoes', 0)
+    window.location.hash = '#agentes'
+    const user = userEvent.setup()
+    render(<ShellRouter base="/"><MakimaShell /><Where /></ShellRouter>)
+    await user.type(screen.getByLabelText('Buscar agente ou ação'), 'despesa')
+    expect(within(screen.getByRole('region', { name: 'Ações' })).getByRole('button', { name: 'Gasto' })).toBeTruthy()
+    await user.clear(screen.getByLabelText('Buscar agente ou ação'))
+    await user.click(screen.getByRole('button', { name: 'Abrir Nami' }))
+    expect(screen.getByTestId('where').textContent).toBe('/nami/cartoes')
+  })
+
+  it('tirar um favorito pode ser desfeito', async () => {
+    const user = open('#agentes')
+    const first = () => document.querySelector('.mk-favorites')!.textContent
+    const before = first()
+    await user.click(screen.getByRole('button', { name: 'Opções de Kaguya' }))
+    await user.click(await screen.findByRole('button', { name: 'Remover dos favoritos' }))
+    expect(first()).not.toBe(before)
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+    expect(first()).toBe(before)
   })
 
   it('resumo com erro não esconde os agentes', async () => {
@@ -191,7 +218,7 @@ it('abre todos os atalhos antes do retorno das estatísticas e busca por domíni
   api.summary.mockImplementation(() => new Promise(() => {}))
   const user = open('#agentes')
   expect(screen.getByRole('button', {name: 'Abrir Nami'})).toBeTruthy()
-  await user.type(screen.getByLabelText('Buscar por nome ou domínio'), 'agenda')
+  await user.type(screen.getByLabelText('Buscar agente ou ação'), 'agenda')
   expect(screen.getByRole('button', {name: 'Abrir Kaguya'})).toBeTruthy()
   expect(screen.queryByRole('button', {name: 'Abrir Nami'})).toBeNull()
 })

@@ -4,17 +4,18 @@
 import { createNoteEditorSession, sessionText, type NoteEditorSession } from '../../../design/ui/note-editor'
 import type { DrawingHandle, DrawingView } from '../components/DrawingEditor'
 import type { Note } from '../types'
+import { noteSpots, type NoteSpot } from '../../../lib/navMemory'
 import { NoteProperties } from './noteProperties'
 
-/** Rolagem guardada: a linha que estava no topo (`pos`) e quantos px ela já tinha subido. Sem linha, vale `top`. */
-export interface ScrollSpot { top: number; pos: number | null; offset: number }
+export type ScrollSpot = NoteSpot
 
 export class NoteSessions {
   private docs = new Map<string, { editor: NoteEditorSession; properties: NoteProperties }>()
   readonly attaching = new Map<string, number>()
   readonly jump = { current: null as { id: string; heading: string } | null }
   readonly notes = new Map<string, Note>()
-  readonly scroll = new Map<string, ScrollSpot>()
+  /** Fica fora do shell: ir a outro agente e voltar encontra a nota no mesmo trecho. */
+  readonly scroll = noteSpots
   readonly drawings = new Map<string, DrawingHandle>()
   readonly views = new Map<string, DrawingView>()
 

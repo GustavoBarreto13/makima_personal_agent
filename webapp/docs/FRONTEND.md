@@ -52,7 +52,7 @@ webapp/frontend/
     │   ├── yato/             # shell de viagens (Yato)
     │   ├── avisos/           # shell da Central de Avisos (spec 078)
     │   ├── design/           # referência viva do Design System (/design)
-    │   └── makima/           # home "Hoje" (Makima) — rota /, AppShell do DS, abas #hoje/#conversar/#agentes
+    │   └── makima/           # home (Makima) — rota /, AppShell do DS, telas Hoje, Chat e Apps (#hoje/#conversar/#agentes)
     └── public/               # imagens copiadas para dist/ pelo Vite
         ├── nami.jpg / nami.png / nami-hero.png
         ├── violet.png
@@ -105,7 +105,7 @@ Na ordem de registro do `App.tsx` (os shells vêm **antes** do catch-all `/*`):
 /avisos/*        → AvisosShell    (Central de Avisos — digests, lembretes, newsletters)
 /futaba/*         → FutabaShell  (Jogos)
 /maomao/*        → MaomaoShell  (Nutrição — Hoje, Diário, Receitas e Padrões)
-/                → MakimaShell    (Home "Hoje" — AppShell do Design System, abas #hoje/#conversar/#agentes)
+/                → MakimaShell    (Hub — AppShell do Design System, telas #hoje/#conversar/#agentes)
 /transactions … /subscriptions → redirecionam para /nami#… (endereços antigos das finanças)
 *                → redireciona para /  (Hub)
 ```
@@ -140,7 +140,7 @@ direção de arte **"Carta náutica"**; página `conformant` no manifesto. Detal
 `#contas-fixas`, `#financiamentos`…) via `lib/routes.ts`. Os endereços soltos `/transactions`, `/accounts`, `/cards`, `/loans`, `/budgets`
 e `/subscriptions` redirecionam para a tela equivalente.
 
-**Menu (`lib/menu.ts`, spec 092 FR-026):** Início, Lançamentos, Cartões e **Mais** (`components/NavMenu.tsx`, no `navSlot` do `AppShell`). `MAIN` lista o que fica à vista (e as abas do celular);
+**Menu (`lib/menu.ts`, spec 092 FR-026):** Início, Lançamentos, Cartões e **Mais** (`components/NavMenu.tsx`, no `navSlot` do `AppShell`). `MAIN` lista o que fica à vista (e o que vem primeiro na faixa de seções do celular);
 o resto das telas cai sozinho em "Mais", que começa recolhido no computador e vem aberto na gaveta do celular. Para pôr "Metas" no menu: id em `ViewId`, linha em `SCREENS` e id em `MAIN`.
 
 **Telas (`screens/`):**
@@ -215,7 +215,7 @@ azul-ardósia, serifa, safira + fio de ouro; contraste em `specs/076-violet-ds/c
 `#pessoas`, `#pessoa/<id|nome:X>`, `#tags`, `#tag/<x>`, `#colecao/<tipo>`, `#sonhos`, `#ref/<agente>/<tipo>/<id>`,
 `#tutor` (aliases do shell antigo e o `?date=` antigo do Calendário também abrem). API em `violetApi.ts` (saiu de `lib/api.ts`).
 **Não ditos** (`screens/Unsaid.tsx`, `components/UnsaidCard|UnsaidComposer.tsx`, `lib/unsaid.ts`): seção no dia (entre Registro emocional e Cartas), tela própria em Práticas (atalho `n`), bloco na página da pessoa. Texto **borrado até tocar**; criar funciona offline (fila `writeOrQueue`); atalho Android `makima://violet/naodito/novo`.
-Celular: barra inferior **Escrever · Arquivo · Refletir · Mais**; o botão flutuante começa um momento novo.
+Celular: a faixa de seções começa por **Escrever · Arquivo · Refletir**; um momento novo começa pelo Registrar da barra.
 
 - **Escrever** (`screens/Write.tsx`): hero compacto com o dia (setas, `DatePicker`, Hoje, fonte), sonho, Conselho do Dia,
   emoções e cartas do dia, momentos. Ler não cria página (`POST /page` no primeiro registro). Toque edita, autosave
@@ -542,8 +542,8 @@ descritiva e histórico de experimentos. O botão **Relatório de consulta** mos
 
 ### MakimaShell — Home "Hoje" (`src/pages/makima/`, Design System)
 
-**Roteamento:** rota exata `/` sobre o `AppShell` do DS, com 3 abas por hash: `#hoje`, `#conversar`, `#agentes`
-(barra inferior no celular). O **título da barra do topo** é a saudação (Bom dia/Boa tarde/Boa noite, hora local) e o
+**Roteamento:** rota exata `/` sobre o `AppShell` do DS, com 3 telas por hash: `#hoje`, `#conversar`, `#agentes`
+(barra de baixo no celular). A tela vem sempre do endereço (`viewFromHash` em `lib.ts`). O **título da barra do topo** é a saudação (Bom dia/Boa tarde/Boa noite, hora local) e o
 subtítulo a data de hoje; nada disso se repete na página. `Ctrl+K` abre qualquer agente e busca em todos os dados
 (`useGlobalSearch` → `GET /api/hub/search`).
 
@@ -564,7 +564,7 @@ fizeram (`lib.ts::actionText`), horário por mensagem, indicador de 3 pontos, bo
 fim se o usuário já estava lá ("Ir para o fim" com aviso). "Limpar conversa" fica no topo (com confirmação), longe do
 Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
 
-**Spec 087 (Hub pessoal).** Abas **Hoje · Chat · Agentes** (barra inferior no celular; no desktop a lateral também lista
+**Spec 087 (Hub pessoal).** Telas **Hoje · Chat · Apps** (barra de baixo no celular; no desktop a lateral também lista
 todos os especialistas com o retrato do dia).
 - **Hoje:** favoritos (até 4, `usePrefs('makima').favorites`, padrão Kaguya/Nami/Violet/Kurisu) acima da captura; destaque
   **Agora** com a Makima dividindo o espaço (foco ativo → compromisso nos próximos 60 min → vencido/urgente → próximo
@@ -583,9 +583,11 @@ todos os especialistas com o retrato do dia).
   conjunto = um cartão com Kaguya e Nami. Conexão caída mostra "Consultar histórico" e "Revisar e reenviar" (nunca
   reenvia sozinho). Mensagens anteriores paginadas, separador de dia, responder (gesto ou menu), copiar e "Continuar em
   nova sessão".
-- **Agentes** (`screens/Agents.tsx`): favoritos + galeria de todos os ativos (2 colunas no celular), busca por nome ou
-  domínio ("agenda" acha Kaguya), números opcionais (a galeria funciona sem o resumo) e **Opções** (pressão prolongada,
-  clique direito ou botão): ação rápida, adicionar/remover/reordenar favoritos. A ordem também vale no seletor de agentes
+- **Apps** (`screens/Apps.tsx`, spec 097): favoritos + todos os agentes por grupo (`APP_GROUPS`), em grade ou lista, com busca
+  por nome, assunto ("agenda" acha Kaguya) ou ação ("despesa" acha Gasto; `keywords` em `quick/catalog.ts`). Tocar num agente
+  abre a **última tela** dele, na altura em que ficou. Números opcionais (a tela funciona sem o resumo) e **Opções** (botão,
+  pressão prolongada ou clique direito): ação rápida, adicionar/remover/reordenar favoritos, com Desfazer.
+- **Página inicial** (Preferências): qual tela abre com o app. Só vale no endereço `/`; link e aviso mantêm o próprio destino. A ordem também vale no seletor de agentes
   das páginas internas (`storedFavorites`).
 - **Arte do dia** (`design/ui/AgentPortrait.tsx`): artes extras em `src/design/portraits/<agentId>/` (ver o
   `AGENTS.md` da pasta), sorteio por personagem + catálogo + data de São Paulo, troca à meia-noite e ao voltar do
@@ -608,7 +610,7 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 - `components/Reader.tsx` — papel + `ReaderSettings` ("Aa"), imagens de newsletter bloqueadas até "Carregar imagens", Ocultar/Descadastrar (com `confirm()`), "Abrir no <agente>".
 - `screens/Channels.tsx` — matriz tipo × canal (a central é fixa); `screens/Senders.tsx` — remetentes de newsletter.
 - `components/NotificationBell.tsx` — sino com contador (`useUnreadCount`: recarrega ao voltar ao app, a cada minuto e no evento `avisos:changed`);
-  montado **uma vez** em `App.tsx` via `ShellExtrasProvider` e aparece na topbar de todo `AppShell`.
+  montado **uma vez** em `src/MobileBar.tsx` via `ShellExtrasProvider` e aparece na topbar de todo `AppShell`.
 - Deep link `makima://avisos/<id>` → `/avisos#ler/<id>` (`lib/deepLink.ts`). `/api/notifications` **não** entra no cache do service worker (conteúdo privado).
 
 ### Kurisu — Flashcards (`src/pages/kurisu/cards/`)
@@ -782,25 +784,35 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - `components/CardDialog.tsx` — modal do DS com um `NoteEditor` do conteúdo interno do cartão (`@` e `/` funcionam) e uma dica por tipo; no cartão **gerado** (`interacoes`) avisa que o que se muda ali não volta para o perfil da Komi. Salvar regrava só o trecho do cartão.
 - **Nota completa** — `components/FullNoteField.tsx` (colapsável, `React.lazy`) + `FullNoteEditor.tsx`: a nota inteira do item, com os cartões ligados, na página do livro (`frieren/screens/BookDetail.tsx`), filme, anime, série e pessoa (aba Anotações da Komi). Carrega por `kurisuApi.openItemNote` + `kurisuApi.get` e grava por `kurisuApi.saveText` (o mesmo `NoteSaver` do Caderno, com `base_hash` e cópia de conflito). `ItemNoteField` ganhou o campo no fim. `lib/itemNoteSync.ts` avisa (`CustomEvent kurisu:item-note-changed`) para o `SectionEditor` e o `FullNoteEditor` da mesma página se manterem em dia — quem grava não se ouve.
 - `scripts/migrate_kurisu_blocks.py` converte as notas existentes para cartões (ver `agents/kurisu/notes/AGENTS.md`).
-- **Mai (shell legado):** `MaiShell` monta o `ToastHost`; `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as variáveis da Mai, porque o tema do DS segue o do sistema e o da Mai é próprio. "Abrir a série" na `EntityBar` cai em `/series` (sem rota por item).
+- **Mai (shell legado):** o `LegacyMobileFrame` monta o `ToastHost`; `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as variáveis da Mai, porque o tema do DS segue o do sistema e o da Mai é próprio. "Abrir a série" na `EntityBar` cai em `/series` (sem rota por item).
 
 
 ## Painel Registrar (`src/quick/`, spec 097)
 
-Abre pelo botão **Registrar** ao lado do sino, em todo `AppShell` (Mai e Yato ainda não têm o botão). Na nota aberta do
+Abre pelo **Registrar** da barra de baixo, no celular, e pelo botão ao lado do sino, no computador (Mai e Yato só têm no
+celular). Na nota aberta do
 Caderno, que esconde a barra do topo, fica no menu "⋯". No celular é uma barra
-que sobe do pé da tela; no computador, uma janela pequena. `App.tsx` monta o `QuickProvider` uma vez e entrega botão e painel
-ao `ShellExtrasProvider`.
+que sobe do pé da tela; no computador, uma janela pequena. `App.tsx` monta o `QuickProvider` uma vez, e `src/MobileBar.tsx`
+entrega botão e painel ao `ShellExtrasProvider`.
 
 - **Escrever:** a prévia aparece sozinha ao parar de digitar; cada campo é uma etiqueta que se toca para corrigir, e o que a
   pessoa corrigiu não é trocado pela prévia seguinte (`model.ts::keepHand`). Se falta um dado, pergunta só ele. Enter salva.
 - **Atalhos:** a primeira opção é a ação principal do agente aberto (`useShellPrimary`); depois, até 6 fixados (`catalog.ts`).
-  Atalho para outro agente navega com `?registrar=1`, lido uma vez pelo `AppShell` (e pela Mai).
+  Atalho para outro agente navega com `?registrar=1`, lido uma vez pelo `AppShell` (e pela Mai e pelo Yato).
 - **Recentes** (`Recents.tsx`): 30 dias, com Editar, Desfazer e Refazer. Item que mudou depois (409) mostra a revisão antes.
 - **Sem internet:** vai para a fila do aparelho (`lib/offlineWrites.ts`) e dá para cancelar antes do envio.
 - **Rascunho** (`lib/drafts.ts`): por conta, sobrevive a fechar e recarregar, some ao salvar e ao sair da conta.
 - **Chat:** só com toque, e o texto cai na caixa de mensagem sem ser enviado. Assunto de saúde não oferece o Chat.
 - **Atualizar a tela depois de salvar:** `onCaptured(fn)` em `quick/actions.ts` (usado por Hoje, Nami, Kaguya e Kurisu).
+
+## Navegação no celular (spec 097)
+
+- **`src/MobileBar.tsx`** — os cinco itens da barra (Hoje, Buscar, Chat, Apps, Registrar), quando cada um fica marcado, e a
+  `StartPage` (página inicial). Tocar no lugar em que já se está sobe até o começo.
+- **`src/lib/navMemory.ts` + `NavMemory.tsx`** — última tela e rolagem de cada agente, só na memória da sessão; some ao sair da
+  conta. `useOpenAgent()` abre um agente onde a pessoa parou; `navigate(url, { state: RESUME })` repõe a rolagem.
+- **`src/LegacyMobileFrame.tsx`** — provisório: põe a barra, a busca e o painel Registrar por cima de Mai e Yato, abaixo de
+  640 px. Sai quando os dois migrarem para o `AppShell`. A navegação própria deles virou uma faixa no topo.
 
 ## Cliente de API
 

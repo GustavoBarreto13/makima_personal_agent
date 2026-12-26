@@ -80,7 +80,7 @@
 .ds-tb-right{display:flex;align-items:center;gap:8px}
 .ds-search{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:999px;color:var(--ds-ink-4);width:230px}
 .ds-search input{border:0;background:transparent;outline:0;flex:1;min-width:0;font-size:13px}.ds-search:focus-within{border-color:var(--ds-accent);box-shadow:0 0 0 3px var(--ds-accent-tint)}
-.ds-menu-btn{display:none}#overlays{display:contents}
+.ds-menu-btn,.ds-narrow-only,.ds-sections,.ds-tt-who{display:none}#overlays{display:contents}
 .ds-content{flex:1;min-height:0;overflow:auto;padding:24px clamp(16px,3vw,32px) 48px;scroll-behavior:smooth}
 .ds-page{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
 .ds-page.ds-wide{max-width:1280px}
@@ -88,7 +88,7 @@
 .ds-page.ds-fill{flex:1;min-height:0}
 .ds-content:has(.ds-page.ds-fill){display:flex;flex-direction:column;padding:0;overflow:hidden}
 .ds-sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}.ds-sec-h h2{font-family:var(--ds-font-display);font-weight:800;font-size:17px;letter-spacing:-.02em}
-.ds-bottomnav,.ds-fab{display:none}
+.ds-bottomnav{display:none}
 
 /* hero (padrão Marin): gradiente do tom + véu + sparkle + retrato com halo */
 .ds-hero{position:relative;overflow:hidden;border-radius:var(--ds-r-lg);min-height:var(--ds-hero-min,264px);display:flex;align-items:flex-end;color:var(--ds-hero-fg,var(--ds-white));border:1px solid var(--ds-hero-border,var(--ds-accent-tint-2));box-shadow:var(--ds-shadow-md);background:var(--ds-hero-bg,linear-gradient(155deg,oklch(0.5 0.2 var(--ds-accent-h)),oklch(0.3 0.13 calc(var(--ds-accent-h) - 20))))}
@@ -245,19 +245,34 @@
   .ds-scrim-d{position:absolute;inset:0;background:var(--ds-scrim);z-index:calc(var(--ds-z-drawer) - 1);animation:ds-fade var(--ds-dur-2)}
   /* Os botões do topo já têm 44 px: sem folga entre eles, sobra espaço para o título em telas de 360 px. */
   .ds-tb-right{gap:0}
-  .ds-menu-btn{display:inline-grid}.ds-search{display:none}.ds-cmdk{display:none}.ds-topbar .ds-iconbtn.ds-primary{display:none}
-  .ds-content{padding:16px 16px calc(96px + var(--ds-safe-bottom))}.ds-content:has(.ds-page.ds-fill){padding:0 0 64px}.ds-page{gap:22px}.ds-hero{min-height:230px}.ds-hero-in,.ds-hero-in.ds-hero-in-compact{max-width:100%;padding:24px 20px}.ds-hero-p{display:none}
-  .ds-bottomnav{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:var(--ds-z-topbar);padding:6px 8px calc(6px + var(--ds-safe-bottom));background:color-mix(in oklab,var(--ds-paper) 86%,transparent);backdrop-filter:blur(14px);border-top:1px solid var(--ds-line)}
-  .ds-bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:48px;border:0;background:transparent;color:var(--ds-ink-3);font-size:10.5px;font-weight:600;border-radius:var(--ds-r-sm)}.ds-bottomnav button[aria-current="page"]{color:var(--ds-accent-deep)}
-  .ds-fab{display:grid;place-items:center;position:absolute;right:16px;bottom:calc(76px + var(--ds-safe-bottom));width:54px;height:54px;border-radius:18px;border:0;background:var(--ds-accent);color:var(--ds-on-accent);box-shadow:var(--ds-shadow-lg);z-index:var(--ds-z-topbar)}
+  .ds-menu-btn{display:inline-grid}.ds-search{display:none}.ds-cmdk{display:none}.ds-topbar .ds-iconbtn.ds-primary,.ds-wide-only{display:none}
+  /* Topo com a faixa de seções: uma linha fina (menu, de quem é a tela, avisos) e, embaixo, a faixa fazendo as vezes de título. */
+  .ds-topbar[data-ds-strip]{flex-wrap:wrap;gap:0;padding:calc(6px + var(--ds-safe-top)) 6px 0}
+  .ds-topbar[data-ds-strip] .ds-tt{display:flex;flex-direction:column;justify-content:center}
+  .ds-topbar[data-ds-strip] h1{font-size:15px;letter-spacing:-.01em}
+  .ds-topbar[data-ds-strip="title"] h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .ds-topbar[data-ds-strip="title"] .ds-tt .ds-mono{display:none}
+  .ds-tt-who{display:block;font-size:13px;color:var(--ds-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ds-sections{position:relative;display:flex;gap:18px;flex:0 0 calc(100% + 12px);margin:0 -6px;padding:0 24cqw 4px 16px;overflow-x:auto;overscroll-behavior-x:contain;scroll-behavior:smooth;scrollbar-width:none;mask-image:linear-gradient(90deg,var(--ds-ink-1) 82%,transparent)}
+  .ds-sections::-webkit-scrollbar{display:none}
+  .ds-sections button{flex:none;min-height:44px;padding:0;border:0;background:transparent;font-family:var(--ds-font-display);font-weight:700;font-size:21px;line-height:1.1;letter-spacing:-.03em;white-space:nowrap;color:color-mix(in oklab,var(--ds-ink-3) 88%,transparent);transition:color var(--ds-dur-quick) var(--ds-ease-out)}
+  .ds-sections button[aria-current="page"]{color:var(--ds-ink-1)}
+  .ds-sections small{font-size:12px;font-weight:600;letter-spacing:0;vertical-align:.45em;color:var(--ds-ink-3)}
+  .ds-content{padding:16px 16px calc(96px + var(--ds-safe-bottom))}.ds-content:has(.ds-page.ds-fill){padding:0 0 calc(84px + var(--ds-safe-bottom))}.ds-page{gap:22px}.ds-hero{min-height:230px}.ds-hero-in,.ds-hero-in.ds-hero-in-compact{max-width:100%;padding:24px 20px}.ds-hero-p{display:none}
+  /* Barra de baixo (desenho "Polegar"): pílula solta com os lugares e, separado no canto do polegar, o botão de registrar. */
+  .ds-bottomnav{display:flex;position:absolute;left:12px;right:86px;bottom:calc(14px + var(--ds-safe-bottom));z-index:var(--ds-z-topbar);padding:5px 0;border-radius:32px}
+  .ds-bottomnav button{flex:1;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;border:0;border-radius:26px;background:transparent;color:var(--ds-ink-3);font-size:11px;font-weight:600}
+  .ds-bottomnav button:is([aria-current="page"],[aria-expanded="true"]){color:var(--ds-accent-deep)}
+  .ds-bottomnav .ds-bn-main,.ds-bottomnav .ds-bn-main[aria-expanded]{position:absolute;right:-74px;top:0;width:62px;height:62px;border-radius:50%;background:var(--ds-accent);color:var(--ds-on-accent);box-shadow:var(--ds-shadow-lg)}
+  .ds-bottomnav .ds-bn-main:active{transform:scale(.95)}
+  /* o nome continua valendo para o leitor de tela; o ícone grande basta para quem vê */
+  .ds-bn-main span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .ds-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ds-cover{height:84px}.ds-cover-poster{height:auto}.ds-grid-poster{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px}.ds-mc-b{padding:10px 12px 12px}.ds-mc-b h3{font-size:14px}
   .ds-kpis{grid-template-columns:repeat(2,1fr)}.ds-kpi .ds-v{font-size:26px}.ds-dhead{flex-direction:column}.ds-dcover{width:100%;aspect-ratio:16/8}.ds-bars{gap:4px}.ds-bcol .ds-bv{display:none}
   .ds-toolbar .ds-search{display:flex;width:100%;order:-1}.ds-btn,.ds-chip,.ds-iconbtn,.ds-seg button,.ds-input,.ds-select{min-height:44px}.ds-iconbtn{width:44px;height:44px}.ds-btn.ds-sm{height:44px}.ds-chip{padding:0 14px}.ds-drow{grid-template-columns:62px 1fr 28px}
   .ds-ov{align-items:flex-end;padding:0 0 var(--ds-kb,0px)}.ds-modal{max-width:100%;border-radius:var(--ds-r-lg) var(--ds-r-lg) 0 0;animation:ds-slideup var(--ds-dur-medium) var(--ds-ease-out);max-height:92%}
   .ds-ov.ds-closing .ds-modal{animation:ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both}.ds-grab{display:block}
-  .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(84px + var(--ds-safe-bottom));align-items:stretch}.ds-toast>span{flex:1}.ds-toast button{min-width:44px;min-height:44px}.ds-money,.ds-money input{min-height:44px}.ds-dp{left:auto;right:0}
-  /* com o "+" à vista (várias telas o escondem; quem mede é o ToastHost), o aviso sobe para não cobri-lo: 76 de base + 54 do botão + 12 de folga */
-  .ds-toasts[data-over-fab]{bottom:calc(142px + var(--ds-safe-bottom))}
+  .ds-ov.ds-pal{align-items:flex-start;padding:calc(12px + var(--ds-safe-top)) 12px 12px}.ds-sheet{width:100%}.ds-toasts{right:12px;left:12px;bottom:calc(88px + var(--ds-safe-bottom));align-items:stretch}.ds-toast>span{flex:1}.ds-toast button{min-width:44px;min-height:44px}.ds-money,.ds-money input{min-height:44px}.ds-dp{left:auto;right:0}
   /* janela aberta no celular: ela sobe de baixo, então o aviso vai para o topo e não cobre campos nem resultado */
   .ds-frame:has(.ds-ov:not([data-modeless])) .ds-toasts{top:calc(12px + var(--ds-safe-top));bottom:auto}
 }
@@ -270,11 +285,9 @@
 /* Painel lateral (sheet): o cabeçalho desce abaixo da barra de status e o corpo respeita a barra de gestos. */
 .ds-sheet .ds-m-h{padding-top:calc(16px + var(--ds-safe-top))}
 
-/* Lupa do topo: só existe no celular (no desktop há o campo de busca e o Ctrl+K). */
-.ds-searchbtn{display:none}
 .ds-back-top{display:none}
 @container ds-frame (max-width:639px){
-  .ds-searchbtn{display:inline-grid}
+  .ds-narrow-only{display:inline-grid}
   /* "Voltar à Makima" e "Trocar de agente" no topo da gaveta */
   .ds-back-top{display:flex;padding-bottom:12px;border-bottom:1px solid var(--ds-line)}
 }
@@ -294,8 +307,8 @@
   .ds-back-l{min-height:44px;padding:0 12px 0 0}
   .ds-tabs{overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}.ds-tabs::-webkit-scrollbar{display:none}
   .ds-tabs button{flex:none;min-height:44px;scroll-snap-align:start;white-space:nowrap}
-  /* Teclado aberto: barra de baixo e botão flutuante saem do caminho (senão sobem junto e cobrem o campo) */
-  .ds-frame:has(:is(input:not([type=checkbox]):not([type=radio]),textarea,select,.cm-content):focus) :is(.ds-bottomnav,.ds-fab){display:none}
+  /* Teclado aberto: a barra de baixo sai do caminho (senão sobe junto e cobre o campo) */
+  .ds-frame:has(:is(input:not([type=checkbox]):not([type=radio]),textarea,select,.cm-content):focus) .ds-bottomnav{display:none}
 }
 @container ds-frame (max-width:639px){
   /* Botão de remover chip/filtro continua pequeno de olho, mas com área de toque de ~44px (pseudo-elemento invisível) */
@@ -379,7 +392,8 @@
 .ds-menu, .ds-dp, .ds-agsw, .ds-pal-box, .ds-modal, .ds-sheet { background: var(--ds-glass-pop); border: 0; box-shadow: var(--ds-edge), var(--ds-shadow-lg); }
 .ds-sheet { border-left: 0; }
 .ds-toast:not(.ds-err) { background: color-mix(in oklab, var(--ds-ink-1) 78%, transparent); color: var(--ds-paper); box-shadow: var(--ds-shadow-lg); }
-.ds-bottomnav { background: color-mix(in oklab, var(--ds-card) 46%, transparent); border-top: 0; box-shadow: inset 0 0.5px 0 var(--ds-glass-border); }
+/* quase opaca: com menos, o texto que passa por trás atrapalha a leitura dos nomes */
+.ds-bottomnav { background: color-mix(in oklab, var(--ds-card) 94%, transparent); box-shadow: var(--ds-edge), var(--ds-shadow-lg); }
 .ds-ov-s { backdrop-filter: blur(10px) saturate(1.4); -webkit-backdrop-filter: blur(10px) saturate(1.4); }
 
 /* cartões repetidos: translúcidos, sem desfoque (leve em listas longas) */
@@ -478,7 +492,6 @@
   .ds-kpis { grid-template-columns: 1fr; gap: 10px; }
   .ds-kpi { padding: 16px 18px; }
   .ds-kpi .ds-v { font-size: 38px; }
-  .ds-fab { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ds-white) 35%, transparent), 0 8px 24px color-mix(in oklab, var(--ds-accent) 40%, transparent); }
 }
 /* saída de menus, calendário, troca de agente e paleta: mais rápida que a entrada e sem bounce (usePresence / useExit) */
 .ds-menu.ds-closing, .ds-dp.ds-closing, .ds-agsw.ds-closing { animation: ds-fadescale-out var(--ds-dur-quick) var(--ds-ease-in) both; pointer-events: none; }
@@ -524,7 +537,7 @@
 
 /* ── Modo imersivo ("zen") do AppShell ─────────────────────────────────────────────────────────────
    Com data-ds-immersive na .ds-app, a barra lateral encolhe até sumir, o topo recolhe para cima e a barra
-   de baixo/botão flutuante do celular descem para fora da tela. Entrar leva --ds-dur-medium (calmo); sair
+   de baixo do celular desce para fora da tela. Entrar leva --ds-dur-medium (calmo); sair
    leva --ds-dur-fast (o menu volta logo, quem quer sair tem pressa). "Reduzir animações" zera as durações
    pelos próprios tokens (motion.css). */
 .ds-app{transition:grid-template-columns var(--ds-dur-fast) var(--ds-ease-out)}
@@ -536,11 +549,10 @@
 .ds-app[data-ds-immersive] .ds-side{opacity:0;visibility:hidden;overflow:hidden;transition:opacity var(--ds-dur-quick) var(--ds-ease-out),visibility 0s var(--ds-ease-linear) var(--ds-dur-quick)}
 .ds-app[data-ds-immersive] .ds-topbar{max-height:0;opacity:0;padding-block:0;border-bottom-width:0;overflow:hidden;transition-duration:var(--ds-dur-medium)}
 @container ds-frame (max-width:639px){
-  /* No celular a barra lateral já é gaveta (fora do grid): a coluna única continua; somem a barra de baixo e o botão "+". */
+  /* No celular a barra lateral já é gaveta (fora do grid): a coluna única continua; some a barra de baixo. */
   .ds-app[data-ds-immersive]{grid-template-columns:1fr}
-  .ds-bottomnav,.ds-fab{transition:transform var(--ds-dur-fast) var(--ds-ease-out),opacity var(--ds-dur-fast) var(--ds-ease-out)}
-  .ds-app[data-ds-immersive] .ds-bottomnav{transform:translateY(100%);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
-  .ds-app[data-ds-immersive] .ds-fab{transform:translateY(24px);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
+  .ds-bottomnav{transition:transform var(--ds-dur-fast) var(--ds-ease-out),opacity var(--ds-dur-fast) var(--ds-ease-out)}
+  .ds-app[data-ds-immersive] .ds-bottomnav{transform:translateY(130%);opacity:0;pointer-events:none;transition-duration:var(--ds-dur-medium)}
   .ds-app[data-ds-immersive] .ds-content:has(.ds-page.ds-fill){padding-bottom:var(--ds-safe-bottom)}
 }
 
@@ -556,7 +568,7 @@
 .ds-app[data-ds-side='collapsed'] .ds-menu-btn{display:inline-grid}
 .ds-app[data-ds-side][data-ds-resizing]{transition:none}
 .ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:0 minmax(0,1fr)}
-/* gaveta até 680 px (os outros agentes seguem em 639); a barra de baixo e o botão flutuante continuam só do celular */
+/* gaveta até 680 px (os outros agentes seguem em 639); a barra de baixo continua só do celular */
 @container ds-frame (max-width:680px){
   .ds-app[data-ds-side],.ds-app[data-ds-side][data-ds-immersive]{grid-template-columns:minmax(0,1fr)}
   .ds-app[data-ds-side] .ds-side{position:absolute;left:0;top:0;bottom:0;width:min(335px,92%);padding:var(--ds-safe-top) 0 var(--ds-safe-bottom);transform:translateX(-102%);transition:transform var(--ds-dur-3) var(--ds-ease);box-shadow:var(--ds-shadow-lg)}
@@ -589,3 +601,14 @@
   .ds-toasts[data-app] { left: 12px; right: 12px; bottom: calc(84px + var(--ds-safe-bottom)); align-items: stretch; }
   body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-app] { visibility: hidden; }
 }
+
+/* Rascunho guardado, no alto do formulário: em tela estreita os botões descem para a linha de baixo. */
+.ds-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); font-size: 14px; }
+.ds-draft p { flex: 1 1 180px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+/* Moldura transparente por cima das telas que ainda não usam o AppShell (Mai e Yato), só no celular: barra de baixo, busca e
+   painel Registrar. Fica acima da tela e abaixo dos modais próprios dela. */
+.ds-overlay-frame, .ds-overlay-frame > .ds-app { background: none; pointer-events: none; }
+.ds-overlay-frame { z-index: var(--ds-z-sticky); }
+.ds-overlay-frame > .ds-app > :not(.ds-toasts) { pointer-events: auto; }
+body:has(:is(.mai-shell, .yato-shell) :is(input:not([type=checkbox]):not([type=radio]), textarea, select, .cm-content):focus) .ds-overlay-frame .ds-bottomnav { display: none; }

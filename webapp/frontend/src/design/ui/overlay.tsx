@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom'
 import { answerConfirm, confirm, usePendingConfirm } from '../headless/confirm'
 import { useExit } from '../headless/motion'
-import { useDismissable, useFocusTrap, useScrollFocusIntoView, useSwipeDismiss } from '../headless/overlay'
+import { topLayer, useDismissable, useFocusTrap, useScrollFocusIntoView, useSwipeDismiss } from '../headless/overlay'
 import { useKeyboardInset } from '../headless/useKeyboardInset'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
@@ -90,7 +90,8 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
   useEffect(() => {
     // Esc tenta fechar o modal.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Com outra janela por cima, o Esc é dela.
+      if (e.key !== 'Escape' || e.defaultPrevented || topLayer() !== ref.current) return
       // Controles flutuantes devem consumir o primeiro Escape, sem descartar o formulário.
       if (document.querySelector('.tp-ui-modal.show')) return
       if (ref.current?.querySelector('.ds-dp, .ds-lp-list, [aria-expanded=true][aria-haspopup=dialog], .ds-combo-list')) return
@@ -156,7 +157,7 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
     const onKey = (e: KeyboardEvent) => {
       // Painel que não trava a página: o Esc só vale com o foco dentro dele (fora, o Esc é do que a pessoa está fazendo).
       if (!modal && !ref.current?.contains(document.activeElement)) return
-      if (e.key === 'Escape') { e.stopPropagation(); close() }
+      if (e.key === 'Escape' && (!modal || topLayer() === ref.current)) { e.stopPropagation(); close() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

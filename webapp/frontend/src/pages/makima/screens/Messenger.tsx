@@ -38,9 +38,9 @@ export function Messenger({ active, threadId, go, context, clearContext }: Props
   // Inclui a conversa atual já neste desenho, sem esperar o efeito acima (evita um quadro vazio).
   const mounted = active && !visited.includes(key) ? [...visited, key] : visited
 
-  // Abre uma conversa mudando o hash (voltar/avançar do navegador funcionam).
+  // Cada conversa tem endereço próprio, então voltar e avançar funcionam.
   function open(id?: string) {
-    window.location.hash = id ? '#conversar/' + id : '#conversar'
+    go('/#conversar' + (id ? '/' + id : ''))
     setPanel(false)
   }
   async function save(operation: () => Promise<void>) {

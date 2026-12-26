@@ -9,6 +9,8 @@ export interface QuickAction {
   id: string
   label: string
   icon: IconName
+  /** Outros nomes pelos quais a pessoa procura a ação em Apps ("despesa" acha Gasto). */
+  keywords?: string
   /** Salva aqui mesmo. */
   kind?: Kind
   /** Abre o registro que já existe no agente. */
@@ -20,23 +22,23 @@ export interface QuickAction {
 }
 
 export const ACTIONS: QuickAction[] = [
-  { id: 'task', label: 'Tarefa', icon: 'task', kind: 'task', owner: 'kaguya' },
-  { id: 'expense', label: 'Gasto', icon: 'expense', kind: 'expense', owner: 'nami' },
-  { id: 'note', label: 'Nota', icon: 'notebook', kind: 'note', owner: 'kurisu' },
-  { id: 'focus', label: 'Foco', icon: 'focus', href: '/kaguya/foco/iniciar' },
+  { id: 'task', label: 'Tarefa', icon: 'task', keywords: 'afazer lembrete compromisso', kind: 'task', owner: 'kaguya' },
+  { id: 'expense', label: 'Gasto', icon: 'expense', keywords: 'despesa compra pagamento dinheiro', kind: 'expense', owner: 'nami' },
+  { id: 'note', label: 'Nota', icon: 'notebook', keywords: 'anotar ideia caderno', kind: 'note', owner: 'kurisu' },
+  { id: 'focus', label: 'Foco', icon: 'focus', keywords: 'pomodoro concentrar', href: '/kaguya/foco/iniciar' },
   {
-    id: 'watch', label: 'Assistir', icon: 'episode', choices: [
+    id: 'watch', label: 'Assistir', icon: 'episode', keywords: 'filme série anime episódio cinema', choices: [
       { kind: 'open', label: 'Filme', href: '/akane?registrar=1' }, { kind: 'open', label: 'Série', href: '/mai?registrar=1' },
       { kind: 'open', label: 'Anime', href: '/marin?registrar=1' },
     ],
   },
-  { id: 'journal', label: 'Diário', icon: 'pen', href: '/violet?registrar=1', owner: 'violet' },
-  { id: 'income', label: 'Receita', icon: 'income', kind: 'income' },
-  { id: 'reading', label: 'Leitura', icon: 'book', href: '/frieren?registrar=1', owner: 'frieren' },
-  { id: 'meal', label: 'Refeição', icon: 'dining', href: '/maomao?registrar=1', owner: 'maomao' },
-  { id: 'game', label: 'Jogo', icon: 'game', href: '/futaba/sessao', owner: 'futaba' },
-  { id: 'person', label: 'Pessoa', icon: 'person', href: '/komi?registrar=1', owner: 'komi' },
-  { id: 'trip', label: 'Viagem', icon: 'trip', href: '/yato' },
+  { id: 'journal', label: 'Diário', icon: 'pen', keywords: 'escrever dia sentimento', href: '/violet?registrar=1', owner: 'violet' },
+  { id: 'income', label: 'Receita', icon: 'income', keywords: 'entrada salário ganho dinheiro', kind: 'income' },
+  { id: 'reading', label: 'Leitura', icon: 'book', keywords: 'livro página ler', href: '/frieren?registrar=1', owner: 'frieren' },
+  { id: 'meal', label: 'Refeição', icon: 'dining', keywords: 'comida comer almoço jantar', href: '/maomao?registrar=1', owner: 'maomao' },
+  { id: 'game', label: 'Jogo', icon: 'game', keywords: 'jogar sessão', href: '/futaba/sessao', owner: 'futaba' },
+  { id: 'person', label: 'Pessoa', icon: 'person', keywords: 'contato amigo aniversário', href: '/komi?registrar=1', owner: 'komi' },
+  { id: 'trip', label: 'Viagem', icon: 'trip', keywords: 'viajar roteiro', href: '/yato?registrar=1', owner: 'yato' },
 ]
 
 /** Quantos atalhos cabem no painel. */

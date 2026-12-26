@@ -69,7 +69,7 @@ export function useCommandProvider(provider: CommandProvider): void {
 }
 
 /** Filtra comandos por texto (rótulo + palavras-chave), sem acentos. */
-export function filterCommands(commands: Command[], query: string): Command[] {
+export function filterCommands<T extends Pick<Command, 'label' | 'keywords'>>(commands: T[], query: string): T[] {
   const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   const q = fold(query.trim())
   if (!q) return commands

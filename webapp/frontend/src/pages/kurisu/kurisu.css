@@ -503,7 +503,5 @@
 /* com o explorador ao lado (≥ 681 px) o botão "‹ Notas" sobra; no celular ele abre a gaveta de arquivos */
 @container ds-frame (min-width: 681px) { .kr-notes[data-nav="explorer"] .kr-back { display: none; } }
 
-/* com uma nota aberta o botão flutuante cobria o texto e o rodapé: "Nova nota" fica no Mais e no explorador */
-.ds-frame:has(.kr-workspace) .ds-fab { display: none; }
 /* dica de teclado não ajuda quem está no toque */
 @media (pointer: coarse) { .kr-blank-keys { display: none; } }
