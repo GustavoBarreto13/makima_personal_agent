@@ -1020,9 +1020,9 @@ def _move_local(c: _Cycle, row: dict, new_rel: str) -> None:
 # ── anexos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _local_attachments() -> list[dict]:
-    """Listar os anexos locais (caminho e tamanho)"""
+    """Listar os anexos locais (caminho, tamanho e se é privado)"""
     with T._cursor() as cur:  # noqa: SLF001
-        cur.execute("SELECT path, size FROM kurisu_attachments")
+        cur.execute("SELECT path, size, private FROM kurisu_attachments")
         return cur.fetchall()
 
 
@@ -1032,7 +1032,7 @@ def _attachments_in_sync(cfg: Config, remote_att: dict[str, str]) -> bool:
         return True
     low = {p.lower() for p in remote_att}
     local = _local_attachments()
-    return all(a["path"].lower() in low or a["size"] > cfg.attach_max for a in local) and \
+    return all(a["path"].lower() in low or a["size"] > cfg.attach_max or a["private"] for a in local) and \
         all(p.lower() in {a["path"].lower() for a in local} for p in remote_att)
 
 
@@ -1045,7 +1045,8 @@ def _attachment_work(c: _Cycle) -> tuple[list[dict], int]:
     n = 0
     # Envia anexos locais faltantes respeitando limite de tamanho e cota por ciclo.
     for a in _local_attachments():
-        if a["path"].lower() in have or a["size"] > c.cfg.attach_max or n >= MAX_ATTACH_PER_CYCLE:
+        # Anexo privado nunca sai da Makima.
+        if a["private"] or a["path"].lower() in have or a["size"] > c.cfg.attach_max or n >= MAX_ATTACH_PER_CYCLE:
             continue
         got = attachments.read(path=a["path"])
         if got["status"] != "ok":

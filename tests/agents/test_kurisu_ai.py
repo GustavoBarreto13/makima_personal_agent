@@ -164,6 +164,19 @@ def test_propose_resumo_nao_grava_nada(banco, monkeypatch):
 
 
 @db
+def test_nota_privada_nunca_vai_para_a_ia(banco, monkeypatch):
+    from agents.kurisu.cards import bridges
+    from agents.kurisu.caderno_tools import buscar_notas, ler_nota
+    n = _nota("Exame de sangue", "Resultado do exame de sangue com todos os valores de hoje.", "Privado")
+    prompts = _ia(monkeypatch, [{"queries": ["exame"]}])       # só a pergunta digitada sai; a resposta estouraria a fila
+    assert ai.ask("O que deu no exame de sangue?")["found"] is False
+    assert ai.propose(n["id"], "summary")["status"] == "error"
+    assert bridges.sugerir_cards_da_nota(n["id"])["status"] == "error"
+    assert ler_nota(n["id"])["status"] == "error" and buscar_notas("exame")["items"] == []
+    assert len(prompts) == 1 and "todos os valores" not in prompts[0]
+
+
+@db
 def test_propose_nota_curta_demais(banco):
     n = _nota("Oi", "x")
     assert ai.propose(n["id"], "summary")["status"] == "error"

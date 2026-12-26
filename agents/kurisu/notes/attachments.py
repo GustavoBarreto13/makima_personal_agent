@@ -124,9 +124,16 @@ def _public(row: dict) -> dict:
             "sha256": row["sha256"], "created_at": T._iso(row["created_at"])}  # noqa: SLF001
 
 
-def store(data: bytes, filename: str | None = None) -> dict:
+def _known(cur, sha: str, private: bool) -> dict | None:
+    """O anexo que já existe com este conteúdo. Pedido como privado, ele passa a ser; o contrário nunca acontece sozinho."""
+    cur.execute("UPDATE kurisu_attachments SET private = private OR %s WHERE sha256 = %s RETURNING *", (private, sha))
+    return cur.fetchone()
+
+
+def store(data: bytes, filename: str | None = None, private: bool = False) -> dict:
     """Guardar um anexo. Devolve ``{"status": "ok", "attachment": {id, path, mime, size, …}, "reused": bool}``.
 
+    ``private`` = nunca sai da Makima (fica fora do espelho Git).
     Nada é gravado se o arquivo passa do limite, é de um tipo não aceito ou o bucket não está configurado.
     """
     # 1. Validação rápida em memória (vazio, tamanho, magic bytes) antes de tocar banco ou GCS.
@@ -141,8 +148,7 @@ def store(data: bytes, filename: str | None = None) -> dict:
 
     # 2. Deduplicação otimista: se o mesmo sha256 já existe, evita re-upload para o GCS.
     with T._cursor() as cur:  # noqa: SLF001
-        cur.execute("SELECT * FROM kurisu_attachments WHERE sha256 = %s", (sha,))
-        row = cur.fetchone()
+        row = _known(cur, sha, private)
         if row:
             return {"status": "ok", "attachment": _public(row), "reused": True}
 
@@ -157,17 +163,16 @@ def store(data: bytes, filename: str | None = None) -> dict:
     with T._cursor() as cur:  # noqa: SLF001
         cur.execute("SELECT pg_advisory_xact_lock(780002)")   # dois envios ao mesmo tempo não disputam o mesmo nome
         # Re-checa o sha256 sob o advisory lock para cobrir corrida entre dois uploads simultâneos.
-        cur.execute("SELECT * FROM kurisu_attachments WHERE sha256 = %s", (sha,))
-        row = cur.fetchone()
+        row = _known(cur, sha, private)
         if row:
             return {"status": "ok", "attachment": _public(row), "reused": True}
         cur.execute("SELECT path FROM kurisu_attachments")
         taken = {r["path"][len(PREFIX):] for r in cur.fetchall()}
         name = unique_name(taken, base_name(filename, mime, datetime.now(ZoneInfo("UTC"))))
         cur.execute(
-            """INSERT INTO kurisu_attachments (id, path, gcs_key, mime, size, sha256)
-               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
-            (str(uuid.uuid4()), PREFIX + name, _key(sha, mime), mime, len(data), sha))
+            """INSERT INTO kurisu_attachments (id, path, gcs_key, mime, size, sha256, private)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+            (str(uuid.uuid4()), PREFIX + name, _key(sha, mime), mime, len(data), sha, private))
         return {"status": "ok", "attachment": _public(cur.fetchone()), "reused": False}
 
 

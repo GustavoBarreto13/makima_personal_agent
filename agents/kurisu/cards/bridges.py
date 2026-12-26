@@ -61,7 +61,7 @@ def sugerir_cards_da_nota(note_id: str, limite: int = 5) -> dict:
     Returns:
         ``{"status": "ok", "note_id", "note_title", "sugestoes": [{"frente", "verso"}]}`` ou erro.
     """
-    found = notes_tools.get_note(note_id)
+    found = ai.open_note(note_id)
     if found["status"] != "ok":
         return found
     note = found["note"]

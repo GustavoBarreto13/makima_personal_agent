@@ -1,6 +1,7 @@
 """Spec 080 · espelho Git — escopo por pasta e pendentes (motor puro, sem banco)."""
 
 from agents.kurisu.notes import git_scope as S
+from agents.kurisu.rag_local.exporters import classificar_nota
 
 
 def row(path, git_path="x", content="a", synced="a", deleted=None, id="1"):
@@ -19,6 +20,13 @@ def test_in_scope_por_pasta_arquivo_e_raiz():
     assert S.in_scope("solto.md", inc) and S.in_scope("index.md", inc)
     assert not S.in_scope("wiki_work/docs/a.md", inc) and not S.in_scope("devx/a.md", ("dev",))
     assert not S.in_scope("pasta/solto.md", (".",))
+
+
+def test_pasta_privada_nunca_sai_da_makima():
+    # Vale até com o vault inteiro no espelho, e mesmo se alguém listar a pasta por engano.
+    assert not S.in_scope("Privado/Exame.md", ()) and not S.in_scope("privado/a.md", ("Privado",))
+    assert not S.local_items([row("Privado/Exame.md", None)], (), ())
+    assert classificar_nota("Privado/Exame.md", "personal", False, ("Privado",), (), "Modelos") is None
 
 
 def test_somente_leitura():

@@ -224,7 +224,7 @@ _ANEXO = {"id": "a1", "path": "anexos/foto.png", "mime": "image/png", "size": 4,
 def test_upload_de_anexo_responde_201_com_o_caminho(client_logado, monkeypatch):
     recebido = {}
 
-    def store(data, filename):
+    def store(data, filename, private):
         recebido.update(data=data, filename=filename)
         return {"status": "ok", "attachment": _ANEXO, "reused": False}
 
@@ -236,7 +236,7 @@ def test_upload_de_anexo_responde_201_com_o_caminho(client_logado, monkeypatch):
 
 def test_upload_recusado_vira_400_com_a_mensagem(client_logado, monkeypatch):
     monkeypatch.setattr(router_mod.attachments, "store",
-                        lambda data, filename: {"status": "error", "message": "Tipo de arquivo não aceito."})
+                        lambda data, filename, private: {"status": "error", "message": "Tipo de arquivo não aceito."})
     r = client_logado.post("/api/kurisu/attachments", files={"file": ("x.svg", b"<svg/>", "image/svg+xml")})
     assert r.status_code == 400 and "não aceito" in r.json()["detail"]
 

@@ -41,7 +41,8 @@ _CONTINUE = {
     "marin": ("/marin/anime/", "SELECT id,title,updated_at FROM anime WHERE NOT deleted AND status='assistindo'"),
     "mai": ("/mai/serie/", "SELECT id,title,updated_at FROM series WHERE NOT deleted AND status='assistindo'"),
     "futaba": ("/futaba/jogo/", "SELECT id,title,updated_at FROM games WHERE NOT deleted AND status IN ('jogando','continuo')"),
-    "kurisu": ("/kurisu/nota/", "SELECT id,title,updated_at FROM kurisu_notes WHERE deleted_at IS NULL"),
+    "kurisu": ("/kurisu/nota/", "SELECT id,title,updated_at FROM kurisu_notes WHERE deleted_at IS NULL "
+               "AND split_part(lower(path), '/', 1) <> 'privado'"),
 }
 
 

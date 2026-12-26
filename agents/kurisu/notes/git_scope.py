@@ -22,6 +22,8 @@ from __future__ import annotations
 import os
 from typing import Iterable
 
+from agents.kurisu.notes.paths import is_private
+
 # Marcador de "arquivos soltos na raiz do vault" (não há pasta com esse nome).
 ROOT = "."   # "arquivos soltos na raiz do vault"
 
@@ -60,8 +62,8 @@ def matches(rel: str, prefixes: Iterable[str]) -> bool:
 
 
 def in_scope(rel: str, include: tuple[str, ...]) -> bool:
-    """O caminho (relativo ao vault) entra no espelho? Lista vazia = tudo."""
-    return not include or matches(rel, include)
+    """O caminho (relativo ao vault) entra no espelho? Lista vazia = tudo, menos a pasta privada, que nunca sai da Makima."""
+    return not is_private(rel) and (not include or matches(rel, include))
 
 
 def is_readonly(rel: str, readonly: tuple[str, ...]) -> bool:

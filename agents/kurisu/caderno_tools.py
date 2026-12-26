@@ -11,6 +11,8 @@ continua somente leitura e não as recebe. Para o texto de livros, filmes, anime
 
 from __future__ import annotations
 
+from agents.kurisu.notes.paths import is_private
+
 # Teto de caracteres devolvidos por `ler_nota`: nota gigante não pode estourar o contexto do modelo.
 MAX_READ = 20000
 
@@ -23,12 +25,13 @@ def _find(nota: str) -> dict:
         return {"status": "error", "message": "Faltou dizer qual nota. Use buscar_notas para achar o id."}
     # 1ª tentativa: o texto pode ser um id ou caminho exato.
     got = tools.get_note(ref)
-    if got.get("status") == "ok":
+    if got.get("status") != "ok":
+        # 2ª tentativa: resolve como um [[link]] (título/nome de arquivo), o jeito natural de falar de uma nota.
+        found = tools_links.resolve_link(ref).get("note")
+        got = tools.get_note(found["id"]) if found else got
+    # Nota privada não vai para o modelo: a resposta é a de "não existe".
+    if got.get("status") == "ok" and not is_private(got["note"]["path"]):
         return got
-    # 2ª tentativa: resolve como um [[link]] (título/nome de arquivo), o jeito natural de falar de uma nota.
-    found = tools_links.resolve_link(ref).get("note")
-    if found:
-        return tools.get_note(found["id"])
     return {"status": "error", "message": f"Não achei a nota '{ref}'. Use buscar_notas para ver as que existem."}
 
 
@@ -65,7 +68,7 @@ def buscar_notas(consulta: str, limite: int = 8) -> dict:
     if r.get("status") != "ok":
         return r
     return {"status": "ok", "items": [{"id": i["note"]["id"], "title": i["note"]["title"], "path": i["note"]["path"],
-                                       "snippet": i.get("snippet", "")} for i in r["items"]]}
+                                       "snippet": i.get("snippet", "")} for i in r["items"] if not is_private(i["note"]["path"])]}
 
 
 def ler_nota(nota: str) -> dict:

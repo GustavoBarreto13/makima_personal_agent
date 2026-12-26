@@ -242,12 +242,20 @@ def _rag_ids(question: str) -> list[str]:
     return ids
 
 
+def open_note(note_id: str) -> dict:
+    """Ler uma nota que pode ir para a IA. A da pasta privada não pode: a IA roda fora da Makima."""
+    r = T.get_note(note_id)
+    if r.get("status") == "ok" and paths.is_private(r["note"]["path"]):
+        return _err("Esta nota é privada: o texto dela não sai da Makima, então a IA não pode ler.")
+    return r
+
+
 def _load_notes(ids: list[str], chars: int = NOTE_CHARS, folders: set[str] | None = None) -> list[dict]:
     """Carregar as notas (até o limite de trechos). ``folders`` = pastas do espaço ativo; nota de fora é ignorada
     (a busca semântica não conhece o espaço)."""
     out = []
     for nid in ids:
-        r = T.get_note(nid)
+        r = open_note(nid)
         if r.get("status") != "ok":
             continue
         n = r["note"]
@@ -334,7 +342,7 @@ def _link_candidates(note: dict, queries: list[str]) -> list[dict]:
     ids = [i for i in _search_ids(queries, per_query=8) if i != note["id"]]
     out = []
     for nid in ids:
-        r = T.get_note(nid)
+        r = open_note(nid)
         if r.get("status") != "ok":
             continue
         c = r["note"]
@@ -351,7 +359,7 @@ def propose(note_id: str, action: str) -> dict:
     action = (action or "").strip().lower()
     if action not in ACTIONS:
         return _err(f"Ação inválida. Use: {', '.join(ACTIONS)}.")
-    r = T.get_note(note_id)
+    r = open_note(note_id)
     if r.get("status") != "ok":
         return r
     note = r["note"]

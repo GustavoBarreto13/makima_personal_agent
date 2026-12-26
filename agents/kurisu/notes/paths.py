@@ -55,6 +55,22 @@ def safe_filename(title: str, max_len: int = MAX_FILENAME) -> str:
     return name
 
 
+# Assunto de saúde e outros que não podem sair da Makima (spec 093, história 10). O que está aqui não vai para o espelho do
+# GitHub, para o índice de conhecimento, para a busca geral nem para o chat. Continua visível no próprio Caderno.
+PRIVATE_FOLDER = "Privado"
+
+
+def is_private(path: str) -> bool:
+    """Dizer se o caminho (de nota ou de pasta) está na pasta privada
+
+    Example:
+        >>> is_private("Privado/Exame.md"), is_private("privado"), is_private("Privado e mais/a.md")
+        (True, True, False)
+    """
+    low, private = (path or "").strip("/").lower(), PRIVATE_FOLDER.lower()
+    return low == private or low.startswith(private + "/")
+
+
 ATTACH_PREFIX = "anexos/"   # pasta virtual dos anexos (imagem/PDF): ``![[anexos/x.png]]`` é um arquivo, não uma nota
 
 

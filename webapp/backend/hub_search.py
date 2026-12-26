@@ -166,7 +166,9 @@ def visible(source: Source, rows: list[dict]) -> list[dict]:
         return rows
     rows = [r for r in rows if not is_health(f"{r['label']} {r['context'] or ''}")]
     if source.agent == "kurisu":
-        rows = [r for r in rows if not _daily(r["context"] or "")]
+        from agents.kurisu.notes.paths import is_private  # noqa: PLC0415
+
+        rows = [r for r in rows if not _daily(r["context"] or "") and not is_private(r["context"] or "")]
     if source.kind == "task":
         from webapp.backend.hub_week import private_ids  # noqa: PLC0415
 

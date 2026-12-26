@@ -18,6 +18,7 @@ from datetime import datetime
 
 from agents.kurisu.memory.render import MemoryDoc
 from agents.kurisu.notes import vault_layout
+from agents.kurisu.notes.paths import is_private
 
 
 def export_diario(cur, since: "datetime | None") -> list:
@@ -152,7 +153,7 @@ def export_caderno(cur, since: "datetime | None") -> list:
     )
     docs: list = []
     for note_id, path, title, body, dia in cur.fetchall():
-        if path == "index.md" or any(path.startswith(p) for p in CADERNO_EXCLUIDAS):
+        if path == "index.md" or is_private(path) or any(path.startswith(p) for p in CADERNO_EXCLUIDAS):
             continue
         texto = body
         if texto.startswith("---"):                     # frontmatter fora: é metadado, não conteúdo

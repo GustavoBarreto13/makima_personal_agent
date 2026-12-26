@@ -21,6 +21,7 @@ from typing import Callable
 
 from agents.kurisu.memory import exporters as memoria
 from agents.kurisu.notes import mdparse, rules, vault_layout
+from agents.kurisu.notes.paths import is_private
 from agents.kurisu.rag_local import chunker, parser
 
 logger = logging.getLogger("kurisu.rag_local.exporters")
@@ -116,7 +117,7 @@ def classificar_nota(path: str, space: str, tem_entidade: bool, rag_folders: tup
     # 1. Bloqueios de privacidade e ruído (arquivos de sistema na raiz, espaço work e pastas bloqueadas).
     if "/" not in path and path.lower() in ARQUIVOS_RAIZ_BLOQUEADOS:
         return None
-    if space == "work" or any(_sob(path, b) for b in (*BLOQUEADAS, pasta_modelos)):
+    if space == "work" or is_private(path) or any(_sob(path, b) for b in (*BLOQUEADAS, pasta_modelos)):
         return None
     # 2. Pastas configuradas como conhecimento entram no corpus `biblioteca`.
     for pasta in rag:
@@ -320,7 +321,7 @@ def _notas_das_entidades(cur, entity_type: str, espacos: dict[str, str]) -> dict
     )
     saida: dict[str, tuple] = {}
     for entity_id, note_id, path, folder, body in cur.fetchall():
-        if rules.effective_space(folder or "", espacos) == "work":
+        if rules.effective_space(folder or "", espacos) == "work" or is_private(path):
             continue
         _, corpo, _ = parser.ler_nota(body)
         # O "# Título" da nota é o próprio item: sai, para não duplicar o nome no meio da ficha.

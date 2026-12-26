@@ -480,10 +480,10 @@ def write_item_section(agent: str, entity_type: str, entity_id: str, body: Secti
 # ── Anexos (fatia 4): imagem e PDF no GCS, servidos só com sessão ───────────────────────────────────────────────
 
 @router.post("/attachments", status_code=201)
-def upload_attachment(file: UploadFile = File(...)):
-    """Guardar uma imagem ou PDF (até 20 MB). O mesmo conteúdo enviado de novo devolve o anexo que já existe."""
+def upload_attachment(file: UploadFile = File(...), private: bool = Query(False)):
+    """Guardar uma imagem ou PDF (até 20 MB). ``private`` = nunca sai da Makima. O mesmo conteúdo enviado de novo devolve o anexo que já existe."""
     data = file.file.read(attachments.MAX_BYTES + 1)   # lê um byte a mais: é o que revela "passou do limite"
-    return _check_result(attachments.store(data, file.filename))["attachment"]
+    return _check_result(attachments.store(data, file.filename, private))["attachment"]
 
 
 def _serve(result: dict) -> Response:

@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS kurisu_attachments (
     sha256      TEXT        NOT NULL,                           -- dedup: o mesmo conteúdo reaproveita a linha e o objeto
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Enviado como assunto de saúde: fica só na Makima, fora do espelho Git.
+ALTER TABLE kurisu_attachments ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_sha  ON kurisu_attachments (sha256);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kurisu_attachments_path ON kurisu_attachments (lower(path));
 

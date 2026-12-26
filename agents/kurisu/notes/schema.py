@@ -37,7 +37,8 @@ _ADVISORY_KEY = 780_001
 # 11 = `kurisu_word_log` (palavras escritas por dia, para o contador e a meta do dia), só tabela nova.
 # 12 = Futaba nas notas ligadas a itens (troca as restrições CHECK).
 # 13 = `kurisu_undo` e `kurisu_undo_texts` (Desfazer durável da organização), só tabelas novas.
-SCHEMA_VERSION = 14
+# 15 = `kurisu_attachments.private` (anexo que nunca sai da Makima), sem migração de dados.
+SCHEMA_VERSION = 15
 
 # Depois de uma falha (banco fora do ar), espera antes de tentar de novo.
 _RETRY_SECONDS = 30.0
