@@ -1,0 +1,57 @@
+# Research: Makima Desktop
+
+Fontes externas consultadas em 25/12/2026. O que não foi provado num Windows está marcado como **a provar**.
+
+## R1. Base do programa
+
+- **Decision**: Tauri 2 com WebView2.
+- **Rationale**: usa o componente do próprio Windows e tem plugins para bandeja, atalho, instância única e atualização.
+- **Alternatives**: Electron, que embute um navegador inteiro (reserva, se uma integração crítica falhar); PWA, que não alcança bandeja nem cofre.
+
+## R2. Login
+
+- **Decision**: navegador padrão, retorno em `127.0.0.1` com porta sorteada e PKCE. O Google continua falando só com o site (`/auth/callback`); o site entrega ao programa um código próprio, de uso único e 60 segundos.
+- **Rationale**: o Google recusa login dentro de WebView e recomenda navegador do sistema com retorno local em programas de computador. Reaproveitar o callback do site dispensa outro cliente no Google Cloud.
+- **PKCE**: o programa guarda um segredo e envia só o resumo dele. Quem interceptar o código não consegue usá-lo.
+- **Alternatives**: link `makima://` (outro programa pode registrar o mesmo nome); digitar um código (mais passos).
+- Fontes: [Google, apps de computador](https://developers.google.com/accounts/docs/OAuth2InstalledApp), [Google, bloqueio de WebView](https://developers.googleblog.com/2021/06/upcoming-security-changes-to-googles-oauth-2.0-authorization-endpoint.html), [RFC 8252](https://datatracker.ietf.org/doc/rfc8252/).
+
+## R3. Sessão dentro da janela
+
+- **Decision**: o token longo fica no Gerenciador de Credenciais. O Rust pede ao servidor um cookie de sessão ligado ao aparelho e o coloca no WebView com `set_cookie`, como `HttpOnly`.
+- **Rationale**: o site continua usando cookie, sem mudança em `lib/api.ts`, e a página não lê credencial. `set_cookie` consta na [documentação do Tauri](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindow.html).
+- **Provado (T007, 26/12/2026)**: num Windows, o cookie foi gravado, ficou `HttpOnly` e `Secure` e continuou depois de fechar o programa. Precisa de data de validade. Ler cookies só fora da linha principal, ou o programa trava.
+- **Alternative**: bilhete de uso único, 30 segundos, trocado por cookie numa rota do site.
+
+## R4. Aparelhos
+
+- **Decision**: reutilizar `mobile_devices`, com coluna `platform`, e as funções de `mobile_auth.py`.
+- **Rationale**: criar, renovar, revogar e listar já existem. Hoje o cookie do site não conhece aparelho, então revogar não o derruba. O cookie do programa leva o id do aparelho e `require_user` confere se está ativo. O cache atual é de 60 segundos, o que atende "até 1 minuto".
+- **Alternative**: tabela só do Desktop, que duplicaria regras de segurança.
+
+## R5. Ponte entre site e Windows
+
+- **Decision**: dois arquivos de permissão. `local.json` para as telas locais e `site.json` só para o endereço exato da Makima, com comandos listados em [bridge.md](contracts/bridge.md). Declarar os comandos com `AppManifest::commands` no `build.rs`.
+- **Rationale**: por padrão o Tauri só atende código local, e o acesso remoto é aberto por endereço. Porém comandos próprios ficam liberados a todas as janelas se não forem declarados.
+- Fonte: [Tauri, capabilities](https://v2.tauri.app/security/capabilities/).
+
+## R6. Site publicado e atualização
+
+- **Decision**: carregar por HTTPS e manter o aviso da PWA. Acrescentar versão do site no build e uma trava que adia a recarga quando há rascunho ou foco.
+- **Observação**: `capacitor.config.ts` mostra que o Android embute o site no APK. Portanto a publicação do site chega sozinha ao Desktop, mas não ao Android. Fica fora desta spec.
+
+## R7. Compilação
+
+- **Decision**: GitHub Actions em `windows-latest`, instalador NSIS, só por acionamento manual no marco 1.
+- **Rationale**: o VPS é Linux. O manual evita gasto a cada envio, na linha do CI de testes desligado.
+
+## R8. Atualizador (US6)
+
+- **Decision**: plugin oficial, que exige assinatura própria dos pacotes. O certificado do Windows é outra coisa, paga, e fica para decisão na US6.
+- **Recuperação**: a comparação de versão pode ser configurada para aceitar uma anterior.
+- Fonte: [Tauri, updater](https://v2.tauri.app/plugin/updater/).
+
+## R9. Botões nos avisos (US7)
+
+- **Decision**: em aberto. A documentação não deixa claro o suporte a botões no Windows pelo plugin oficial. A US7 começa com um teste.
+- **Reserva**: `tauri-winrt-notification`, que declara botões no Windows, ou só abrir o destino ao clicar.
