@@ -18,6 +18,9 @@ pub const SHORTCUTS: [&str; 5] = [
     "Ctrl+Alt+M",
 ];
 
+/// Tamanho do painel, sem contar a escala do monitor.
+const SIZE: (f64, f64) = (640.0, 460.0);
+
 /// Janela em que a pessoa estava, para devolver o foco. 0 = nenhuma.
 #[derive(Default)]
 pub struct QuickState(AtomicIsize);
@@ -73,12 +76,14 @@ fn place(window: &WebviewWindow) {
         .ok()
         .and_then(|at| window.monitor_from_point(at.x, at.y).ok().flatten())
         .or_else(|| window.primary_monitor().ok().flatten());
-    let (Some(monitor), Ok(size)) = (monitor, window.outer_size()) else {
+    let Some(monitor) = monitor else {
         return;
     };
+    // Conta pelo tamanho pedido: recém-criada, a janela ainda pode informar tamanho zero
+    let width = (SIZE.0 * monitor.scale_factor()) as u32;
     let (at, area) = (monitor.position(), monitor.size());
     let _ = window.set_position(PhysicalPosition::new(
-        at.x + (area.width.saturating_sub(size.width) / 2) as i32,
+        at.x + (area.width.saturating_sub(width) / 2) as i32,
         at.y + (area.height / 6) as i32,
     ));
 }
@@ -116,7 +121,7 @@ pub fn open(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let built = windows::site_window(&app, QUICK, WebviewUrl::External(url))
-            .inner_size(640.0, 460.0)
+            .inner_size(SIZE.0, SIZE.1)
             .decorations(false)
             .resizable(false)
             .always_on_top(true)
