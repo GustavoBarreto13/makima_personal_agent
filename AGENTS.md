@@ -137,5 +137,5 @@ Ao lançar release (sempre a partir da `master` limpa):
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/093-makima-desktop/plan.md
+at specs/097-mobile-rework/plan.md
 <!-- SPECKIT END -->
