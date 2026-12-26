@@ -55,3 +55,10 @@ Fontes externas consultadas em 25/12/2026. O que não foi provado num Windows es
 
 - **Decision**: em aberto. A documentação não deixa claro o suporte a botões no Windows pelo plugin oficial. A US7 começa com um teste.
 - **Reserva**: `tauri-winrt-notification`, que declara botões no Windows, ou só abrir o destino ao clicar.
+
+## R10. Desbloqueio
+
+- **Decision**: Windows Hello, pelo pedido do próprio Windows (`UserConsentVerifier`). O navegador só entra quando o computador não tem Hello.
+- **Rationale**: no navegador o Google costuma já estar conectado, então qualquer pessoa naquela conta do Windows passaria. Oferecer os dois rebaixaria a proteção de quem tem Hello.
+- **Limite**: o bloqueio esconde a tela. Não substitui a senha do Windows nem protege de quem já controla a conta do Windows.
+- **A conferir**: Hello real, suspender e minimizar, num Windows.

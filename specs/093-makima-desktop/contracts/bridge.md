@@ -8,12 +8,12 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 |---|---|---|
 | `desktop_info` | — | `version` e lista `features` |
 | `open_agent_window` | `path` | Abre ou traz à frente a janela do agente |
-| `lock_now` | — | Oculta todas as janelas até a identificação |
+| `lock_now` | — | Oculta todas as janelas até a identificação. Recusado com o bloqueio desligado |
 | `sign_in` | — | Renova pelo cofre ou entra pelo navegador, e põe a sessão na janela. Falha: `{code}`, com `code` em `desistiu`, `cancelado`, `expirou`, `negado`, `sem-conexao`, `servidor`, `navegador`, `cofre` ou `programa` |
 | `cancel_sign_in` | — | Desiste do login em andamento e fecha a porta |
 | `sign_out` | — | Revoga no servidor e apaga cofre e cookie. Sem conexão, falha sem apagar nada |
 | `clear_local_data` | — | Limpa o WebView. Último passo da saída; recusado com a conta aberta |
-| `get_prefs`, `set_pref` | `key`, `value` | Só chaves conhecidas; devolve o valor anterior para o Desfazer |
+| `get_prefs`, `set_pref` | `key`, `value` | Só `lock_enabled`, `lock_on_minimize` e `lock_idle_minutes` (0, 5, 15 ou 30). `set_pref` devolve o valor anterior para o Desfazer; `get_prefs` informa também `hello` |
 
 ## Regras
 
@@ -23,6 +23,7 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 - Navegação para outro endereço abre no navegador padrão, sem ponte.
 - `features` decide a tela, não a versão: recurso ausente é oferecido como atualização. Nome publicado não muda de sentido.
 - `login` em `features` indica `sign_in`, `cancel_sign_in`, `sign_out` e `clear_local_data`.
+- `lock` em `features` indica `lock_now`, `get_prefs` e `set_pref`.
 - Comando novo exige linha nesta tabela e versão nova do programa.
 
 ## Telas do próprio programa
@@ -30,6 +31,7 @@ O site chama a ponte só por `webapp/frontend/src/native/desktop.ts`. Fora do pr
 | Comando | Argumentos | Efeito |
 |---|---|---|
 | `connect` | — | Confere o servidor e abre o site. Falha: `{code, status}`, com `code` em `sem-conexao`, `demorou` ou `servidor` |
+| `lock_info`, `unlock`, `cancel_unlock` | — | Só a janela de bloqueio, por `capabilities/lock.json` |
 
 Só as telas locais podem usar. O site é recusado.
 
