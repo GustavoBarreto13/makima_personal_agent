@@ -164,7 +164,8 @@ def week() -> dict:
         Dicionário com:
             events: itens ordenados por dia e horário (`id`, `agent`, `title`, `href`, `day`,
                 `time` e, quando houver, `overdue`, `task`, `payment`, `habit`, `target`, `unit` e `value`,
-                que é o parcial de hoje do hábito).
+                que é o parcial de hoje do hábito). `ref` é a tarefa por trás do item, mesmo quando não dá para concluir
+                aqui, e `appointment` diz que é um compromisso.
             resume: até seis itens em andamento: foco ativo e viagem em curso primeiro, depois do mais
                 recente ao mais antigo. `action` traz a ação direta, quando houver progresso a avançar.
             errors: nomes das fontes que falharam (ordenados, sem repetição).
@@ -248,7 +249,8 @@ def week() -> dict:
                 title = "Uma conta" if payment and sugere_saude(task["title"]) else task["title"]
                 editable = not payment and not task.get("is_virtual") and task.get("type") != "event"
                 add("kaguya", key, title, "/nami/recorrentes" if payment else f"/kaguya/tarefa/{task['id']}" if task["id"] else "/kaguya/calendario",
-                    day, task.get("due_time"), overdue=day < start, task=task["id"] if editable else None, payment=payment)
+                    day, task.get("due_time"), overdue=day < start, task=task["id"] if editable else None, payment=payment,
+                    ref=task.get("id") or task.get("series_task_id"), appointment=task.get("type") == "event")
         with source("hábitos"):
             for habit in list_habits():
                 if not habit.get("done_today"):

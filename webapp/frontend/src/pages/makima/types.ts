@@ -44,8 +44,17 @@ export interface AttentionItem {
   href: string
 }
 
+/** Detalhes de uma tarefa da Kaguya. Faltam quando o item não é uma tarefa. */
+export interface TaskDetails {
+  list?: { id: number; name: string; color: string | null }
+  /** 0 nenhuma · 1 baixa · 2 média · 3 alta */
+  priority?: number
+  space?: 'work' | 'personal'
+  tags?: string[]
+}
+
 /** Tarefa sugerida: destaque do "Agora", prioridade ou uma das recolhidas. */
-export interface Step {
+export interface Step extends TaskDetails {
   task_id: number
   title: string
   /** Primeira subtarefa aberta, se a tarefa já foi dividida. */
@@ -117,7 +126,7 @@ export interface ChatMessage {
   stopped?: boolean
 }
 
-export interface HubEvent {
+export interface HubEvent extends TaskDetails {
   id: string
   agent: string
   title: string
@@ -133,9 +142,28 @@ export interface HubEvent {
   /** É um pagamento: abre a Nami e respeita "esconder valores". */
   payment?: boolean
   overdue?: boolean
+  /** Compromisso da Kaguya: tem hora, mas não se conclui. */
+  appointment?: boolean
   /** Parece saúde: o widget da área de trabalho esconde o título. */
   private?: boolean
 }
+
+/** Hábito do widget, feito ou não. */
+export interface WidgetHabit extends HubEvent {
+  habit: number
+  icon: string | null
+  color: string | null
+  /** Meta: `times` vezes a cada `every` dias. */
+  times: number
+  every: number
+  my_day: boolean
+  done: boolean
+  /** Outro agente marcou: não dá para desmarcar aqui. */
+  auto: boolean
+}
+
+/** Opção de um filtro. `private` = o nome parece saúde e não aparece no widget fechado. */
+export interface FilterOption { id: string; name: string; private?: boolean }
 
 export interface ChatSession {
   id: string

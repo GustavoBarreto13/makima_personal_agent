@@ -93,7 +93,7 @@ function Running({ session, busy, discreet, onPause, onFinish, onQuit }: { sessi
         <b className="jn-clock ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
         <span>{t.label}</span>
       </Ring>
-      {!discreet && <p>{session.task_title ?? session.habit_name ?? 'Foco avulso'}</p>}
+      {!discreet && <p>{[session.task_title ?? session.habit_name ?? 'Foco avulso', session.project_title].filter(Boolean).join(' · ')}</p>}
       <div className="jn-row">
         <Button variant="primary" icon={session.paused_at ? 'play' : 'pause'} disabled={busy} onClick={onPause}>{session.paused_at ? 'Retomar' : 'Pausar'}</Button>
         <Button icon="check" disabled={busy} onClick={onFinish}>Concluir</Button>

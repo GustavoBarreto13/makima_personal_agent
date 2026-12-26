@@ -185,3 +185,30 @@ def test_conta_de_saude_aparece_sem_nome():
          patch("agents.nami.tools_plan.get_month_plan", return_value={"status": "ok", "a_pagar": contas}), \
          patch("agents.komi.tools.upcoming_birthdays", side_effect=RuntimeError("x")):
         assert [i["label"].split(" · ")[0] for i in _attention_block()] == ["Uma conta", "Luz"]
+
+
+def test_filtros_do_widget_combinam_e_respeitam_o_que_e_privado():
+    from datetime import date
+    from webapp.backend import hub_widgets
+
+    def tarefa(i, **extra):
+        """Tarefa aberta mínima, como a Kaguya devolve."""
+        return {"id": i, "title": f"Tarefa {i}", "due_date": "2026-12-26", "type": "task", **extra}
+
+    rows = [tarefa(1), tarefa(2, due_date="2026-12-20"), tarefa(3, due_date="2026-12-27"), tarefa(4, type="event"),
+            tarefa(5, start_date="2026-12-30"), tarefa(6), tarefa(7), tarefa(8, due_date=None, my_day_date="2026-12-26")]
+    listas = {i: {"list": {"id": 1 if i != 7 else 2, "name": "Casa", "color": None}, "priority": 3 if i != 1 else 0, "space": "personal", "tags": []} for i in range(1, 9)}
+    listas[8]["list"]["name"] = "Médicos"
+    with patch.object(hub_widgets, "today_sp", return_value=date(2026, 12, 26)), \
+         patch("agents.kaguya.tools_views.list_view_all", return_value=rows), \
+         patch.object(hub_widgets, "task_details", return_value=listas), \
+         patch("webapp.backend.hub_week.private_ids", return_value={6}):
+        tudo = hub_widgets.find_tasks("hoje")
+        alta = hub_widgets.find_tasks("hoje", list_id=1, priorities={3})
+        semana = hub_widgets.find_tasks("semana")
+    # Fora: amanhã (3), compromisso (4), adiada (5) e privada (6). A atrasada (2) entra em hoje, sem apontar atraso.
+    assert sorted(i["task"] for i in tudo["items"]) == [1, 2, 7, 8] and {i["day"] for i in tudo["items"]} == {"2026-12-26"}
+    assert sorted(i["task"] for i in alta["items"]) == [2, 8]
+    assert 3 in [i["task"] for i in semana["items"]]
+    # Lista com nome de saúde também esconde o título.
+    assert [i["task"] for i in tudo["items"] if i.get("private")] == [8]

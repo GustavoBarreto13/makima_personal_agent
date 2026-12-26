@@ -772,6 +772,7 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
     from agents.kaguya.tz import now_sp
     from webapp.backend.hub_focus import plan
     from webapp.backend.hub_week import day_tasks, week
+    from webapp.backend.hub_widgets import mark_private, task_details
 
     today = today_sp()
     # Agenda de hoje + 6 dias e "Continue de onde parou" (spec 087); se tudo falhar, a tela mostra "agenda" indisponível.
@@ -809,18 +810,54 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
             details["errors"] = sorted({*details["errors"], "prioridades"})
             return plan([], today.isoformat())
 
-    def mark(items: list[dict]) -> list[dict]:
-        """Marca com `private` o que parece saúde: o widget da área de trabalho esconde esses títulos."""
-        from webapp.backend.hub_search import is_health
-
-        return [{**i, "private": True} if is_health(f"{i['title']} {i.get('first_step') or ''}") else i for i in items]
-
     first = steps()
-    for key in ("first_steps", "priorities", "more"):
-        first[key] = mark(first.get(key) or [])
+    lists = {key: first.get(key) or [] for key in ("first_steps", "priorities", "more")}
+    ids = {i.get("task_id") or i.get("ref") for i in [*details["events"], *(i for items in lists.values() for i in items)]} - {None}
+    # Lista, prioridade e etiquetas de cada tarefa. Se falhar, as linhas aparecem sem esses detalhes.
+    extra = seguro(lambda: task_details(sorted(ids)), {})
+
+    def mark(items: list[dict]) -> list[dict]:
+        """Junta os detalhes da tarefa e marca com `private` o que parece saúde."""
+        return mark_private([{**i, **extra.get(i.get("task_id") or i.get("ref"), {})} for i in items])
+
+    first.update({key: mark(items) for key, items in lists.items()})
     details["events"] = mark(details["events"])
     return {"date": today.isoformat(), "now": now, "attention": attention,
             "numbers": seguro(_numbers_block, {}), **first, **details}
+
+
+# ── Widgets da área de trabalho (spec 093) ───────────────────────────────────
+
+@router.get("/widget/tasks")
+def hub_widget_tasks(
+    when: str = Query("hoje", pattern="^(hoje|amanha|semana|sem-data|todas)$"),
+    list_id: int | None = None,
+    tag: str | None = Query(None, max_length=100),
+    priority: str | None = Query(None, pattern="^[0-3](,[0-3])*$", description="uma ou mais, separadas por vírgula"),
+    space: str | None = Query(None, pattern="^(work|personal)$"),
+    saved: int | None = Query(None, description="filtro salvo da Kaguya"),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Tarefas abertas que passam em todos os filtros escolhidos no widget."""
+    from webapp.backend.hub_widgets import find_tasks
+
+    return find_tasks(when, list_id, tag, {int(p) for p in priority.split(",")} if priority else None, space, saved)
+
+
+@router.get("/widget/filters")
+def hub_widget_filters(user: dict = Depends(require_user)) -> dict:
+    """Listas, etiquetas e filtros salvos que o widget oferece."""
+    from webapp.backend.hub_widgets import filter_options
+
+    return filter_options()
+
+
+@router.get("/widget/habits")
+def hub_widget_habits(user: dict = Depends(require_user)) -> dict:
+    """Hábitos ativos com o estado de hoje, feitos ou não."""
+    from webapp.backend.hub_widgets import habits_today
+
+    return habits_today()
 
 
 # ═════════════════════════════════════════════════════════════════════════════

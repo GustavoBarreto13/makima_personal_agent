@@ -2,7 +2,7 @@
 
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { parseSse } from './sse'
-import type { ChatAction, ChatMessage, ChatSession, HubSummary, TodayPayload } from './types'
+import type { ChatAction, ChatMessage, ChatSession, FilterOption, HubEvent, HubSummary, TodayPayload, WidgetHabit } from './types'
 
 export interface ChatStreamHandlers {
   onDelta: (text: string) => void
@@ -20,6 +20,10 @@ export interface ChatStreamOptions {
 export const makimaApi = {
   /** Painel "Hoje" (cada bloco já isolado no backend). `light` = "dia leve": menos prioridades, da mais fácil para a mais difícil. */
   today: (light = false) => api.get<TodayPayload>(`/api/hub/today${light ? '?light=1' : ''}`),
+  /** Widgets da área de trabalho: tarefas com filtros, o que dá para escolher neles e os hábitos de hoje. */
+  widgetTasks: (query: string) => api.get<{ date: string; items: HubEvent[]; total: number }>(`/api/hub/widget/tasks${query}`),
+  widgetFilters: () => api.get<{ lists: FilterOption[]; tags: FilterOption[]; saved: FilterOption[] }>('/api/hub/widget/filters'),
+  widgetHabits: () => api.get<{ date: string; items: WidgetHabit[] }>('/api/hub/widget/habits'),
   /** Dois números reais por agente, para a aba Agentes. */
   summary: () => api.get<HubSummary>('/api/hub/summary'),
 

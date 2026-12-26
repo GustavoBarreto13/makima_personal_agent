@@ -78,11 +78,33 @@ html[data-glass] .ds-app.jn-app[data-widget] { background: color-mix(in oklab, v
 .jn-widget .mk-rows .mk-check { width: 36px; height: 40px; margin: 0 0 0 -8px; }
 .jn-widget .mk-check i { width: 18px; height: 18px; border-width: 1.5px; border-radius: 5px; }
 .jn-widget[data-kind='habitos'] .mk-rows .mk-check { width: 42px; }
-.jn-widget[data-kind='habitos'] .mk-check i { width: 24px; height: 24px; border-color: var(--ds-accent); border-radius: 50%; background: var(--ds-accent-tint); }
+.jn-widget[data-kind='habitos'] .mk-check i { width: 24px; height: 24px; border-color: var(--mk-own, var(--ds-accent)); border-radius: 50%; background: color-mix(in oklab, var(--mk-own, var(--ds-accent)) 22%, transparent); }
+.jn-widget[data-kind='habitos'] .mk-check[data-on] i { background: var(--mk-own, var(--ds-accent)); }
+.jn-widget [data-done] b { color: var(--ds-ink-3); }
 .jn-widget .mk-avatar { flex: none; width: 20px; height: 20px; margin: 0 9px 0 -1px; border-radius: 6px; }
-.jn-widget .mk-t { display: flex; align-items: center; gap: var(--ds-space-3); min-height: 40px; border-bottom: 1px solid var(--ds-line); }
+.jn-widget .mk-t { display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 1px var(--ds-space-3); min-height: 40px; padding: 6px 0; border-bottom: 1px solid var(--ds-line); }
 .jn-widget li:last-child .mk-t { border-bottom: 0; }
-.jn-widget .mk-t b { flex: 1; min-width: 0; font-size: var(--ds-text-md); font-weight: 500; }
+.jn-widget .mk-t b { flex: 1 1 0; min-width: 0; font-size: var(--ds-text-md); font-weight: 500; }
 .jn-widget .mk-t span { flex: none; max-width: 45%; font-size: var(--ds-text-sm); font-variant-numeric: tabular-nums; }
-.jn-widget[data-kind='agenda'] .mk-t span, .jn-widget .mk-t span[data-time] { color: var(--ds-accent-deep); }
+.jn-widget[data-kind='agenda'] .mk-t span, .jn-widget[data-kind='dia'] .mk-t span { color: var(--ds-accent-deep); }
 .jn-widget .mk-more { min-height: 32px; padding-left: 28px; font-size: var(--ds-text-sm); }
+
+/* Detalhes: a cor da caixinha repete a prioridade, que também vem escrita. */
+.jn-widget small { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--ds-space-2); min-width: 0; color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
+.jn-widget small em { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font-style: normal; overflow-wrap: anywhere; }
+.jn-widget small i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ds-ink-3); }
+.jn-widget [data-priority='1'] { --jn-prio: var(--ds-accent); }
+.jn-widget [data-priority='2'] { --jn-prio: var(--ds-warn); }
+.jn-widget [data-priority='3'] { --jn-prio: var(--ds-danger); }
+.jn-widget small svg { color: var(--jn-prio); }
+.jn-widget li[data-priority] .mk-check i { border-color: var(--jn-prio); background: color-mix(in oklab, var(--jn-prio) 14%, transparent); }
+
+/* Filtro em uso: diz o que está filtrado e limpa em um toque. */
+.jn-menu { display: flex; }
+.jn-menu [data-on] { color: var(--ds-accent-deep); }
+.jn-filters { display: flex; align-items: center; gap: var(--ds-space-2); margin-bottom: var(--ds-space-1); }
+.jn-filters button { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ds-ink-2); font-size: var(--ds-text-sm); text-align: left; cursor: pointer; }
+.jn-filters button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jn-filters button:last-child { flex: none; color: var(--ds-accent-deep); font-weight: 600; }
+.jn-prio { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.jn-prio span { flex: 1 0 100%; color: var(--ds-ink-2); font-size: var(--ds-text-sm); font-weight: 600; }

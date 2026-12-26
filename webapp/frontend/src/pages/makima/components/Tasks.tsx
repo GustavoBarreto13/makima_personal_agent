@@ -39,13 +39,13 @@ export function CheckDot({ label, onCheck }: { label: string; onCheck: () => Pro
   )
 }
 
-/** Uma tarefa em uma linha: bolinha, título e quanto tempo leva. Com `time`, mostra o horário no lugar da duração. */
-export function TaskRow({ step, go, refresh, hide, time }: TaskProps & { step: Step; time?: string }) {
+/** Uma tarefa em uma linha: bolinha, título e quanto tempo leva. */
+export function TaskRow({ step, go, refresh, hide }: TaskProps & { step: Step }) {
   const title = hide ? 'Detalhes ocultos' : step.title
   return (
     <li>
       <CheckDot label={`Concluir ${title}`} onCheck={() => completeTask(step.task_id, refresh)} />
-      <button type="button" className="mk-t" onClick={() => go(step.href)}><b>{title}</b><span data-time={time ? true : undefined}>{time ?? `${step.minutes} min`}</span></button>
+      <button type="button" className="mk-t" onClick={() => go(step.href)}><b>{title}</b><span>{step.minutes} min</span></button>
     </li>
   )
 }
