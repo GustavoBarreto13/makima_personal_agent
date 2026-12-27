@@ -33,7 +33,7 @@ Dependem de um serviço de fora: responder no Chat, busca por significado, procu
 - **Textos e números: tudo, sem escolher.** Fotos, capas e anexos usam até 1 GB, com os mais recentes primeiro. O limite pode mudar.
 - **E-mail entra junto** quando a Lucy tiver tela (spec 095).
 - **Só no app do Android.** No navegador e no Windows continua o que existe hoje.
-- **Widgets não mudam:** Violet e Maomao seguem como atalho sem conteúdo, porque a tela inicial aparece para qualquer pessoa.
+- **Widgets não mudam:** a Violet segue como botão sem conteúdo, e a Maomao mostra só o que a spec 098 permite (refeição anotada e água), porque a tela inicial aparece para qualquer pessoa.
 
 ## User Scenarios & Testing *(mandatory)*
 

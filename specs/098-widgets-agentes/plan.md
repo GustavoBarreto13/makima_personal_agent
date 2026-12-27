@@ -4,7 +4,7 @@
 
 ## Summary
 
-Evoluir os cinco widgets em Glance, criar a galeria numa tela web de Preferências e acrescentar nove modelos. O servidor ganha leituras pequenas em `/api/widgets/*` que reusam as regras do Hoje.
+Deixar Captura rápida, Tarefas, Agenda e Maomao suaves primeiro e só então seguir. A base muda de "servidor primeiro" para "tela primeiro": o toque altera o cache local, redesenha só os widgets afetados e o envio segue numa fila. O visual segue o Makima Desktop. O servidor ganha leituras pequenas em `/api/widgets/*` que reusam as regras do Hoje e os filtros do desktop.
 
 ## Technical Context
 
@@ -13,9 +13,9 @@ Evoluir os cinco widgets em Glance, criar a galeria numa tela web de Preferênci
 **Storage**: preferências no aparelho. Sem tabela nova
 **Testing**: pytest, Vitest, JUnit só para a regra de configuração antiga
 **Target Platform**: Android 7 ou mais novo
-**Performance Goals**: leitura de widget em até 1 s no servidor
-**Constraints**: sem saúde e diário, sem consulta por segundo, compatível com o app instalado
-**Scale/Scope**: 1 pessoa, 14 modelos
+**Performance Goals**: toque visível em até 0,5 s, teclado da Captura em até 1 s com o app fechado, leitura no servidor em até 1 s
+**Constraints**: sem detalhe de saúde nem diário à mostra, sem consulta por segundo, compatível com o app instalado
+**Scale/Scope**: 1 pessoa, 9 modelos, mais 4 em espera
 
 ## Constitution Check
 
@@ -32,7 +32,8 @@ Evoluir os cinco widgets em Glance, criar a galeria numa tela web de Preferênci
 ```text
 webapp/backend/
 ├── routers/widgets.py          # muda: rotas novas finas
-├── widget_content.py           # novo: monta Meu dia, Continuar e Agente
+├── hub_widgets.py              # reaproveitado: filtros do desktop
+├── widget_content.py           # novo: monta Meu dia, Agora e Continuar
 └── widget_signal.py            # novo: push silencioso, um por minuto
 
 webapp/frontend/src/
@@ -42,26 +43,32 @@ webapp/frontend/src/
 
 webapp/frontend/android/app/src/main/java/br/com/gustavo/makima/
 ├── WidgetBridgePlugin.java     # muda
-└── widgets/                    # muda: Store, Actions, Updater, Common; novos: WidgetCatalog.kt e um arquivo por família
+└── widgets/                    # muda: Store, Actions, Updater, Common; novos: WidgetQueue.kt, WidgetCatalog.kt, CaptureWidget.kt, CareWidget.kt e um arquivo por família
 ```
 
 ## Entregas
 
 | # | Histórias | Conteúdo | Chega como |
 |---|---|---|---|
-| 1 | US1, US2, US3 | Galeria, aparência e confiança, com os cinco widgets atuais | APK e servidor |
-| 2 | US4 | Meu dia, Captura rápida e Agora | APK e servidor |
-| 3 | US5 | Foco, Continuar, Estudar, Nota adesiva e Nami oculta | APK e servidor |
-| 4 | US6 | Agente, Favoritos e atalhos privados | APK e servidor |
+| 1 | US1 a US5 | Base suave, Captura rápida, Tarefas, Agenda e Maomao | APK e servidor |
+| 2 | US6 | Galeria, ajustes, "Feito pelos widgets", e Hábitos e Nami no visual novo | APK e servidor |
+| 3 | US7 | Agora com foco, e Continuar | APK e servidor |
+| 4 | US8 | Em espera: só o que o Gustavo pedir | A decidir |
+
+A entrega 1 é grande. Ela pode ir ao celular em quatro APKs de teste, um por widget, com a base no primeiro. Entre uma entrega e outra há três dias de uso e o aceite da SC-005.
 
 ## Riscos
 
 | Risco | Cuidado |
 |---|---|
+| O Glance demorar para redesenhar | T001 mede antes de tudo. Se passar de 0,5 s, a linha tocada é atualizada direto por `RemoteViews` |
+| O app demorar para abrir na Captura | T001 mede. Se passar de 1 s, a Captura usa uma janela nativa leve (D13) |
+| Mostrar como feito algo que o servidor recusa | O item volta com explicação, e a fila nunca envia duas vezes |
+| Dado de saúde visível na tela inicial | O servidor só manda nome da refeição, se foi anotada e o total de água. O teste compara os campos da resposta |
 | Atualização apagar widgets instalados | Classes mantidas (D1) e teste sobre uma instalação antiga |
 | Fabricante mata o trabalho em segundo plano | Horário da última atualização e botão de atualizar |
 | Push demais gastar bateria | Um por minuto, prioridade normal, medir 24 h antes e depois |
-| Muitos modelos parados na tela de escolha | Parar após cada entrega e perguntar quais fazem falta |
+| Muitos modelos parados na tela de escolha | Quatro ficam em espera até serem pedidos |
 
 ## Complexity Tracking
 

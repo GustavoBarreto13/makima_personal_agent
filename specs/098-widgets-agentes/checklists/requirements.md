@@ -31,4 +31,4 @@
 
 ## Notes
 
-- Decisões propostas sem resposta do Gustavo ficam na spec, em "a confirmar". Nenhuma impede começar pela galeria.
+- Em 26/12/2026 o Gustavo definiu o visual, a ordem, a regra de suavidade e os quatro widgets principais. A entrega 1 começa pela medição no celular (T001).
