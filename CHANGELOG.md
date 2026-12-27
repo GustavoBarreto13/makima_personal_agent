@@ -11,6 +11,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-26
+
 ### Added
 - **Próxima ação sai do Backlog sozinha:** ao marcar uma tarefa como próxima ação, ela vai do Backlog para To Do, com Desfazer. Quem está em outra coluna não muda.
 - **Makima Desktop, marco 3 (spec 093), ainda sem teste no Windows:** tudo o que muda o computador vem desligado.
@@ -1084,7 +1086,8 @@ Caderno da Kurisu (spec 080) completo: editor de Markdown com pastas, links e ba
 - A Makima voltou a usar `sub_agents` (o `AgentTool` quebrava a resposta final).
 - Nami salva na hora, sem pedir confirmação; credenciais GCP passam a vir de `GCP_CREDENTIALS_JSON`.
 
-[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.2...HEAD
+[Unreleased]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.85.0...HEAD
+[0.85.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.2...v0.85.0
 [0.84.2]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.1...v0.84.2
 [0.84.1]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.84.0...v0.84.1
 [0.84.0]: https://github.com/GustavoBarreto13/makima_personal_agent/compare/v0.83.0...v0.84.0
