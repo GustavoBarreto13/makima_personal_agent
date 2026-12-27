@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Button, SettingRow, Toggle, toast } from '../../../design'
+import { TransparencySlider, useHasGlass } from '../../../janela/glass'
 import { WIDGET_KINDS } from '../../../janela/Widget'
 import { addWidget, hideWidgets, listWidgets, removeWidget, restoreWidget, revealWidget, type DesktopWidget, type WidgetKind } from '../../../native/desktop'
 
@@ -14,6 +15,7 @@ const HELP: Record<WidgetKind, string> = {
 
 export function DesktopWidgets() {
   const [list, setList] = useState<{ widgets: DesktopWidget[]; hidden: boolean } | null>(null)
+  const glass = useHasGlass()
   useEffect(() => {
     let live = true
     const read = () => void listWidgets().then((r) => { if (live) setList(r) }, () => {})
@@ -53,6 +55,7 @@ export function DesktopWidgets() {
           </div>
         )
       })}
+      {glass && list.widgets.length > 0 && <TransparencySlider />}
       {list.widgets.length > 0 && (
         <SettingRow title="Esconder todos" help="Eles voltam no mesmo lugar.">
           <Toggle label="Esconder todos" checked={list.hidden} onChange={(on) => run(async () => { await hideWidgets(on); return () => hideWidgets(!on) }, on ? 'Widgets escondidos' : 'Widgets de volta')} />

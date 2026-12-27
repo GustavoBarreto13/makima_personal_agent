@@ -9,10 +9,11 @@ import '../design'
 import { ConfirmHost, IconButton, LoadingState, OverlayRootContext, ToastHost, toast } from '../design'
 import type { AgentId } from '../design/core/agents'
 import { useTheme } from '../design/headless/useTheme'
-import { dragWidget, hasFeature, openInMain, togglePin, windowName } from '../native/desktop'
+import { dragWidget, openInMain, togglePin, windowName } from '../native/desktop'
 import { Conversa } from './Conversa'
 import { Enviar } from './Enviar'
 import { Foco } from './Foco'
+import { useHasGlass, useTransparency } from './glass'
 import { Registrar } from './Registrar'
 import { Widget } from './Widget'
 import './janela.css'
@@ -37,12 +38,15 @@ export function Frame({ agent, title, out, tools, children }: { agent: AgentId; 
   const open = useOpenOut()
   const isWidget = windowName().startsWith('widget-') // sem moldura do Windows: arrasta pelo título
   // O programa novo cria a janela do widget transparente: aí o cartão deixa ver o papel de parede. No antigo, o fundo é cheio.
+  const glass = useHasGlass() && isWidget
+  const transparency = useTransparency()
   useEffect(() => {
-    if (!isWidget) return
+    if (!glass) return
     const page = document.documentElement
-    void hasFeature('glass').then((glass) => page.toggleAttribute('data-glass', glass))
-    return () => page.removeAttribute('data-glass')
-  }, [isWidget])
+    page.setAttribute('data-glass', '')
+    page.style.setProperty('--jn-solid', `${100 - transparency}%`)
+    return () => { page.removeAttribute('data-glass'); page.style.removeProperty('--jn-solid') }
+  }, [glass, transparency])
   useEffect(() => { document.title = title ? `${title} · Makima` : 'Makima' }, [title])
   const pin = () => void togglePin().then(setPinned, () => toast('Não consegui mudar a janela.', { tone: 'error' }))
   return (

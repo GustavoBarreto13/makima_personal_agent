@@ -23,6 +23,7 @@ import { failed, saved } from '../pages/makima/undo'
 import '../pages/makima/makima.css'
 import { FilterBar, FilterSheet, passes, toQuery, useFilters, type FilterKind, type Filters } from './filters'
 import { Foco } from './Foco'
+import { TransparencySlider, useHasGlass } from './glass'
 import { Frame, useOpenOut } from './Janela'
 
 /** Nome, agente e tela completa de cada tipo. A galeria em Preferências usa a mesma lista. */
@@ -44,6 +45,8 @@ export function Widget() {
   const [reveal, setReveal] = useState(false)
   const [menu, setMenu] = useState(false)
   const [choosing, setChoosing] = useState(false)
+  const [tuning, setTuning] = useState(false)
+  const glass = useHasGlass()
   const [filters, setFilters] = useFilters(id)
   const go = useOpenOut()
   useEffect(() => {
@@ -61,12 +64,20 @@ export function Widget() {
       <IconButton icon="more" size={18} label="Opções do widget" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((open) => !open)} />
       {menu && <Menu label="Opções do widget" onClose={() => setMenu(false)} items={[
         { id: 'reveal', icon: reveal ? 'eye-off' : 'eye', label: reveal ? 'Esconder itens privados' : 'Mostrar itens privados', onSelect: flip },
+        ...(glass ? [{ id: 'glass', icon: 'prefs' as const, label: 'Transparência', onSelect: () => setTuning(true) }] : []),
         { id: 'open', icon: 'outlink', label: 'Abrir na Makima', onSelect: () => go(known.href) },
       ]} />}
     </span>
   )
   return (
     <Frame agent={known.agent} title={known.title} tools={tools}>
+      {/* Aqui dentro, e não numa folha por cima: a folha taparia justamente o que está mudando. */}
+      {tuning && (
+        <section className="jn-tune" aria-label="Transparência">
+          <TransparencySlider />
+          <Button size="sm" onClick={() => setTuning(false)}>Pronto</Button>
+        </section>
+      )}
       {kind === 'foco' ? <Foco discreet={!reveal} /> : (
         <div className="jn-widget" data-kind={kind}>
           <FilterBar filters={filters} reveal={reveal} onOpen={() => setChoosing(true)} onChange={setFilters} />

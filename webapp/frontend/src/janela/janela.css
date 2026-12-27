@@ -52,9 +52,17 @@
 /* ── Widget da área de trabalho ───────────────────────────────────────────
    Cartão liso, sem as manchas de cor do site: atrás dele já há um papel de parede. */
 .ds-app.jn-app[data-widget] { background: var(--ds-card); }
-/* Janela transparente: cartão arredondado que deixa ver um pouco do papel de parede. O texto continua sobre fundo quase cheio. */
+/* Janela transparente: cartão arredondado que deixa ver um pouco do papel de parede. Quanto deixa ver vem de `glass.tsx`. */
 html[data-glass], html[data-glass] :is(body, #root, .ds-frame) { background: transparent; }
-html[data-glass] .ds-app.jn-app[data-widget] { background: color-mix(in oklab, var(--ds-card) 86%, transparent); border: 1px solid color-mix(in oklab, var(--ds-ink-1) 12%, transparent); border-radius: 20px; }
+html[data-glass] .ds-app.jn-app[data-widget] { background: color-mix(in oklab, var(--ds-card) var(--jn-solid, 85%), transparent); border: 1px solid color-mix(in oklab, var(--ds-ink-1) 12%, transparent); border-radius: 20px; }
+/* Quanto mais transparente, mais o texto secundário se aproxima da cor principal. A conta é feita no pai porque uma variável não pode citar a si mesma. */
+html[data-glass] .jn-app { --jn-ink-2: color-mix(in oklab, var(--ds-ink-2) var(--jn-solid, 85%), var(--ds-ink-1)); --jn-ink-3: color-mix(in oklab, var(--ds-ink-3) var(--jn-solid, 85%), var(--ds-ink-1)); }
+html[data-glass] :is(.jn-head, .jn-main) { --ds-ink-2: var(--jn-ink-2); --ds-ink-3: var(--jn-ink-3); --ds-line: color-mix(in oklab, var(--ds-ink-1) 16%, transparent); }
+/* Contorno na cor do cartão: com muita transparência, é o que mantém o texto legível sobre qualquer papel de parede. */
+html[data-glass] :is(.jn-head, .jn-main) { text-shadow: 0 0 2px var(--ds-card), 0 0 5px var(--ds-card); }
+html[data-glass] :is(.jn-head, .jn-main) :is(.ds-btn, .ds-menu, .ds-modal) { text-shadow: none; }
+.jn-tune { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-2); margin-bottom: var(--ds-space-3); }
+.jn-tune .ds-slider { width: 100%; }
 /* Sem moldura do Windows, o topo é por onde se arrasta. */
 .jn-head[data-drag] { padding: var(--ds-space-3) var(--ds-space-2) 0 var(--ds-space-4); cursor: grab; user-select: none; }
 .jn-head[data-drag] h1 { font-size: var(--ds-text-lg); font-weight: 700; }
