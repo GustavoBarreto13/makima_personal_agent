@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Botão que divide a linha por igual com os vizinhos. -->
+<!-- Botão que divide a linha por igual com os vizinhos. Texto que não cabe ("Umas garfadas") quebra em duas linhas. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/wg_button"
     android:layout_width="0dp"
@@ -23,7 +23,7 @@
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
-        android:maxLines="1"
+        android:maxLines="2"
         android:minWidth="48dp"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"

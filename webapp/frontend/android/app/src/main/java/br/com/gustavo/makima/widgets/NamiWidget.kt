@@ -34,7 +34,8 @@ fun drawNami(ctx: Context, id: Int, g: Grid): RemoteViews {
         fun add(layout: Int, short: Boolean) = button(layout, if (short) "+" else "Registrar gasto", Taps.write("gasto"), main = true, say = "Registrar gasto")
         frame(null, "makima://nami", foot, footed = g.rows > 1 && (foot as? Foot.Updated)?.old == true).apply {
             if (load !is Load.Data) {
-                state(load)
+                // Carregando, as faixas cinza ocupariam o lugar do botão, que já funciona: uma palavra basta.
+                if (load is Load.Loading) { show(R.id.wg_foot, false); body(text(R.layout.widget_text_fill, "Carregando") { it.ink2 }) } else state(load)
                 if (canAddExpense(load)) { show(R.id.wg_body, true); addView(R.id.wg_body, add(R.layout.widget_button_full, false)) }
                 return@apply
             }

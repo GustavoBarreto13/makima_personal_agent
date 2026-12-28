@@ -43,18 +43,26 @@ fun drawAgenda(ctx: Context, id: Int, g: Grid): RemoteViews {
 }
 
 private fun Pen.agendaRow(row: AgendaRow, today: String, private: Boolean): Pair<Long, RemoteViews> = when (row) {
-    is AgendaRow.Day -> rowId("day/" + row.date) to inset(dayLine(row.date, today)).apply { setOnClickFillInIntent(R.id.wg_line, Taps.open("makima://kaguya/calendario")) }
+    is AgendaRow.Day -> rowId("day/" + row.date) to inset(dayLine(row.date, today), top = 8).apply { setOnClickFillInIntent(R.id.wg_row, Taps.open("makima://kaguya/calendario")) }
     is AgendaRow.Block -> {
         // Uma tarefa pode aparecer em dois dias (repetição): o dia entra no número da linha.
         val key = "block/${row.date}/" + if (row.item.id != null) "task/${row.item.id}" else "${row.n}/${row.item.title}/${row.item.time}"
-        rowId(key) to inset(block(row, today, private, inList = true))
+        rowId(key) to inset(block(row, today, private, inList = true), top = 5)
     }
     AgendaRow.Now -> rowId("now") to inset(piece(R.layout.widget_now_line).apply { tint(R.id.wg_rule) { it.ink1 }; tint(R.id.wg_day_dot) { it.ink1 } })
-    AgendaRow.Free -> rowId("free") to inset(free())
+    AgendaRow.Free -> rowId("free") to inset(free(), view = R.id.wg_text)
 }
 
-/** A lista vai até a borda do cartão: a margem fica dentro de cada linha. */
-private fun Pen.inset(v: RemoteViews): RemoteViews = piece(R.layout.widget_block_row).apply { addView(R.id.wg_line, v) }
+/**
+ * A lista vai até a borda do cartão: a margem fica dentro de cada linha.
+ *
+ * A margem entra na própria peça, sem uma caixa por fora. O Android reaproveita as linhas ao rolar e ao atualizar, e
+ * numa caixa reaproveitada a peça nova se SOMARIA às antigas (foi assim que "28 segunda-feira" se repetiu na tela).
+ *
+ * @param top A folga de cima que o desenho da peça já tem: `setViewPadding` troca as quatro margens de uma vez.
+ * @param view A parte de fora da peça.
+ */
+private fun Pen.inset(v: RemoteViews, top: Int = 0, view: Int = R.id.wg_row): RemoteViews = v.apply { setViewPadding(view, px(14), px(top), px(14), 0) }
 
 private fun Pen.free() = text(R.layout.widget_text, "Nada marcado hoje") { it.ink3 }
 

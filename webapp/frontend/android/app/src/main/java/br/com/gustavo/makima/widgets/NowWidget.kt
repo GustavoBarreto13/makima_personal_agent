@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
+import android.view.Gravity
 import android.widget.RemoteViews
 import br.com.gustavo.makima.R
 import org.json.JSONObject
@@ -90,7 +91,11 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
     val pause = button(R.layout.widget_button, if (paused) "Retomar" else "Pausar", Taps.act(if (paused) ActionKind.FOCUS_RESUME else ActionKind.FOCUS_PAUSE, f.id))
     val conclude = button(R.layout.widget_button, "Concluir", finish, main = true, say = "Encerrar o foco")
     // Estreito: só o relógio e um botão.
-    if (g.cols <= 2) return line(R.layout.widget_focus, line(R.layout.widget_column, line(R.layout.widget_line, clock), line(R.layout.widget_line, if (ended) conclude else pause)))
+    if (g.cols <= 2) {
+        // No meio e com uma folga embaixo, para o anel não encostar no botão. Os 12 dp equilibram a margem direita do relógio.
+        val middle = line(R.layout.widget_line, clock).apply { setInt(R.id.wg_line, "setGravity", Gravity.CENTER); setViewPadding(R.id.wg_line, px(12), 0, 0, px(6)) }
+        return line(R.layout.widget_focus, line(R.layout.widget_column, middle, line(R.layout.widget_line, if (ended) conclude else pause)))
+    }
     val words = text(R.layout.widget_text, if (private) "Foco" else f.title, 14f, if (g.rows > 2) 2 else 1) { it.ink1 }
     val when_ = text(R.layout.widget_text, when { ended -> "Terminou às $end"; paused -> "Pausado"; else -> "Termina às $end" }, 12f) { it.ink3 }.apply { setViewPadding(R.id.wg_text, 0, 0, 0, 12) }
     return line(R.layout.widget_focus, clock, line(R.layout.widget_column, words, when_, line(R.layout.widget_line, *listOfNotNull(if (ended) null else pause, conclude).toTypedArray())))

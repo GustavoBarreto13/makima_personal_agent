@@ -87,7 +87,8 @@ class Pen(val ctx: Context, val id: Int, val cfg: WidgetConfig, agent: String) {
     fun RemoteViews.tint(view: Int, pick: (WidgetColors) -> Color) = paint(ctx, view, "setColorFilter", c, pick)
     fun RemoteViews.show(view: Int, on: Boolean) = setViewVisibility(view, if (on) View.VISIBLE else View.GONE)
 
-    private fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
+    /** De dp, a medida do desenho, para os pontos da tela. */
+    fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
 
     /** Encosta o desenho de um ícone de 48 dp na margem esquerda, alinhado com o texto. O alvo do toque não muda. */
     fun RemoteViews.flush() = apply { setViewPadding(R.id.wg_tool, 0, 0, px(26), 0) }
@@ -193,6 +194,9 @@ class Pen(val ctx: Context, val id: Int, val cfg: WidgetConfig, agent: String) {
 
     /**
      * Põe as linhas na lista. Cada linha tem um número fixo, para ela não pular nem perder a posição ao atualizar (FR-004).
+     *
+     * O Android REAPROVEITA as linhas: a mesma recebe outro conteúdo ao rolar e ao atualizar. Por isso uma linha só troca
+     * textos, cores e margens. `addView` numa linha somaria a peça nova às antigas.
      *
      * @param types Quantos desenhos diferentes a lista usa.
      */
