@@ -10,11 +10,12 @@ Pacote compartilhado da **Central de Avisos** (spec 078): persiste e roteia tudo
 
 | Arquivo | Papel |
 |---|---|
-| `schema_pg.sql` | DDL das 4 tabelas (`notifications`, `notification_deliveries`, `notification_prefs`, `newsletter_senders`) |
+| `schema_pg.sql` | DDL das 5 tabelas (`notifications`, `notification_deliveries`, `notification_prefs`, `notification_device_prefs`, `newsletter_senders`) |
 | `schema.py` | `ensure_schema()` — cria/garante as tabelas sob demanda com lock consultivo |
 | `kinds.py` | Catálogo `KINDS` (20 tipos: `kaguya_digest`, `kaguya_review_reminder`, `reminder`, `akane_em_cartaz`, `lucy_digest`, `newsletter`, `violet_weekly_review`, `violet_carta` (chegada da carta para o futuro, sem o texto), `nami_budget_alert`, `nami_recurring`, `nami_monthly_report`, `makima_semana`, `makima_pendencia`, `infra_alerta`, `nami_compra_detectada`, `nami_weekly_review`, `kurisu_leitura`, `kurisu_rag_qualidade`, `kurisu_rag_desempenho`, `system` — os dois `kurisu_rag_*` são avisos do RAG local, spec 085, sem canal extra por padrão) + `VALID_CHANNELS` |
 | `store.py` | CRUD puro sobre `agents.db`: `record()`, `list_()`, `get()`, `set_state()`, `bulk()`, `unread_count()`, `purge()`, `dedup_exists()`, `id_by_dedup()` |
 | `prefs.py` | `channels_for(kind)`, `list_prefs()`, `set_channels()` — precedência: tabela `notification_prefs` > `channels` fixo do catálogo > envs (`NOTIFY_LONG_CHANNELS` / `NOTIFY_DEFAULT_CHANNELS`) |
+| `withdraw.py` | `withdraw(subject)`: tira dos celulares o aviso de um item já resolvido. Vai só o número do item (spec 100) |
 | `desktop.py` | `claim(device_id)`: avisos novos para um computador, uma vez cada, com botões (spec 093) |
 | `sanitize.py` | `sanitize()` via `nh3` (`telegram_html` ou `html` rico de newsletter — imagens movidas para `data-src`, tracking pixels 0/1px removidos), `to_plain()` e `to_summary()` |
 | `newsletter.py` | `parse_list_unsubscribe()`, `upsert_sender()`, `list_senders()`, `set_hidden()`, `unsubscribe()` (descadastro one-click RFC 8058 (`is_safe_https_url()` anti-SSRF; sem one-click devolve link para abrir no navegador)) |
@@ -48,3 +49,10 @@ esse é da própria Nami (`agents/nami/inbox_push.py`, spec 092) e está fora da
 **Privacidade na tela bloqueada:** o push dos agentes `nami`, `violet` e `lucy` sai como privado (`_PRIVATE_CHANNELS` em
 `scheduler/notify_channels.py`), e o app mantém isso ao redesenhar. O Android esconde título e texto se o aparelho estiver ajustado para
 ocultar conteúdo sensível na tela bloqueada; com o ajuste em "mostrar tudo", ele mostra.
+
+## Um aviso por assunto e por aparelho (specs 100 e 103)
+
+- **Assunto:** passe `subject` (`task:42`) quando o aviso é de um item. Resolver o item em qualquer lugar chama `withdraw(subject)` e o aviso some dos outros aparelhos. Falha conhecida: conta paga pelo site ainda não retira o aviso `nami_due`.
+- **Lembrar depois:** repete uma vez só. Depois disso o aviso fica na Central, sem insistir.
+- **Por aparelho:** `prefs.muted_devices` junta o tipo desligado, o silêncio até uma hora e "Receber avisos" desligado. Nenhum aviso vai para outro canal no lugar.
+- **Só no aparelho em uso:** o celular espera 5 minutos quando o computador foi usado há menos de 2 (`store.hold`), e o contrário também. Lembrete com hora marcada nunca espera. Sem computador ativo, tudo chega ao celular.

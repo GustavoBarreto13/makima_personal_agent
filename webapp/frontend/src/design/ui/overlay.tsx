@@ -8,6 +8,7 @@ import { answerConfirm, confirm, usePendingConfirm } from '../headless/confirm'
 import { useExit } from '../headless/motion'
 import { topLayer, useDismissable, useFocusTrap, useScrollFocusIntoView, useSwipeDismiss } from '../headless/overlay'
 import { useKeyboardInset } from '../headless/useKeyboardInset'
+import { DraftNotice, type DraftState } from './feedback'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
 import { useBreakpoint } from '../headless/useBreakpoint'
@@ -38,6 +39,8 @@ function Portal({ children }: { children: ReactNode }) {
 export interface ModalProps {
   title: string
   onClose: () => void
+  /** Rascunho do formulário (`useFormDraft`): mostra a faixa de continuar e fecha sem perguntar quando o texto já está guardado. */
+  draft?: DraftState
   /** Há alterações não salvas? Fechar pede confirmação. */
   dirty?: boolean
   size?: 'sm' | 'md' | 'lg' | 'xl'
@@ -56,7 +59,9 @@ const MODAL_WIDTH = { sm: 420, md: 540, lg: 720, xl: 920 } as const
 
 /** Janela modal (folha de baixo no celular): Esc, clique fora e arrastar fecham; `dirty` pede confirmação. */
 // Componente Modal acessível com animação de saída, foco preso e suporte a descarte.
-export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra, bare, closer, children }: ModalProps) {
+export function Modal({ title, onClose, draft, dirty: unsaved, size = 'md', footer, headerExtra, bare, closer, children }: ModalProps) {
+  // Com rascunho, só pergunta antes de fechar se o aparelho não conseguiu guardar.
+  const dirty = draft ? draft.written && !draft.stored : unsaved
   // Referência do contêiner do diálogo para foco e gestos.
   const ref = useRef<HTMLDivElement>(null)
   // ID único do título para aria-labelledby.
@@ -114,12 +119,17 @@ export function Modal({ title, onClose, dirty, size = 'md', footer, headerExtra,
             {headerExtra}
             <IconButton icon="close" label="Fechar" onClick={() => void tryClose()} />
           </div>
-          <div className="ds-m-b">{children}</div>
+          <div className="ds-m-b">{draft && <DraftNotice draft={draft} />}{children}</div>
           {footer && <div className="ds-m-f">{footer}</div>}
         </div>
       </div>
     </Portal>
   )
+}
+
+/** Botão de sair do formulário sem salvar. Com algo escrito, vira "Descartar" (com Desfazer no aviso). */
+export function CancelButton({ draft, onClose, disabled }: { draft: DraftState; onClose: () => void; disabled?: boolean }) {
+  return <Button variant="ghost" disabled={disabled} onClick={() => { if (draft.written) draft.discard(); onClose() }}>{draft.written ? 'Descartar' : 'Cancelar'}</Button>
 }
 
 // ── Sheet (painel lateral de vidro) ──────────────────────────────────────────
@@ -151,7 +161,9 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
   useFocusTrap(ref, modal)
   useScrollFocusIntoView(ref, true)
   // Arrastar o painel para a direita fecha (toque). O gesto sai pelo cabeçalho.
-  const swipe = useSwipeDismiss(ref, { axis: 'x', onDismiss: close })
+  // No celular o painel sobe do pé, então o gesto é para baixo.
+  const [bottom] = useState(() => modal && window.matchMedia?.('(max-width: 639px)').matches)
+  const swipe = useSwipeDismiss(ref, { axis: bottom ? 'y' : 'x', onDismiss: close })
   // Esc fecha o painel (sem travar a página, só com o foco dentro dele).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -166,7 +178,8 @@ export function Sheet({ title, onClose, footer, modal = true, children }: SheetP
     <Portal>
       <div className={cx('ds-ov ds-right', closing && 'ds-closing')} data-modeless={modal ? undefined : 'true'} style={{ '--ds-kb': `${kb}px` } as CSSProperties}>
         {modal && <div className="ds-ov-s" onClick={close} />}
-        <aside ref={ref} className="ds-sheet ds-glass" style={{ borderRadius: 0 }} role="dialog" aria-modal={modal} aria-labelledby={titleId}>
+        <aside ref={ref} className="ds-sheet ds-glass" style={bottom ? undefined : { borderRadius: 0 }} data-bottom={bottom || undefined} role="dialog" aria-modal={modal} aria-labelledby={titleId}>
+          {bottom && <div className="ds-grab" aria-hidden="true" {...swipe} />}
           <div className="ds-m-h" {...swipe}>
             <h2 id={titleId}>{title}</h2>
             <IconButton icon="close" label="Fechar" onClick={close} />

@@ -4,7 +4,8 @@
 // Excluir sempre confirma e diz o que acontece; o que vai para a lixeira pode voltar de lá.
 
 import { useEffect, useState } from 'react'
-import { Button, Field, IconButton, Input, Modal, NumberInput, SegmentedControl, Select, Toggle, confirm, toast } from '../../../design'
+import { Button, CancelButton, Field, IconButton, Input, Modal, MoreFields, NumberInput, SegmentedControl, Select, Toggle, confirm, toast } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import type { FilterRules, Filter, Group, Project, TaskContext, WorkContext } from '../types'
@@ -36,6 +37,8 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
     if (!project && inherited) setContext(inherited)
   }
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('lista', { name, group, context, review, sequential }, (v) => { setName(v.name); setGroup(v.group); setContext(v.context); setReview(v.review); setSequential(v.sequential) }, { item: project?.id, title: (v) => v.name.trim() || 'uma lista' })
   // Valida nome e cadência de revisão (dias > 0 ou vazio) antes de salvar.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à lista.'); return }
@@ -57,8 +60,9 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
         k.reload()
         onSaved?.(project.id)
       }
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar a lista.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar a lista.')) } finally { setSaving(false) }
   }
 
   // Se a lista aberta some (arquivada/excluída), volta para o Meu Dia.
@@ -66,7 +70,7 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
   // Arquivar não mexe nas tarefas e é reversível (Desfazer restaura).
   const archive = async () => {
     if (!project) return
-    try { await kaguyaApi.archiveProject(project.id); toast('Lista arquivada.', { tone: 'success', undo: () => { void kaguyaApi.restoreProject(project.id).then(k.reload) } }); k.reload(); leave(); onClose() }
+    try { await kaguyaApi.archiveProject(project.id); toast('Lista arquivada.', { tone: 'success', undo: () => { void kaguyaApi.restoreProject(project.id).then(k.reload) } }); k.reload(); leave(); kept.done(); onClose() }
     catch (e) { toast(reason(e, 'Não foi possível arquivar a lista.'), { tone: 'error' }) }
   }
   // Excluir manda a lista para a Lixeira; `mode` decide se as tarefas vão para o Inbox ou também são excluídas.
@@ -75,7 +79,7 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
     try {
       await kaguyaApi.deleteProject(project.id, mode)
       toast('Lista excluída — está na Lixeira.', { tone: 'success' })
-      k.reload(); leave(); onClose()
+      k.reload(); leave(); kept.done(); onClose()
     } catch (e) { toast(reason(e, 'Não foi possível excluir a lista.'), { tone: 'error' }) }
   }
 
@@ -84,13 +88,13 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
       <Modal
         title={project ? 'Editar lista' : 'Nova lista'}
         size="md"
-        dirty
+        draft={kept}
         onClose={onClose}
         footer={(
           <>
             {project && !inbox && <Button icon="archive" onClick={() => void archive()}>Arquivar</Button>}
             {project && !inbox && <Button variant="danger" icon="delete" onClick={() => setDeleting(true)}>Excluir</Button>}
-            <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+            <CancelButton draft={kept} onClose={onClose} />
             <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
           </>
         )}
@@ -107,10 +111,12 @@ export function ProjectModal({ project, groupId, onClose, onSaved }: { project?:
             <SegmentedControl<WorkContext> label="Espaço da lista" value={context} onChange={setContext} options={SPACES} />
           )}</Field>
         )}
-        <div className="kn-props">
-          <Field label="Revisar a cada (dias)" hint="Vazio = sem cadência. A revisão semanal destaca as listas vencidas.">{(c) => <NumberInput {...c} min={1} value={review} placeholder="Ex.: 7" onChange={(e) => setReview(e.target.value)} />}</Field>
-        </div>
-        <Toggle checked={sequential} onChange={setSequential} label="Lista sequencial (só a próxima tarefa aparece)" />
+        <MoreFields filled={!!review || sequential}>
+          <div className="kn-props">
+            <Field label="Revisar a cada (dias)" hint="Vazio = sem cadência. A revisão semanal destaca as listas vencidas.">{(c) => <NumberInput {...c} min={1} value={review} placeholder="Ex.: 7" onChange={(e) => setReview(e.target.value)} />}</Field>
+          </div>
+          <Toggle checked={sequential} onChange={setSequential} label="Lista sequencial (só a próxima tarefa aparece)" />
+        </MoreFields>
       </Modal>
       {deleting && project && (
         <Modal
@@ -142,6 +148,8 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
   // Quantas listas o grupo tem (usado no aviso ao excluir).
   const lists = group ? k.projects.filter((p) => p.group_id === group.id).length : 0
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('grupo', { name, context }, (v) => { setName(v.name); setContext(v.context) }, { item: group?.id, title: (v) => v.name.trim() || 'um grupo' })
   // Cria ou atualiza o grupo; nome é obrigatório.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome ao grupo.'); return }
@@ -158,8 +166,9 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
         k.reload()
         onSaved?.(group.id)
       }
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar o grupo.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar o grupo.')) } finally { setSaving(false) }
   }
 
   // Marca todas as listas do grupo com o espaço escolhido (ação em massa no backend).
@@ -182,6 +191,7 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
       toast('Grupo excluído.', { tone: 'success' })
       k.reload()
       if (k.route.view === 'group' || k.route.view === 'group-list') k.goto({ view: 'today' })
+      kept.done()
       onClose()
     } catch (e) { toast(reason(e, 'Não foi possível excluir o grupo.'), { tone: 'error' }) }
   }
@@ -190,12 +200,12 @@ export function GroupModal({ group, onClose, onSaved }: { group?: Group; onClose
     <Modal
       title={group ? 'Editar grupo' : 'Novo grupo'}
       size="sm"
-      dirty
+      draft={kept}
       onClose={onClose}
       footer={(
         <>
           {group && <Button variant="danger" icon="delete" onClick={() => void remove()}>Excluir</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       )}
@@ -221,6 +231,8 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
   const [saving, setSaving] = useState(false) // salvando (trava o botão)
   const [error, setError] = useState('') // mensagem de erro do formulário
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('filtro', { name, rules }, (v) => { setName(v.name); setRules(v.rules) }, { item: filter?.id, title: (v) => v.name.trim() || 'uma smart-list' })
   // Exige nome e ao menos uma condição, senão o filtro casaria tudo.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à smart-list.'); return }
@@ -238,8 +250,9 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
         k.reload()
         onSaved?.(filter.id)
       }
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar a smart-list.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar a smart-list.')) } finally { setSaving(false) }
   }
 
   // Exclui o filtro salvo (nenhuma tarefa é apagada), após confirmar.
@@ -252,6 +265,7 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
       toast('Smart-list excluída.', { tone: 'success' })
       k.reload()
       if (k.route.view === 'filter' && k.route.id === filter.id) k.goto({ view: 'today' })
+      kept.done()
       onClose()
     } catch (e) { toast(reason(e, 'Não foi possível excluir a smart-list.'), { tone: 'error' }) }
   }
@@ -260,12 +274,12 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
     <Modal
       title={filter ? 'Editar smart-list' : 'Nova smart-list'}
       size="lg"
-      dirty
+      draft={kept}
       onClose={onClose}
       footer={(
         <>
           {filter && <Button variant="danger" icon="delete" onClick={() => void remove()}>Excluir</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       )}

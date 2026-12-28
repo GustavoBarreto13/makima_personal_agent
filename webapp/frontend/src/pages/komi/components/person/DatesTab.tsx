@@ -3,7 +3,8 @@
 // evento e o lembrete chega por ele.
 
 import { useState } from 'react'
-import { Button, DatePicker, EmptyState, Field, Icon, IconButton, Input, Modal, Select, Tag, Toggle } from '../../../../design'
+import { Button, CancelButton, DatePicker, EmptyState, Field, Icon, IconButton, Input, Modal, Select, Tag, Toggle } from '../../../../design'
+import { useFormDraft } from '../../../../lib/useFormDraft'
 import { toast } from '../../../../design/headless/toast'
 import { diffDays, fmtDate } from '../../../../design/core/format'
 import { useKomi } from '../../context'
@@ -18,11 +19,12 @@ type Saved = Required<OtherDate>
 // Modal de criar/editar uma data importante. `item = null` cria; com item, edita.
 function DateEditor({ personId, item, onClose }: { personId: string; item: Saved | null; onClose: () => void }) {
   const komi = useKomi()
-  // Valores iniciais; também servem de referência para o modal saber se há alteração não salva (`dirty`).
   const start = { label: item?.label ?? '', date: item?.date ?? komi.today, recurring: item?.recurring ?? true, remind: item?.remind_days_before ?? 1 }
   const [d, setD] = useState(start)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('data-pessoa', d, setD, { item: item?.id, within: personId, title: (v) => v.label.trim() || 'uma data' })
   // Valida (nome obrigatório; aniversário não entra aqui porque é campo da pessoa) e grava.
   const submit = async () => {
     if (!d.label.trim()) { setError('Diga o que é a data.'); return }
@@ -32,12 +34,13 @@ function DateEditor({ personId, item, onClose }: { personId: string; item: Saved
       const body = { label: d.label.trim(), date: d.date, recurring: d.recurring, remind_days_before: d.remind }
       if (item) await komiApi.updateDate(personId, item.id, body); else await komiApi.addDate(personId, body)
       komi.reload()
+      kept.done()
       onClose()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
+    } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
   }
   return (
-    <Modal title={item ? 'Editar data' : 'Nova data importante'} size="sm" dirty={JSON.stringify(d) !== JSON.stringify(start)} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}>
+    <Modal title={item ? 'Editar data' : 'Nova data importante'} size="sm" draft={kept} onClose={onClose}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}>
       {/* Ctrl/Cmd+Enter salva sem tirar a mão do teclado. */}
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
         <Field label="O que é?" error={error}>{(a) => <Input {...a} autoFocus value={d.label} placeholder="Casamento, formatura…" onChange={(e) => { setD({ ...d, label: e.target.value }); setError(null) }} />}</Field>

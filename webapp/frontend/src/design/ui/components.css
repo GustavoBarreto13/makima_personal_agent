@@ -9,6 +9,8 @@
 .ds-btn.ds-danger{background:var(--ds-danger);border-color:transparent;color:var(--ds-white)}.ds-btn.ds-danger:hover{background:var(--ds-danger);filter:brightness(1.08)}
 .ds-btn.ds-sm{height:30px;padding:0 11px;font-size:12.5px}.ds-btn.ds-block{width:100%}.ds-btn[disabled]{opacity:.45;pointer-events:none}
 .ds-btn kbd{background:color-mix(in oklab,var(--ds-on-accent) 18%,transparent);border-color:color-mix(in oklab,var(--ds-on-accent) 30%,transparent);color:inherit}
+/* No toque não há Ctrl: a dica do atalho só ocupa lugar no botão. */
+@media (hover:none){.ds-btn kbd{display:none}}
 .ds-iconbtn{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--ds-ink-3);transition:background var(--ds-dur-1),color var(--ds-dur-1)}
 .ds-iconbtn:hover{background:var(--ds-card-2);color:var(--ds-ink-1)}.ds-iconbtn.ds-primary{background:var(--ds-accent);color:var(--ds-on-accent)}.ds-iconbtn.ds-primary:hover{background:var(--ds-accent);filter:brightness(1.07)}
 .ds-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;border:1px solid var(--ds-line);background:var(--ds-card);color:var(--ds-ink-3);font-size:12px;transition:all var(--ds-dur-1)}
@@ -608,9 +610,13 @@ body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-
 .ds-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); font-size: 14px; }
 .ds-draft p { flex: 1 1 180px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 
-/* Moldura transparente por cima das telas que ainda não usam o AppShell (Mai e Yato), só no celular: barra de baixo, busca e
-   painel Registrar. Fica acima da tela e abaixo dos modais próprios dela. */
-.ds-overlay-frame, .ds-overlay-frame > .ds-app { background: none; pointer-events: none; }
-.ds-overlay-frame { z-index: var(--ds-z-sticky); }
-.ds-overlay-frame > .ds-app > :not(.ds-toasts) { pointer-events: auto; }
-body:has(:is(.mai-shell, .yato-shell) :is(input:not([type=checkbox]):not([type=radio]), textarea, select, .cm-content):focus) .ds-overlay-frame .ds-bottomnav { display: none; }
+/* "Mais detalhes" dos formulários: linha de toque inteira, discreta */
+.ds-morefields { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ds-accent-deep); font-weight: 600; font-size: 14px; text-align: left; }
+
+/* No celular o painel lateral vira folha: sobe do pé, ao alcance do polegar, e a lista continua onde estava atrás dele. */
+@media (max-width: 639px) {
+  .ds-sheet[data-bottom] { align-self: flex-end; height: auto; max-height: 88%; border-radius: var(--ds-r-lg) var(--ds-r-lg) 0 0; animation: ds-slideup var(--ds-dur-medium) var(--ds-ease-out); }
+  .ds-ov.ds-closing .ds-sheet[data-bottom] { animation: ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both; }
+  .ds-ov.ds-closing .ds-sheet[data-bottom][data-swiped] { animation: none; }
+  .ds-sheet[data-bottom] .ds-m-h { padding-top: 8px; touch-action: pan-x; }
+}

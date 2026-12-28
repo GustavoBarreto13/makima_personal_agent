@@ -122,7 +122,8 @@ def cai(*_, **__):
 
 
 def perguntas(pushes):
-    return [p for p in pushes if "actions" in p["data"]]
+    # Aviso comum também tem botões (abrir e "Depois", spec 100): pergunta é a que lança dinheiro.
+    return [p for p in pushes if "nami_paid" in p["data"].get("actions", "")]
 
 
 def proximo_vencimento():

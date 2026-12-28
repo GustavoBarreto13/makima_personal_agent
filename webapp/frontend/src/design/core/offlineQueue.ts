@@ -33,10 +33,18 @@ export interface QueuedRequest {
   uncertain?: boolean
   /** Por que o servidor recusou, quando recusou. */
   reason?: string
+  /** Código da recusa: 404 = o item foi apagado em outro lugar. */
+  status?: number
+  /** Número provisório que as telas usam até o servidor responder (spec 102). */
+  tmp?: number
+  /** Valor de antes de cada campo mudado: é com ele que o servidor percebe um conflito. */
+  base?: Record<string, unknown>
+  /** O mesmo campo mudou nos dois lados: a pessoa escolhe. */
+  conflict?: { fields: string[]; theirs: Record<string, unknown> }
 }
 
 /** Dados que quem enfileira informa; o resto a fila preenche. */
-export type QueueInput = Pick<QueuedRequest, 'method' | 'path' | 'body' | 'uncertain'> & { id?: string }
+export type QueueInput = Pick<QueuedRequest, 'method' | 'path' | 'body' | 'uncertain' | 'tmp' | 'base'> & { id?: string }
 
 // Resumo do resultado retornado ao drenar a fila offline.
 export interface FlushResult {
@@ -89,6 +97,10 @@ export interface PersistentQueue {
   failed(): QueuedRequest[]
   /** Quantos itens aguardam envio. */
   size(): number
+  /** Há um envio em andamento? O primeiro item pode já estar a caminho. */
+  sending(): boolean
+  /** Troca um item que ainda espera (juntar duas mudanças do mesmo campo numa só). */
+  change(item: QueuedRequest): void
   /** Remove um item da fila (ex.: o usuário desistiu). Devolve true se existia. */
   remove(id: string): boolean
   /** Tira um item dos recusados e o devolve, para tentar de novo ou desfazer. */
@@ -145,6 +157,8 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
         createdAt: now().toISOString(),
         attempts: 0,
         ...(input.uncertain ? { uncertain: true } : {}),
+        ...(input.tmp === undefined ? {} : { tmp: input.tmp }),
+        ...(input.base ? { base: input.base } : {}),
       }
       const items = read(key)
       // Mesmo id já enfileirado (toque duplo, reenvio do formulário): não duplica.
@@ -179,7 +193,9 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
               write(key, read(key).map((i) => (i.id === primeiro.id ? { ...i, attempts: i.attempts + 1 } : i)))
               break // mantém a ordem: não tenta os próximos antes deste
             }
-            write(failedKey, [...read(failedKey), { ...primeiro, reason: err instanceof Error ? err.message : undefined }])
+            const { status, detail } = (err ?? {}) as { status?: number; detail?: { conflict?: boolean; fields?: string[]; theirs?: Record<string, unknown> } }
+            const conflict = detail?.conflict ? { fields: detail.fields ?? [], theirs: detail.theirs ?? {} } : undefined
+            write(failedKey, [...read(failedKey), { ...primeiro, status, conflict, reason: err instanceof Error ? err.message : undefined }])
             write(key, semPrimeiro())
             rejected++
           }
@@ -193,6 +209,8 @@ export function createPersistentQueue(opts: PersistentQueueOptions): PersistentQ
     pending: () => read(keyNow()),
     failed: () => read(failedNow()),
     size: () => read(keyNow()).length,
+    sending: () => flushing,
+    change: (item) => { const key = keyNow(); write(key, read(key).map((i) => (i.id === item.id ? item : i))) },
 
     remove(id) {
       const key = keyNow()

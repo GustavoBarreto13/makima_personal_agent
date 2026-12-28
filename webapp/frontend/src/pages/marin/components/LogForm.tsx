@@ -3,7 +3,8 @@
 // nota e uma linha sobre a sessão. Ctrl+Enter salva.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput } from '../../../design'
+import { Button, CancelButton, DatePicker, Field, Input, Modal, NumberInput, RateInput } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { useMarin } from '../context'
 import { nextEpisode, searchAnimes, validateDraft, type LogDraft } from '../lib/log'
@@ -62,12 +63,13 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   // Quantos episódios a sessão cobre (fim - início + 1); null se o intervalo está vazio ou invertido.
   const count = d.epStart !== null && d.epEnd !== null && d.epEnd >= d.epStart ? d.epEnd - d.epStart + 1 : null
   // Comparar como JSON é o jeito simples de saber se algo mudou em relação ao rascunho inicial.
-  const dirty = JSON.stringify(d) !== JSON.stringify(initial)
   // Devolve a mensagem de erro só se ela for do campo pedido (cada Field mostra o seu).
   const err = (field: string) => (error?.field === field ? error.message : null)
   // Converte o texto do campo em inteiro; vazio vira null (= sem número de episódio).
   const int = (v: string): number | null => (v === '' ? null : Math.round(Number(v)))
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('episodio', d, setD, { title: (v) => v.notes.trim() || 'uma sessão' })
   // Valida o rascunho (anime, episódios, data, nota) e só então salva; erro do servidor aparece no rodapé.
   const submit = async () => {
     const bad = validateDraft(d, anime, marin.today)
@@ -75,8 +77,10 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     setSaving(true)
     try {
       await marin.saveLog(d)
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'form', message: e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.' })
       setSaving(false)
     }
@@ -86,11 +90,11 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     <Modal
       title="Logar episódio"
       size="lg"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button>
         </>
       }

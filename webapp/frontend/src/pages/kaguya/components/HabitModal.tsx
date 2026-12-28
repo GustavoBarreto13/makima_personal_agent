@@ -4,7 +4,8 @@
 // Em edição oferece arquivar (o histórico fica) com confirmação.
 
 import { useEffect, useState } from 'react'
-import { Button, Chip, Field, Input, Modal, NumberInput, Select, Toggle, confirm, toast } from '../../../design'
+import { Button, CancelButton, Chip, Field, Input, Modal, MoreFields, NumberInput, Select, Toggle, confirm, toast } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { kaguyaApi } from '../api'
 import type { Habit, HabitSourceProvider } from '../types'
 
@@ -49,6 +50,8 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
     return next
   })
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('habito', { name, freqNum, freqDen, measurable, target, unit, providerId, schedules, duration, lead }, (v) => { setName(v.name); setFreqNum(v.freqNum); setFreqDen(v.freqDen); setMeasurable(v.measurable); setTarget(v.target); setUnit(v.unit); setProviderId(v.providerId); setSchedules(v.schedules); setDuration(v.duration); setLead(v.lead) }, { item: habit?.id, title: (v) => v.name.trim() || 'um hábito' })
   // Valida (nome, frequência coerente, metas e duração > 0) antes de enviar; dia sem horário vira null (evento de dia inteiro).
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome ao hábito.'); return }
@@ -77,15 +80,16 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
       }
       toast(habit ? 'Hábito atualizado.' : 'Hábito criado.', { tone: 'success' })
       onSaved()
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar o hábito.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar o hábito.')) } finally { setSaving(false) }
   }
 
   // Arquivar (não excluir): o histórico de check-ins fica e o hábito pode ser restaurado depois.
   const archive = async () => {
     if (!habit) return
     if (!(await confirm({ title: `Arquivar “${habit.name}”?`, body: 'O histórico é preservado e você pode restaurar o hábito depois.', confirmLabel: 'Arquivar', danger: true }))) return
-    try { await kaguyaApi.deleteHabit(habit.id); toast('Hábito arquivado.', { tone: 'success' }); onSaved(); onClose() }
+    try { await kaguyaApi.deleteHabit(habit.id); toast('Hábito arquivado.', { tone: 'success' }); onSaved(); kept.done(); onClose() }
     catch (e) { toast(reason(e, 'Não foi possível arquivar o hábito.'), { tone: 'error' }) }
   }
 
@@ -93,12 +97,12 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
     <Modal
       title={habit ? 'Editar hábito' : 'Novo hábito'}
       size="md"
-      dirty
+      draft={kept}
       onClose={onClose}
       footer={(
         <>
           {habit && <Button variant="danger" icon="archive" onClick={() => void archive()}>Arquivar</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       )}
@@ -121,44 +125,46 @@ export function HabitModal({ habit, onClose, onSaved }: { habit?: Habit; onClose
         </>
       )}</Field>
 
-      <Toggle checked={measurable} onChange={setMeasurable} label="Hábito mensurável (com meta numérica)" />
-      {measurable && (
+      <MoreFields filled={measurable || !!providerId || Object.keys(schedules).length > 0 || !!duration}>
+        <Toggle checked={measurable} onChange={setMeasurable} label="Hábito mensurável (com meta numérica)" />
+        {measurable && (
+          <div className="kn-props">
+            <Field label="Meta">{(c) => <NumberInput {...c} min={1} value={target} placeholder="20" onChange={(e) => setTarget(e.target.value)} />}</Field>
+            <Field label="Unidade">{(c) => <Input {...c} value={unit} placeholder="páginas, min…" onChange={(e) => setUnit(e.target.value)} />}</Field>
+          </div>
+        )}
+
+        <Field label="Fonte automática">{(c) => (
+          <Select {...c} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
+            <option value="">Nenhuma (check-in manual)</option>
+            {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        )}</Field>
+
+        <Field label="Alertas no Google Calendar" hint="Dia marcado sem horário vira um evento de dia inteiro: aparece na agenda, mas NÃO notifica no celular (limitação do Google Calendar).">{() => (
+          <div className="kn-habit-days">
+            {WEEKDAYS.map((d) => {
+              const active = d.code in schedules
+              return (
+                <div key={d.code} className="kn-quick-i">
+                  <Chip on={active} aria-pressed={active} aria-label={`Alerta na ${d.label}`} onClick={() => toggleDay(d.code)}>{d.label}</Chip>
+                  {active && (
+                    <Select aria-label={`Horário na ${d.label}`} className="ds-num" value={schedules[d.code]} onChange={(e) => setSchedules((prev) => ({ ...prev, [d.code]: e.target.value }))}>
+                      <option value="">Dia inteiro</option>
+                      {schedules[d.code] && !SLOTS.includes(schedules[d.code]) && <option value={schedules[d.code]}>{schedules[d.code]}</option>}
+                      {SLOTS.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </Select>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}</Field>
         <div className="kn-props">
-          <Field label="Meta">{(c) => <NumberInput {...c} min={1} value={target} placeholder="20" onChange={(e) => setTarget(e.target.value)} />}</Field>
-          <Field label="Unidade">{(c) => <Input {...c} value={unit} placeholder="páginas, min…" onChange={(e) => setUnit(e.target.value)} />}</Field>
+          <Field label="Duração do evento (min)">{(c) => <NumberInput {...c} min={1} value={duration} placeholder="30" onChange={(e) => setDuration(e.target.value)} />}</Field>
+          <Field label="Avisar antes (min)">{(c) => <NumberInput {...c} min={0} value={lead} onChange={(e) => setLead(Math.max(0, Number(e.target.value)))} />}</Field>
         </div>
-      )}
-
-      <Field label="Fonte automática">{(c) => (
-        <Select {...c} value={providerId} onChange={(e) => setProviderId(e.target.value)}>
-          <option value="">Nenhuma (check-in manual)</option>
-          {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </Select>
-      )}</Field>
-
-      <Field label="Alertas no Google Calendar" hint="Dia marcado sem horário vira um evento de dia inteiro: aparece na agenda, mas NÃO notifica no celular (limitação do Google Calendar).">{() => (
-        <div className="kn-habit-days">
-          {WEEKDAYS.map((d) => {
-            const active = d.code in schedules
-            return (
-              <div key={d.code} className="kn-quick-i">
-                <Chip on={active} aria-pressed={active} aria-label={`Alerta na ${d.label}`} onClick={() => toggleDay(d.code)}>{d.label}</Chip>
-                {active && (
-                  <Select aria-label={`Horário na ${d.label}`} className="ds-num" value={schedules[d.code]} onChange={(e) => setSchedules((prev) => ({ ...prev, [d.code]: e.target.value }))}>
-                    <option value="">Dia inteiro</option>
-                    {schedules[d.code] && !SLOTS.includes(schedules[d.code]) && <option value={schedules[d.code]}>{schedules[d.code]}</option>}
-                    {SLOTS.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </Select>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}</Field>
-      <div className="kn-props">
-        <Field label="Duração do evento (min)">{(c) => <NumberInput {...c} min={1} value={duration} placeholder="30" onChange={(e) => setDuration(e.target.value)} />}</Field>
-        <Field label="Avisar antes (min)">{(c) => <NumberInput {...c} min={0} value={lead} onChange={(e) => setLead(Math.max(0, Number(e.target.value)))} />}</Field>
-      </div>
+      </MoreFields>
     </Modal>
   )
 }

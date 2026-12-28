@@ -92,3 +92,39 @@ def test_item_apagado_avisa_e_item_de_saude_perde_o_nome():
     assert por_id["book", "b2"]["missing"] and por_id["book", "b2"]["label"] == "Um livro"
     assert not por_id["notebook", "Exames"]["missing"] and por_id["notebook", "Exames"]["label"] == "Um caderno"
     assert not por_id["trip", "t1"]["missing"]
+
+
+def test_formulario_fixado_tem_nome_proprio_e_volta_com_desfazer():
+    pin = hub_pins.add(OUTRA, "action", "expense")
+    assert (pin["label"], pin["href"], pin["missing"]) == ("Novo gasto", "/?registrar=1&tipo=expense", False)
+    hub_pins.remove(OUTRA, pin["id"])
+    assert pin["id"] not in {p["id"] for p in hub_pins.items(OUTRA)}
+    hub_pins.restore(OUTRA, pin["id"])
+    assert pin["id"] in {p["id"] for p in hub_pins.items(OUTRA)}
+    with pytest.raises(hub_pins.PinError):
+        hub_pins.add(OUTRA, "action", "nada")
+
+
+def test_modos_mostram_o_projeto_e_o_caderno_sem_nada_privado():
+    from agents.db import run_select
+    from webapp.backend import hub_modes
+
+    # O teste de cima troca o nome desta pasta: aqui ela volta a ser a de antes.
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE kurisu_notes SET folder = 'Ideias' WHERE folder = 'Exames'")
+    casa = run_select("SELECT id FROM task_projects WHERE name = 'Casa'")[0]["id"]
+    projeto = hub_modes.project(casa)
+    titulos = {t["title"] for t in projeto["tasks"] if not t.get("private")}
+    assert projeto["errors"] == [] and "Zeta comum" in titulos and "Zeta segredo" not in str(projeto)
+    assert hub_modes.project(999_999) is None
+    assert {n["title"] for n in hub_modes.study("Ideias")["notes"]} == {"Roteiro do Japao", "Templos de Quioto"}
+    # A pasta do diário escrito no Caderno não pode ser escolhida, e uma que não existe mais pede outra.
+    assert hub_modes.study("Notas do dia") is None and hub_modes.study("Sumiu") is None
+    assert "Notas do dia" not in {n["id"] for n in hub_modes.notebooks()}
+
+
+def test_catalogos_do_lazer_respondem_no_banco_de_verdade():
+    from webapp.backend import leisure_pick
+
+    r = leisure_pick.suggest(120)
+    assert r["errors"] == [] and {"b1", "b2"} & {i["ref"] for i in r["items"]}

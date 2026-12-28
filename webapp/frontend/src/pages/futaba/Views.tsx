@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Button,
+  Cover as Picture,
   Chip,
   EmptyState,
   ErrorState,
@@ -43,8 +44,18 @@ import {
 import { api } from '../../lib/api'
 import type { Actions } from './FutabaShell'
 
+/** Sobe a cada gravação. As telas buscam de novo por trás: só o que mudou se redesenha, e a rolagem fica no lugar. */
+export const Revision = createContext(0)
+
 export function Data<T>({ load, children }: { load: () => Promise<T>; children: (data: T) => ReactNode }) {
-  const { state, retry } = useLoad(load)
+  const { state, retry, refresh } = useLoad(load)
+  const rev = useContext(Revision)
+  const seen = useRef(rev) // a primeira busca já é a do `useLoad`; só as gravações seguintes pedem outra
+  useEffect(() => {
+    if (seen.current === rev) return
+    seen.current = rev
+    refresh()
+  }, [rev, refresh])
   return state.status === 'error' ? (
     <ErrorState onRetry={retry} />
   ) : state.status === 'loading' ? (
@@ -54,17 +65,9 @@ export function Data<T>({ load, children }: { load: () => Promise<T>; children: 
   )
 }
 export function Cover({ game: g }: { game: Game }) {
-  const [failed, setFailed] = useState(false)
   return (
     <span className="ft-cover">
-      {g.cover_url && !failed ? (
-        <img src={g.cover_url} loading="lazy" alt="" onError={() => setFailed(true)} />
-      ) : (
-        <>
-          <Icon name="game" size={32} />
-          <b>{g.title}</b>
-        </>
-      )}
+      <Picture src={g.cover_url} fallback={<><Icon name="game" size={32} /><b>{g.title}</b></>} />
     </span>
   )
 }

@@ -120,7 +120,8 @@ def test_tarefa_inexistente_devolve_404(client):
 
 
 def test_adiar_e_amanha_chamam_as_funcoes_certas(client):
-    with patch(f"{ROTA}.tools_tasks.snooze_task", return_value={"status": "ok"}) as s, \
+    with patch(f"{ROTA}.run_select", return_value=[{"done": False}]), \
+         patch(f"{ROTA}.tools_tasks.snooze_task", return_value={"status": "ok"}) as s, \
          patch(f"{ROTA}.tools_tasks.postpone_to_tomorrow", return_value={"status": "ok"}) as t:
         assert _post(client, pa.sign_action_token(7), "snooze_1h").status_code == 200
         assert _post(client, pa.sign_action_token(8), "tomorrow").status_code == 200

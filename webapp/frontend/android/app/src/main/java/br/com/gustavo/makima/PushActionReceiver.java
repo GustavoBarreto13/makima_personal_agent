@@ -1,12 +1,10 @@
 package br.com.gustavo.makima;
 
-import android.annotation.SuppressLint;
-import android.app.PendingIntent;
+import br.com.gustavo.makima.focus.FocusNotice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -24,7 +22,7 @@ import org.json.JSONObject;
  * para aquele item, então o receptor não precisa da sessão do usuário (que gira a cada uso).
  *
  * <ul>
- *   <li>Tarefa: deu certo, fecha a notificação; deu errado, troca por um aviso "toque para abrir".
+ *   <li>Tarefa ou aviso comum: vira "Feito" com "Desfazer" e some sozinho em um minuto. "Focar" também acende o relógio.
  *   <li>Compra: a mesma notificação vira "Lançado" ou "Ignorado" com "Desfazer". Sem rede, ela fica como estava,
  *       com os botões, e diz que não deu.
  *   <li>Conta vencendo: "Paguei" vira "Lançado" com "Desfazer" e "Corrigir"; "Ainda não"
@@ -73,11 +71,12 @@ public class PushActionReceiver extends BroadcastReceiver {
                 } catch (Exception e) {
                     r = null; // sem rede, ou a resposta se perdeu no caminho
                 }
-                if (acao.startsWith("nami_")) {
-                    MakimaMessagingService.desenhar(app, proximaCompra(dados, r), true);
-                } else {
-                    terminarTarefa(app, dados, r);
-                }
+                Bundle novo = proximaCompra(dados, r);
+                if ("focus".equals(acao) && r != null && r.ok()) comecarFoco(app, dados, r);
+                if ("focus_undo".equals(acao) && r != null && r.ok()) FocusNotice.INSTANCE.clear(app);
+                // O resultado de uma tarefa ou de um aviso comum some sozinho; o de uma compra fica até a pessoa tirar.
+                novo.putBoolean("passageiro", !acao.startsWith("nami_") && r != null && r.ok() && !acao.endsWith("_undo"));
+                MakimaMessagingService.desenhar(app, novo, true);
             } finally {
                 pendente.finish();
             }
@@ -85,7 +84,7 @@ public class PushActionReceiver extends BroadcastReceiver {
     }
 
     /**
-     * Decide como a notificação de uma compra fica depois do toque.
+     * Decide como a notificação fica depois do toque.
      *
      * @param dados O que está na tela agora.
      * @param r Resposta do servidor, ou {@code null} se ele não respondeu.
@@ -115,7 +114,7 @@ public class PushActionReceiver extends BroadcastReceiver {
             // Foi um "Desfazer": volta a notificação original, com "Tá certo" e "Ignorar".
             Bundle antes = dados.getBundle("antes");
             if (antes != null) return antes;
-            // Já estava pago pelo app: diz isso e tira os botões. Não há o que desfazer por aqui.
+            // Já estava resolvido em outro lugar: diz isso e tira os botões. Não há o que desfazer por aqui.
             novo.putString("title", r.corpo.optString("message", "Feito"));
             novo.putString("actions", link.isEmpty() ? "" : "nami_fix");
             if (!link.isEmpty()) novo.putString("link", link);
@@ -126,22 +125,16 @@ public class PushActionReceiver extends BroadcastReceiver {
         novo.putBundle("antes", antes);
         novo.putString("title", r.corpo.optString("message", "Feito"));
         novo.putString("token", desfazer);
-        novo.putString("actions", link.isEmpty() ? "nami_undo" : "nami_undo,nami_fix");
+        String voltar = r.corpo.optString("undo_action", "nami_undo"); // servidor antigo só desfazia compras
+        novo.putString("actions", link.isEmpty() ? voltar : voltar + ",nami_fix");
         if (!link.isEmpty()) novo.putString("link", link);
         return novo;
     }
 
-    /** Tarefa: fecha a notificação se deu certo, ou mostra o motivo. */
-    private static void terminarTarefa(Context app, Bundle dados, Resposta r) {
-        int id = MakimaMessagingService.numero(dados);
-        if (r != null && r.ok()) {
-            NotificationManagerCompat.from(app).cancel(id);
-        } else {
-            // 409 (subtarefas abertas), 401 (botão vencido)...: o servidor manda o motivo em "detail".
-            mostrarFalha(app, id, dados.getString("title"), r == null
-                ? "Sem conexão — toque para abrir."
-                : r.corpo.optString("detail", "Não consegui — toque para abrir."));
-        }
+    /** "Focar": o relógio aparece na hora, com o nome que já está no aviso. */
+    private static void comecarFoco(Context app, Bundle dados, Resposta r) {
+        JSONObject foco = r.corpo.optJSONObject("focus");
+        if (foco != null) FocusNotice.started(app, foco.optInt("id"), MakimaMessagingService.numero(dados), dados.getString("title", "Foco"), foco.optString("ends_at"));
     }
 
     /** Faz o POST e devolve a resposta, com sucesso ou com erro. */
@@ -180,21 +173,5 @@ public class PushActionReceiver extends BroadcastReceiver {
         int n;
         while ((n = entrada.read(bloco)) != -1) buf.write(bloco, 0, n);
         return new String(buf.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    /** Troca a notificação de uma tarefa por um aviso de falha; tocar nele abre o app. */
-    @SuppressLint("MissingPermission")
-    private static void mostrarFalha(Context ctx, int id, String titulo, String texto) {
-        Intent abrir = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
-        PendingIntent aoTocar = PendingIntent.getActivity(
-            ctx, id, abrir, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        MakimaMessagingService.garantirCanal(ctx, "kaguya");
-        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, "kaguya")
-            .setSmallIcon(R.drawable.ic_stat_makima)
-            .setContentTitle(titulo == null ? "Makima" : titulo)
-            .setContentText(texto)
-            .setAutoCancel(true)
-            .setContentIntent(aoTocar);
-        NotificationManagerCompat.from(ctx).notify(id, b.build());
     }
 }

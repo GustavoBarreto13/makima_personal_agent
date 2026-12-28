@@ -1,34 +1,33 @@
-// Linhas para organizar o Hoje: os blocos da linha do dia (`BlockRows`) e os "Seus números" (`WidgetRows`).
+// Linhas para organizar o Hoje: os blocos de um modo (`BlockRows`) e os "Seus números" (`WidgetRows`).
 // Usadas no "Organizar o Hoje" e em Preferências.
 
-import { Button, IconButton, Select, SettingRow, Toggle, toast } from '../../../design'
-import { blockList, DEFAULT_BLOCKS, moveBlock, moveWidget, setBlockMode, visibleWidgets, WIDGETS, type BlockMode, type BlockPrefs, type HomePrefs } from '../lib'
+import { IconButton, Select, SettingRow, Toggle } from '../../../design'
+import { blockList, moveBlock, moveWidget, setBlockMode, visibleWidgets, WIDGETS, type HomePrefs, type ModePrefs } from '../lib'
+import { blockSize, type Mode } from '../modes'
 
-const MODES: [BlockMode, string][] = [['open', 'Aberto'], ['collapsed', 'Recolhido'], ['hidden', 'Oculto']]
+type Look = 'compact' | 'full' | 'collapsed' | 'hidden'
+const LOOKS: [Look, string][] = [['compact', 'Compacto'], ['full', 'Completo'], ['collapsed', 'Recolhido'], ['hidden', 'Oculto']]
 
-/** Ordem e estado de cada bloco do Hoje. Toda mudança tem Desfazer, e dá para voltar ao padrão. */
-export function BlockRows({ prefs, setPrefs }: { prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void }) {
-  const list = blockList(prefs.blocks)
-  const change = (blocks: BlockPrefs | undefined, message: string) => {
-    const before = prefs.blocks
-    setPrefs({ blocks })
-    toast(message, { undo: () => setPrefs({ blocks: before }) })
-  }
+/** Ordem, tamanho e estado de cada bloco de um modo. `change` grava e oferece o Desfazer. */
+export function BlockRows({ mode, change }: { mode: Mode; change: (part: ModePrefs, message: string) => void }) {
+  const list = blockList(mode.blocks)
   return (
     <div className="mk-organize">
-      {list.map(({ id, label, mode }, i) => (
+      {list.map(({ id, label, mode: state }, i) => (
         <SettingRow key={id} title={label}>
           <div className="mk-wedit">
-            <IconButton icon="up" label={`Subir ${label}`} size={16} disabled={i === 0} onClick={() => change(moveBlock(prefs.blocks, id, -1), `${label} subiu`)} />
-            <IconButton icon="down" label={`Descer ${label}`} size={16} disabled={i === list.length - 1} onClick={() => change(moveBlock(prefs.blocks, id, 1), `${label} desceu`)} />
-            <Select aria-label={`Como mostrar ${label}`} value={mode} onChange={(e) => change(setBlockMode(prefs.blocks, id, e.target.value as BlockMode), 'Hoje organizado')}>
-              {MODES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            <IconButton icon="up" label={`Subir ${label}`} size={16} disabled={i === 0} onClick={() => change({ blocks: moveBlock(mode.blocks, id, -1) }, `${label} subiu`)} />
+            <IconButton icon="down" label={`Descer ${label}`} size={16} disabled={i === list.length - 1} onClick={() => change({ blocks: moveBlock(mode.blocks, id, 1) }, `${label} desceu`)} />
+            <Select aria-label={`Como mostrar ${label}`} value={state === 'open' ? blockSize(mode, id) : state} onChange={(e) => {
+              const look = e.target.value as Look
+              const size = look === 'compact' || look === 'full'
+              change({ blocks: setBlockMode(mode.blocks, id, size ? 'open' : look), ...(size ? { sizes: { ...mode.sizes, [id]: look } } : {}) }, 'Hoje organizado')
+            }}>
+              {LOOKS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
             </Select>
           </div>
         </SettingRow>
       ))}
-      <Button variant="ghost" size="sm" icon="undo" disabled={!prefs.blocks || JSON.stringify(prefs.blocks) === JSON.stringify(DEFAULT_BLOCKS)}
-        onClick={() => change(undefined, 'Hoje voltou ao padrão')}>Voltar ao padrão</Button>
     </div>
   )
 }

@@ -85,3 +85,6 @@
 .av-sender[data-state="unsubscribed"] .av-state { color: var(--ds-danger); }
 .av-sender[data-state="hidden"] .av-state { color: var(--ds-warn); }
 .av-sender-act { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+/* "Mais 2 sobre isto": abre os avisos anteriores do mesmo assunto (spec 100). */
+.av-row-more { align-self: center; flex: none; margin-right: var(--ds-space-2); padding: var(--ds-space-2) var(--ds-space-3); min-height: 44px; font-size: var(--ds-text-xs); color: var(--ds-ink-3); background: none; border: 0; border-radius: var(--ds-r-md); cursor: pointer; }
+.av-row-more:hover { background: var(--ds-mist); color: var(--ds-ink-1); }

@@ -4,7 +4,8 @@
 // o dia, uma linha sobre hoje e, se terminou, a nota de meia a cinco estrelas. Ctrl+Enter salva.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, Toggle } from '../../../design'
+import { Button, CancelButton, DatePicker, Field, Input, Modal, NumberInput, RateInput, Toggle } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { useFrieren } from '../context'
 import { searchBooks, validateDraft, type LogDraft } from '../lib/log'
@@ -69,10 +70,11 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   const pct = frac !== null ? Math.round(frac * 100) : null
   const faixa = book ? rangeLabel(book.first, total || null, unit) : null
 
-  const dirty = JSON.stringify(d) !== JSON.stringify(initial)
   // Retorna a mensagem de erro associada ao campo informado, se houver.
   const err = (field: string) => (error?.field === field ? error.message : null)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('leitura', d, setD, { title: (v) => v.note.trim() || 'uma leitura' })
   // Valida o rascunho e envia o registro de leitura ao servidor.
   const submit = async () => {
     const bad = validateDraft(d, book, frieren.today)
@@ -80,8 +82,10 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     setSaving(true)
     try {
       await frieren.saveLog(d)
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'form', message: e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.' })
       setSaving(false)
     }
@@ -91,11 +95,11 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     <Modal
       title="Registrar leitura"
       size="lg"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button>
         </>
       }

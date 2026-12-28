@@ -8,6 +8,8 @@ próprio, todas devolvendo ``{"status": "ok"|"error", ...}``.
 Módulos do domínio:
     tools.py            — este arquivo: trips, roteiro, checklist, orçamento +
                            cross-agent Nami + re-exports de tools_mobility.py.
+    undo.py              — Desfazer das gravações do webapp (spec 107).
+    tools_stats.py       — página de Estatísticas (spec 107).
     tools_mobility.py    — dossiê de mobilidade, protocolo de 7 passos, estratégia
                            consolidada e sugestão de apps regionais (FR-007 a FR-016).
     comfort_matrix.py    — motor PURO (sem banco) da matriz economia × conforto.
@@ -72,6 +74,8 @@ _VALID_BUDGET_CATEGORIES = {
     "mobilidade_local", "passeios", "outros",
 }
 _MAX_TRIP_DAYS = 60
+# Quanto tempo um lugar ou item apagado ainda pode voltar.
+_TRASH_DAYS = 30
 
 # Mapa fixo de categoria Yato → Nami ao lançar gasto (plan.md D6) — preserva
 # granularidade real nos relatórios financeiros da Nami.
@@ -115,6 +119,7 @@ def _serialize_trip(row: dict) -> dict:
 def _serialize_item(row: dict) -> dict:
     """Serializa um item do roteiro (datas e horas viram texto)."""
     out = dict(row)
+    out.pop("deleted_at", None)  # detalhe interno da lixeira
     if out.get("day_date") is not None:
         out["day_date"] = str(out["day_date"])
     if out.get("start_time") is not None:
@@ -127,9 +132,37 @@ def _serialize_item(row: dict) -> dict:
     return out
 
 
+def _next_position(trip_id: str, day_date: Optional[str], period: Optional[str]) -> int:
+    """Achar o fim da fila de um dia e período (ou da lista de lugares sem dia)."""
+    # IS NOT DISTINCT FROM é o "igual" que também vale quando os dois lados são NULL
+    rows = run_select(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM trip_items WHERE trip_id = %s "
+        "AND day_date IS NOT DISTINCT FROM %s::date AND period IS NOT DISTINCT FROM %s::text AND deleted_at IS NULL",
+        (trip_id, day_date, period),
+    )
+    return int(rows[0]["next_pos"])
+
+
+def _trash(table: str, item_id: str) -> bool:
+    """Mandar uma linha para a lixeira e, de passagem, limpar o que já está lá há mais de 30 dias.
+
+    `table` é sempre um nome fixo deste arquivo, nunca vindo de fora.
+    """
+    run_dml(f"DELETE FROM {table} WHERE deleted_at < NOW() - make_interval(days => %s)", (_TRASH_DAYS,))
+    return run_dml(f"UPDATE {table} SET deleted_at = NOW() WHERE id = %s AND deleted_at IS NULL", (item_id,)) > 0
+
+
+def _restore(table: str, item_id: str) -> Optional[dict]:
+    """Tirar uma linha da lixeira; None se ela não estiver lá."""
+    if not run_dml(f"UPDATE {table} SET deleted_at = NULL WHERE id = %s AND deleted_at IS NOT NULL", (item_id,)):
+        return None
+    return run_select(f"SELECT * FROM {table} WHERE id = %s", (item_id,))[0]
+
+
 def _serialize_checklist_item(row: dict) -> dict:
     """Converter a data de criação do item do checklist em texto ISO"""
     out = dict(row)
+    out.pop("deleted_at", None)
     if out.get("created_at") is not None:
         out["created_at"] = out["created_at"].isoformat()
     return out
@@ -276,7 +309,7 @@ def update_trip(
             return _err(err)
 
         orphans = run_select(
-            "SELECT id FROM trip_items WHERE trip_id = %s AND (day_date < %s OR day_date > %s)",
+            "SELECT id FROM trip_items WHERE trip_id = %s AND (day_date < %s OR day_date > %s) AND deleted_at IS NULL",
             (trip_id, new_start, new_end),
         )
         # Com órfãos NADA é aplicado: o usuário decide antes (mover ou remover)
@@ -288,7 +321,7 @@ def update_trip(
                 "orphan_item_ids": orphan_ids,
                 "message": (
                     f"{len(orphan_ids)} itens ficaram fora do novo intervalo. "
-                    "Decida: mover ou remover (resolve_trip_orphans) antes de aplicar as novas datas."
+                    "Decida: mover, guardar sem dia ou remover (resolve_trip_orphans) antes de aplicar as novas datas."
                 ),
             }
 
@@ -359,36 +392,74 @@ def resolve_trip_orphans(
     item_ids: list[str],
     new_day_date: Optional[str] = None,
 ) -> dict:
-    """Aplica a decisão do usuário sobre itens órfãos (FR-005): mover ou remover.
+    """Aplica a decisão do usuário sobre itens órfãos (FR-005): mover, guardar sem dia ou remover.
 
     Args:
         trip_id: UUID da viagem.
-        action: "move" (exige `new_day_date`) ou "remove".
+        action: "move" (exige `new_day_date`), "unschedule" (o lugar continua na viagem, sem dia marcado) ou "remove".
         item_ids: IDs dos itens de roteiro afetados.
         new_day_date: Nova data (AAAA-MM-DD), obrigatória quando `action="move"`.
 
     Returns:
         dict com status='ok', 'action' e 'affected' (quantidade de itens).
     """
-    if action not in ("move", "remove"):
-        return _err("action deve ser 'move' ou 'remove'.")
     if not item_ids:
         return _err("Informe ao menos um item_id.")
-
     if action == "move":
-        if not new_day_date:
-            return _err("new_day_date é obrigatório quando action='move'.")
-        run_dml(
-            "UPDATE trip_items SET day_date = %s, updated_at = NOW() WHERE trip_id = %s AND id = ANY(%s)",
-            (new_day_date, trip_id, item_ids),
-        )
-    else:
-        run_dml(
-            "DELETE FROM trip_items WHERE trip_id = %s AND id = ANY(%s)",
-            (trip_id, item_ids),
-        )
+        try:
+            date.fromisoformat(new_day_date or "")
+        except ValueError:
+            return _err("new_day_date é obrigatório quando action='move', no formato AAAA-MM-DD.")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            affected = _apply_orphans(cur, trip_id, action, item_ids, new_day_date)
+    if affected is None:
+        return _err("action deve ser 'move', 'unschedule' ou 'remove'.")
+    return _ok(action=action, affected=affected)
 
-    return _ok(action=action, affected=len(item_ids))
+
+def _apply_orphans(cur, trip_id: str, action: str, item_ids: list[str], new_day_date: Optional[str]) -> Optional[int]:
+    """Gravar a decisão sobre os itens fora das datas; None quando a ação não existe."""
+    change = {
+        "move": "day_date = %(day)s, updated_at = NOW()",
+        "unschedule": "day_date = NULL, start_time = NULL, updated_at = NOW()",
+        "remove": "deleted_at = NOW()",
+    }.get(action)
+    if change is None:
+        return None
+    cur.execute(f"UPDATE trip_items SET {change} WHERE trip_id = %(trip)s AND id = ANY(%(ids)s) AND deleted_at IS NULL",
+                {"day": new_day_date, "trip": trip_id, "ids": item_ids})
+    return cur.rowcount
+
+
+def change_trip_dates(trip_id: str, start_date: str, end_date: str, orphan_action: str) -> dict:
+    """Mudar as datas e resolver, na mesma gravação, os itens que ficariam de fora (usado pelo webapp).
+
+    Args:
+        trip_id: UUID da viagem.
+        start_date: Nova ida (AAAA-MM-DD).
+        end_date: Nova volta (AAAA-MM-DD).
+        orphan_action: "move" (vão para o último dia), "unschedule" (ficam sem dia) ou "remove".
+
+    Returns:
+        dict com status='ok', 'trip' e 'affected' (itens que estavam fora das novas datas).
+    """
+    err = _validate_date_range(start_date, end_date)
+    if err:
+        return _err(err)
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM trip_items WHERE trip_id = %s AND (day_date < %s OR day_date > %s) AND deleted_at IS NULL",
+                        (trip_id, start_date, end_date))
+            affected = _apply_orphans(cur, trip_id, orphan_action, [r[0] for r in cur.fetchall()], end_date)
+            if affected is None:
+                return _err("Escolha mover, guardar sem dia ou remover.")
+            cur.execute("UPDATE trips SET start_date = %s, end_date = %s, updated_at = NOW() WHERE id = %s AND deleted = FALSE",
+                        (start_date, end_date, trip_id))
+            if not cur.rowcount:
+                conn.rollback()
+                return _err(f"Viagem '{trip_id}' não encontrada.")
+    return _ok(trip=get_trip(trip_id)["trip"], affected=affected)
 
 
 def delete_trip(trip_id: str) -> dict:
@@ -412,14 +483,39 @@ def delete_trip(trip_id: str) -> dict:
     return _ok(trip_id=trip_id)
 
 
+def restore_trip(trip_id: str) -> dict:
+    """Desfaz `delete_trip`: a viagem volta com roteiro, checklist e orçamento.
+
+    Args:
+        trip_id: UUID da viagem removida.
+
+    Returns:
+        dict com status='ok' e 'trip', ou status='error' se ela não estiver removida.
+    """
+    if not run_dml("UPDATE trips SET deleted = FALSE, updated_at = NOW() WHERE id = %s AND deleted = TRUE", (trip_id,)):
+        return _err("Essa viagem não está removida.")
+    return get_trip(trip_id)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 # Roteiro (US1)
 # ═════════════════════════════════════════════════════════════════════════════
 
+def _check_day(trip: dict, day_date: str) -> Optional[str]:
+    """Conferir se o dia é uma data válida dentro da viagem (FR-004); devolve a mensagem de erro ou None."""
+    try:
+        day = date.fromisoformat(day_date)
+    except ValueError:
+        return f"day_date inválido: '{day_date}'. Use o formato AAAA-MM-DD."
+    if not (trip["start_date"] <= day <= trip["end_date"]):
+        return f"Data fora do intervalo da viagem ({trip['start_date']} a {trip['end_date']})."
+    return None
+
+
 def add_itinerary_item(
     trip_id: str,
-    day_date: str,
-    period: str,
+    day_date: Optional[str],
+    period: Optional[str],
     title: str,
     start_time: Optional[str] = None,
     address: Optional[str] = None,
@@ -427,13 +523,17 @@ def add_itinerary_item(
     cost_estimate: Optional[float] = None,
     notes: Optional[str] = None,
 ) -> dict:
-    """Adiciona um item de roteiro. Recusa `day_date` fora do intervalo da viagem (FR-004)."""
+    """Adiciona um lugar ou atividade à viagem. Só o título é obrigatório de verdade.
+
+    Sem `day_date`, o lugar fica guardado em "sem dia" e pode ser encaixado depois. Com `day_date`, recusa data fora
+    do intervalo da viagem (FR-004) e `period` (manha, tarde ou noite) passa a ser obrigatório.
+    """
     trip_rows = run_select("SELECT * FROM trips WHERE id = %s AND deleted = FALSE", (trip_id,))
     if not trip_rows:
         return _err(f"Viagem '{trip_id}' não encontrada.")
-    trip = trip_rows[0]
+    day_date, period = day_date or None, period or None
 
-    if period not in _VALID_PERIODS:
+    if (day_date and not period) or (period and period not in _VALID_PERIODS):
         return _err(f"Período inválido: '{period}'. Use: manha, tarde ou noite.")
     if transport_mode is not None and transport_mode not in _VALID_TRANSPORT_MODES:
         return _err(
@@ -442,23 +542,9 @@ def add_itinerary_item(
         )
     if not title or not title.strip():
         return _err("Informe o título do item.")
-
-    try:
-        day = date.fromisoformat(day_date)
-    except ValueError:
-        return _err(f"day_date inválido: '{day_date}'. Use o formato AAAA-MM-DD.")
-
-    if not (trip["start_date"] <= day <= trip["end_date"]):
-        return _err(
-            f"Data fora do intervalo da viagem ({trip['start_date']} a {trip['end_date']})."
-        )
-
-    pos_rows = run_select(
-        "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM trip_items "
-        "WHERE trip_id = %s AND day_date = %s AND period = %s",
-        (trip_id, day_date, period),
-    )
-    position = int(pos_rows[0]["next_pos"])
+    problem = _check_day(trip_rows[0], day_date) if day_date else None
+    if problem:
+        return _err(problem)
 
     item_id = str(uuid.uuid4())
     run_dml(
@@ -469,8 +555,9 @@ def add_itinerary_item(
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
-            item_id, trip_id, day_date, period, start_time, title.strip(), address,
-            transport_mode, cost_estimate, notes, position,
+            # Horário sem dia não quer dizer nada, então não é guardado
+            item_id, trip_id, day_date, period, start_time if day_date else None, title.strip(), address,
+            transport_mode, cost_estimate, notes, _next_position(trip_id, day_date, period),
         ),
     )
     item = run_select("SELECT * FROM trip_items WHERE id = %s", (item_id,))[0]
@@ -478,14 +565,18 @@ def add_itinerary_item(
 
 
 def list_itinerary(trip_id: str) -> dict:
-    """Roteiro agrupado por dia, ordenado manhã→tarde→noite→posição (FR-006)."""
+    """Roteiro agrupado por dia, ordenado manhã→tarde→noite→posição (FR-006).
+
+    Returns:
+        dict com status='ok', 'days' (`[{day_date, items}]`) e 'unscheduled' (lugares guardados sem dia).
+    """
     trip_rows = run_select("SELECT id FROM trips WHERE id = %s AND deleted = FALSE", (trip_id,))
     if not trip_rows:
         return _err(f"Viagem '{trip_id}' não encontrada.")
 
     rows = run_select(
         """
-        SELECT * FROM trip_items WHERE trip_id = %s
+        SELECT * FROM trip_items WHERE trip_id = %s AND deleted_at IS NULL
         ORDER BY day_date,
                  CASE period WHEN 'manha' THEN 0 WHEN 'tarde' THEN 1 WHEN 'noite' THEN 2 ELSE 3 END,
                  position
@@ -495,16 +586,20 @@ def list_itinerary(trip_id: str) -> dict:
 
     days_map: dict[str, list] = {}
     order: list[str] = []
+    unscheduled: list[dict] = []
     for r in rows:
         item = _serialize_item(r)
         d = item["day_date"]
+        if d is None:
+            unscheduled.append(item)
+            continue
         if d not in days_map:
             days_map[d] = []
             order.append(d)
         days_map[d].append(item)
 
     days = [{"day_date": d, "items": days_map[d]} for d in order]
-    return _ok(days=days)
+    return _ok(days=days, unscheduled=unscheduled)
 
 
 def update_itinerary_item(
@@ -518,9 +613,15 @@ def update_itinerary_item(
     cost_estimate: Optional[float] = None,
     notes: Optional[str] = None,
     position: Optional[int] = None,
+    clear: Optional[list[str]] = None,
 ) -> dict:
-    """Atualiza campos de um item de roteiro — todos opcionais."""
-    rows = run_select("SELECT * FROM trip_items WHERE id = %s", (item_id,))
+    """Atualiza campos de um item de roteiro — todos opcionais.
+
+    Args:
+        clear: Campos para esvaziar: day_date (tira o dia e o horário, mas guarda o lugar), start_time, address,
+            transport_mode, cost_estimate ou notes. Nos outros argumentos, None quer dizer "não mexer".
+    """
+    rows = run_select("SELECT * FROM trip_items WHERE id = %s AND deleted_at IS NULL", (item_id,))
     if not rows:
         return _err(f"Item de roteiro '{item_id}' não encontrado.")
     item = rows[0]
@@ -530,19 +631,29 @@ def update_itinerary_item(
     if transport_mode is not None and transport_mode not in _VALID_TRANSPORT_MODES:
         return _err(f"Modal de deslocamento inválido: '{transport_mode}'.")
 
+    blank = set(clear or [])
+    if blank - {"day_date", "start_time", "address", "transport_mode", "cost_estimate", "notes"}:
+        return _err("Esse campo não pode ficar vazio.")
+    if "day_date" in blank:
+        blank.add("start_time")  # horário sem dia não quer dizer nada
+        day_date = start_time = None
+
     if day_date is not None:
-        trip_rows = run_select(
-            "SELECT start_date, end_date FROM trips WHERE id = %s", (item["trip_id"],)
-        )
-        trip = trip_rows[0]
-        try:
-            day = date.fromisoformat(day_date)
-        except ValueError:
-            return _err(f"day_date inválido: '{day_date}'. Use o formato AAAA-MM-DD.")
-        if not (trip["start_date"] <= day <= trip["end_date"]):
-            return _err(
-                f"Data fora do intervalo da viagem ({trip['start_date']} a {trip['end_date']})."
-            )
+        trip = run_select("SELECT start_date, end_date FROM trips WHERE id = %s", (item["trip_id"],))[0]
+        problem = _check_day(trip, day_date)
+        if problem:
+            return _err(problem)
+        if not (period or item["period"]):
+            return _err("Escolha manhã, tarde ou noite para o dia.")
+    if title is not None and not title.strip():
+        return _err("Informe o título do item.")
+
+    # Mudou de dia ou de período: entra no fim da fila de lá, em vez de furar a ordem.
+    old_day = str(item["day_date"]) if item["day_date"] else None
+    new_day = None if "day_date" in blank else (day_date or old_day)
+    new_period = period or item["period"]
+    if position is None and (new_day, new_period) != (old_day, item["period"]):
+        position = _next_position(item["trip_id"], new_day, new_period)
 
     fields = []
     params: list = []
@@ -554,6 +665,7 @@ def update_itinerary_item(
         if val is not None:
             fields.append(f"{col} = %s")
             params.append(val)
+    fields += [f"{col} = NULL" for col in sorted(blank)]
 
     if not fields:
         return _ok(item=_serialize_item(item))
@@ -567,12 +679,16 @@ def update_itinerary_item(
 
 
 def delete_itinerary_item(item_id: str) -> dict:
-    """Remove um item de roteiro."""
-    rows = run_select("SELECT id FROM trip_items WHERE id = %s", (item_id,))
-    if not rows:
+    """Remove um item de roteiro. Pode voltar por 30 dias com `restore_itinerary_item`."""
+    if not _trash("trip_items", item_id):
         return _err(f"Item de roteiro '{item_id}' não encontrado.")
-    run_dml("DELETE FROM trip_items WHERE id = %s", (item_id,))
     return _ok(item_id=item_id)
+
+
+def restore_itinerary_item(item_id: str) -> dict:
+    """Desfaz `delete_itinerary_item`: o item volta no mesmo dia, período e ordem."""
+    row = _restore("trip_items", item_id)
+    return _ok(item=_serialize_item(row)) if row else _err("Esse item não está removido.")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -581,7 +697,7 @@ def delete_itinerary_item(item_id: str) -> dict:
 
 def list_checklist(trip_id: str, done: Optional[bool] = None) -> dict:
     """Lista o checklist de uma viagem, opcionalmente filtrado por `done`."""
-    conditions = ["trip_id = %s"]
+    conditions = ["trip_id = %s", "deleted_at IS NULL"]
     params: list = [trip_id]
     if done is not None:
         conditions.append("done = %s")
@@ -600,7 +716,7 @@ def add_checklist_item(trip_id: str, label: str, category: Optional[str] = None)
         return _err("Informe o texto do item do checklist.")
 
     pos_rows = run_select(
-        "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM trip_checklist_items WHERE trip_id = %s",
+        "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM trip_checklist_items WHERE trip_id = %s AND deleted_at IS NULL",
         (trip_id,),
     )
     position = int(pos_rows[0]["next_pos"])
@@ -617,7 +733,7 @@ def add_checklist_item(trip_id: str, label: str, category: Optional[str] = None)
 
 def set_checklist_item_done(item_id: str, done: bool) -> dict:
     """Marca/desmarca um item do checklist — progresso persiste entre sessões."""
-    rows = run_select("SELECT id FROM trip_checklist_items WHERE id = %s", (item_id,))
+    rows = run_select("SELECT id FROM trip_checklist_items WHERE id = %s AND deleted_at IS NULL", (item_id,))
     if not rows:
         return _err(f"Item de checklist '{item_id}' não encontrado.")
     run_dml("UPDATE trip_checklist_items SET done = %s WHERE id = %s", (bool(done), item_id))
@@ -628,7 +744,7 @@ def update_checklist_item(
     item_id: str, done: Optional[bool] = None, label: Optional[str] = None
 ) -> dict:
     """Atualiza `done` e/ou `label` de um item do checklist (usado pelo webapp)."""
-    rows = run_select("SELECT * FROM trip_checklist_items WHERE id = %s", (item_id,))
+    rows = run_select("SELECT * FROM trip_checklist_items WHERE id = %s AND deleted_at IS NULL", (item_id,))
     if not rows:
         return _err(f"Item de checklist '{item_id}' não encontrado.")
 
@@ -652,7 +768,7 @@ def update_checklist_item(
 
 
 def delete_checklist_item(item_id: str) -> dict:
-    """Remove um item do checklist (hard delete — sem histórico a preservar aqui).
+    """Remove um item do checklist. Pode voltar por 30 dias com `restore_checklist_item`.
 
     Args:
         item_id: UUID do item de checklist.
@@ -660,11 +776,15 @@ def delete_checklist_item(item_id: str) -> dict:
     Returns:
         dict com status='ok' e 'item_id', ou status='error' se não encontrado.
     """
-    rows = run_select("SELECT id FROM trip_checklist_items WHERE id = %s", (item_id,))
-    if not rows:
+    if not _trash("trip_checklist_items", item_id):
         return _err(f"Item de checklist '{item_id}' não encontrado.")
-    run_dml("DELETE FROM trip_checklist_items WHERE id = %s", (item_id,))
     return _ok(item_id=item_id)
+
+
+def restore_checklist_item(item_id: str) -> dict:
+    """Desfaz `delete_checklist_item`: o item volta no mesmo lugar, com a marca que tinha."""
+    row = _restore("trip_checklist_items", item_id)
+    return _ok(item=_serialize_checklist_item(row)) if row else _err("Esse item não está removido.")
 
 
 def regenerate_checklist_from_dossier(trip_id: str) -> dict:
@@ -705,12 +825,12 @@ def regenerate_checklist_from_dossier(trip_id: str) -> dict:
     candidates.append(("Compartilhar o roteiro com alguém de confiança", "seguranca"))
 
     existing_rows = run_select(
-        "SELECT label FROM trip_checklist_items WHERE trip_id = %s", (trip_id,)
+        "SELECT label FROM trip_checklist_items WHERE trip_id = %s AND deleted_at IS NULL", (trip_id,)
     )
     existing_labels = {r["label"].strip().lower() for r in existing_rows}
 
     pos_rows = run_select(
-        "SELECT COALESCE(MAX(position), -1) AS max_pos FROM trip_checklist_items WHERE trip_id = %s",
+        "SELECT COALESCE(MAX(position), -1) AS max_pos FROM trip_checklist_items WHERE trip_id = %s AND deleted_at IS NULL",
         (trip_id,),
     )
     next_pos = int(pos_rows[0]["max_pos"]) + 1
@@ -799,16 +919,21 @@ def get_trip_budget(trip_id: str) -> dict:
         return _err(f"Viagem '{trip_id}' não encontrada.")
 
     rows = run_select(
-        "SELECT category, estimated, actual FROM trip_budget_items WHERE trip_id = %s ORDER BY category",
+        "SELECT category, estimated FROM trip_budget_items WHERE trip_id = %s ORDER BY category",
         (trip_id,),
     )
+
+    # O realizado vem dos lançamentos da Nami: se um deles for corrigido ou apagado lá, o orçamento acompanha.
+    spent: dict[str, float] = {}
+    for e in _live_expenses(trip_id):
+        spent[e["category"]] = spent.get(e["category"], 0.0) + e["amount"]
 
     items = []
     total_estimated = 0.0
     total_actual = 0.0
     for r in rows:
         estimated = float(r["estimated"])
-        actual = float(r["actual"])
+        actual = round(spent.get(r["category"], 0.0), 2)
         items.append({
             "category": r["category"],
             "estimated": estimated,
@@ -858,31 +983,37 @@ def list_trip_expenses(trip_id: str) -> dict:
     if not trip_rows:
         return _err(f"Viagem '{trip_id}' não encontrada.")
 
+    return _ok(expenses=sorted(_live_expenses(trip_id), key=lambda e: e["date"], reverse=True))
+
+
+def _live_expenses(trip_id: str) -> list[dict]:
+    """Ler na Nami os lançamentos desta viagem que ainda valem (os apagados lá ficam de fora)."""
     budget_rows = run_select(
         "SELECT category, nami_transaction_ids FROM trip_budget_items WHERE trip_id = %s",
         (trip_id,),
     )
+    category_of = {tx: row["category"] for row in budget_rows for tx in row.get("nami_transaction_ids") or []}
+    # Sem gasto nenhum, nem precisa perguntar à Nami
+    if not category_of:
+        return []
+    return [
+        {
+            "category": category_of[tx["id"]],
+            "nami_transaction_id": tx["id"],
+            "description": tx["name"],
+            "amount": float(tx["valor"]),
+            "date": str(tx["data"]),
+        }
+        for tx in run_select("SELECT id, name, valor, data FROM transactions WHERE id = ANY(%s) AND deleted = FALSE", (list(category_of),))
+    ]
 
-    expenses = []
-    for row in budget_rows:
-        tx_ids = row.get("nami_transaction_ids") or []
-        if not tx_ids:
-            continue
-        tx_rows = run_select(
-            "SELECT id, name, valor, data FROM transactions WHERE id = ANY(%s)",
-            (tx_ids,),
-        )
-        for tx in tx_rows:
-            expenses.append({
-                "category": row["category"],
-                "nami_transaction_id": tx["id"],
-                "description": tx["name"],
-                "amount": float(tx["valor"]),
-                "date": str(tx["data"]),
-            })
 
-    expenses.sort(key=lambda e: e["date"], reverse=True)
-    return _ok(expenses=expenses)
+def _sync_actual(cur, trip_id: str, category: str) -> None:
+    """Refazer o "realizado" guardado de uma categoria a partir dos lançamentos que valem na Nami."""
+    cur.execute(
+        "UPDATE trip_budget_items b SET updated_at = NOW(), actual = COALESCE("
+        "(SELECT SUM(t.valor) FROM transactions t WHERE t.id = ANY(b.nami_transaction_ids) AND t.deleted = FALSE), 0) "
+        "WHERE b.trip_id = %s AND b.category = %s", (trip_id, category))
 
 
 def log_trip_expense(
@@ -969,6 +1100,7 @@ def log_trip_expense(
                     """,
                     (str(uuid.uuid4()), trip_id, category, amount, tx_id, tx_id),
                 )
+                _sync_actual(cur, trip_id, category)
     except Exception as exc:
         return {"status": "error", "message": f"Erro ao registrar o gasto: {exc}"}
 
@@ -1005,15 +1137,6 @@ def delete_trip_expense(trip_id: str, nami_transaction_id: str) -> dict:
         return _err("Gasto não encontrado nesta viagem.")
     category = rows[0]["category"]
 
-    tx_rows = run_select(
-        "SELECT valor FROM transactions WHERE id = %s AND deleted = FALSE",
-        (nami_transaction_id,),
-    )
-    if not tx_rows:
-        return _err("Transação já havia sido removida na Nami.")
-    # Lê o valor da transação para saber quanto devolver ao "realizado" da categoria
-    amount = float(tx_rows[0]["valor"])
-
     # Mesma transação nos dois lados (Nami e orçamento): ou os dois mudam ou nenhum
     try:
         with get_conn() as conn:
@@ -1027,18 +1150,50 @@ def delete_trip_expense(trip_id: str, nami_transaction_id: str) -> dict:
                     conn.rollback()
                     return _err("Transação já havia sido removida na Nami.")
                 cur.execute(
-                    """
-                    UPDATE trip_budget_items
-                    SET actual = actual - %s,
-                        nami_transaction_ids = array_remove(nami_transaction_ids, %s),
-                        updated_at = NOW()
-                    WHERE trip_id = %s AND category = %s
-                    """,
-                    (amount, nami_transaction_id, trip_id, category),
+                    "UPDATE trip_budget_items SET nami_transaction_ids = array_remove(nami_transaction_ids, %s) "
+                    "WHERE trip_id = %s AND category = %s",
+                    (nami_transaction_id, trip_id, category),
                 )
+                _sync_actual(cur, trip_id, category)
     except Exception as exc:
         return _err(f"Erro ao remover o gasto: {exc}")
 
+    return _ok(trip_id=trip_id, nami_transaction_id=nami_transaction_id, category=category)
+
+
+def restore_trip_expense(trip_id: str, nami_transaction_id: str, category: str) -> dict:
+    """Desfaz `delete_trip_expense`: o lançamento volta na Nami e na viagem juntos, ou não volta em nenhum.
+
+    Args:
+        trip_id: UUID da viagem.
+        nami_transaction_id: ID devolvido por `delete_trip_expense`.
+        category: Categoria devolvida por `delete_trip_expense`.
+
+    Returns:
+        dict com status='ok', ou status='error' se não houver o que devolver (nada gravado).
+    """
+    if category not in _VALID_BUDGET_CATEGORIES:
+        return _err(f"Categoria de orçamento inválida: '{category}'.")
+    if not run_select("SELECT id FROM trips WHERE id = %s AND deleted = FALSE", (trip_id,)):
+        return _err(f"Viagem '{trip_id}' não encontrada.")
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                # Só volta o que nasceu aqui no Yato: outro lançamento qualquer da Nami não vira gasto de viagem
+                cur.execute("UPDATE transactions SET deleted = FALSE, updated_at = NOW() "
+                            "WHERE id = %s AND deleted = TRUE AND source = 'yato'", (nami_transaction_id,))
+                if cur.rowcount == 0:
+                    conn.rollback()
+                    return _err("Esse gasto não está removido.")
+                cur.execute("UPDATE trip_budget_items SET nami_transaction_ids = array_append(nami_transaction_ids, %s) "
+                            "WHERE trip_id = %s AND category = %s AND NOT (%s = ANY(COALESCE(nami_transaction_ids, '{}')))",
+                            (nami_transaction_id, trip_id, category, nami_transaction_id))
+                if cur.rowcount == 0:
+                    conn.rollback()
+                    return _err("Esse gasto não é desta viagem.")
+                _sync_actual(cur, trip_id, category)
+    except Exception as exc:
+        return _err(f"Erro ao devolver o gasto: {exc}")
     return _ok(trip_id=trip_id, nami_transaction_id=nami_transaction_id)
 
 
@@ -1050,7 +1205,7 @@ def get_trip_readiness(trip_id: str) -> dict:
     trip = trip_rows[0]
 
     checklist_rows = run_select(
-        "SELECT done FROM trip_checklist_items WHERE trip_id = %s", (trip_id,)
+        "SELECT done FROM trip_checklist_items WHERE trip_id = %s AND deleted_at IS NULL", (trip_id,)
     )
     checklist_total = len(checklist_rows)
     checklist_done = sum(1 for r in checklist_rows if r["done"])

@@ -146,7 +146,9 @@ def _create_item(kind: str, fields: dict, person_ids: list[str] | None) -> str:
     from agents.kaguya.tools_tasks import create_task  # noqa: PLC0415
 
     title = _title(fields, "title", "Escreva o que precisa ser feito.")
-    return str(_checked(create_task(title=title, due_date=_day(fields.get("due_date")) or None, person_ids=person_ids))["id"])
+    return str(_checked(create_task(
+        title=title, due_date=_day(fields.get("due_date")) or None, due_time=fields.get("due_time") or None,
+        project_id=fields.get("project_id") or None, person_ids=person_ids))["id"])
 
 
 def _update_item(kind: str, ref: str, fields: dict) -> None:
@@ -305,21 +307,23 @@ def create(email: str, capture_id: str, kind: str, fields: dict, person_ids: lis
     return {**_item(row), "ref_id": row["ref_id"]}
 
 
-def history(email: str, limit: int = 20, before: str | None = None) -> dict:
+def history(email: str, limit: int = 20, before: str | None = None, hide: set[str] | None = None) -> dict:
     """Listar os registros dos últimos 30 dias, do mais novo para o mais antigo.
 
     Args:
         email: Dono dos registros.
         limit: Quantos devolver (1 a 100).
         before: `created_at` do último já mostrado, para buscar os anteriores.
+        hide: Agentes trancados neste aparelho (spec 100): os registros deles nem são lidos.
     """
     ensure_table()
     limit = max(1, min(limit, 100))
     rows = run_select(
-        "SELECT * FROM quick_captures WHERE email = %(email)s AND status <> 'pending' "
+        "SELECT * FROM quick_captures WHERE email = %(email)s AND status <> 'pending' AND kind <> ALL(%(hidden)s) "
         "AND created_at >= NOW() - make_interval(days => %(d)s) "
         "AND (%(before)s::timestamptz IS NULL OR created_at < %(before)s::timestamptz) ORDER BY created_at DESC LIMIT %(n)s",
-        {"email": email, "d": _RETENTION_DAYS, "before": before, "n": limit + 1},
+        {"email": email, "d": _RETENTION_DAYS, "before": before, "n": limit + 1,
+         "hidden": [kind for kind, agent in _AGENT.items() if agent in (hide or ())]},
     )
     return {"items": [_item(r) for r in rows[:limit]], "has_more": len(rows) > limit}
 

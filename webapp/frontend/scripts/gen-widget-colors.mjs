@@ -82,6 +82,7 @@ function palette(theme, agent) {
     ink3: hex(parse(t['ds-ink-3'])),
     line: hex(parse(t['ds-line'])),
     danger: hex(parse(t['ds-danger'])),
+    warn: hex(parse(t['ds-warn'])),
     success: hex(parse(t['ds-success'])),
     onAccent: hex(parse(t['ds-on-accent'])),
     accent: hex(accent),
@@ -92,7 +93,7 @@ function palette(theme, agent) {
   }
 }
 
-const FIELDS = ['card', 'card2', 'ink1', 'ink2', 'ink3', 'line', 'danger', 'success', 'onAccent', 'accent', 'tint', 'accentText']
+const FIELDS = ['card', 'card2', 'ink1', 'ink2', 'ink3', 'line', 'danger', 'warn', 'success', 'onAccent', 'accent', 'tint', 'accentText']
 const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 
 let kt = `// GERADO por webapp/frontend/scripts/gen-widget-colors.mjs a partir dos tokens do Design System. NÃO EDITE.

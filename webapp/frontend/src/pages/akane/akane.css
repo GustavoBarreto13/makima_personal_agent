@@ -112,7 +112,6 @@
 .ax-pcover { border-radius: var(--ds-r-md); box-shadow: var(--ds-shadow-md); transition: transform var(--ds-dur-2) var(--ds-ease), box-shadow var(--ds-dur-2); }
 .ax-poster:hover .ax-pcover, .ax-poster:focus-visible .ax-pcover { transform: translateY(-4px); box-shadow: var(--ds-shadow-lg); }
 .ax-poster:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 3px; border-radius: var(--ds-r-md); }
-.ax-pimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ax-poster-sm { width: 44px; flex: none; }
 .ax-poster-sm .ax-pcover { border-radius: var(--ds-r-xs); box-shadow: var(--ds-shadow-sm); }
 .ax-poster-sm .ds-cv-t { display: none; }

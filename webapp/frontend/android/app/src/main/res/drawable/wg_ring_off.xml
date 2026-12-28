@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Círculo vazio da tarefa na Agenda: anel com o miolo vazado (evenOdd), para a cor do tema pintar só o traço. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="19dp" android:height="19dp" android:viewportWidth="19" android:viewportHeight="19">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M9.5,0 A9.5,9.5 0 1 1 9.5,19 A9.5,9.5 0 1 1 9.5,0 Z M9.5,1.6 A7.9,7.9 0 1 0 9.5,17.4 A7.9,7.9 0 1 0 9.5,1.6 Z" />
+</vector>

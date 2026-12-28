@@ -58,3 +58,26 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
     delivered_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (notification_id, device_id)                 -- um aviso, uma entrega por aparelho
 );
+
+-- Assunto do aviso (ex.: `task:42`): junta avisos do mesmo item e retira todos quando ele é resolvido (spec 100). NULL = só dele.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS subject TEXT;
+-- Resolvido por um botão ou pelo app, em qualquer aparelho.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+-- "Lembrar depois": quando repetir. `reminded_at` marca que já repetiu, porque só vale uma vez.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS remind_at TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_notifications_subject ON notifications (subject) WHERE subject IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_remind ON notifications (remind_at) WHERE remind_at IS NOT NULL;
+
+-- Tipos de aviso ligados ou desligados em UM aparelho (spec 100). Sem linha = segue a regra geral da tela de Canais.
+-- Sem chave estrangeira aqui: `mobile_devices` é criada por outro arquivo, que pode rodar depois. Quem apaga é a limpeza diária.
+CREATE TABLE IF NOT EXISTS notification_device_prefs (
+    device_id TEXT    NOT NULL,                              -- mobile_devices.id
+    kind      TEXT    NOT NULL,                              -- catálogo em notifications/kinds.py
+    enabled   BOOLEAN NOT NULL,
+    PRIMARY KEY (device_id, kind)
+);
+-- "Só no aparelho em uso" (spec 103): o push do celular espera aqui. Sem resposta até `held_until`, ele sai.
+-- `held_push` tem o que o push levaria, sem o token dos botões, que é assinado de novo na hora.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS held_until TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS held_push JSONB;

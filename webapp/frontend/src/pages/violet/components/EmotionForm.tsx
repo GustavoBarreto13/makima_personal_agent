@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { Button, Chip, Field, Input, Modal, Textarea, toast } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { fmtDateLong } from '../../../design/core/format'
 import { violetApi } from '../violetApi'
 import type { Emotion, EmotionLog } from '../types'
@@ -55,8 +56,8 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
     adaptive_response: log?.adaptive_response ?? '',
     reappraised_intensity: log?.reappraised_intensity ?? null,
   }))
-  // "Sujo" = há algo a perder ao fechar. Em registro novo, só depois de escolher emoção ou escrever a situação; ao editar, sempre pergunta.
-  const dirty = !log ? d.emotion_id !== null || !!d.situation : true
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada do diário aparecer.
+  const kept = useFormDraft('registro-emocional', d, setD, { item: log?.id, title: () => (log ? 'mudanças neste registro' : 'um registro emocional') })
 
   // Carrega o catálogo de emoções; falha silenciosa (o formulário ainda abre, só sem a lista).
   useEffect(() => { violetApi.listEmotions().then(setEmotions).catch(() => {}) }, [])
@@ -94,8 +95,10 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
       }
       toast(log ? 'Registro atualizado.' : 'Registro salvo.', { tone: 'success' })
       onSaved({ ...saved, date })
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError(e instanceof Error ? e.message : 'Não consegui salvar.')
     } finally {
       setSaving(false)
@@ -108,7 +111,7 @@ export function EmotionForm({ date, log, onClose, onSaved }: {
     <Modal
       title={log ? 'Editar registro emocional' : 'Como você está se sentindo?'}
       onClose={onClose}
-      dirty={dirty}
+      draft={kept}
       size="md"
       footer={
         <div className="vl-row vl-row-end">

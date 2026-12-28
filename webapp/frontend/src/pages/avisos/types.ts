@@ -23,6 +23,12 @@ export interface Notice {
   archived_at: string | null
   read: boolean
   archived: boolean
+  /** Item de que o aviso fala (`task:42`). */
+  subject?: string | null
+  /** Quantos avisos mais antigos do mesmo assunto ficaram atrás deste. */
+  more?: number
+  /** Ainda espera uma resposta da pessoa. */
+  decision?: boolean
   /** Só no detalhe (GET /{id}); já vem sanitizado do servidor. */
   body?: string
 }
@@ -61,6 +67,9 @@ export interface PrefsPayload {
   kinds: KindPref[]
   channels: Channel[]
 }
+
+/** O que ESTE aparelho mostra (spec 100). `quiet_until` = silêncio até essa hora. */
+export interface DevicePrefs { kinds: Record<string, boolean>; quiet_until: string | null }
 
 // Remetente de newsletter rastreado pela Central de Avisos.
 export interface Sender {

@@ -2,7 +2,8 @@
 // cartão. Salvar devolve o texto novo; quem chama troca só o trecho do cartão na nota (spec 080, fatia 7).
 
 import { useRef, useState } from 'react'
-import { Button, Modal } from '../../../design'
+import { Button, CancelButton, Modal } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { CARD_TITLES, type CardKey } from '../../../design/core/noteBlocks'
 import { NoteEditor, type CompletionData, type LivePreviewOptions, type NoteEditorHandle } from '../../../design/ui/note-editor'
 
@@ -16,6 +17,7 @@ const HINT: Record<CardKey, string> = {
 }
 
 interface Props {
+  noteId: string
   cardKey: CardKey
   inner: string
   data: CompletionData
@@ -25,21 +27,24 @@ interface Props {
   onClose: () => void
 }
 
-export function CardDialog({ cardKey, inner, data, preview, font, onSave, onClose }: Props) {
+export function CardDialog({ noteId, cardKey, inner, data, preview, font, onSave, onClose }: Props) {
   const editorRef = useRef<NoteEditorHandle>(null)
-  const [dirty, setDirty] = useState(false)
-  const save = () => { onSave(editorRef.current?.getText() ?? inner); onClose() }
+  const [text, setText] = useState(inner)
+  // Rascunho: o texto fica no aparelho até salvar. Retomar monta o editor de novo com ele.
+  const [start, setStart] = useState(inner)
+  const kept = useFormDraft('card', text, (old) => { setText(old); setStart(old) }, { item: `${noteId}/${cardKey}`, title: () => 'mudanças neste card' })
+  const save = () => { onSave(editorRef.current?.getText() ?? text); kept.done(); onClose() }
   return (
-    <Modal title={`Editar ${CARD_TITLES[cardKey]}`} size="lg" onClose={onClose} dirty={dirty}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={save}>Salvar</Button></>}>
+    <Modal title={`Editar ${CARD_TITLES[cardKey]}`} size="lg" onClose={onClose} draft={kept}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={save}>Salvar</Button></>}>
       <p className="kr-muted kr-card-hint">{HINT[cardKey]}</p>
       <div className="kr-card-editor">
         <NoteEditor
+          key={start}
           ref={editorRef}
           noteId={`card:${cardKey}`}
-          initialText={inner}
-          onChange={() => {}}
-          onType={() => setDirty(true)}
+          initialText={start}
+          onChange={setText}
           data={data}
           preview={preview}
           font={font}

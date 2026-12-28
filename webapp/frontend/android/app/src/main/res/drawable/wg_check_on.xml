@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Caixinha marcada: quadrado cheio com o "visto" vazado (evenOdd), para uma cor só servir nos dois temas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19dp" android:height="19dp" android:viewportWidth="19" android:viewportHeight="19">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,0 H14 A5,5 0 0 1 19,5 V14 A5,5 0 0 1 14,19 H5 A5,5 0 0 1 0,14 V5 A5,5 0 0 1 5,0 Z M7.9,14 L15,6.9 L13.6,5.5 L7.9,11.2 L5.4,8.7 L4,10.1 Z" />
+</vector>

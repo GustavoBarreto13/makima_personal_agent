@@ -1,3 +1,6 @@
+import { useModeWidgets } from './modeWidgets'
+import { OfflineStorage } from '../../offline/Storage'
+import { Experiments } from '../../experiments/Experiments'
 import { AgentPortrait } from '../../design/ui/AgentPortrait'
 // Makima · Hoje — home do app, sobre o AppShell do Design System.
 // Três telas (#hoje, #conversar, #agentes): o painel do dia, o chat com a Makima (Hermes) e a biblioteca de Apps.
@@ -7,24 +10,30 @@ import { AgentPortrait } from '../../design/ui/AgentPortrait'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import '../../design'
-import { AppShell, Button, Icon, Select, SettingRow, type NavGroup } from '../../design'
+import { Permissions } from '../../media/Permissions'
+import { LauncherShortcuts } from '../../native/LauncherShortcuts'
+import { Security } from '../../native/Security'
+import { AppShell, Button, Icon, Select, SettingRow, toast, type NavGroup } from '../../design'
 import { ACTIVE_AGENTS, getAgent } from '../../design/core/agents'
-import { usePrefs } from '../../design/headless/usePrefs'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { carried, dropCarried } from '../../incoming/carry'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { RESUME, useOpenAgent } from '../../lib/NavMemoryObserver'
 import { useQuick } from '../../quick/QuickProvider'
+import { PhoneWidgets } from '../../widgets/Gallery'
 import { About } from './components/About'
 import { DesktopLock } from './components/DesktopLock'
 import { Devices } from './components/Devices'
 import { DesktopProgram } from './components/DesktopProgram'
 import { DesktopWidgets } from './components/DesktopWidgets'
-import { BlockRows, WidgetRows } from './components/WidgetRows'
+import { ModeList } from './components/ModeEditor'
+import { WidgetRows } from './components/WidgetRows'
 import { useNow } from './hooks'
-import { DEFAULT_PREFS, greeting, HUB_HASH, longDate, threadFromHash, viewFromHash, type HomePrefs, type HubView } from './lib'
+import { greeting, HUB_HASH, longDate, threadFromHash, viewFromHash, type HubView } from './lib'
 import { Apps } from './screens/Apps'
 import { Messenger } from './screens/Messenger'
 import { Today } from './screens/Today'
+import { useModes } from './useModes'
 import './makima.css'
 
 // Metadados do agente Makima no catálogo do Design System.
@@ -41,13 +50,27 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
   const navigate = useNavigate()
   const now = useNow()
   // A tela aberta vem do endereço: barra de baixo, links, avisos e o Voltar passam todos por ele.
-  const { hash } = useLocation()
+  const { hash, search } = useLocation()
   const view = viewFromHash(hash)
   const thread = threadFromHash(hash)
   const [context, setContext] = useState('')
   const [opened, setOpened] = useState(false)
-  useEffect(() => { if (view === 'chat') setOpened(true) }, [view])
-  const [prefs, setPrefs] = usePrefs<HomePrefs>('makima', DEFAULT_PREFS)
+  useEffect(() => {
+    if (view !== 'chat') return
+    setOpened(true)
+    // Texto que veio do "Compartilhar": entra como citação, e só é enviado quando a pessoa mandar.
+    const came = carried('chat')
+    if (came) { setContext([came.text, came.url].filter(Boolean).join('\n')); if (!came.files) dropCarried('chat') } // as fotos, quem pega é o Chat
+  }, [view])
+  // Bloco "Falar" do painel rápido (makima://falar): abre o Chat, pronto para segurar o microfone.
+  useEffect(() => {
+    if (new URLSearchParams(search).get('falar') !== '1') return
+    navigate(`/#${HUB_HASH.chat}`, { replace: true })
+    toast('Segure o microfone para falar.')
+  }, [search, navigate])
+  const modes = useModes()
+  useModeWidgets(modes)
+  const { prefs, setPrefs } = modes
 
   // Troca de tela; quem volta a uma delas a encontra na altura em que deixou.
   const goView = useCallback((v: HubView) => navigate(`/#${HUB_HASH[v]}`, { state: RESUME }), [navigate])
@@ -106,20 +129,26 @@ export function MakimaShell({ onSignOut, signOutError }: { onSignOut?: () => voi
             {ACTIVE_AGENTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </Select>
         </SettingRow>
-        <h3 className="mk-label">Blocos do Hoje</h3>
-        <BlockRows prefs={prefs} setPrefs={setPrefs} />
+        <h3 className="mk-label">Modos do Hoje</h3>
+        <ModeList modes={modes} />
         <h3 className="mk-label">Seus números</h3>
         <WidgetRows prefs={prefs} setPrefs={setPrefs} />
+        <PhoneWidgets />
+        <LauncherShortcuts />
         <DesktopProgram />
         <DesktopWidgets />
         <DesktopLock />
+        <Security />
+        <OfflineStorage />
+        <Permissions />
         <Devices />
+        <Experiments />
         <About />
         {onSignOut && <Button variant="ghost" onClick={onSignOut}>Sair da conta</Button>}
       </>}
     >
       {signOutError && <p role="alert">Não foi possível concluir a saída. Tente de novo em Preferências.</p>}
-      {view === 'today' && <Today talk={value => { setContext(value); goView('chat') }} prefs={prefs} setPrefs={setPrefs} go={go} />}
+      {view === 'today' && <Today talk={value => { setContext(value); goView('chat') }} modes={modes} go={go} />}
       {view === 'agents' && <Apps go={go} prefs={prefs} setPrefs={setPrefs} />}
       {(view === 'chat' || opened) && <Messenger active={view === 'chat'} threadId={thread} go={go}
         context={context} clearContext={() => setContext('')} />}

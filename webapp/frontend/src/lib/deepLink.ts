@@ -7,6 +7,11 @@
 //   makima://frieren/livro/12     → /frieren/livro/12
 //   makima://kaguya/lista/7       → /kaguya/lista/7
 //   makima://avisos/41            → /avisos/ler/41
+//   makima://frieren/registrar    → /frieren?registrar=1   (abre o registro do agente; no hub, o painel Registrar)
+//   makima://capturar/expense     → /?registrar=1&tipo=expense   (painel Registrar já na ação; blocos do painel rápido)
+//   makima://foco · makima://falar → /kaguya/foco · /?falar=1
+//
+// Nenhum link grava: os que registram só abrem o painel, para a pessoa conferir e salvar.
 //
 // A primeira parte é o agente (mapeada para a rota dele em design/agents.json); o resto vira o
 // subcaminho que cada shell já usa para navegar por dentro (livro/<id>, lista/<id>…). Assim o
@@ -50,12 +55,19 @@ export function parseDeepLink(link: string): string | null {
   const [agente, ...resto] = semQuery.split('/').filter(Boolean)
   if (!agente) return null
 
-  const rota = ROUTES[agente.toLowerCase()]
+  if (!resto.every((p) => SAFE_SEGMENT.test(p) && !isDotSegment(p))) return null
+  // Palavras curtas dos blocos do painel rápido e dos atalhos (spec 100).
+  const palavra = agente.toLowerCase()
+  if (palavra === 'capturar' && resto.length < 2) return `/?registrar=1${resto[0] ? `&tipo=${resto[0]}` : ''}`
+  if (palavra === 'foco' && !resto.length) return '/kaguya/foco'
+  if (palavra === 'falar' && !resto.length) return '/?falar=1'
+
+  const rota = ROUTES[palavra]
   if (rota === undefined) return null
 
-  if (!resto.every((p) => SAFE_SEGMENT.test(p) && !isDotSegment(p))) return null
   // makima://avisos/41 abre o aviso 41 na leitura (o atalho curto `ler/<id>` vale para qualquer aba).
-  if (agente.toLowerCase() === 'avisos' && resto.length === 1 && /^\d+$/.test(resto[0])) return `${rota}/ler/${resto[0]}`
+  if (palavra === 'avisos' && resto.length === 1 && /^\d+$/.test(resto[0])) return `${rota}/ler/${resto[0]}`
   if (!resto.length) return rota
+  if (resto.length === 1 && resto[0] === 'registrar') return `${rota}?registrar=1`
   return rota === '/' ? `/#${resto.join('/')}` : `${rota}/${resto.join('/')}`
 }

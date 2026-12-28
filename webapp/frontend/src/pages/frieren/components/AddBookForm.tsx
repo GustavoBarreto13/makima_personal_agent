@@ -128,7 +128,7 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
               const on = selected?.google_books_id === r.google_books_id
               return (
                 <button key={r.google_books_id || r.title} type="button" className="ds-lrow fr-hit" aria-pressed={on} onClick={() => setSelected(on ? null : r)}>
-                  <Img src={r.cover_url} ratio="poster" className="fr-mini" fallback={<Icon name="book" size={16} />} />
+                  <Img src={r.cover_url} ratio="poster" size="mini" className="fr-mini" fallback={<Icon name="book" size={16} />} />
                   <span className="ds-t">
                     <b>{r.title}</b>
                     <span>{[r.author, r.published_year, r.total_pages ? `${r.total_pages} págs.` : null].filter(Boolean).join(' · ')}</span>

@@ -5,39 +5,47 @@
 // O título ("Boa noite") e a data ficam na barra do topo (AppShell), não repetidos aqui.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, ErrorState, Icon, IconButton, LoadingState, Modal, Page, Toggle, toast, type IconName } from '../../../design'
+import { Button, ErrorState, Icon, IconButton, LoadingState, Page, Toggle, toast, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
-import { todayISO } from '../../../design/core/format'
 import { readJSON } from '../../../design/core/ports'
 import { webStorage } from '../../../design/headless/web'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { CaptureForm } from '../../../quick/CaptureForm'
 import { onCaptured } from '../../../quick/actions'
+import { isProtected, useHiddenAgents } from '../../../native/protection'
 import { Pins } from '../../../search/Pins'
 import { usePins, useSearch } from '../../../search/SearchProvider'
 import { AgendaRow } from '../components/Agenda'
+import { CalmDay } from '../components/CalmDay'
+import { LeisureBlock } from '../components/LeisureBlock'
+import { Failed, Rows, SHORT, Stop } from '../components/Line'
+import { ModeEditor } from '../components/ModeEditor'
+import { ModePicker, applyMode } from '../components/ModePicker'
+import { ProjectBlock } from '../components/ProjectBlock'
 import { ResumeRow } from '../components/Resume'
 import { Stale } from '../components/Stale'
+import { StudyBlock } from '../components/StudyBlock'
 import { Lead, TaskRow } from '../components/Tasks'
-import { BlockRows, WidgetRows } from '../components/WidgetRows'
+import { TripBlock } from '../components/TripBlock'
 import { useAutoRefresh, useFocusCountdown } from '../hooks'
-import { blockList, dayName, failuresByBlock, formatClock, remaining, setBlockMode, useLoad, visibleWidgets, type BlockId, type HomePrefs } from '../lib'
+import { blockList, dayName, failuresByBlock, formatClock, remaining, setBlockMode, useLoad, visibleWidgets, type BlockId, type ModePrefs } from '../lib'
 import { makimaApi } from '../makimaApi'
+import { CALM, blockSize, showsJournal } from '../modes'
 import type { AttentionItem, FocusNow, HubEvent, TodayPayload } from '../types'
+import type { Modes } from '../useModes'
 
 // Ícone de cada tipo de item de atenção; se o servidor não mandar tipo, usa o ícone do tom (perigo/aviso/info).
 const ITEM_ICON: Record<NonNullable<AttentionItem['icon']>, IconName> = { task: 'task', money: 'money', cake: 'cake' }
 const TONE_FALLBACK: Record<AttentionItem['tone'], IconName> = { danger: 'warning', warn: 'clock', info: 'info' }
-/** Quantas linhas cada bloco mostra antes do "Ver mais". */
-const SHORT = 3
 const LIGHT_CARDS = '/kurisu/cards/leve'
 
-type Props = { talk: (context: string) => void; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void; go: (href: string) => void }
+type Props = { talk: (context: string) => void; modes: Modes; go: (href: string) => void }
 
 // Tela Hoje: a captura fica fixa no topo e a linha do dia (carregando/erro/dados) aparece abaixo.
-export function Today({ prefs, setPrefs, go, talk }: Props) {
-  // "Dia leve" guarda o dia em que foi ligado: amanhã ele já não vale, sem ninguém precisar desligar.
-  const light = prefs.lightDay === todayISO()
+export function Today({ modes, go, talk }: Props) {
+  const { prefs, setPrefs, mode } = modes
+  // Baixa energia: o servidor manda uma ação pequena e uma alternativa. Acaba sozinha na virada do dia (ver modes.ts).
+  const light = mode.id === CALM
   const { state, retry, refresh } = useLoad(() => makimaApi.today(light))
   // Recarrega em silêncio ao voltar ao app e a cada minuto, para o painel não ficar velho.
   useAutoRefresh(refresh)
@@ -46,16 +54,23 @@ export function Today({ prefs, setPrefs, go, talk }: Props) {
   useAutoRefresh(reloadPins)
   // E na hora em que algo é registrado, corrigido ou desfeito.
   useEffect(() => onCaptured(refresh), [refresh])
-  // Ligar ou desligar o "Dia leve" muda as prioridades. A primeira carga já sai certa, por isso ela é pulada aqui.
+  // Proteger um agente tira daqui o que é dele.
+  const hidden = useHiddenAgents()
+  const before = useRef(hidden)
+  useEffect(() => { if (before.current !== hidden) { before.current = hidden; refresh() } }, [hidden, refresh])
+  // Ligar ou desligar a Baixa energia muda as prioridades. A primeira carga já sai certa, por isso ela é pulada aqui.
   const asked = useRef(light)
   useEffect(() => { if (asked.current !== light) { asked.current = light; refresh() } }, [light, refresh])
-  const [organizing, setOrganizing] = useState(false)
+  // Modo aberto para ajustar.
+  const [editing, setEditing] = useState<string>()
+  const back = modes.modes.find((m) => m.id === (prefs.modeBefore ?? 'dia')) ?? modes.modes[0]
 
   // A captura fica sempre no MESMO lugar da árvore (nunca remonta quando o painel termina de carregar):
   // assim o que o usuário já digitou não se perde, e ela segue disponível se o painel falhar.
   return (
     <Page>
       <div className="mk-stack mk-today">
+        <ModePicker modes={modes} onEdit={setEditing} />
         <section className="mk-cap" aria-label="Registrar"><CaptureForm inline name="hoje" onLeave={go} /></section>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
         {state.status === 'error' && <>
@@ -64,47 +79,29 @@ export function Today({ prefs, setPrefs, go, talk }: Props) {
           <Button variant="ghost" size="sm" icon="cards" onClick={() => go(LIGHT_CARDS)}>Começar leve (5 cards)</Button>
         </>}
         <Stale state={state} onRetry={refresh} />
-        {state.status === 'ok' && <DayLine talk={talk} data={state.data} loadedAt={state.at} prefs={prefs} setPrefs={setPrefs} go={go} refresh={refresh} />}
+        {state.status === 'ok' && (light
+          ? <CalmDay data={state.data} hide={!!prefs.discreet} go={go} refresh={refresh}
+            focus={state.data.now.focus && <FocusLead focus={state.data.now.focus} title={prefs.discreet ? 'Detalhes ocultos' : state.data.now.focus.title} loadedAt={state.at} go={go} onZero={refresh} />} />
+          // Cada modo monta a própria linha: o que estava aberto num não aparece no outro.
+          : <DayLine key={mode.id} talk={talk} data={state.data} loadedAt={state.at} modes={modes} go={go} refresh={refresh} />)}
         <div className="mk-foot">
-          <label className="mk-light">Dia leve<Toggle label="Dia leve" checked={light} onChange={(on) => setPrefs({ lightDay: on ? todayISO() : undefined })} /></label>
+          <label className="mk-light">Baixa energia<Toggle label="Baixa energia" checked={light} onChange={(on) => applyMode(modes, on ? { id: CALM, name: 'Baixa energia' } : back)} /></label>
           <IconButton icon={prefs.discreet ? 'eye-off' : 'eye'} label={prefs.discreet ? 'Revelar detalhes' : 'Modo discreto'} aria-pressed={!!prefs.discreet} onClick={() => setPrefs({ discreet: !prefs.discreet })} />
-          <IconButton icon="prefs" label="Organizar o Hoje" onClick={() => setOrganizing(true)} />
+          <IconButton icon="prefs" label="Organizar o Hoje" onClick={() => setEditing(mode.id)} />
         </div>
       </div>
-      {organizing && (
-        <Modal title="Organizar o Hoje" size="sm" onClose={() => setOrganizing(false)} footer={<Button variant="primary" onClick={() => setOrganizing(false)}>Pronto</Button>}>
-          <BlockRows prefs={prefs} setPrefs={setPrefs} />
-          <h3 className="mk-label">Seus números</h3>
-          <WidgetRows prefs={prefs} setPrefs={setPrefs} />
-        </Modal>
-      )}
+      {editing && <ModeEditor key={editing} modes={modes} id={editing} onClose={() => setEditing(undefined)} />}
     </Page>
   )
 }
 
-/** Um ponto da linha do dia. Com `onToggle`, tocar no nome abre ou recolhe o bloco. */
-function Stop({ name, now, open = true, onToggle, children }: { name: string; now?: boolean; open?: boolean; onToggle?: () => void; children: ReactNode }) {
-  return (
-    <li className="mk-stop" data-now={now || undefined}>
-      <h2>{onToggle ? <button type="button" aria-expanded={open} onClick={onToggle}>{name}<Icon name={open ? 'up' : 'down'} size={16} /></button> : name}</h2>
-      {open && children}
-    </li>
-  )
-}
-
-/** Lista curta: mostra as primeiras linhas e guarda o resto atrás de "Ver mais". */
-function Rows({ items, limit = SHORT }: { items: ReactNode[]; limit?: number }) {
-  const [all, setAll] = useState(false)
-  if (!items.length) return null
-  return <>
-    <ul className="mk-rows">{all ? items : items.slice(0, limit)}</ul>
-    {items.length > limit && <button type="button" className="mk-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Mostrar menos' : `Ver mais (${items.length - limit})`}</button>}
-  </>
-}
-
 // A linha do dia: monta cada bloco e os coloca na ordem escolhida. Bloco vazio não aparece.
-function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props & { data: TodayPayload; loadedAt: number; refresh: () => void }) {
+function DayLine({ talk, data, loadedAt, modes, go, refresh }: Props & { data: TodayPayload; loadedAt: number; refresh: () => void }) {
   const { now, numbers, date } = data
+  const { prefs, setPrefs, mode } = modes
+  const change = (part: ModePrefs) => modes.edit(mode.id, part)
+  /** Quantas linhas o bloco mostra de início, pelo tamanho escolhido. */
+  const limit = (id: BlockId) => (blockSize(mode, id) === 'full' ? Infinity : SHORT)
   const pins = usePins()
   const { reloadPins } = useSearch()
   const hide = !!prefs.discreet
@@ -126,7 +123,7 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
   const folded = [...others.slice(room), ...(data.more ?? [])].filter((s) => s.task_id !== lead?.task_id)
   const total = priorities.length + (data.more_count ?? 0)
   const foldedCount = total - next.length - (lead ? 1 : 0)
-  const [showFolded, setShowFolded] = useState(false)
+  const [showFolded, setShowFolded] = useState(blockSize(mode, 'prioridades') === 'full')
   const swap = () => pick(steps[(steps.findIndex((s) => s.task_id === lead!.task_id) + 1) % steps.length].task_id)
 
   // ── o que está em andamento ──
@@ -140,7 +137,7 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
   resume.sort((a, b) => seen.current.indexOf(a.id) - seen.current.indexOf(b.id))
 
   // ── compromissos: as tarefas de hoje já estão nas prioridades, então só entram aqui se aquele cálculo falhou ──
-  const events = (data.events ?? []).filter((e) => !(e.task && (e.day <= date || e.overdue)) || failures.prioridades)
+  const events = (data.events ?? []).filter((e) => (showsJournal(mode) || e.agent !== 'violet') && (!(e.task && (e.day <= date || e.overdue)) || failures.prioridades))
   const today = events.filter((e) => e.day <= date)
   // Só o que ainda vem ganha um ponto com a hora; o que já passou fica quieto em "Ao longo do dia".
   const clock = formatClock(new Date())
@@ -157,22 +154,24 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
     setPrefs({ dismissed: { day: date, ids: [...dismissed, id] } })
     toast('Escondido por hoje', { undo: () => setPrefs({ dismissed: before }) })
   }
-  const widgets = visibleWidgets(prefs).filter((w) => numbers[w.id])
+  const widgets = visibleWidgets(prefs).filter((w) => numbers[w.id] && (showsJournal(mode) || w.agent !== 'violet')).slice(0, blockSize(mode, 'numeros') === 'full' ? undefined : 2)
 
-  const blocks = blockList(prefs.blocks)
+  const blocks = blockList(mode.blocks)
   const isOpen = (id: BlockId) => blocks.find((b) => b.id === id)!.mode === 'open'
   /** Nome, estado e o toque que abre ou recolhe um bloco. */
-  const fold = (id: BlockId) => ({ open: isOpen(id), onToggle: () => setPrefs({ blocks: setBlockMode(prefs.blocks, id, isOpen(id) ? 'collapsed' : 'open') }) })
+  const fold = (id: BlockId) => ({ open: isOpen(id), onToggle: () => { change({ blocks: setBlockMode(mode.blocks, id, isOpen(id) ? 'collapsed' : 'open') }) } })
   /** Aviso só do bloco que não carregou inteiro. */
-  const partial = (id: BlockId) => failures[id] && (
-    <p className="mk-stale" role="status"><span>Não carregou agora: {failures[id].join(', ')}.</span><Button variant="ghost" size="sm" onClick={refresh}>Tentar de novo</Button></p>
-  )
+  const partial = (id: BlockId) => failures[id] && <Failed text={`Não carregou agora: ${failures[id].join(', ')}.`} onRetry={refresh} />
+  /** Bloco com conteúdo próprio de um modo. */
+  // Bloco inteiro de um agente protegido não mostra nada: só o caminho até ele, que passa pela trava.
+  const closed = (id: AgentId) => <Button size="sm" onClick={() => go(getAgent(id).route)}>Abrir {getAgent(id).name}, que está protegida</Button>
+  const own = (id: BlockId, content: () => ReactNode) => () => <Stop key={id} name={blocks.find((b) => b.id === id)!.label} {...fold(id)}>{isOpen(id) && content()}</Stop>
 
   const stops: Record<BlockId, () => ReactNode> = {
     agora: () => (
       <Stop key="agora" name="Agora" now {...fold('agora')}>
         {now.focus ? <FocusLead focus={now.focus} title={safe(now.focus.title, false)} loadedAt={loadedAt} go={go} onZero={refresh} />
-          : lead ? <Lead key={lead.task_id} step={lead} date={date} go={go} refresh={refresh} hide={hide} onSwap={steps.length > 1 ? swap : undefined} onTalk={hide ? undefined : () => talk(lead.title)} />
+          : lead ? <Lead key={lead.task_id} compact={blockSize(mode, 'agora') === 'compact'} step={lead} date={date} go={go} refresh={refresh} hide={hide} onSwap={steps.length > 1 ? swap : undefined} onTalk={hide ? undefined : () => talk(lead.title)} />
             : failures.prioridades ? partial('prioridades')
               : <div className="mk-now"><h3>Seu dia está livre</h3><p>Se quiser, registre algo no campo acima.</p></div>}
       </Stop>
@@ -195,12 +194,12 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
       return [
         // Cada compromisso com hora é um ponto da linha.
         ...timed.map((e) => <Stop key={e.id} name={e.time!}><ul className="mk-rows">{row(e, false)}</ul></Stop>),
-        (loose.length > 0 || failures.compromissos) && <Stop key="solto" name="Ao longo do dia"><Rows items={loose.map((e) => row(e))} />{partial('compromissos')}</Stop>,
+        (loose.length > 0 || failures.compromissos) && <Stop key="solto" name="Ao longo do dia"><Rows limit={limit('compromissos')} items={loose.map((e) => row(e))} />{partial('compromissos')}</Stop>,
       ]
     },
     atencao: () => (attention.length > 0 || failures.atencao) && (
       <Stop key="atencao" name="Precisa de você" {...fold('atencao')}>
-        <Rows items={attention.map((a) => {
+        <Rows limit={limit('atencao')} items={attention.map((a) => {
           const money = a.agent === 'nami'
           const label = safe(a.label, money)
           return <li key={a.id}>
@@ -214,7 +213,7 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
     ),
     continuar: () => (
       <Stop key="continuar" name="Quando quiser" {...fold('continuar')}>
-        <Rows items={resume.map((r) => <ResumeRow key={r.id} item={r} go={go} refresh={refresh} hide={hide} onDismiss={() => dismiss(r.id)} />)} />
+        <Rows limit={limit('continuar')} items={resume.map((r) => <ResumeRow key={r.id} item={r} go={go} refresh={refresh} hide={hide} onDismiss={() => dismiss(r.id)} />)} />
         <ul className="mk-rows"><li>
           <AgentPortrait agent="kurisu" className="mk-avatar" />
           <button type="button" className="mk-t" onClick={() => go(LIGHT_CARDS)}><b>Começar leve (5 cards)</b></button>
@@ -225,8 +224,8 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
     fixados: () => (pins.list.length > 0 || pins.status === 'error') && (
       <Stop key="fixados" name="Fixados" {...fold('fixados')}>
         {pins.status === 'error'
-          ? <p className="mk-stale" role="status"><span>Os fixados não carregaram.</span><Button variant="ghost" size="sm" onClick={reloadPins}>Tentar de novo</Button></p>
-          : <Pins go={go} limit={4} hide={hide} />}
+          ? <Failed text="Os fixados não carregaram." onRetry={reloadPins} />
+          : <Pins go={go} limit={blockSize(mode, 'fixados') === 'full' ? Infinity : 4} hide={hide} />}
       </Stop>
     ),
     numeros: () => widgets.length > 0 && (
@@ -246,13 +245,17 @@ function DayLine({ talk, data, loadedAt, prefs, setPrefs, go, refresh }: Props &
         </div>
       </Stop>
     ),
+    projeto: own('projeto', () => isProtected('kaguya') ? closed('kaguya') : <ProjectBlock target={mode.ref} onPick={(ref) => { change({ ref }) }} date={date} refresh={refresh} go={go} hide={hide} limit={limit('projeto')} />),
+    estudo: own('estudo', () => isProtected('kurisu') ? closed('kurisu') : <StudyBlock target={mode.ref} onPick={(ref) => { change({ ref }) }} refresh={refresh} go={go} hide={hide} limit={limit('estudo')} />),
+    lazer: own('lazer', () => <LeisureBlock go={go} hide={hide} limit={limit('lazer')} />),
+    viagem: own('viagem', () => isProtected('yato') ? closed('yato') : <TripBlock today={date} go={go} hide={hide} limit={limit('viagem')} />),
   }
 
   // Os próximos dias vêm depois do que é de hoje, mas antes dos números quando eles fecham a linha.
   const shown = blocks.filter((b) => b.mode !== 'hidden').map((b) => b.id)
   const at = shown[shown.length - 1] === 'numeros' ? shown.length - 1 : shown.length
   const ahead = shown.includes('compromissos') && isOpen('compromissos') && days.length > 0 && [
-    ...(allDays ? days : days.slice(0, 1)).map((day) => <Stop key={day} name={dayName(day, date)}><Rows items={events.filter((e) => e.day === day).map((e) => row(e))} /></Stop>),
+    ...(allDays ? days : days.slice(0, 1)).map((day) => <Stop key={day} name={dayName(day, date)}><Rows limit={limit('compromissos')} items={events.filter((e) => e.day === day).map((e) => row(e))} /></Stop>),
     days.length > 1 && <li key="dias" className="mk-stop-more"><button type="button" className="mk-more" aria-expanded={allDays} onClick={() => setAllDays(!allDays)}>{allDays ? 'Só o próximo dia' : 'Ver o resto da semana'}</button></li>,
   ]
   return (

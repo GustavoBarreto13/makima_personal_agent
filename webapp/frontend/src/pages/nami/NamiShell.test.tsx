@@ -16,7 +16,6 @@ const api = vi.hoisted(() => ({
   deleteTransaction: vi.fn(), deleteInstallment: vi.fn(), deleteTransfer: vi.fn(),
   paySubscription: vi.fn(), payCardBill: vi.fn(), skipSubscriptionCycle: vi.fn(),
   getInbox: vi.fn(), getSetup: vi.fn(), undoPaySubscription: vi.fn(), updateSubscription: vi.fn(),
-  exportTransactionsUrl: vi.fn(() => '/api/finances/transactions/export'),
 }))
 vi.mock('./namiApi', () => ({ namiApi: api }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))

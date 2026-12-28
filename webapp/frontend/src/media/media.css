@@ -1,0 +1,14 @@
+/* Fotos e exportação (spec 099). Usa os tokens do Design System; `.md-` é só daqui. */
+
+.md-pick, .md-export { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.md-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+.md-hint { margin: 0; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.md-strip { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--ds-space-2); overflow-x: auto; }
+.md-strip li { flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-1); }
+.md-strip img, .md-thumb { width: 96px; height: 96px; object-fit: cover; border-radius: var(--ds-r-sm); background: var(--ds-card-2); }
+.md-strip li > span { display: flex; }
+.md-ask { align-items: flex-end; }
+.md-ask > :first-child { flex: 1 1 200px; }
+.md-cover { flex: none; width: 56px; aspect-ratio: 2 / 3; }
+.md-receipt { height: min(28vh, 240px); }
+.md-receipt img { object-fit: contain; }

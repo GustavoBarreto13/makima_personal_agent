@@ -92,3 +92,98 @@ def set_channels(kind: str, channels: list[str]) -> list[str]:
             (kind, limpos),
         )
     return limpos
+
+
+# ── Um aparelho só (spec 100) ─────────────────────────────────────────────────
+
+# Escolha guardada junto dos tipos: ligada, o silêncio cala também os lembretes com hora marcada.
+QUIET_ALL = "quiet_all"
+
+
+def _ensure_quiet(cur) -> None:
+    """Criar a coluna do silêncio, se o banco ainda não tem (o primeiro deploy não depende do setup de schemas)"""
+    cur.execute("ALTER TABLE mobile_devices ADD COLUMN IF NOT EXISTS quiet_until TIMESTAMPTZ")
+
+
+def device_prefs(device_id: str) -> dict:
+    """Ler o que este aparelho mostra.
+
+    Returns:
+        `{"kinds": {tipo: bool}, "quiet_until": ISO ou None}`. Tipo ausente segue a regra geral. Silêncio vencido vem como None.
+    """
+    ensure_schema()
+    kinds = {r["kind"]: r["enabled"] for r in run_select("SELECT kind, enabled FROM notification_device_prefs WHERE device_id = %(d)s", {"d": device_id})}
+    # Lido pelo JSON da linha: num banco sem a coluna vem vazio, sem erro.
+    rows = run_select("SELECT (to_jsonb(d)->>'quiet_until')::timestamptz AS q FROM mobile_devices d "
+                      "WHERE id = %(d)s AND (to_jsonb(d)->>'quiet_until')::timestamptz > NOW()", {"d": device_id})
+    return {"kinds": kinds, "quiet_until": rows[0]["q"].isoformat() if rows else None}
+
+
+def set_device_prefs(device_id: str, kinds: dict[str, bool] | None = None, quiet_minutes: int | None = None) -> dict:
+    """Mudar o que este aparelho mostra. Só o que veio muda, e nenhum outro canal é ligado no lugar (FR-009).
+
+    Args:
+        device_id: Aparelho da sessão.
+        kinds: Tipos a ligar ou desligar.
+        quiet_minutes: Silêncio a partir de agora; 0 acaba com ele.
+
+    Raises:
+        ValueError: Tipo que não existe no catálogo.
+    """
+    unknown = [k for k in kinds or {} if k not in KINDS and k != QUIET_ALL]
+    if unknown:
+        raise ValueError(f"tipo de aviso desconhecido: {unknown[0]!r}")
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        for kind, enabled in (kinds or {}).items():
+            cur.execute("INSERT INTO notification_device_prefs (device_id, kind, enabled) VALUES (%s, %s, %s) "
+                        "ON CONFLICT (device_id, kind) DO UPDATE SET enabled = EXCLUDED.enabled", (device_id, kind, enabled))
+        if quiet_minutes is not None:
+            _ensure_quiet(cur)
+            cur.execute("UPDATE mobile_devices SET quiet_until = CASE WHEN %(m)s > 0 THEN NOW() + make_interval(mins => %(m)s) END WHERE id = %(d)s",
+                        {"m": quiet_minutes, "d": device_id})
+    return device_prefs(device_id)
+
+
+def muted_devices(kind: str | None, *, timed: bool = False) -> set[str]:
+    """Listar os aparelhos que não querem este aviso agora.
+
+    Args:
+        kind: Tipo do aviso; vazio = só o silêncio conta.
+        timed: Lembrete com hora marcada. Ele passa pelo silêncio (menos com `quiet_all`), mas não por um tipo desligado.
+    """
+    try:
+        ensure_schema()
+        rows = run_select(
+            "SELECT device_id FROM notification_device_prefs WHERE kind = %(k)s AND NOT enabled UNION "
+            "SELECT id FROM mobile_devices d WHERE (to_jsonb(d)->>'quiet_until')::timestamptz > NOW() AND (NOT %(t)s OR EXISTS "
+            "(SELECT 1 FROM notification_device_prefs p WHERE p.device_id = d.id AND p.kind = %(all)s AND p.enabled)) UNION "
+            # Aparelho que não recebe avisos nenhum (spec 103).
+            "SELECT id FROM mobile_devices d WHERE (to_jsonb(d)->>'accepts_push')::boolean IS FALSE",
+            {"k": kind or "", "t": timed, "all": QUIET_ALL})
+    except Exception:  # noqa: BLE001 — sem essa resposta, avisar é melhor do que calar
+        return set()
+    return {r["device_id"] for r in rows}
+
+
+# ── Só no aparelho em uso (spec 103) ─────────────────────────────────────────
+
+# Em uso = a tela estava visível há no máximo este tempo.
+IN_USE_MINUTES = 2
+# Sem resposta neste tempo, o aviso vai também para o aparelho que ficou de fora.
+HOLD_MINUTES = 5
+
+
+def in_use(platform: str) -> set[str]:
+    """Listar os aparelhos `android` ou `windows` em uso agora.
+
+    Returns:
+        Vazio com a opção desligada, sem ninguém em uso ou na dúvida: quem chama avisa em todos.
+    """
+    try:
+        rows = run_select(
+            "SELECT id FROM mobile_devices d WHERE platform = %(p)s AND revoked_at IS NULL AND (to_jsonb(d)->>'only_active')::boolean "
+            "AND (to_jsonb(d)->>'active_at')::timestamptz > NOW() - make_interval(mins => %(m)s)", {"p": platform, "m": IN_USE_MINUTES})
+    except Exception:  # noqa: BLE001 — sem essa resposta, avisar em todos
+        return set()
+    return {r["id"] for r in rows}

@@ -303,6 +303,7 @@ def log_meal(
     recipe_ids: list[int] | None = None,
     photo_id: str | None = None,
     vision_json: dict[str, Any] | None = None,
+    at: datetime | None = None,
 ) -> dict[str, Any]:
     """Registrar um bloco do dia (qualquer porção conta como cuidado).
 
@@ -319,6 +320,7 @@ def log_meal(
             ``consumido`` ou ``resgate``, cada uma dá baixa de 1 porção no freezer.
         photo_id: UUID de uma foto já enviada (``maomao_photos``), para ligar à refeição (opcional).
         vision_json: Leitura da foto (objeto JSON) para guardar junto (opcional; padrão ``{}``).
+        at: Instante em que a pessoa registrou (vazio = agora). O widget sem internet envia depois.
 
     Returns:
         ``{"status": "ok", "meal": {...}, "message": "...", "freezer_updates": [...]}``.
@@ -353,11 +355,11 @@ def log_meal(
             """
             INSERT INTO maomao_meals (day, block, status, title, portion_eaten, source, emotion_chips, notes, recipe_ids,
                                       photo_id, vision_json, eaten_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::int[], %s, %s, NOW())
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::int[], %s, %s, COALESCE(%s, NOW()))
             RETURNING *
             """,
             (d, blk, st, title or "", portion, src, M.clean_chips(emotion_chips), notes or "", ids,
-             photo_value, psycopg2.extras.Json(vision_json or {})),
+             photo_value, psycopg2.extras.Json(vision_json or {}), at),
         )
         meal = dict(cur.fetchone())
         # Só conta como comida de verdade se alguma porção desceu (nao_consegui não dá baixa).
@@ -463,6 +465,7 @@ def update_meal(
     notes: str | None = None,
     emotion_chips: list[str] | None = None,
     recipe_ids: list[int] | None = None,
+    at: datetime | None = None,
 ) -> dict[str, Any]:
     """Atualizar uma refeição (status, proporção, título, retorno digestivo, notas, chips).
 
@@ -480,9 +483,12 @@ def update_meal(
         recipe_ids: Novas receitas usadas (``None`` mantém as atuais). Quando o bloco passa de
             ``planejado`` para ``consumido``/``resgate``, cada receita dá baixa de 1 porção no
             freezer — só nessa transição, então nunca baixa duas vezes.
+        at: Instante em que a refeição aconteceu (``None`` mantém o que já está anotado).
     """
     try:
         sets: dict[str, Any] = {}
+        if at is not None:
+            sets["eaten_at"] = at
         if status:
             sets["status"] = M.validate_status(status)
         if portion_eaten:
@@ -875,6 +881,7 @@ def log_hydration(
     day: str = "",
     source: str = "hermes",
     bottle_id: int | None = None,
+    at: datetime | None = None,
 ) -> dict[str, Any]:
     """Somar líquido ao dia, por garrafa (inteira ou fração) ou volume livre. Sem meta.
 
@@ -886,6 +893,7 @@ def log_hydration(
         day: Data ``AAAA-MM-DD`` (vazio = hoje).
         source: ``webapp`` ou ``hermes``.
         bottle_id: ID da garrafa (usado pela interface web).
+        at: Instante em que a pessoa registrou (vazio = agora).
     """
     try:
         d = M.parse_day(day)
@@ -910,10 +918,10 @@ def log_hydration(
     qty = float(quantity or 1) if chosen else 1
     row = _one(
         """
-        INSERT INTO maomao_hydration_logs (day, bottle_id, quantity, volume_ml, kind, source)
-        VALUES (%s, %s, %s, %s, %s, %s) RETURNING *
+        INSERT INTO maomao_hydration_logs (day, bottle_id, quantity, volume_ml, kind, source, recorded_at)
+        VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s, NOW())) RETURNING *
         """,
-        (d, chosen["id"] if chosen else None, qty, volume, k, src),
+        (d, chosen["id"] if chosen else None, qty, volume, k, src, at),
     )
     summary = _hydration_summary(d)
     return _ok(log=row, day_total_ml=summary["total_ml"], day_bottles=summary["bottles"], day_label=summary["label"])

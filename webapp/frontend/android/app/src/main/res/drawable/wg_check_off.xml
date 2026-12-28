@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Caixinha vazia: 19 dp, canto 5 dp, traço de 1,5 dp (contracts/ui.md).
+  É um desenho com o miolo vazado (evenOdd), e não uma <shape> com traço: ao receber a cor do tema, o Android
+  pintaria também o miolo da <shape>, e a tarefa aberta pareceria marcada.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19dp" android:height="19dp" android:viewportWidth="19" android:viewportHeight="19">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,0 H14 A5,5 0 0 1 19,5 V14 A5,5 0 0 1 14,19 H5 A5,5 0 0 1 0,14 V5 A5,5 0 0 1 5,0 Z M5,1.5 A3.5,3.5 0 0 0 1.5,5 V14 A3.5,3.5 0 0 0 5,17.5 H14 A3.5,3.5 0 0 0 17.5,14 V5 A3.5,3.5 0 0 0 14,1.5 Z" />
+</vector>

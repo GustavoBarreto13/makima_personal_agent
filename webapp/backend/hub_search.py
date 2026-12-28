@@ -139,8 +139,15 @@ def like(term: str) -> str:
     return f"%{'%'.join(escaped.split())}%"
 
 
+# Documentos e termos de saúde que as listas da Nami e do registro rápido não têm (elas olham contas e sintomas).
+# É a mesma lista de `looksHealth`, em src/incoming/incoming.ts: palavra nova entra nas duas.
+_HEALTH_PAPERS_RE = re.compile(
+    r"\b(?:exames?|laudos?|receitas?\s+medicas?|medicamentos?|diagnosticos?|hemograma|colonoscopia|endoscopia|biopsia"
+    r"|terapia|psiquiatr\w*|psicolog\w*|depressao|tdah|vacinas?|cid[\s-]?10)\b")
+
+
 def is_health(text: str) -> bool:
-    """Dizer se um texto tem sinal de saúde (na dúvida, tem): junta as listas da Nami e do registro rápido
+    """Dizer se um texto tem sinal de saúde (na dúvida, tem): junta as listas da Nami, do registro rápido e dos exames
 
     Example:
         >>> is_health("Consulta com a dentista"), is_health("Dor de barriga"), is_health("Reunião de planejamento")
@@ -149,7 +156,9 @@ def is_health(text: str) -> bool:
     from agents.nami.boleto import sugere_saude  # noqa: PLC0415
     from webapp.backend.universal_capture import _HEALTH_RE  # noqa: PLC0415
 
-    return sugere_saude(text) or bool(_HEALTH_RE.search(fold(text)))
+    # Nome de arquivo usa "_" no lugar do espaço, e "_" não separa palavras para a busca.
+    plain = fold(text).replace("_", " ")
+    return sugere_saude(text) or bool(_HEALTH_RE.search(plain) or _HEALTH_PAPERS_RE.search(plain))
 
 
 def _daily(folder: str) -> bool:
@@ -199,7 +208,8 @@ def _by_meaning(term: str) -> list[str]:
     return list(dict.fromkeys(t["note_id"] for t in found["trechos"] if t.get("note_id")))
 
 
-def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = None, since: str | None = None, limit: int = 5) -> dict:
+def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = None, since: str | None = None, limit: int = 5,
+           hide: set[str] | None = None) -> dict:
     """Procurar em todos os agentes; cada tipo falha sozinho
 
     Args:
@@ -208,6 +218,7 @@ def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = N
         kinds: Só estes tipos (None = todos).
         since: Só itens deste dia (AAAA-MM-DD) em diante.
         limit: Máximo por grupo.
+        hide: Agentes trancados neste aparelho (spec 100): não são consultados, então nem a quantidade sai.
 
     Returns:
         `{"q", "results", "errors", "private"}`. `private` diz que o assunto é de saúde: só obras e baralhos foram consultados, e o
@@ -218,7 +229,7 @@ def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = N
     if len(term) < MIN_CHARS:
         return empty
     private = is_health(term)
-    wanted = [s for s in SOURCES if (not agents or s.agent in agents) and (not kinds or s.kind in kinds) and not (private and s.personal)]
+    wanted = [s for s in SOURCES if s.agent not in (hide or ()) and (not agents or s.agent in agents) and (not kinds or s.kind in kinds) and not (private and s.personal)]
     # Começa já, em paralelo, para não somar o tempo dela ao das outras.
     meaning = _POOL.submit(_by_meaning, term) if any(s.kind == "note" for s in wanted) else None
 
@@ -243,6 +254,34 @@ def search(term: str, agents: set[str] | None = None, kinds: set[str] | None = N
                      "label": r["label"], "context": r["context"] or "", "icon": source.icon, "href": href(source, r["id"]),
                      "date": str(r["day"]) if r["day"] else None, "pinnable": source.pinnable} for r in rows]
     return {"q": term, "results": results, "errors": errors, "private": private}
+
+
+def offline_index(hide: set[str] | None = None) -> list[dict]:
+    """Listar o que a busca sem internet pode achar (spec 102)
+
+    As exclusões são aplicadas aqui, e não no aparelho: o app recebe só o que a busca de hoje já mostraria. O texto das notas não
+    vem, porque o app já o tem guardado e procura nele.
+
+    Args:
+        hide: Agentes trancados no aparelho.
+
+    Returns:
+        Os mesmos campos de um resultado da busca, mais `text` (onde procurar) e `personal` (se pode falar de saúde).
+    """
+    out = []
+    for source in SOURCES:
+        if source.agent in (hide or ()):
+            continue
+        text = "''" if source.kind == "note" else "text"
+        try:
+            rows = visible(source, run_select(f"SELECT id, label, context, {text} AS text, day FROM ({source.sql}) s ORDER BY day DESC NULLS LAST", {}))
+        except Exception:  # noqa: BLE001 — uma fonte fora do ar não tira as outras
+            log.warning("busca sem internet: %s indisponível", source.kind, exc_info=True)
+            continue
+        out += [{"kind": source.kind, "ref_id": r["id"], "group": source.group, "agent": source.agent, "label": r["label"], "context": r["context"] or "",
+                 "icon": source.icon, "href": href(source, r["id"]), "date": str(r["day"]) if r["day"] else None, "pinnable": source.pinnable,
+                 "personal": source.personal, "text": r["text"] or ""} for r in rows]
+    return out
 
 
 def _notes_by_meaning(meaning, source: Source, seen: set[str], since: str | None) -> list[dict]:

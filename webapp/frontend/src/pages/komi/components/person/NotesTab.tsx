@@ -4,7 +4,8 @@
 
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Modal, SegmentedControl, Select, Tag, Textarea } from '../../../../design'
+import { Button, CancelButton, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Modal, SegmentedControl, Select, Tag, Textarea } from '../../../../design'
+import { useFormDraft } from '../../../../lib/useFormDraft'
 import { toast } from '../../../../design/headless/toast'
 import { FullNoteField } from '../../../kurisu/components/FullNoteField'
 import { OpenInNotebookButton } from '../../../kurisu/components/OpenInNotebookButton'
@@ -15,23 +16,25 @@ import { useLoad } from '../../lib/useLoad'
 import type { NoteKind, PersonNote, PersonRow, RecordSpace } from '../../types'
 
 /** Modal de criar/editar/aceitar uma anotação sobre a pessoa (texto, tipo e espaço Pessoal/Trabalho). */
-function NoteEditor({ note, person, onClose, onSave, title }: { note: { text: string; kind: NoteKind; context: RecordSpace }; person: PersonRow; onClose: () => void; onSave: (n: { text: string; kind: NoteKind; context: RecordSpace }) => Promise<void>; title: string }) {
+function NoteEditor({ id, note, person, onClose, onSave, title }: { id?: number | string; note: { text: string; kind: NoteKind; context: RecordSpace }; person: PersonRow; onClose: () => void; onSave: (n: { text: string; kind: NoteKind; context: RecordSpace }) => Promise<void>; title: string }) {
   const [d, setD] = useState(note)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('anotacao', d, setD, { item: id, within: person.id, title: () => 'uma anotação' })
   // Texto vazio é recusado; em erro o modal continua aberto para não perder o que foi digitado.
   const submit = async () => {
     if (!d.text.trim()) { setError('Escreva a anotação.'); return }
     setSaving(true)
-    try { await onSave({ ...d, text: d.text.trim() }); onClose() } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
+    try { await onSave({ ...d, text: d.text.trim() }); kept.done(); onClose() } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
   }
   return (
     <Modal
       title={title}
       size="sm"
-      dirty={JSON.stringify(d) !== JSON.stringify(note)}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}
     >
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
         <Field label="Tipo">
@@ -152,11 +155,11 @@ export function NotesTab({ person }: { person: PersonRow }) {
           onSave={async (n) => { await komiApi.addNote(person.id, n); komi.reload() }} />
       )}
       {editing?.kind === 'edit' && (
-        <NoteEditor title="Editar anotação" note={{ text: editing.note.text, kind: editing.note.kind, context: editing.note.context }} person={person} onClose={() => setEditing(null)}
+        <NoteEditor id={editing.note.id} title="Editar anotação" note={{ text: editing.note.text, kind: editing.note.kind, context: editing.note.context }} person={person} onClose={() => setEditing(null)}
           onSave={async (n) => { await komiApi.updateNote(editing.note.id, n); komi.reload() }} />
       )}
       {editing?.kind === 'accept' && (
-        <NoteEditor title="Editar e aceitar sugestão" note={{ text: editing.note.text, kind: editing.note.kind, context: editing.note.context }} person={person} onClose={() => setEditing(null)}
+        <NoteEditor id={editing.note.id} title="Editar e aceitar sugestão" note={{ text: editing.note.text, kind: editing.note.kind, context: editing.note.context }} person={person} onClose={() => setEditing(null)}
           onSave={async (n) => { await komiApi.acceptNote(editing.note.id, { text: n.text, kind: n.kind }); komi.reload(); toast('Anotação aceita', { tone: 'success' }) }} />
       )}
     </div>

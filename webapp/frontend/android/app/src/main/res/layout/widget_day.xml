@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A linha do dia na Agenda: número e dia da semana numa linha SÓ, acima dos blocos. Hoje fica num círculo. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wg_row"
+    android:layout_width="match_parent"
+    android:layout_height="38dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="8dp">
+
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="27dp"
+        android:layout_marginEnd="6dp"
+        android:minWidth="20dp">
+
+        <ImageView
+            android:id="@+id/wg_day_dot"
+            android:layout_width="27dp"
+            android:layout_height="27dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/wg_circle" />
+
+        <TextView
+            android:id="@+id/wg_day_number"
+            android:layout_width="wrap_content"
+            android:layout_height="27dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:minWidth="20dp"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/wg_day_today"
+            android:layout_width="27dp"
+            android:layout_height="27dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textSize="14sp" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/wg_day_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textSize="13sp" />
+</LinearLayout>

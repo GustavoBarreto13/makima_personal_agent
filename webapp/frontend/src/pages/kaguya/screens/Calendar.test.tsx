@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../../design/test-utils'
 import { __resetToasts } from '../../../design/headless/toast'
-import { addDaysISO, todayISO } from '../../../design/core/format'
+import { MONTHS_SHORT, addDaysISO, todayISO } from '../../../design/core/format'
 import { title } from './Calendar'
 
 const api = vi.hoisted(() => ({
@@ -227,7 +227,9 @@ describe('Calendário — fontes, bandejas e soltar', () => {
     const user = await open()
     await user.click(await screen.findByRole('button', { name: 'Mês' }))
     const target = addDaysISO(TODAY, 2)
-    const cell = (await screen.findAllByRole('gridcell')).find((c) => c.getAttribute('aria-label')?.startsWith(`${Number(target.slice(8))} de`))!
+    // O nome do mês entra na busca: a grade também mostra dias do mês vizinho, com o mesmo número.
+    const label = new RegExp(`^${Number(target.slice(8))} de ${MONTHS_SHORT[Number(target.slice(5, 7)) - 1]}`, 'i')
+    const cell = (await screen.findAllByRole('gridcell')).find((c) => label.test(c.getAttribute('aria-label') ?? ''))!
     fireEvent.drop(cell, { dataTransfer: { getData: () => '11', types: ['text/task-id'] } })
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(11, { due_date: target }))
     expect(api.setTimeBlock).not.toHaveBeenCalled()

@@ -57,7 +57,7 @@ class Reminder:
         link: Deep link aberto ao tocar.
         agent: Canal de notificação do Android ("kaguya", "komi"…).
         task_id: Id da tarefa, quando o lembrete é de uma tarefa (base dos botões da notificação).
-        actions: Botões da notificação ("complete", "snooze_1h", "tomorrow"); vazio = sem botões.
+        actions: Botões da notificação ("complete", "focus", "snooze_1h", "tomorrow"); o app mostra os três primeiros que conhece; vazio = sem botões.
     """
 
     key: str
@@ -71,7 +71,7 @@ class Reminder:
 
 
 # Botões dos lembretes de tarefa (tratados por webapp/backend/push_actions.py).
-TASK_ACTIONS = ("complete", "snooze_1h", "tomorrow")
+TASK_ACTIONS = ("complete", "focus", "snooze_1h", "tomorrow")
 
 
 # ─── Utilidades ──────────────────────────────────────────────────────────────

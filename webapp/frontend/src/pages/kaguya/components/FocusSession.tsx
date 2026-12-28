@@ -5,13 +5,16 @@
 import { useEffect, useState } from 'react'
 import { Button, Chip, Field, IconButton, Input, Modal, Select, Textarea, confirm, toast } from '../../../design'
 import { kaguyaApi } from '../api'
-import type { CheckInBefore, FocusSession, Habit, Task } from '../types'
+import type { CheckInBefore, FocusActivity, FocusSession, Habit, Task } from '../types'
 import { FocusTree } from './FocusTree'
 
 // Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 // Segundos → "MM:SS" (ex.: 90 → "01:30").
 const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
+
+/** Nome do foco na tela. */
+export const focusName = (s: FocusSession) => s.task_title ?? s.habit_name ?? s.activity?.name ?? 'Foco avulso'
 
 /** Fase, tempo restante e crescimento da árvore, andando a cada segundo. Pausada, o relógio fica parado na hora da pausa. */
 export function useFocusClock(session: FocusSession) {
@@ -54,7 +57,7 @@ export function FocusWidget({ session, onPause, onFinish, onCancel }: { session:
       <div className="kn-fw-info">
         <span className="ds-mono">{t.label}</span>
         <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
-        <span className="kn-fw-task">{session.task_title ?? session.habit_name ?? 'Foco avulso'}</span>
+        <span className="kn-fw-task">{focusName(session)}</span>
       </div>
       <IconButton icon={session.paused_at ? 'play' : 'pause'} label={session.paused_at ? 'Retomar foco' : 'Pausar foco'} size={16} onClick={onPause} />
       <IconButton icon="check" label="Concluir sessão" size={16} onClick={onFinish} />
@@ -66,7 +69,8 @@ export function FocusWidget({ session, onPause, onFinish, onCancel }: { session:
 // Combinações prontas de foco/pausa em minutos.
 const PRESETS = [{ label: '25 / 5', focus: 25, brk: 5 }, { label: '50 / 10', focus: 50, brk: 10 }]
 // A que o foco se liga: uma tarefa, um hábito ou nada (avulso).
-type Target = 'task' | 'habit' | 'none'
+type Target = 'task' | 'habit' | 'activity' | 'none'
+const ACTIVITY: Record<FocusActivity['kind'], string> = { book: 'Leitura', game: 'Jogo', deck: 'Estudo' }
 
 // Modal de iniciar: escolhe o alvo (se não veio de uma tarefa) e a duração (preset ou personalizada).
 export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: Task | null; habitId?: number | null; onClose: () => void; onStarted: () => void }) {
@@ -77,6 +81,12 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
   const [target, setTarget] = useState<Target>(task ? 'task' : habitId ? 'habit' : 'none')
   const [habits, setHabits] = useState<Habit[]>([])
   const [habit, setHabit] = useState<number | null>(habitId ?? null)
+
+  // Leituras, jogos e baralhos: só são buscados se a pessoa escolher esse alvo.
+  const [activities, setActivities] = useState<FocusActivity[]>()
+  const [activity, setActivity] = useState('')
+  useEffect(() => { if (target === 'activity') kaguyaApi.focus.activities().then(setActivities, () => setActivities([])) }, [target])
+  const chosen = activities?.find((a) => `${a.kind}:${a.ref}` === activity)
 
   // Sugere a última duração usada (lembrada no servidor).
   useEffect(() => {
@@ -95,6 +105,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
       await kaguyaApi.focus.start({
         task_id: target === 'task' ? (task?.id ?? null) : null,
         habit_id: target === 'habit' ? habit : null,
+        ...(target === 'activity' && chosen && { activity: { kind: chosen.kind, ref: chosen.ref } }),
         focus_min: focusMin, break_min: breakMin, force,
       })
       onStarted()
@@ -115,7 +126,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" icon="play" disabled={starting || (target === 'habit' && habit == null)} onClick={() => void start(false)}>{starting ? 'Iniciando…' : 'Iniciar'}</Button>
+          <Button variant="primary" icon="play" disabled={starting || (target === 'habit' && habit == null) || (target === 'activity' && !chosen)} onClick={() => void start(false)}>{starting ? 'Iniciando…' : 'Iniciar'}</Button>
         </>
       )}
     >
@@ -127,6 +138,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
             <div className="kn-chips" role="group" aria-label="Focar em">
               <Chip on={target === 'none'} aria-pressed={target === 'none'} onClick={() => setTarget('none')}>Avulso</Chip>
               <Chip on={target === 'habit'} aria-pressed={target === 'habit'} onClick={() => setTarget('habit')}>Hábito</Chip>
+              <Chip on={target === 'activity'} aria-pressed={target === 'activity'} onClick={() => setTarget('activity')}>Leitura, jogo ou estudo</Chip>
             </div>
             {target === 'habit' && (
               <Select {...c} aria-label="Hábito" value={habit ?? ''} onChange={(e) => setHabit(e.target.value ? Number(e.target.value) : null)}>
@@ -134,6 +146,16 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
                 {habits.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
               </Select>
             )}
+            {target === 'activity' && (activities?.length === 0 ? <p className="ds-hint">Nada em andamento agora.</p> : (
+              <Select {...c} aria-label="Leitura, jogo ou estudo" value={activity} onChange={(e) => setActivity(e.target.value)}>
+                <option value="">{activities ? 'Escolha…' : 'Carregando…'}</option>
+                {(['book', 'game', 'deck'] as const).map((k) => activities?.some((a) => a.kind === k) && (
+                  <optgroup key={k} label={ACTIVITY[k]}>
+                    {activities.filter((a) => a.kind === k).map((a) => <option key={a.ref} value={`${k}:${a.ref}`}>{a.name}</option>)}
+                  </optgroup>
+                ))}
+              </Select>
+            ))}
           </>
         )}</Field>
       )}

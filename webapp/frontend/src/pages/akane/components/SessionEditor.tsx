@@ -1,7 +1,8 @@
 // Editar uma sessão do diário: data, nota, onde, com quem, etiquetas e resenha.
 
 import { useState } from 'react'
-import { Button, DatePicker, Field, Modal, PersonPicker, RateInput, TagInput, type PersonOption } from '../../../design'
+import { Button, CancelButton, DatePicker, Field, Modal, MoreFields, PersonPicker, RateInput, TagInput, type PersonOption } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { komiApi } from '../../komi/komiApi'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
@@ -24,11 +25,9 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // 'dirty' = algo mudou em relação à sessão original; o Modal usa isso para avisar antes de descartar.
-  const dirty = date !== entry.watched_date || rating !== entry.rating || review !== (entry.review ?? '')
-    || JSON.stringify(tags) !== JSON.stringify(entry.tags) || place !== (entry.watch_location?.id ?? null)
-    || JSON.stringify(people.map((p) => p.id)) !== JSON.stringify(entry.companions.map((p) => p.id))
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('sessao-filme', { date, rating, review, tags, place, people }, (v) => { setDate(v.date); setRating(v.rating); setReview(v.review); setTags(v.tags); setPlace(v.place); setPeople(v.people) }, { item: entry.id, title: () => 'mudanças nesta sessão' })
   // Valida a data (obrigatória e nunca no futuro), grava e recarrega o diário; em erro, mostra a mensagem e deixa tentar de novo.
   const save = async () => {
     if (!date) { setError('Escolha a data.'); return }
@@ -40,8 +39,10 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
       })
       akane.reload()
       toast('Sessão atualizada', { tone: 'success' })
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError(e instanceof Error ? e.message : 'Não foi possível salvar.')
       setSaving(false)
     }
@@ -50,9 +51,9 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
   return (
     <Modal
       title={`Editar sessão · ${entry.movie_title ?? 'Filme'}`}
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
       {/* Campos do formulário, empilhados; data e nota lado a lado. */}
       <div className="ds-stack">
@@ -60,22 +61,24 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
           <Field label="Data" error={error?.includes('data') ? error : null}>{(a) => <DatePicker {...a} value={date} onChange={(v) => { setDate(v); setError(null) }} />}</Field>
           <Field label="Nota">{() => <RateInput value={rating ?? 0} onChange={(v) => setRating(v || null)} />}</Field>
         </div>
-        <Field label="Onde assisti">
-          {(a) => <PlacePicker id={a.id} value={place} onChange={setPlace} known={entry.watch_location ? [entry.watch_location] : []} />}
-        </Field>
-        <Field label="Com quem">
-          {(a) => (
-            <PersonPicker
-              id={a.id}
-              value={people}
-              onChange={setPeople}
-              // Busca pessoas na Komi; `onCreate` cadastra uma nova na hora se o nome não existir.
-              search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
-              onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
-            />
-          )}
-        </Field>
-        <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={tags} onChange={setTags} />}</Field>
+        <MoreFields filled={!!place || people.length > 0 || tags.length > 0}>
+          <Field label="Onde assisti">
+            {(a) => <PlacePicker id={a.id} value={place} onChange={setPlace} known={entry.watch_location ? [entry.watch_location] : []} />}
+          </Field>
+          <Field label="Com quem">
+            {(a) => (
+              <PersonPicker
+                id={a.id}
+                value={people}
+                onChange={setPeople}
+                // Busca pessoas na Komi; `onCreate` cadastra uma nova na hora se o nome não existir.
+                search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
+                onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
+              />
+            )}
+          </Field>
+          <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={tags} onChange={setTags} />}</Field>
+        </MoreFields>
         <Field label="Resenha">{() => <SessionTextField size="roomy" label="Resenha" value={review} onChange={setReview} />}</Field>
         {error && !error.includes('data') && <p className="ds-errmsg" role="alert">{error}</p>}
       </div>

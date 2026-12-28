@@ -15,6 +15,7 @@ import { CinemaWidget } from '../widgets/CinemaWidget'
 import { DiaryWidget, FocusWidget, PeopleWidget, PlanWidget, WatchWidget } from '../widgets/ExtraWidgets'
 import { HabitGridWidget, HabitRingWidget, HabitWeekWidget } from '../widgets/HabitWidgets'
 import { ReadingBook, ReadingList, ReadingRow, ReadingSmall, type Last } from '../widgets/ReadingWidgets'
+import { PrincipalWidgets } from '../widgets/principais'
 import { AgendaWidget, ListWidget, kindsAll, type AgendaCfg, type ListCfg } from '../widgets/TaskWidgets'
 import { BOOKS, HABITS, KIND_LABEL, SOURCES, nowHM, type AgendaKind, type SourceGroup, type WidgetState } from '../widgets/widgetData'
 import '../widgets/widgets.css'
@@ -89,7 +90,14 @@ export function WidgetsView() {
     <Page wide>
       <section className="wg-intro" aria-label="Sobre os widgets">
         <h3>Widgets do Android</h3>
-        <p>Mockups da tela inicial, no tamanho real em dp. Toque nas caixinhas e nos botões para ver o comportamento (nada é gravado). O tema claro/escuro segue o botão de tema do app; cada widget usa o acento do agente dele.</p>
+        <p>Os quatro principais da spec 098, no tamanho real. Toque nas caixinhas e nos botões para ver o comportamento: nada é gravado. O tema segue o botão de tema do app.</p>
+      </section>
+
+      <PrincipalWidgets />
+
+      <section className="wg-intro wg-older" aria-label="Desenhos anteriores">
+        <h3>Desenhos anteriores</h3>
+        <p>Estudos antigos. Tarefas, Agenda e hábitos daqui foram substituídos pelos de cima. Os demais ficam como referência.</p>
       </section>
 
       <div className="wg-controls">

@@ -2,6 +2,8 @@
 // Salvar texto e criar nota usam `writeOrQueue`: sem internet a escrita fica na fila e sai depois, sem duplicar
 // (o servidor reconhece o Idempotency-Key e, no PATCH, o próprio hash do texto).
 
+import { fileFor } from '../../offline/files'
+import { cleanImage } from '../../media/prepareImage'
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 import { writeOrQueue, type WriteResult } from '../../lib/offlineWrites'
 import type { StatsPayload } from '../../design/core/stats'
@@ -132,17 +134,15 @@ export const kurisuApi = {
   /** `isPrivate` = nunca sai da Makima (fica fora do espelho do GitHub). */
   uploadAttachment: async (file: File, isPrivate = false): Promise<Attachment> => {
     const form = new FormData()
-    form.append('file', file)
+    form.append('file', await cleanImage(file))
     const res = await authFetch(`${BASE}/attachments${isPrivate ? '?private=true' : ''}`, { method: 'POST', body: form })
     if (!res.ok) throw await errorFromResponse(res)
     return res.json()
   },
+  /** Os bytes de um anexo pelo id (itens da caixa de entrada). */
+  attachmentById: (id: string): Promise<Blob> => fileFor(`${BASE}/attachments/${encodeURIComponent(id)}`),
   /** Os bytes do anexo de `![[anexos/x.png]]`. O `<img>` não manda o bearer do app, por isso o front baixa e usa um blob. */
-  attachmentBlob: async (path: string): Promise<Blob> => {
-    const res = await authFetch(`${BASE}/attachments/by-path${q({ path })}`)
-    if (!res.ok) throw await errorFromResponse(res)
-    return res.blob()
-  },
+  attachmentBlob: (path: string): Promise<Blob> => fileFor(`${BASE}/attachments/by-path${q({ path })}`),
 
   // ── Espelho Git (fatia 5) ──
   syncStatus: () => api.get<SyncStatus>(`${BASE}/sync`),

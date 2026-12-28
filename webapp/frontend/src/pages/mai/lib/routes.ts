@@ -6,7 +6,7 @@ import type { MaiView, NavState } from '../types'
 import { safeDecode } from '../../../design/headless/useShellRoute'
 
 /** Segmento de URL de cada tela (a série aberta usa `serie/<id>`). */
-const SEGMENT: Record<Exclude<MaiView, 'detail' | 'search'>, string> = {
+const SEGMENT: Record<Exclude<MaiView, 'detail'>, string> = {
   home: '',
   catalog: 'catalogo',
   diary: 'diario',
@@ -16,7 +16,7 @@ const SEGMENT: Record<Exclude<MaiView, 'detail' | 'search'>, string> = {
 }
 
 /** Segmento → tela (inclui nomes sem acento aceitos como apelido). */
-const VIEW_BY_SEGMENT: Record<string, Exclude<MaiView, 'detail' | 'search'>> = {
+const VIEW_BY_SEGMENT: Record<string, Exclude<MaiView, 'detail'>> = {
   catalogo: 'catalog',
   diario: 'diary',
   watchlist: 'watchlist',
@@ -52,7 +52,7 @@ export function navFromSub(sub: string): NavState {
  */
 export function subFromNav(view: string, param?: string | null): string {
   if (view === 'detail') return param ? `serie/${encodeURIComponent(param)}` : ''
-  const seg = SEGMENT[view as Exclude<MaiView, 'detail' | 'search'>] ?? ''
+  const seg = SEGMENT[view as Exclude<MaiView, 'detail'>] ?? ''
   if (view === 'catalog' && param) return `${seg}/${param}`
   return seg
 }

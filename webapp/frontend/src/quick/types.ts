@@ -33,7 +33,12 @@ export interface Preview {
   /** Até 3 opções; vazio = sem dúvida. */
   choices: Choice[]
   options: { categories: string[]; accounts: Account[] }
+  /** Dois ou mais pedidos na mesma frase: cada um com o próprio trecho e a própria prévia. */
+  items?: Item[]
 }
+
+/** Um dos pedidos de uma frase com vários. */
+export type Item = Omit<Preview, 'items' | 'rest'> & { text: string }
 
 /** Resposta de um registro gravado. */
 export interface Saved { status: string; summary: string; capture_id: string; href: string }

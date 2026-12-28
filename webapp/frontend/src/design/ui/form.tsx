@@ -51,6 +51,24 @@ export function Field({ label, hint, error, className, children }: FieldProps) {
   )
 }
 
+/**
+ * "Mais detalhes": recolhe os campos que quase nunca mudam, para o formulário começar curto.
+ * Com `filled` (algum deles já tem valor ou erro), abre sozinho: nada preenchido fica escondido.
+ */
+export function MoreFields({ filled = false, label = 'Mais detalhes', children }: { filled?: boolean; label?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(filled)
+  // Um rascunho retomado ou um erro pode preencher estes campos depois de abrir.
+  useEffect(() => { if (filled) setOpen(true) }, [filled])
+  return (
+    <>
+      <button type="button" className="ds-morefields" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'up' : 'down'} size={16} />{label}
+      </button>
+      {open && children}
+    </>
+  )
+}
+
 /** Campo de texto de uma linha com o estilo do Design System (aceita todas as props de <input>). */
 export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input className={cx('ds-input', className)} {...rest} />

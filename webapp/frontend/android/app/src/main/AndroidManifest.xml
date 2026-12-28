@@ -38,8 +38,25 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- Atalhos ao segurar o ícone (res/xml/shortcuts.xml). -->
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <!-- Arquivos: um ou vários. Os bancos mandam OFX com tipos diferentes; o conteúdo é conferido depois. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/x-ofx" />
+                <data android:mimeType="application/vnd.intu.qfx" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
+            <!-- Texto selecionado em qualquer app: "Makima" no menu de copiar e colar. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
 
         </activity>
 
@@ -61,7 +78,40 @@
             android:name=".PushActionReceiver"
             android:exported="false" />
 
-        <!-- Widgets da tela inicial (Jetpack Glance, spec 079). Cada um é um receiver + um XML de metadados. -->
+        <!-- Widgets da tela inicial (specs 079 e 098). Cada um é um receiver + um XML de metadados. -->
+        <!-- Toques nos widgets. Fechados: só o próprio app manda para eles. A segunda é uma tela sem desenho, usada pelas
+             linhas das listas; a terceira é a janela de escrever, que abre por cima da tela inicial. -->
+        <receiver android:name=".widgets.WidgetActionReceiver" android:exported="false" />
+        <activity
+            android:name=".widgets.WidgetTapActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity
+            android:name=".widgets.CaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme.Write"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <receiver android:name=".widgets.CaptureReceiver" android:label="@string/widget_capture_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_capture_info" />
+        </receiver>
+        <receiver android:name=".widgets.CareReceiver" android:label="@string/widget_care_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_care_info" />
+        </receiver>
+        <receiver android:name=".widgets.NowReceiver" android:label="@string/widget_now_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_now_info" />
+        </receiver>
+        <receiver android:name=".widgets.ContinueReceiver" android:label="@string/widget_continue_name" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_continue_info" />
+        </receiver>
         <receiver android:name=".widgets.TasksReceiver" android:label="@string/widget_tasks_name" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tasks_info" />
@@ -81,6 +131,35 @@
         <receiver android:name=".widgets.NamiReceiver" android:label="@string/widget_nami_name" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_nami_info" />
+        </receiver>
+
+        <!-- Blocos do painel rápido (spec 100). Só o próprio Android consegue ligar estes serviços (permission). -->
+        <service android:name=".tiles.CaptureTile" android:exported="true" android:icon="@drawable/wg_ic_add" android:label="@string/tile_capture" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tiles.ExpenseTile" android:exported="true" android:icon="@drawable/wg_ic_expense" android:label="@string/tile_expense" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tiles.NoteTile" android:exported="true" android:icon="@drawable/wg_ic_note" android:label="@string/tile_note" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tiles.FocusTile" android:exported="true" android:icon="@drawable/wg_ic_focus" android:label="@string/tile_focus" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tiles.VoiceTile" android:exported="true" android:icon="@drawable/wg_ic_mic" android:label="@string/tile_voice" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".tiles.QuietTile" android:exported="true" android:icon="@drawable/wg_ic_quiet" android:label="@string/tile_quiet" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
+        <!-- Botões do aviso de foco, alarme do fim e o reinício do celular, que apaga os alarmes. Outros apps não o acionam:
+             os dois recados de sistema abaixo só o Android pode mandar. -->
+        <receiver android:name=".focus.FocusReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
 
         <!-- Leitor das notificações do banco (spec 092). Só o próprio Android consegue ligar este serviço (permission abaixo),
@@ -111,12 +190,22 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- Leitor de texto e de código (spec 099): o Google Play já baixa junto com o app, para estar pronto no primeiro uso. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr,barcode_ui" />
     </application>
 
     <!-- Android 11+: para saber se o aparelho tem reconhecimento de voz (botão de microfone da captura rápida). -->
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <!-- Segurar para falar e ouvir as respostas: sem isto o Android 11 ou mais novo esconde esses serviços do app. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -125,6 +214,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+: permissão para mostrar notificações (pedida no app na primeira abertura). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Fim do foco na hora certa, com o app fechado (spec 100). Até o Android 12 vale a primeira; do 13 em diante, a segunda. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 16+: deixa o tempo do foco aparecer em destaque no topo da tela. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Vibração leve ao concluir/errar algo. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Gravar áudio nos cards (ver src/pages/kurisu/cards/recorder.ts). O Android pergunta à pessoa na primeira gravação;

@@ -1,16 +1,26 @@
 // Aba "Conversar": chat com a Makima (Hermes). Conversa própria do app, resposta em tempo real, texto formatado,
 // cartões em português do que os agentes fizeram, Parar, tentar de novo e rolagem que não puxa quem subiu para ler.
+// Fotos (spec 099): até 10 por mensagem, já sem o local da câmera, com um aviso na primeira vez.
 // A memória de longo prazo do Hermes é a mesma do WhatsApp; só o histórico mostrado aqui é do app.
 
+import { ResumeOffer } from '../../../handoff/ResumeOffer'
+import type { Position } from '../../../handoff/resume'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, RichText, confirm, toast } from '../../../design'
 import { haptic } from '../../../native/haptics'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
 import { AGENTS } from '../../../design/core/agents'
 import { useKeyboardInset } from '../../../design/headless/useKeyboardInset'
+import { canSpeak, speak as speakAloud, spoken, stopSpeaking } from '../../../native/speaker'
 import { useVoiceProvider } from '../../../design/headless/voice'
 import { onQuestion, takeQuestion } from '../../../quick/actions'
 import { HoldToTalk } from '../../../native/HoldToTalk'
+import { carried, dropCarried } from '../../../incoming/carry'
+import { askOnce } from '../../../media/consent'
+import { MAX_PHOTOS, PhotoPicker, PhotoStrip } from '../../../media/PhotoPicker'
+import { cleanImage } from '../../../media/prepareImage'
+import { StoredImage } from '../../../media/StoredImage'
+import { kurisuApi } from '../../kurisu/kurisuApi'
 import { makimaApi } from '../makimaApi'
 import { actionText, formatClock, prefersTouchKeyboard, useLoad } from '../lib'
 import type { ChatAction, ChatMessage, ChatSession } from '../types'
@@ -52,6 +62,13 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
   // messages: o que aparece na tela (histórico + o que está sendo escrito agora); começa pelo cache para reabrir sem piscar.
   const [messages, setMessages] = useState<ChatMessage[]>(() => (threadId ? [] : cache?.messages ?? []))
   const [text, setText] = useState('')  // conteúdo da caixa de mensagem
+  const [photos, setPhotos] = useState<File[]>([])  // fotos que vão com a próxima mensagem
+  const [picking, setPicking] = useState(false)
+  // Fotos que vieram do Registrar ou do "Compartilhar": entram na caixa, sem enviar.
+  useEffect(() => {
+    const files = active ? carried('chat')?.files : undefined
+    if (files) { setPhotos((old) => [...old, ...files].slice(0, MAX_PHOTOS)); dropCarried('chat') }
+  }, [active])
   // Pergunta escrita no painel Registrar: entra na caixa do chat do dia, sem enviar.
   useEffect(() => {
     if (!active || threadId) return
@@ -146,11 +163,39 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
     if (nearBottom.current) setUnseen(0)
   }
 
+  // Onde a leitura está, para continuar em outro aparelho (spec 103): a primeira mensagem à vista.
+  const readPlace = () => {
+    const el = log.current
+    if (!el) return null
+    const top = el.getBoundingClientRect().top
+    const rows = [...el.querySelectorAll<HTMLElement>('.mk-msg[data-id]')]
+    const row = nearBottom.current ? rows.at(-1) : rows.find((r) => r.getBoundingClientRect().bottom > top + 8)
+    const id = Number(row?.dataset.id)
+    return id > 0 ? { message_id: id, end: nearBottom.current } : null // mensagem ainda sem id do servidor não serve
+  }
+  const goToPlace = ({ message_id }: Position) => {
+    const row = log.current?.querySelector<HTMLElement>(`.mk-msg[data-id="${Number(message_id)}"]`)
+    if (!row) return false
+    nearBottom.current = false
+    row.scrollIntoView({ block: 'start' })
+    return true
+  }
+
   // Envia a mensagem: mostra já a bolha do usuário e uma bolha vazia da Makima que vai sendo preenchida pelo streaming.
   const send = useCallback(async (raw: string) => {
-    const msg = (quote ? '> ' + quote.slice(0, 800).replaceAll('\n', '\n> ') + '\n\n' : '') + raw.trim()
+    const words = raw.trim() || (photos.length ? 'O que você vê aqui?' : '')
+    const msg = (quote ? '> ' + quote.slice(0, 800).replaceAll('\n', '\n> ') + '\n\n' : '') + words
     if (msg.length > 4000) { toast('A mensagem com citação ultrapassa 4000 caracteres.'); return }
-    if (!raw.trim() || sending) return
+    if (!words || sending) return
+    let images: string[] = []
+    if (photos.length) {
+      const ok = await askOnce('chat-photos', { title: 'As fotos vão para a IA do Chat', body: 'A Makima usa um serviço de IA de fora para ler as fotos. Elas também ficam nos anexos do Caderno. Vou perguntar só desta vez.', confirmLabel: 'Pode mandar' })
+      if (!ok) return
+      setSending(true)
+      try { images = await Promise.all(photos.map(async (f) => (await kurisuApi.uploadAttachment(await cleanImage(f, 1600))).id)) }
+      catch (e) { setSending(false); toast(e instanceof Error ? e.message : 'Não consegui mandar as fotos. Elas continuam aqui.', { tone: 'error' }); return }
+      setPhotos([])
+    }
     setQuote('')
     setFailed(null)
     setSending(true)
@@ -160,7 +205,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
     const stamp = Date.now()
     const iso = new Date(stamp).toISOString()
     const botId = `a${stamp}`
-    setMessages((m) => [...m, { id: `u${stamp}`, role: 'user', content: msg, actions: [], created_at: iso }, { id: botId, role: 'assistant', content: '', actions: [], created_at: iso }])
+    setMessages((m) => [...m, { id: `u${stamp}`, role: 'user', content: msg, actions: [], images, created_at: iso }, { id: botId, role: 'assistant', content: '', actions: [], created_at: iso }])
     // patchBot altera só a bolha da Makima em andamento; dropEmptyBot a remove se nada chegou (erro ou parada).
     const patchBot = (fn: (m: ChatMessage) => ChatMessage) => setMessages((all) => all.map((m) => (m.id === botId ? fn(m) : m)))
     const dropEmptyBot = () => setMessages(all => all.filter(m => m.id !== botId || m.content || m.actions.some(a => a.state)))
@@ -175,7 +220,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
           return m
         })),
         onError: (message) => { setFailed({ text: msg, message }); dropEmptyBot() },
-      }, abort.current.signal, { threadId })
+      }, abort.current.signal, { threadId, ...(images.length ? { images } : {}) })
     } catch (e) {
       if ((e as Error).name === 'AbortError') {
         patchBot((m) => ({ ...m, stopped: true }))
@@ -188,7 +233,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
       setSending(false)
       abort.current = null
     }
-  }, [sending, threadId, quote])
+  }, [sending, threadId, quote, photos])
 
   // Botão Parar: cancela a requisição; o catch acima trata o AbortError como parada normal, não como falha.
   const stop = () => abort.current?.abort()
@@ -264,6 +309,7 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
             <strong>{threadTitle ? `Sobre: ${threadTitle}` : 'Sobre o aviso'}</strong>
           </div>
         )}
+        {active && enabled && messages.length > 0 && <ResumeOffer kind="chat" refId={threadId ?? 'dia'} box={log} read={readPlace} goTo={goToPlace} />}
         <div className="mk-chat-main">
           <div className="mk-chat-log" ref={log} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversa com a Makima">
             {older && <Button onClick={loadEarlier}>Mensagens anteriores</Button>}
@@ -291,12 +337,15 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
 
         {quote && <div className="mk-tools"><span>{quote.slice(0, 120)}</span>
           <Button size="sm" onClick={() => setQuote('')}>Remover citação</Button></div>}
+        {photos.length > 0 && <PhotoStrip files={photos} onChange={setPhotos} />}
+        {picking && <PhotoPicker action="Pôr na mensagem" max={MAX_PHOTOS - photos.length} onClose={() => setPicking(false)} onDone={(files) => { setPicking(false); setPhotos([...photos, ...files]) }} />}
         {enabled && !current?.archived && <form className="mk-chat-bar" onSubmit={submit}
           // O blur antes do click recoloca a navegação sob o dedo e desloca o botão.
           // Preserva o foco existente sem reabrir o teclado se ele já foi fechado.
           onMouseDown={e => {
             if (document.activeElement === area.current && (e.target as Element).closest('button')) e.preventDefault()
           }}>
+          {!sending && photos.length < MAX_PHOTOS && <Button type="button" variant="ghost" icon="image" aria-label="Pôr fotos" onClick={() => setPicking(true)} />}
           <textarea
             ref={area}
             className="mk-chat-in"
@@ -308,11 +357,11 @@ export function Chat({ go, threadId, active, session, context, clearContext, onM
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
           />
-          {!sending && <HoldToTalk onText={(said) => { setText((t) => (t ? `${t} ${said}` : said)); area.current?.focus() }} />}
-          {voice && !sending && <Button type="button" variant="ghost" icon="mic" aria-label="Falar" onClick={() => void speak()} />}
+          {!sending && <HoldToTalk onText={(said) => { setText((t) => (t ? `${t} ${said}` : said)); area.current?.focus() }}
+            fallback={voice && <Button type="button" variant="ghost" icon="mic" aria-label="Falar" onClick={() => void speak()} />} />}
           {sending
             ? <Button type="button" icon="close" onClick={stop}>Parar</Button>
-            : <Button type="submit" variant="primary" icon="send" aria-label="Enviar" disabled={!text.trim()} />}
+            : <Button type="submit" variant="primary" icon="send" aria-label="Enviar" disabled={!text.trim() && !photos.length} />}
         </form>}
       </div>
     </Page>
@@ -339,7 +388,7 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
   const consulted = confirming ? pending : consultedAgents(m.actions)
   // Cabeçalho na 1ª resposta de uma sequência, ou sempre que a resposta consultou alguém.
   const header = m.role === 'assistant' && (!grouped || consulted.length > 0)
-  return <div className="mk-msg" data-role={m.role} data-grouped={grouped && !header}
+  return <div className="mk-msg" data-id={m.id} data-role={m.role} data-grouped={grouped && !header}
     onTouchStart={e => {
       cancelHold()
       touch.current = [e.touches[0].clientX, e.touches[0].clientY]
@@ -360,6 +409,7 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
       </span>
       <strong className="mk-author">{authorLabel(consulted.map(a => a.name), confirming)}</strong>
     </div>}
+    {!!m.images?.length && <div className="md-strip">{m.images.map((id, i) => <StoredImage key={id} id={id} alt={`Foto ${i + 1}`} />)}</div>}
     {thinking ? <p className="mk-dots" role="status" aria-label="A Makima está respondendo"><i /><i /><i /></p>
       : m.role === 'assistant' ? <RichText text={m.content} /> : <p>{m.content}</p>}
     {m.actions.filter(a => !a.read && a.state).map((a, i) => <ActionCard key={a.call_id ?? i} action={a} go={go} />)}
@@ -369,6 +419,7 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
       {m.created_at && <time className="mk-msg-time" dateTime={m.created_at}>{formatClock(m.created_at)}</time>}
     </div>}
     {expanded && <div className="mk-tools">
+      {m.role === 'assistant' && m.content && <Listen text={m.content} />}
       <Button size="sm" onClick={reply}>Responder</Button>
       <Button size="sm" onClick={async () => {
         try { await navigator.clipboard.writeText(m.content); toast('Copiado') }
@@ -377,6 +428,19 @@ function Bubble({ m, go, reply, branch, busy, grouped }: {
       {typeof m.id === 'number' && <Button size="sm" onClick={() => branch(Number(m.id))}>Continuar em nova sessão</Button>}
     </div>}
   </div>
+}
+
+/** Ouvir a resposta com a voz do aparelho. Só fala a pedido, e o mesmo botão para. */
+function Listen({ text }: { text: string }) {
+  const [on, setOn] = useState(false)
+  useEffect(() => () => { if (on) stopSpeaking() }, [on])
+  if (!canSpeak()) return null
+  const say = async () => {
+    if (on) { setOn(false); return }
+    setOn(true)
+    try { await speakAloud(spoken(text)) } catch (e) { toast(e instanceof Error ? e.message : 'Não consegui ler em voz alta.', { tone: 'error' }) } finally { setOn(false) }
+  }
+  return <Button size="sm" aria-pressed={on} onClick={() => void say()}>{on ? 'Parar de ler' : 'Ouvir'}</Button>
 }
 
 type Agent = (typeof AGENTS)[number]

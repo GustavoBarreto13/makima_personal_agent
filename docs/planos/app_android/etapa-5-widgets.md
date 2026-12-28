@@ -1,5 +1,10 @@
 # Etapa 5 — Widgets, tile e timer de foco
 
+> **Estado atual (spec 098):** nove widgets em `RemoteViews`, sem Glance: Captura rápida, Tarefas, Agenda, Maomao, Agora,
+> Continuar, Hábitos, Um hábito e Nami. O toque muda a tela primeiro e envia depois (`WidgetQueue.kt`), tudo tem Desfazer por
+> 7 dias, e a galeria fica em Preferências. Decisões e medidas: `specs/098-widgets-agentes/research.md`. O que segue abaixo é
+> o plano original e a primeira versão (spec 079).
+
 **Dificuldade:** ⭐⭐⭐ · **Tempo:** 3–4 semanas · **Quem faz:** Claude (Kotlin + backend) + você (testar e ajustar bateria)
 
 ## O que é e por quê

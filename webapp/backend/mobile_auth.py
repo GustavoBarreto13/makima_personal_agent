@@ -234,7 +234,10 @@ def _db_list_devices(email: str) -> list[dict]:
 
     with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
-            "SELECT id, name, platform, created_at, last_used_at FROM mobile_devices "
+            # Lidas pelo JSON da linha: num banco ainda sem as colunas da spec 103, valem os padrões.
+            "SELECT id, name, platform, created_at, last_used_at, "
+            "COALESCE((to_jsonb(d)->>'accepts_items')::boolean, TRUE) AS accepts_items, "
+            "COALESCE((to_jsonb(d)->>'accepts_push')::boolean, TRUE) AS accepts_push FROM mobile_devices d "
             "WHERE email = %s AND revoked_at IS NULL ORDER BY last_used_at DESC",
             (email,),
         )
@@ -330,3 +333,29 @@ def is_device_active(device_id: str) -> bool:
     ativo = device is not None and device["revoked_at"] is None
     _active_cache[device_id] = (ativo, agora)
     return ativo
+
+
+# ── Esqueci o código da Makima (spec 100) ─────────────────────────────────────
+# O código vive só no celular. Aqui fica apenas a permissão, dada por outro aparelho, para criar outro.
+
+UNLOCK_MINUTES = 10
+
+
+def allow_unlock(device_id: str) -> None:
+    """Deixar este aparelho criar um código novo pelos próximos minutos"""
+    from agents.db import get_conn
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("ALTER TABLE mobile_devices ADD COLUMN IF NOT EXISTS unlock_until TIMESTAMPTZ")
+        cur.execute("UPDATE mobile_devices SET unlock_until = NOW() + make_interval(mins => %s) WHERE id = %s AND revoked_at IS NULL",
+                    (UNLOCK_MINUTES, device_id))
+
+
+def use_unlock(device_id: str) -> bool:
+    """Gastar a permissão. Conferir e apagar são o mesmo comando: dois pedidos juntos não passam os dois."""
+    from agents.db import get_conn
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("ALTER TABLE mobile_devices ADD COLUMN IF NOT EXISTS unlock_until TIMESTAMPTZ")
+        cur.execute("UPDATE mobile_devices SET unlock_until = NULL WHERE id = %s AND revoked_at IS NULL AND unlock_until > NOW()", (device_id,))
+        return cur.rowcount > 0

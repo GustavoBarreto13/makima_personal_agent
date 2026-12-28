@@ -3,7 +3,8 @@
 // Ao editar um já registrado, aparece também o desfecho: guardado, acabei falando, deixei ir.
 
 import { useState } from 'react'
-import { Button, Field, Input, Modal, PersonPicker, Textarea, toast, type PersonOption } from '../../../design'
+import { Button, CancelButton, Field, Input, Modal, PersonPicker, Textarea, toast, type PersonOption } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { fmtDateLong } from '../../../design/core/format'
 import { createPerson, searchPeople } from '../lib/people'
 import { REASONS, STATUSES } from '../lib/unsaid'
@@ -35,8 +36,10 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
   const [note, setNote] = useState(item?.outcome_note ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Qualquer campo preenchido conta como alteração (o modal pergunta antes de descartar).
-  const dirty = !!body || !!recipient || people.length > 0 || !!reason
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada do diário aparecer.
+  const kept = useFormDraft('nao-dito', { people, recipient, body, reason, why, status, note }, (v) => {
+    setPeople(v.people); setRecipient(v.recipient); setBody(v.body); setReason(v.reason); setWhy(v.why); setShowWhy(!!v.why); setStatus(v.status); setNote(v.note)
+  }, { item: item?.id, title: () => (item ? 'mudanças neste não dito' : 'um não dito') })
 
   // Os três campos centrais (quem, o quê, por quê) são obrigatórios; o resto é opcional.
   async function save() {
@@ -61,8 +64,10 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
       }
       onSaved(saved ? { ...saved, date } : null)
       if (saved) toast('Guardado. Isso já saiu de você.', { tone: 'success' })
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError(e instanceof Error ? e.message : 'Não consegui guardar.')
     } finally {
       setSaving(false)
@@ -73,12 +78,13 @@ export function UnsaidComposer({ date, item, initialPerson, onClose, onSaved }: 
     <Modal
       title={item ? 'Não dito' : 'O que você não disse'}
       onClose={onClose}
-      dirty={dirty}
+      draft={kept}
       size="lg"
       footer={
         <div className="vl-row vl-row-end">
           <span className="vl-muted ds-mono">{fmtDateLong(item?.date ?? date)}</span>
           <span className="vl-spacer" />
+          <CancelButton draft={kept} onClose={onClose} disabled={saving} />
           <Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>{saving ? 'Guardando…' : 'Guardar'}</Button>
         </div>
       }

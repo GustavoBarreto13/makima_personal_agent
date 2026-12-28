@@ -3,7 +3,8 @@
 // apagar tem Desfazer.
 
 import { useMemo, useState } from 'react'
-import { Button, DatePicker, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Modal, SegmentedControl, Tag, Textarea } from '../../../../design'
+import { Button, CancelButton, DatePicker, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Modal, SegmentedControl, Tag, Textarea } from '../../../../design'
+import { useFormDraft } from '../../../../lib/useFormDraft'
 import { toast } from '../../../../design/headless/toast'
 import { fmtDate, fmtMonthYear } from '../../../../design/core/format'
 import { useKomi } from '../../context'
@@ -15,11 +16,12 @@ import type { Interaction, InteractionKind, PersonRow, RecordSpace } from '../..
 /** Modal de editar um contato (tipo, dia, espaço e nota); avisa antes de descartar se algo mudou. */
 function InteractionEditor({ item, person, onClose }: { item: Interaction; person: PersonRow; onClose: () => void }) {
   const komi = useKomi()
-  // Valores iniciais guardados à parte: comparando com eles o modal sabe se há alteração não salva (`dirty`).
   const start = { kind: item.kind, date: item.date, note: item.note ?? '', context: item.context }
   const [d, setD] = useState(start)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('contato', d, setD, { item: item.id, title: (v) => v.note.trim() || 'mudanças neste contato' })
   // Contato futuro não faz sentido (é um registro do que já aconteceu): bloqueia antes de chamar a API.
   const submit = async () => {
     if (d.date > komi.today) { setError('O contato precisa ser de hoje ou de antes.'); return }
@@ -27,12 +29,13 @@ function InteractionEditor({ item, person, onClose }: { item: Interaction; perso
     try {
       await komiApi.updateInteraction(item.id, { kind: d.kind, happened_at: d.date, note: d.note.trim(), context: d.context })
       komi.reload()
+      kept.done()
       onClose()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
+    } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.'); setSaving(false) }
   }
   return (
-    <Modal title="Editar contato" size="sm" dirty={JSON.stringify(d) !== JSON.stringify(start)} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}>
+    <Modal title="Editar contato" size="sm" draft={kept} onClose={onClose}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}>
       <div className="ds-stack">
         <Field label="Como foi?">
           {() => <SegmentedControl<InteractionKind> label="Tipo de contato" value={d.kind} options={INTERACTION_ORDER.map((k) => ({ value: k, label: INTERACTION[k].label, icon: INTERACTION[k].icon }))} onChange={(kind) => setD({ ...d, kind })} />}

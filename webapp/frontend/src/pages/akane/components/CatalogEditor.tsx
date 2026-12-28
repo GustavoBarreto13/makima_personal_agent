@@ -2,7 +2,8 @@
 // Nota, curtida, sessões e etiquetas são pessoais e não passam por aqui.
 
 import { useState } from 'react'
-import { Button, Field, Input, Modal, NumberInput, TagInput, Textarea } from '../../../design'
+import { Button, CancelButton, Field, Input, Modal, NumberInput, TagInput, Textarea } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
@@ -26,9 +27,9 @@ export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () =>
   // Aceita até 5 anos à frente: filmes anunciados ainda sem estreia.
   const maxYear = Number(akane.today.slice(0, 4)) + 5
   // Alguma coisa mudou? (listas são comparadas pelo conteúdo, não pela referência).
-  const dirty = title !== movie.title || year !== (movie.year ? String(movie.year) : '') || runtime !== (movie.runtime ? String(movie.runtime) : '')
-    || JSON.stringify(director) !== JSON.stringify(movie.director) || JSON.stringify(genres) !== JSON.stringify(movie.genres) || overview !== (movie.overview ?? '')
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('filme', { title, year, runtime, director, genres, overview }, (v) => { setTitle(v.title); setYear(v.year); setRuntime(v.runtime); setDirector(v.director); setGenres(v.genres); setOverview(v.overview) }, { item: movie.id, title: () => 'mudanças neste filme' })
   // Valida tudo antes de enviar e junta os erros por campo; 1888 é o primeiro filme da história, 1500 min é o teto de duração aceito.
   const save = async () => {
     const e: Record<string, string> = {}
@@ -46,8 +47,10 @@ export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () =>
       })
       akane.reload()
       toast('Dados do filme atualizados', { tone: 'success' })
+      kept.done()
       onClose()
     } catch (err) {
+      kept.failed(err)
       setErrors({ form: err instanceof Error ? err.message : 'Não foi possível salvar.' })
       setSaving(false)
     }
@@ -56,9 +59,9 @@ export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () =>
   return (
     <Modal
       title="Editar dados do filme"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
       <div className="ds-stack">
         <Field label="Título" error={errors.title}>{(a) => <Input {...a} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>

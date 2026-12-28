@@ -21,6 +21,7 @@ Usage:
 """
 
 from datetime import date, datetime
+from typing import Literal
 
 # APIRouter agrupa as rotas; Depends injeta a dependência de autenticação; Header lê o cabeçalho Idempotency-Key.
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -563,7 +564,7 @@ def _futaba() -> dict:
 # ═════════════════════════════════════════════════════════════════════════════
 
 @router.get("/summary")
-def hub_summary(user: dict = Depends(require_user)) -> dict:
+def hub_summary(hide: str = "", user: dict = Depends(require_user)) -> dict:
     """Agregar os 2 stats reais de cada um dos 8 agentes do Makima Hub.
 
     Calcula, para cada domínio (Nami, Frieren, Komi, Violet, Kaguya, Mai, Marin,
@@ -574,6 +575,7 @@ def hub_summary(user: dict = Depends(require_user)) -> dict:
     HTTP 200 com as 8 chaves (REQ-11 / REQ-15).
 
     Args:
+        hide: Agentes trancados no aparelho (spec 100), separados por vírgula: vêm como `None`, sem consulta.
         user: Dados do usuário autenticado (injetado por Depends(require_user)).
               A ausência de cookie válido resulta em HTTP 401 antes deste corpo.
 
@@ -601,10 +603,11 @@ def hub_summary(user: dict = Depends(require_user)) -> dict:
     }
 
     out: dict = {}
+    locked = _values(hide) or set()
     for chave, fn in agentes.items():
         try:
             # Calcula os stats do agente; em caso de sucesso, popula a chave.
-            out[chave] = fn()
+            out[chave] = None if chave in locked else fn()
         except Exception:
             # Isolamento de falha: NUNCA propaga — a chave do agente que falhou
             # vira None e os demais agentes permanecem intactos (resposta ainda 200).
@@ -641,20 +644,21 @@ def _now_block() -> dict:
     return {"focus": focus, "next": None}
 
 
-def _attention_block(errors: list[str] | None = None) -> list[dict]:
+def _attention_block(errors: list[str] | None = None, hide: set[str] | None = None) -> list[dict]:
     """O que pede ação: tarefas de outros dias, contas a pagar, aniversários próximos.
 
     Args:
         errors: Lista que recebe o nome de cada fonte que falhou, para a tela avisar só no bloco dela.
+        hide: Agentes trancados no aparelho, que não são consultados.
     """
+    hide = hide or set()
     items: list[dict] = []
     failed = errors if errors is not None else []
 
     try:
         from agents.kaguya.tools_tasks import list_tasks_today
 
-        t = list_tasks_today(only_chargeable=True)
-        n = len(t["overdue"])
+        n = 0 if "kaguya" in hide else len(list_tasks_today(only_chargeable=True)["overdue"])
         if n:
             items.append({"id": "overdue", "agent": "kaguya", "tone": "danger",
                           "label": "Tarefas de outros dias para rever",
@@ -665,7 +669,7 @@ def _attention_block(errors: list[str] | None = None) -> list[dict]:
     try:
         from agents.nami.tools_plan import get_month_plan
 
-        plano = get_month_plan("")
+        plano = {} if "nami" in hide else get_month_plan("")
         if plano.get("status") == "ok":
             from agents.nami.boleto import sugere_saude
 
@@ -683,7 +687,7 @@ def _attention_block(errors: list[str] | None = None) -> list[dict]:
     try:
         from agents.komi.tools import upcoming_birthdays
 
-        r = upcoming_birthdays(days=6)
+        r = {} if "komi" in hide else upcoming_birthdays(days=6)
         if r.get("status") == "ok":
             for b in r["birthdays"]:
                 if b["in_days"] > 6:
@@ -698,14 +702,15 @@ def _attention_block(errors: list[str] | None = None) -> list[dict]:
     return items
 
 
-def _numbers_block() -> dict:
-    """Números dos widgets (cada um None se falhar). Valores já formatados."""
+def _numbers_block(hide: set[str] | None = None) -> dict:
+    """Números dos widgets (cada um None se falhar). Valores já formatados. Os agentes em `hide` não são consultados."""
     out: dict = {}
+    hide = hide or set()
 
     try:
         from agents.nami.tools_plan import get_month_plan
 
-        p = get_month_plan("")
+        p = {} if "nami" in hide else get_month_plan("")
         if p.get("status") == "ok":
             # Mesmo stat principal do card da Nami (no azul semanal, no estouro total do mês, fallback "livre no mês").
             out["nami_livre"] = {**_nami_primary_stat(p), "href": "/nami"}
@@ -715,15 +720,16 @@ def _numbers_block() -> dict:
     try:
         from agents.kaguya.tools_tasks import list_tasks_today
 
-        t = list_tasks_today(only_chargeable=True)
-        out["kaguya_hoje"] = {"v": str(len(t["today"])), "k": "tarefas hoje", "href": "/kaguya/hoje"}
+        if "kaguya" not in hide:
+            t = list_tasks_today(only_chargeable=True)
+            out["kaguya_hoje"] = {"v": str(len(t["today"])), "k": "tarefas hoje", "href": "/kaguya/hoje"}
     except Exception:
         out["kaguya_hoje"] = None
 
     try:
         from agents.kaguya.tools_habits import list_habits
 
-        hs = list_habits()
+        hs = [] if "kaguya" in hide else list_habits()
         feitos = sum(1 for h in hs if h.get("done_today"))
         out["habitos"] = {"v": f"{feitos} de {len(hs)}", "k": "hábitos feitos hoje", "href": "/kaguya/habitos"} if hs else None
     except Exception:
@@ -731,8 +737,9 @@ def _numbers_block() -> dict:
 
     try:
         # Jogos em andamento (Futaba): só a contagem; o detalhe fica na ficha do jogo.
-        n = run_select("SELECT COUNT(*) AS n FROM games WHERE deleted = FALSE AND status IN ('jogando', 'continuo')")
-        out["futaba_jogando"] = {"v": str(int(n[0]["n"])), "k": "jogos em andamento", "href": "/futaba"}
+        if "futaba" not in hide:
+            n = run_select("SELECT COUNT(*) AS n FROM games WHERE deleted = FALSE AND status IN ('jogando', 'continuo')")
+            out["futaba_jogando"] = {"v": str(int(n[0]["n"])), "k": "jogos em andamento", "href": "/futaba"}
     except Exception:
         out["futaba_jogando"] = None
 
@@ -740,8 +747,9 @@ def _numbers_block() -> dict:
         from agents.journal.tools import get_stats as _journal_stats
         from agents.kaguya.tz import today_sp
 
-        s = _journal_stats(year=today_sp().year)
-        out["violet_dias"] = {"v": str(s["days_written"]), "k": "dias escritos no ano", "href": "/violet"}
+        if "violet" not in hide:
+            s = _journal_stats(year=today_sp().year)
+            out["violet_dias"] = {"v": str(s["days_written"]), "k": "dias escritos no ano", "href": "/violet"}
     except Exception:
         out["violet_dias"] = None
 
@@ -749,14 +757,15 @@ def _numbers_block() -> dict:
 
 
 @router.get("/today")
-def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
+def hub_today(light: bool = False, hide: str = "", user: dict = Depends(require_user)) -> dict:
     """Painel "Hoje" da home: primeiro passo, prioridades, agenda, continuar, precisa de você e números.
 
     Cada bloco é calculado em `try/except` isolado — falha vira `None`/`[]`, nunca 500.
     Os cards dos agentes continuam vindo de `GET /api/hub/summary`.
 
     Args:
-        light: "Dia leve" ligado pela pessoa: uma ação pequena e uma alternativa. Não muda nenhuma tarefa.
+        light: Baixa energia ligada pela pessoa: uma ação pequena e uma alternativa. Não muda nenhuma tarefa.
+        hide: Agentes trancados no aparelho (spec 100), separados por vírgula: nada deles volta, nem a quantidade.
         user: Usuário autenticado.
     """
     from agents.kaguya.tz import today_sp
@@ -776,19 +785,20 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
 
     today = today_sp()
     # Agenda de hoje + 6 dias e "Continue de onde parou" (spec 087); se tudo falhar, a tela mostra "agenda" indisponível.
-    details = seguro(week, {"events": [], "resume": [], "errors": ["agenda"]})
+    hidden = _values(hide) or set()
+    details = seguro(lambda: week(hidden) if hidden else week(), {"events": [], "resume": [], "errors": ["agenda"]})
     visible = details.pop("visible", None)
     # "Precisa de atenção": só agentes visíveis no Calendar Hub, só dentro dos 7 dias locais, e sem repetir o
     # aviso genérico de "tarefas vencidas" quando a agenda já lista cada vencida com seus botões.
     failed: list[str] = []
-    attention = [item for item in seguro(lambda: _attention_block(failed), [])
+    attention = [item for item in seguro(lambda: _attention_block(failed, hidden), [])
                  if (visible is None or item["agent"] in visible)
                  and item.get("day", "") <= (today + timedelta(days=6)).isoformat()
                  and not (item["id"] == "overdue" and any(e.get("overdue") for e in details["events"]))]
     # Vencidos primeiro (tom "danger"), depois pelo vencimento mais próximo (FR-002).
     attention.sort(key=lambda a: (a["tone"] != "danger", a.get("day", "9999")))
     details["errors"] = sorted({*details["errors"], *failed})
-    now = seguro(_now_block, {"focus": None, "next": None})
+    now = {"focus": None, "next": None} if "kaguya" in hidden else seguro(_now_block, {"focus": None, "next": None})
     # Próximo compromisso de hoje que ainda não passou (a agenda já vem ordenada por dia e hora). Tarefa com horário
     # não conta: senão ela "caberia antes" dela mesma.
     for event in details["events"]:
@@ -798,7 +808,7 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
 
     def steps() -> dict:
         """Primeiro passo e prioridades; a falha é avisada em `errors`, e o resto da tela continua."""
-        if visible is not None and "kaguya" not in visible:
+        if "kaguya" in hidden or (visible is not None and "kaguya" not in visible):
             return plan([], today.isoformat())
         try:
             clock, free = now_sp(), None
@@ -823,7 +833,7 @@ def hub_today(light: bool = False, user: dict = Depends(require_user)) -> dict:
     first.update({key: mark(items) for key, items in lists.items()})
     details["events"] = mark(details["events"])
     return {"date": today.isoformat(), "now": now, "attention": attention,
-            "numbers": seguro(_numbers_block, {}), **first, **details}
+            "numbers": seguro(lambda: _numbers_block(hidden), {}), **first, **details}
 
 
 # ── Widgets da área de trabalho (spec 093) ───────────────────────────────────
@@ -842,6 +852,39 @@ def hub_widget_tasks(
     from webapp.backend.hub_widgets import find_tasks
 
     return find_tasks(when, list_id, tag, {int(p) for p in priority.split(",")} if priority else None, space, saved)
+
+
+@router.get("/leisure")
+def hub_leisure(minutes: Literal["30", "60", "120"] = "30", light: bool = False, skip: str = Query("", max_length=4000),
+                user: dict = Depends(require_user)) -> dict:
+    """Até três itens do próprio catálogo que cabem no tempo (modo Lazer, spec 101). `skip` traz os já mostrados."""
+    from webapp.backend.leisure_pick import suggest
+
+    return suggest(int(minutes), light, {s for s in skip.split(",") if s})
+
+
+@router.get("/project/{list_id}")
+def hub_project(list_id: int, user: dict = Depends(require_user)) -> dict:
+    """Tarefas e notas de uma lista (modo Trabalho). `found: false` = a lista não existe mais e o modo pede outra."""
+    from webapp.backend.hub_modes import project
+
+    return {"found": True, **data} if (data := project(list_id)) else {"found": False}
+
+
+@router.get("/study")
+def hub_study(folder: str = Query("", max_length=500), user: dict = Depends(require_user)) -> dict:
+    """Material recente de um caderno (modo Estudos). `found: false` = o caderno não existe mais."""
+    from webapp.backend.hub_modes import study
+
+    return {"found": True, **data} if (data := study(folder)) else {"found": False}
+
+
+@router.get("/notebooks")
+def hub_notebooks(user: dict = Depends(require_user)) -> dict:
+    """Cadernos que o modo Estudos pode usar."""
+    from webapp.backend.hub_modes import notebooks
+
+    return {"items": notebooks()}
 
 
 @router.get("/widget/filters")
@@ -924,9 +967,28 @@ def _resolve_mentions(names: list[str]) -> tuple[list[dict], list[str]]:
 def capture_parse(body: CaptureParseBody, user: dict = Depends(require_user)) -> dict:
     """Prévia da captura universal: o que a Makima entendeu, sem gravar nada."""
     from agents.kaguya.tz import today_sp
+
+    from webapp.backend.universal_capture import split_requests
+
+    today = today_sp()
+    preview = capture_preview(body.text, today)
+    parts = split_requests(body.text, today)
+    # `items` só existe com dois pedidos ou mais; `rest` continua para quem ainda não o conhece.
+    if len(parts) > 1:
+        preview["items"] = [{**capture_preview(part, today), "text": part, "rest": ""} for part in parts]
+    return preview
+
+
+def capture_preview(text: str, today: date) -> dict:
+    """Ler um texto e completar com pessoas, contas e sugestões (usada também pela Captura dos widgets, spec 098).
+
+    Args:
+        text: O que a pessoa escreveu.
+        today: O que conta como "hoje" para entender "amanhã".
+    """
     from webapp.backend.universal_capture import parse_line
 
-    r = parse_line(body.text, today_sp())
+    r = parse_line(text, today)
     r["people"], r["warnings"] = _resolve_mentions(r.pop("mentions", []))
     r["contacts"] = _contacts(r.pop("contact"))
     if r["kind"] == "action":
@@ -1095,11 +1157,11 @@ def capture_commit(
 
 
 @router.get("/capture/history")
-def capture_history(limit: int = 20, before: datetime | None = None, user: dict = Depends(require_user)) -> dict:
-    """Registros rápidos dos últimos 30 dias, do mais novo para o mais antigo."""
+def capture_history(limit: int = 20, before: datetime | None = None, hide: str = "", user: dict = Depends(require_user)) -> dict:
+    """Registros rápidos dos últimos 30 dias, do mais novo para o mais antigo, sem os dos agentes em `hide`."""
     from webapp.backend import capture_store
 
-    return capture_store.history(user["email"], limit, before.isoformat() if before else None)
+    return capture_store.history(user["email"], limit, before.isoformat() if before else None, _values(hide))
 
 
 @router.get("/capture/{capture_id}")
@@ -1160,6 +1222,11 @@ def capture_undo(body: CaptureUndoBody, user: dict = Depends(require_user)) -> d
 # BUSCA GLOBAL E FIXADOS (spec 097) — a regra vive em hub_search.py e hub_pins.py
 # ═════════════════════════════════════════════════════════════════════════════
 
+def _values(text: str) -> set[str] | None:
+    """Separar uma lista vinda no endereço ("a,b"); vazia = None"""
+    return {v.strip() for v in text.split(",") if v.strip()} or None
+
+
 class PinBody(BaseModel):
     """Item a fixar: tipo e id no agente dono."""
     kind: str = Field(max_length=30)
@@ -1172,7 +1239,7 @@ class PinOrderBody(BaseModel):
 
 
 @router.get("/search")
-def hub_search(q: str = "", agent: str = "", kind: str = "", since: date | None = None, limit: int = Query(5, ge=1, le=20),
+def hub_search(q: str = "", agent: str = "", kind: str = "", since: date | None = None, limit: int = Query(5, ge=1, le=20), hide: str = "",
                user: dict = Depends(require_user)) -> dict:
     """Busca em todos os agentes, com filtros. Cada fonte é isolada, e diário e saúde nunca entram.
 
@@ -1182,22 +1249,20 @@ def hub_search(q: str = "", agent: str = "", kind: str = "", since: date | None 
         kind: Tipos separados por vírgula (vazio = todos).
         since: Só itens deste dia em diante.
         limit: Máximo por grupo.
+        hide: Agentes trancados no aparelho, separados por vírgula (não são consultados).
         user: Usuário autenticado.
     """
     from webapp.backend.hub_search import search
 
-    def values(text: str) -> set[str] | None:
-        return {v.strip() for v in text.split(",") if v.strip()} or None
-
-    return search(q, values(agent), values(kind), since.isoformat() if since else None, limit)
+    return search(q, _values(agent), _values(kind), since.isoformat() if since else None, limit, _values(hide))
 
 
 @router.get("/pins")
-def pins_list(user: dict = Depends(require_user)) -> list[dict]:
-    """Itens fixados, na ordem escolhida."""
+def pins_list(hide: str = "", user: dict = Depends(require_user)) -> list[dict]:
+    """Itens fixados, na ordem escolhida, sem os dos agentes em `hide`."""
     from webapp.backend import hub_pins
 
-    return hub_pins.items(user["email"])
+    return hub_pins.items(user["email"], _values(hide))
 
 
 @router.post("/pins", status_code=201)

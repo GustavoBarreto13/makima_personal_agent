@@ -1,135 +1,84 @@
 // @vitest-environment jsdom
-// Rotas reais do Yato: /yato/viagem/<id> deixa a viagem ativa, e as telas trocam pela URL (Voltar incluso).
+// Casca do Yato: rotas novas e antigas, a próxima atividade com o mapa, encolher datas sem perder nada e o Desfazer.
 
-import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { addDaysISO, todayISO } from '../../design/core/format'
 import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
+import type { Itinerary, Trip } from './types'
 
-const TRIPS = [
-  { id: 't1', city: 'Santos', state_uf: 'SP', status: 'planejada', start_date: '2027-01-10', end_date: '2027-01-15' },
-  { id: 't2', city: 'Recife', state_uf: 'PE', status: 'planejada', start_date: '2027-03-10', end_date: '2027-03-15' },
-]
-
-// Só a lista de viagens responde; o resto falha (o shell trata cada falha sem derrubar a tela).
-const getTrip = vi.hoisted(() => vi.fn())
-const listFail = vi.hoisted(() => ({ n: 0 })) // quantas chamadas seguidas de listTrips devem falhar
+const calls = vi.hoisted(() => ({ listTrips: vi.fn(), listItinerary: vi.fn(), updateTrip: vi.fn(), undo: vi.fn(), addPlace: vi.fn() }))
 vi.mock('./yatoApi', () => ({
-  yatoApi: new Proxy({}, {
-    get: (_t, prop) => {
-      if (prop === 'listTrips') return () => (listFail.n-- > 0 ? Promise.reject(new Error('sem rede')) : Promise.resolve({ trips: TRIPS }))
-      if (prop === 'getTrip') return (id: string) => { getTrip(id); return Promise.reject(new Error('sem rede')) }
-      return () => Promise.reject(new Error('sem rede'))
-    },
-  }),
+  yatoApi: {
+    getReadiness: async () => ({ readiness_pct: 40, checklist_done: 1, checklist_total: 5, dossier_pending: 7, budget_defined: false }),
+    listChecklist: async () => ({ items: ['A', 'B', 'C', 'D'].map((label, position) => ({ id: label, label, category: null, done: false, origin: 'manual', position })) }),
+    getBudget: async () => ({ items: [], total_estimated: 0, total_actual: 0, total_balance: 0, meta: null }), listExpenses: async () => ({ expenses: [] }),
+    getDossier: async () => Promise.reject(new Error('sem rede')), stats: async () => Promise.reject(new Error('sem rede')), ...calls,
+  },
 }))
+vi.mock('../nami/namiApi', () => ({ namiApi: {} }))
 
 import { YatoShell } from './YatoShell'
 
+const today = todayISO()
+const trip = (id: string, from: number, to: number): Trip => ({ id, title: null, city: id, state_uf: 'MG', start_date: addDaysISO(today, from), end_date: addDaysISO(today, to), profile: 'economia', status: 'confirmada', notes: null })
+const EMPTY: Itinerary = { days: [], unscheduled: [] }
+const PREVIOUS = { changed: { trip: { end_date: '2027-01-05' } }, mark: 'm1' }
+
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
-afterEach(() => { cleanup(); getTrip.mockClear(); listFail.n = 0 })
+beforeEach(() => {
+  localStorage.clear()
+  for (const f of Object.values(calls)) f.mockReset()
+  calls.listTrips.mockResolvedValue({ trips: [trip('Tiradentes', 10, 14)], total: 1 })
+  calls.listItinerary.mockResolvedValue(EMPTY)
+  calls.undo.mockResolvedValue({})
+})
+afterEach(cleanup)
+const open = (entry: string) => render(<MemoryRouter initialEntries={[entry]}><YatoShell /></MemoryRouter>)
 
-/** Mostra a URL atual do roteador. */
-function Where() {
-  const l = useLocation()
-  const nav = useNavigate()
-  return (
-    <>
-      <span data-testid="where">{l.pathname + l.search + l.hash}</span>
-      <button data-testid="voltar" onClick={() => nav(-1)}>voltar-teste</button>
-    </>
-  )
-}
-
-const open = (entry: string) => render(<MemoryRouter initialEntries={[entry]}><Where /><YatoShell /></MemoryRouter>)
-
-describe('YatoShell com URL limpa', () => {
-  it('/yato/viagem/<id> torna essa viagem a ativa', async () => {
-    open('/yato/viagem/t2')
-    const select = await screen.findByRole('combobox')
-    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('t2'))
+describe('YatoShell', () => {
+  it.each([['/yato', 'Início'], ['/yato/viagens', 'Viagens'], ['/yato/mobilidade', 'Mobilidade'], ['/yato/estatisticas', 'Estatísticas']])('%s abre %s', async (entry, title) => {
+    open(entry)
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy()
   })
 
-  it('sem id na URL, a viagem ativa é a primeira da lista', async () => {
+  it.each([['/yato/roteiro', 'Roteiro'], ['/yato/orcamento', 'Orçamento'], ['/yato/checklist', 'Checklist']])('%s, endereço antigo, abre a aba da viagem da vez', async (entry, tab) => {
+    open(entry)
+    expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('antes da viagem mostra no máximo três pendências', async () => {
     open('/yato')
-    const select = await screen.findByRole('combobox')
-    await waitFor(() => expect((select as HTMLSelectElement).value).toBe('t1'))
+    expect(await screen.findAllByRole('checkbox')).toHaveLength(3)
   })
 
-  it('o menu lateral troca a URL a cada tela', async () => {
-    const user = userEvent.setup()
+  it('em viagem, o Início traz a próxima atividade; o mapa só existe quando há endereço', async () => {
+    calls.listTrips.mockResolvedValue({ trips: [trip('Agora', -1, 2)], total: 1 })
+    const place = { id: 'p1', day_date: addDaysISO(today, 1), period: 'manha', start_time: '09:00:00', title: 'Igreja', address: 'R. Direita, 71', transport_mode: null, cost_estimate: null, position: 0 }
+    calls.listItinerary.mockResolvedValue({ days: [{ day_date: place.day_date, items: [place] }], unscheduled: [] })
     open('/yato')
-    await user.click(await screen.findByRole('button', { name: 'Orçamento' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/orcamento')
-    await user.click(screen.getByRole('button', { name: 'Checklist' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/checklist')
-    await user.click(screen.getByRole('button', { name: 'Início' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato')
-  })
-
-  it('o item Roteiro abre /yato/viagem/<id> da viagem ativa', async () => {
-    const user = userEvent.setup()
+    expect((await screen.findByRole('link', { name: 'Abrir mapa' })).getAttribute('href')).toContain('R.%20Direita%2C%2071')
+    cleanup()
+    calls.listItinerary.mockResolvedValue({ days: [{ day_date: place.day_date, items: [{ ...place, address: null }] }], unscheduled: [] })
     open('/yato')
-    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('t1'))
-    await user.click(screen.getByRole('button', { name: 'Roteiro' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/viagem/t1')
+    await screen.findByText('Igreja')
+    expect(screen.queryByRole('link', { name: 'Abrir mapa' })).toBeNull()
   })
 
-  it('trocar a viagem no seletor, na tela do roteiro, leva a URL e o roteiro para a nova viagem; Voltar restaura a anterior', async () => {
+  it('encolher as datas pergunta o que fazer com o que sobra, e o Desfazer devolve tudo', async () => {
     const user = userEvent.setup()
-    open('/yato/viagem/t1')
-    const select = await screen.findByRole('combobox') as HTMLSelectElement
-    await waitFor(() => expect(getTrip).toHaveBeenCalledWith('t1'))
-    await user.selectOptions(select, 't2')
-    expect(screen.getByTestId('where').textContent).toBe('/yato/viagem/t2')
-    expect(select.value).toBe('t2')
-    await waitFor(() => expect(getTrip).toHaveBeenCalledWith('t2'))
-    await user.click(screen.getByTestId('voltar'))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/viagem/t1')
-    await waitFor(() => expect(select.value).toBe('t1'))
-  })
-
-  it('fora da tela do roteiro, o seletor só troca a viagem ativa (URL intacta)', async () => {
-    const user = userEvent.setup()
-    open('/yato/orcamento')
-    const select = await screen.findByRole('combobox') as HTMLSelectElement
-    await user.selectOptions(select, 't2')
-    expect(screen.getByTestId('where').textContent).toBe('/yato/orcamento')
-    expect(select.value).toBe('t2')
-  })
-
-  it('id ausente na URL: mostra aviso recuperável e a seleção não diverge do roteiro', async () => {
-    const user = userEvent.setup()
-    open('/yato/viagem/nao-existe')
-    expect(await screen.findByText(/Não encontrei essa viagem/)).toBeTruthy()
-    expect(getTrip).not.toHaveBeenCalledWith('nao-existe')
-    await user.click(screen.getByRole('button', { name: 'Ver minhas viagens' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/viagens')
-  })
-
-  it('id com % solto (/yato/viagem/100%) não derruba a tela', async () => {
-    open('/yato/viagem/100%')
-    expect(await screen.findByText(/Não encontrei essa viagem/)).toBeTruthy()
-  })
-
-  it('listTrips falha no 1º carregamento: sai de "Carregando", oferece saídas e "Tentar novamente" abre o roteiro certo', async () => {
-    listFail.n = 1
-    const user = userEvent.setup()
-    open('/yato/viagem/t2')
-    expect(await screen.findByText(/Não foi possível carregar as viagens/)).toBeTruthy()
-    expect(screen.queryByText(/Carregando viagem/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Ver minhas viagens' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-    await waitFor(() => expect(getTrip).toHaveBeenCalledWith('t2'))
-    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('t2')
-  })
-
-  it('com a lista falhando, "Ver minhas viagens" leva a /yato/viagens', async () => {
-    listFail.n = 1
-    const user = userEvent.setup()
-    open('/yato/viagem/t2')
-    await user.click(await screen.findByRole('button', { name: 'Ver minhas viagens' }))
-    expect(screen.getByTestId('where').textContent).toBe('/yato/viagens')
+    calls.updateTrip.mockResolvedValueOnce({ status: 'orphans_pending', orphan_count: 2, orphan_item_ids: ['x', 'y'], message: '' })
+    open('/yato/viagem/Tiradentes')
+    await user.click(await screen.findByRole('button', { name: 'Mais ações da viagem' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Mudar datas e dados' }))
+    await user.click(await screen.findByRole('button', { name: /Salvar/ }))
+    expect(calls.updateTrip).toHaveBeenLastCalledWith('Tiradentes', expect.objectContaining({ orphan_action: undefined }))
+    calls.updateTrip.mockResolvedValueOnce({ status: 'ok', trip: trip('Tiradentes', 10, 12), previous: PREVIOUS })
+    await user.click(await screen.findByRole('button', { name: 'Guardar sem dia' }))
+    await waitFor(() => expect(calls.updateTrip).toHaveBeenLastCalledWith('Tiradentes', expect.objectContaining({ orphan_action: 'unschedule' })))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(calls.undo).toHaveBeenCalledWith('Tiradentes', PREVIOUS))
   })
 })

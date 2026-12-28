@@ -98,7 +98,6 @@ export function makeApi(): TestApi {
   ]
   // Gera um mock vazio por nome; `resetApi` dá a resposta padrão de cada um.
   const api: TestApi = Object.fromEntries(names.map((n) => [n, vi.fn()]))
-  api.exportTransactionsUrl = vi.fn(() => '/api/finances/transactions/export')
   return api
 }
 

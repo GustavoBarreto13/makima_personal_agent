@@ -4,9 +4,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, IconButton, cx, toast } from '../design'
 import { useVoiceProvider } from '../design/headless/voice'
+import { HoldToTalk } from '../native/HoldToTalk'
 import { askInChat, friendly, newId } from './actions'
 import { Answer, placesFor } from './Answer'
 import { askAction, findMovie, runDirect } from './direct'
+import { ManyReview } from './ManyReview'
 import { Pill, Review } from './Review'
 import type { Choice, Kind, Preview } from './types'
 import { useCapture } from './useCapture'
@@ -117,6 +119,14 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
     } catch { /* o provedor já avisa a pessoa */ }
   }
 
+  // Vários pedidos de uma vez: um cartão para cada. "É um pedido só" volta ao caminho comum, com este mesmo texto.
+  const [asOne, setAsOne] = useState('')
+  if (c.items && asOne !== c.text) return (
+    <div className={cx('qk-form', inline && 'qk-inline')} role="group" aria-label="Registrar vários">
+      <ManyReview key={c.text} items={c.items} go={onLeave} onProgress={c.keep} onDone={() => { c.reset(); onSaved?.() }} onBack={() => setAsOne(c.text)} />
+    </div>
+  )
+
   const body = (
     <div className="qk-top">
       {empty && children?.((kind) => { c.patch({ kind }); focus() })}
@@ -154,7 +164,7 @@ export function CaptureForm({ name, seed, inline, onLeave, onSaved, before, chil
           enter()
         }}
       />
-      {voice && !c.draft && !single && <IconButton icon="mic" label="Falar" onClick={() => void speak()} />}
+      {!c.draft && !single && <HoldToTalk onText={(said) => c.setText((t) => (t ? `${t} ${said}` : said))} fallback={voice && <IconButton icon="mic" label="Falar" onClick={() => void speak()} />} />}
       {(!voice || c.draft || single) && <IconButton type="submit" primary icon="check" label={c.saving ? 'Salvando…' : c.action ? 'Confirmar' : 'Salvar'} aria-busy={c.reading || c.saving || doing || undefined} disabled={!c.ready && !single} />}
     </div>
   )

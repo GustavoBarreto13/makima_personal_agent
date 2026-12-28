@@ -97,16 +97,6 @@ export const namiApi = {
     return api.get(`/api/finances/transactions?${params.toString()}`)
   },
 
-  /** Monta a URL de exportação CSV — navegação same-origin já leva o cookie de sessão. */
-  exportTransactionsUrl: (opts: { start?: string; end?: string; categoria?: string; tipo?: string } = {}): string => {
-    const params = new URLSearchParams()
-    if (opts.start)     params.set('start_date', opts.start)
-    if (opts.end)       params.set('end_date', opts.end)
-    if (opts.categoria) params.set('categoria', opts.categoria)
-    if (opts.tipo)      params.set('tipo', opts.tipo)
-    return `/api/finances/transactions/export?${params.toString()}`
-  },
-
   /** Como lançar algo parecido com o que já foi lançado (categoria e conta/cartão da última vez). */
   suggestEntry: (q: string): Promise<{ suggestions: EntrySuggestion[] }> =>
     api.get(`/api/finances/suggest?q=${encodeURIComponent(q)}`),

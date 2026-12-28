@@ -4,7 +4,8 @@
 // tirar uma nota ou uma data). Ctrl+Enter salva.
 
 import { useState } from 'react'
-import { Button, DatePicker, Field, Icon, Img, Input, Modal, NumberInput, RateInput, Select, Textarea } from '../../../design'
+import { Button, CancelButton, DatePicker, Field, Icon, Img, Input, Modal, MoreFields, NumberInput, RateInput, Select, Textarea } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { useFrieren } from '../context'
 import { frierenApi, type MetadataPatch } from '../frierenApi'
@@ -140,7 +141,6 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
   const set = (patch: Partial<FormState>) => { setF((cur) => ({ ...cur, ...patch })); setErrors({}) }
 
   // Indica se houve alterações em relação ao estado inicial.
-  const dirty = JSON.stringify(f) !== JSON.stringify(initial)
   // Com sessões registradas a unidade fica travada: os números antigos passariam a significar outra coisa.
   // (current_page vem da última sessão; o servidor também recusa a troca.)
   const hasSessions = (book.current_page ?? 0) > 0
@@ -152,6 +152,8 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
     set(!hasSessions && followsSuggestion ? { format, progress_unit: defaultUnitFor(format) } : { format })
   }
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('livro', f, setF, { item: book.id, title: () => 'mudanças neste livro' })
   // Valida o formulário e envia apenas as alterações para o servidor.
   const submit = async () => {
     const e = validateForm(f, frieren.today)
@@ -167,8 +169,10 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
       if (f.status !== initial.status) await frierenApi.setStatus(book.id, f.status)
       frieren.reload()
       toast('Livro atualizado', { tone: 'success' })
+      kept.done()
       onClose()
     } catch (err) {
+      kept.failed(err)
       setErrors({ form: err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.' })
       setSaving(false)
     }
@@ -185,9 +189,9 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
     <Modal
       title="Editar livro"
       size="lg"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button></>}
     >
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void submit() } }}>
         <div className="fr-coveredit">
@@ -199,39 +203,13 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
           </div>
         </div>
 
-        <div className="ds-cols2">
-          {text('genre', 'Gênero', 'Ex.: Fantasia, Aventura', 'Separe vários com vírgula.')}
-          {text('language', 'Idioma', 'Ex.: pt, en')}
-          <Field label="Ano de publicação" error={errors.published_year}>{(a) => <NumberInput {...a} value={f.published_year} onChange={(e) => set({ published_year: e.target.value })} />}</Field>
-          <Field label="Formato">
-            {(a) => (
-              <Select {...a} value={f.format} onChange={(e) => changeFormat(e.target.value as BookFormat)}>
-                {FORMATS.map((x) => <option key={x} value={x}>{formatLabel(x)}</option>)}
-              </Select>
-            )}
-          </Field>
-          <Field label="Contar em" hint={hasSessions && f.progress_unit !== initial.progress_unit
-              ? 'As sessões já registradas mantêm os números, agora lidos nesta unidade. Revise-as depois.'
-              : 'A unidade dos registros de leitura.'}>
-            {(a) => (
-              <Select {...a} value={f.progress_unit} onChange={(e) => set({ progress_unit: e.target.value as ProgressUnit })}>
-                {UNITS.map((u) => <option key={u} value={u}>{unitName(u).charAt(0).toUpperCase() + unitName(u).slice(1)}</option>)}
-              </Select>
-            )}
-          </Field>
-          {f.progress_unit === 'pages'
-            ? <Field label={totalLabel(f.progress_unit)} error={errors.total_pages}>{(a) => <NumberInput {...a} min={1} value={f.total_pages} onChange={(e) => set({ total_pages: e.target.value })} />}</Field>
-            : <UnitRangeFields unit={f.progress_unit} value={{ first: f.first_unit, last: f.total_pages }} errors={{ first: errors.first_unit, last: errors.total_pages }}
-                onChange={(r) => set({ first_unit: r.first, total_pages: r.last })} />}
-          {text('isbn', 'ISBN')}
-          <Field label="Situação">
-            {(a) => (
-              <Select {...a} value={f.status} onChange={(e) => set({ status: e.target.value as BookStatus })}>
-                {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
-              </Select>
-            )}
-          </Field>
-        </div>
+        <Field label="Situação">
+          {(a) => (
+            <Select {...a} value={f.status} onChange={(e) => set({ status: e.target.value as BookStatus })}>
+              {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+            </Select>
+          )}
+        </Field>
 
         <Field label="Nota" hint="De meia a cinco estrelas.">
           {() => (
@@ -255,13 +233,43 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
           ))}
         </div>
 
-        <Field label="Sinopse">{(a) => <Textarea {...a} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
         <Field label="Resenha">{(a) => <Textarea {...a} rows={4} value={f.notes} onChange={(e) => set({ notes: e.target.value })} />}</Field>
 
-        <div className="ds-cols2">
-          {text('store_url', 'Link da loja', 'amazon.com.br/…')}
-          <Field label="Preço" error={errors.price}>{(a) => <Input {...a} inputMode="decimal" value={f.price} placeholder="Ex.: 49,90" onChange={(e) => set({ price: e.target.value })} />}</Field>
-        </div>
+
+        {/* O que quase nunca muda. Um erro lá dentro abre a seção sozinho. */}
+        <MoreFields filled={['published_year', 'total_pages', 'first_unit', 'genre', 'language', 'isbn', 'price', 'store_url'].some((k) => errors[k])}>
+          <div className="ds-cols2">
+            {text('genre', 'Gênero', 'Ex.: Fantasia, Aventura', 'Separe vários com vírgula.')}
+            {text('language', 'Idioma', 'Ex.: pt, en')}
+            <Field label="Ano de publicação" error={errors.published_year}>{(a) => <NumberInput {...a} value={f.published_year} onChange={(e) => set({ published_year: e.target.value })} />}</Field>
+            <Field label="Formato">
+              {(a) => (
+                <Select {...a} value={f.format} onChange={(e) => changeFormat(e.target.value as BookFormat)}>
+                  {FORMATS.map((x) => <option key={x} value={x}>{formatLabel(x)}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label="Contar em" hint={hasSessions && f.progress_unit !== initial.progress_unit
+                ? 'As sessões já registradas mantêm os números, agora lidos nesta unidade. Revise-as depois.'
+                : 'A unidade dos registros de leitura.'}>
+              {(a) => (
+                <Select {...a} value={f.progress_unit} onChange={(e) => set({ progress_unit: e.target.value as ProgressUnit })}>
+                  {UNITS.map((u) => <option key={u} value={u}>{unitName(u).charAt(0).toUpperCase() + unitName(u).slice(1)}</option>)}
+                </Select>
+              )}
+            </Field>
+            {f.progress_unit === 'pages'
+              ? <Field label={totalLabel(f.progress_unit)} error={errors.total_pages}>{(a) => <NumberInput {...a} min={1} value={f.total_pages} onChange={(e) => set({ total_pages: e.target.value })} />}</Field>
+              : <UnitRangeFields unit={f.progress_unit} value={{ first: f.first_unit, last: f.total_pages }} errors={{ first: errors.first_unit, last: errors.total_pages }}
+                  onChange={(r) => set({ first_unit: r.first, total_pages: r.last })} />}
+            {text('isbn', 'ISBN')}
+          </div>
+          <Field label="Sinopse">{(a) => <Textarea {...a} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
+          <div className="ds-cols2">
+            {text('store_url', 'Link da loja', 'amazon.com.br/…')}
+            <Field label="Preço" error={errors.price}>{(a) => <Input {...a} inputMode="decimal" value={f.price} placeholder="Ex.: 49,90" onChange={(e) => set({ price: e.target.value })} />}</Field>
+          </div>
+        </MoreFields>
 
         {errors.form && <p className="ds-errmsg" role="alert">{errors.form}</p>}
       </div>

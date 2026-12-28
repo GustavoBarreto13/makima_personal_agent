@@ -153,12 +153,15 @@ def _resume_action(agent: str, item_id: str) -> dict | None:
     return None
 
 
-def week() -> dict:
+def week(hide: set[str] | None = None) -> dict:
     """Montar a agenda dos próximos sete dias e o "Continue de onde parou".
 
     Os itens são deduplicados por chave estável (agente + tipo + id + data), então um evento
     que aparece em várias fontes entra uma vez. Itens fora do intervalo local de sete dias são
     descartados, exceto tarefas vencidas.
+
+    Args:
+        hide: Agentes trancados no aparelho (spec 100). Os itens deles não são lidos nem contados.
 
     Returns:
         Dicionário com:
@@ -183,6 +186,7 @@ def week() -> dict:
     start = now.date().isoformat()
     end = (now.date() + timedelta(days=6)).isoformat()
     events, errors, resume = {}, [], []
+    hide = hide or set()
     pinned = []  # o que está acontecendo agora (foco e viagem): vem antes dos itens por data
 
     @contextmanager
@@ -196,7 +200,7 @@ def week() -> dict:
 
     def add(agent, key, title, href, day=start, time=None, **extra):
         """Registrar um item se estiver no intervalo (ou vencido); a primeira ocorrência da chave vence."""
-        if start <= day <= end or extra.get("overdue"):
+        if agent not in hide and (start <= day <= end or extra.get("overdue")):
             events.setdefault(key, dict(id=key, agent=agent, title=title, href=href,
                                         day=day, time=time, **extra))
 
@@ -228,7 +232,7 @@ def week() -> dict:
             add(agent, key, item["title"], item.get("deep_link") or "/kaguya", item["date"], time)
 
     # Tarefas e hábitos só se a Kaguya estiver visível no Calendar Hub.
-    if visible is None or "kaguya" in visible:
+    if "kaguya" not in hide and (visible is None or "kaguya" in visible):
         with source("kaguya"):
             tasks = list_tasks_in_range(start, end)
             tasks.extend(list_tasks_today(only_chargeable=True)["overdue"])
@@ -262,9 +266,9 @@ def week() -> dict:
     with source("yato"):
         # Viagens que tocam o intervalo, com o número de itens pendentes do checklist.
         trips = run_select("""SELECT id, city, start_date, status,
-            (SELECT COUNT(*) FROM trip_checklist_items c WHERE c.trip_id=trips.id AND NOT c.done) AS pending
+            (SELECT COUNT(*) FROM trip_checklist_items c WHERE c.trip_id=trips.id AND NOT c.done AND c.deleted_at IS NULL) AS pending
             FROM trips WHERE NOT deleted
-            AND status IN ('planejando','confirmada','em_curso') AND start_date <= %s AND end_date >= %s""", (end, start))
+            AND status IN ('planejando','confirmada','em_curso') AND start_date <= %s AND end_date >= %s""", (end, start)) if "yato" not in hide else []
         for trip in trips:
             title = "Viagem · " + trip["city"]
             if trip["pending"]:
@@ -277,7 +281,7 @@ def week() -> dict:
                 pinned.append(dict(id=f"yato-{trip['id']}", agent="yato", href=f"/yato/viagem/{trip['id']}", title="Viagem · " + trip["city"]))
         # Itens do roteiro com data no intervalo.
         for item in run_select("""SELECT i.id, i.trip_id, i.title, i.day_date, i.start_time FROM trip_items i
-                JOIN trips t ON t.id=i.trip_id WHERE NOT t.deleted
+                JOIN trips t ON t.id=i.trip_id WHERE NOT t.deleted AND i.deleted_at IS NULL
                 AND t.status IN ('planejando','confirmada','em_curso') AND i.day_date BETWEEN %s AND %s""", (start, end)):
             add("yato", f"itinerary-{item['id']}", item["title"], f"/yato/viagem/{item['trip_id']}",
                 item["day_date"].isoformat(), str(item["start_time"])[:5] if item["start_time"] else None)
@@ -296,6 +300,8 @@ def week() -> dict:
 
     # "Continue de onde parou": um item por agente, cada um isolado.
     for agent, (href, query) in _CONTINUE.items():
+        if agent in hide:
+            continue
         with source(agent):
             for row in run_select(query + " ORDER BY updated_at DESC NULLS LAST LIMIT 1"):
                 item = dict(id=f"{agent}-{row['id']}", agent=agent, href=href + str(row["id"]), title=row["title"], updated=str(row["updated_at"]))
@@ -307,7 +313,7 @@ def week() -> dict:
                 resume.append(item)
     with source("foco"):
         from agents.kaguya.tools_focus import get_active_session
-        session = get_active_session()
+        session = None if "kaguya" in hide else get_active_session()
         if session:
             pinned.insert(0, dict(id=f"focus-{session['id']}", agent="kaguya", href="/kaguya/foco",
                                   title=session.get("task_title") or session.get("habit_name") or "Foco livre",

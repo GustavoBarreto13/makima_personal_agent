@@ -28,7 +28,7 @@ from agents.kaguya.tools_projects import resolve_project_id_by_name
 # Helpers de tags (etiquetas N:N). Import no topo é seguro: ``tools_tags`` só importa de
 # ``agents.db`` no topo dele (as funções que precisam de ``tools_tasks`` fazem import lazy).
 from agents.kaguya.tools_tags import _set_task_tags, _attach_tags
-from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
+from agents.kaguya.tz import SP_TZ, now_sp as _tz_now_sp, today_sp as _tz_today_sp
 # Regra única de "o que cobra": tipo da coluna do Kanban + status GTD (ver task_state.py).
 from agents.kaguya.task_state import chargeable_sql, flow_state, is_overdue_eligible, overdue_sql
 
@@ -1865,7 +1865,9 @@ _DESCENDANTS_CTE = (
 )
 
 
-def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_series: bool = False) -> dict:
+def _complete_task_on_cursor(
+    cur, task_id: int, cascade: bool = False, end_series: bool = False, completed_at: Optional[datetime] = None,
+) -> dict:
     """Completa uma tarefa usando um cursor já aberto (sem abrir transação própria).
 
     Extraído para que ``complete_payment_task`` (tarefa + despesa) possa completar a
@@ -1879,6 +1881,8 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
         cascade: Se True, completa as subtarefas abertas junto.
         end_series: Se True (numa recorrente), encerra a série — conclui sem gerar a próxima e
             desativa a regra (preserva o histórico).
+        completed_at: Instante em que a pessoa concluiu, quando o aviso chega atrasado (widget sem
+            internet). ``None`` = agora.
 
     Returns:
         ``{"status": "ok", "generated_task_id"?: int, "next_due_date"?: str}`` ou
@@ -1916,15 +1920,16 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
                 (task_id,),
             )
             cur.execute(
-                _DESCENDANTS_CTE + "UPDATE tasks SET completed_at = now(), updated_at = now() "
+                _DESCENDANTS_CTE + "UPDATE tasks SET completed_at = COALESCE(%s, now()), updated_at = now() "
                 "WHERE id IN (SELECT id FROM d) AND completed_at IS NULL",
-                (task_id,),
+                (task_id, completed_at),
             )
 
     # Completa a própria tarefa — e, em lista com board, leva o card para a coluna "Concluído".
     # Concluir de verdade nunca é "não fiz": limpa o skipped (ocorrência de experimento corrigida).
     cur.execute(
-        "UPDATE tasks SET completed_at = now(), skipped = FALSE, updated_at = now() WHERE id = %s", (task_id,)
+        "UPDATE tasks SET completed_at = COALESCE(%s, now()), skipped = FALSE, updated_at = now() WHERE id = %s",
+        (completed_at, task_id),
     )
     cur.execute(
         "UPDATE tasks t SET column_id = c.id FROM task_columns c "
@@ -1951,7 +1956,8 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
         else:
             # Check-in de experimento: a próxima sai do vencimento DESTA ocorrência (não de hoje),
             # para cada período ter a sua — os que passaram sem conclusão o fechamento marca "não fiz".
-            completed_on = None
+            # Conclusão que chegou atrasada: "a cada N dias depois de feita" conta do dia em que foi feita.
+            completed_on = completed_at.astimezone(SP_TZ).date() if completed_at else None
             if synced_exps:
                 cur.execute("SELECT due_date FROM tasks WHERE id = %s", (task_id,))
                 completed_on = cur.fetchone()[0]
@@ -1962,7 +1968,9 @@ def _complete_task_on_cursor(cur, task_id: int, cascade: bool = False, end_serie
     return result
 
 
-def complete_task(task_id: int, cascade: bool = False, end_series: bool = False) -> dict:
+def complete_task(
+    task_id: int, cascade: bool = False, end_series: bool = False, completed_at: Optional[datetime] = None,
+) -> dict:
     """Completa uma tarefa (e suas subtarefas, se ``cascade``). Recebe também o drop na coluna done.
 
     Numa tarefa recorrente, concluir gera a próxima ocorrência (``generated_task_id``/
@@ -1972,6 +1980,7 @@ def complete_task(task_id: int, cascade: bool = False, end_series: bool = False)
         task_id: Id da tarefa.
         cascade: Se True, conclui em cascata as subtarefas abertas.
         end_series: Se True (recorrente), encerra a série em vez de gerar a próxima.
+        completed_at: Instante (com fuso) em que a pessoa concluiu; ``None`` = agora.
 
     Returns:
         Dicionário de status; com ``needs_cascade`` quando há subtarefas abertas e
@@ -1979,7 +1988,7 @@ def complete_task(task_id: int, cascade: bool = False, end_series: bool = False)
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
-            result = _complete_task_on_cursor(cur, task_id, cascade, end_series)
+            result = _complete_task_on_cursor(cur, task_id, cascade, end_series, completed_at)
             if result["status"] == "error" and not result.get("needs_cascade"):
                 # Erro "real" (tarefa inexistente): desfaz para não commitar nada.
                 conn.rollback()
@@ -2121,42 +2130,109 @@ def reopen_task(task_id: int) -> dict:
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT parent_id, deleted_at, completed_at FROM tasks WHERE id = %s", (task_id,)
-            )
-            row = cur.fetchone()
-            if not row or row[1] is not None:
-                return {"status": "error", "message": "Tarefa não encontrada."}
-            # Se é subtarefa, o pai precisa estar aberto.
-            if row[0] is not None:
-                cur.execute("SELECT completed_at FROM tasks WHERE id = %s", (row[0],))
-                parent = cur.fetchone()
-                if parent and parent[0] is not None:
-                    return {
-                        "status": "error",
-                        "message": "A tarefa-pai está concluída — reabra-a primeiro.",
-                    }
-            cur.execute(
-                "UPDATE tasks SET completed_at = NULL, skipped = FALSE, updated_at = now() WHERE id = %s",
-                (task_id,),
-            )
-            # Reabrir tira o card da coluna "Concluído": volta à primeira coluna do board.
-            cur.execute(
-                "UPDATE tasks t SET column_id = ("
-                "  SELECT id FROM task_columns WHERE project_id = t.project_id "
-                "  ORDER BY position, id LIMIT 1) "
-                "WHERE t.id = %s AND t.column_id IN (SELECT id FROM task_columns WHERE is_done_column)",
-                (task_id,),
-            )
-            _log_activity(cur, task_id, "reopened")
-            if row[2] is not None:
-                from agents.kaguya.tools_experiments import _undo_checkin_on_cursor  # noqa: PLC0415
-                _undo_checkin_on_cursor(cur, task_id)
+            error = _reopen_on_cursor(cur, task_id)
+            if error:
+                return {"status": "error", "message": error}
     try:
         from agents.kaguya import gcal_sync as _gs
         _gs.push_task(task_id)
     except Exception:
         pass
+    return {"status": "ok", "message": "Tarefa reaberta."}
+
+
+def _reopen_on_cursor(cur, task_id: int) -> Optional[str]:
+    """Reabre a tarefa numa transação já aberta.
+
+    Args:
+        cur: Cursor da transação de quem chamou.
+        task_id: Id da tarefa.
+
+    Returns:
+        O motivo da recusa, ou ``None`` quando reabriu.
+    """
+    cur.execute("SELECT parent_id, deleted_at, completed_at FROM tasks WHERE id = %s", (task_id,))
+    row = cur.fetchone()
+    if not row or row[1] is not None:
+        return "Tarefa não encontrada."
+    # Se é subtarefa, o pai precisa estar aberto.
+    if row[0] is not None:
+        cur.execute("SELECT completed_at FROM tasks WHERE id = %s", (row[0],))
+        parent = cur.fetchone()
+        if parent and parent[0] is not None:
+            return "A tarefa-pai está concluída — reabra-a primeiro."
+    cur.execute(
+        "UPDATE tasks SET completed_at = NULL, skipped = FALSE, updated_at = now() WHERE id = %s",
+        (task_id,),
+    )
+    # Reabrir tira o card da coluna "Concluído": volta à primeira coluna do board.
+    cur.execute(
+        "UPDATE tasks t SET column_id = ("
+        "  SELECT id FROM task_columns WHERE project_id = t.project_id "
+        "  ORDER BY position, id LIMIT 1) "
+        "WHERE t.id = %s AND t.column_id IN (SELECT id FROM task_columns WHERE is_done_column)",
+        (task_id,),
+    )
+    _log_activity(cur, task_id, "reopened")
+    if row[2] is not None:
+        from agents.kaguya.tools_experiments import _undo_checkin_on_cursor  # noqa: PLC0415
+        _undo_checkin_on_cursor(cur, task_id)
+    return None
+
+
+def undo_complete(task_id: int, had_rule: bool = False) -> dict:
+    """Desfaz uma conclusão recém-feita, inclusive a próxima vez que ela criou.
+
+    ``reopen_task`` só reabre a tarefa: numa tarefa que se repete, ficariam duas abertas. Aqui a repetição volta
+    para a vez que foi reaberta e a próxima, que nasceu da conclusão, vai para a lixeira. Se alguém já mexeu na
+    próxima, nada muda: apagar levaria embora o que a pessoa escreveu nela.
+
+    Args:
+        task_id: Id da tarefa concluída.
+        had_rule: Se ela tinha uma repetição ativa antes de concluir. Quando a série acabou nesta conclusão, é o que
+            diz que a regra deve voltar a valer.
+
+    Returns:
+        ``{"status": "ok"}``, ou erro com ``conflict: True`` quando a próxima vez já foi mexida.
+    """
+    generated: list[int] = []
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT series_id FROM tasks WHERE id = %s AND deleted_at IS NULL FOR UPDATE", (task_id,))
+        row = cur.fetchone()
+        if not row:
+            return {"status": "error", "message": "Tarefa não encontrada."}
+        # A regra ativa mudou de dono na conclusão: quem está com ela agora é a próxima vez.
+        cur.execute(
+            "SELECT r.id, n.id FROM task_recurrences r JOIN tasks n ON n.id = r.task_id "
+            "WHERE r.active AND n.series_id = %s AND n.id > %s FOR UPDATE",
+            (row[0], task_id),
+        )
+        moved = cur.fetchone() if row[0] else None
+        if moved:
+            cur.execute(_DESCENDANTS_CTE + "SELECT id FROM d", (moved[1],))
+            generated = [moved[1], *(r[0] for r in cur.fetchall())]
+            # Intocada = aberta, viva e sem nenhuma edição desde que nasceu.
+            cur.execute(
+                "SELECT COUNT(*) FROM tasks WHERE id = ANY(%s) AND (completed_at IS NOT NULL OR deleted_at IS NOT NULL "
+                "OR updated_at <> created_at)", (generated,),
+            )
+            if cur.fetchone()[0]:
+                return {"status": "error", "conflict": True, "message": "A próxima vez desta tarefa já mudou."}
+        error = _reopen_on_cursor(cur, task_id)
+        if error:
+            return {"status": "error", "message": error}
+        if moved:
+            cur.execute("UPDATE task_recurrences SET task_id = %s WHERE id = %s", (task_id, moved[0]))
+            cur.execute("UPDATE tasks SET deleted_at = now(), updated_at = now() WHERE id = ANY(%s)", (generated,))
+        elif had_rule:
+            cur.execute("UPDATE task_recurrences SET active = TRUE WHERE task_id = %s", (task_id,))
+    try:
+        from agents.kaguya import gcal_sync as _gs
+        for gone in generated:
+            _gs.remove_task_event(gone)
+        _gs.push_task(task_id)
+    except Exception:
+        pass  # o Google é só o espelho: a Kaguya já voltou ao estado certo
     return {"status": "ok", "message": "Tarefa reaberta."}
 
 

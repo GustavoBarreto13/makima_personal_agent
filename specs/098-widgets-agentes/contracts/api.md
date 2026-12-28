@@ -8,14 +8,14 @@ Rotas atuais continuam valendo para o app antigo. `GET /tasks` ganha os filtros 
 |---|---|
 | `GET /day` | `{ priorities (até 3), more (até 10), more_count, tomorrow, updated_at }` |
 | `GET /care` | `{ blocks, water_ml, bottles, updated_at }`, só com os campos de `data-model.md`. Nunca devolve comida, sintoma, fase, suplemento, peso ou emoção |
-| `POST /care/meal` | `{ block, portion, day, at }` → `{ id }`. Com refeição planejada, confirma a planejada e ignora `portion` |
+| `POST /care/meal` | `{ block, portion, day, at }` → `{ id }`. Com refeição planejada, confirma a planejada e ignora `portion`. Toda gravação responde `{ status, undo }`, e o aparelho guarda `undo` para mandar a `POST /undo` |
 | `POST /care/water` | `{ bottle_id, quantity, day, at }` (`quantity` é `1` ou `0.5`) → `{ id }` |
-| `GET /now?skip=<ids>` | Uma sugestão: `{ task_id, title, first_step, minutes }`. `skip` troca |
+| `GET /now` | `{ suggestions, focus }`: até três sugestões `{ task_id, title, first_step, minutes, list }`. Vão juntas para "Trocar" responder na hora |
 | `GET /focus` | Sessão: `{ id, title, started_at, ends_at, paused_at }` ou `null` |
-| `POST /focus/start` · `/focus/{id}/pause` · `/resume` · `/finish` · `/reopen` | Mesmas regras de `/api/tasks/focus/*` |
+| `POST /focus/start` · `/focus/{id}/pause` · `/resume` · `/finish` | Mesmas regras de `/api/tasks/focus/*`. `id` 0 é o foco em andamento |
 | `GET /continue?agents=&pinned=` | Até 4: `{ agent, ref, title, progress, cover, action }` |
 | `POST /continue/{agent}/{ref}/advance` | `{ from }` → `{ undo }`. `409` se `from` não é mais o progresso atual |
-| `POST /capture/parse` · `POST /capture` | Só se a janela nativa for usada (D13): mesma prévia e gravação do Registrar. O token do widget cria e desfaz o próprio registro, sem ler o histórico |
+| `POST /capture/parse` · `POST /capture` | `text` e `fields` podem ir juntos: `fields` é o contexto do widget (lista e dia) e só vale no que o texto não diz. Usadas pela janela nativa da Captura (D13): mesma prévia e gravação do Registrar. O token do widget cria e desfaz o próprio registro, sem ler o histórico |
 | `POST /undo` | `{ kind, ref, before }` → `200` ou `409 { current }` |
 
 Em espera, sem contrato fechado: `GET /study`, `GET /note/{id}` (pasta Privado responde `404`) e `GET /agent/{agent}`.
@@ -34,9 +34,10 @@ Toda resposta marca itens de saúde como `{ "private": true }`, **sem o título*
 
 | Método | Uso |
 |---|---|
-| `installed()` | `[{ appWidgetId, model, size, config }]` |
-| `add({ model, config })` | `added`, `cancelled` ou `unsupported` |
-| `configure({ appWidgetId, config })` | Devolve a configuração anterior, para o Desfazer |
+| `installed()` | `[{ appWidgetId, model, detail }]`, com `detail` para diferenciar dois do mesmo tipo |
+| `add({ model })` | `added`, `cancelled` ou `unsupported` |
+| `configure({ appWidgetId })` | Abre a tela de ajuste nativa, que tem o próprio Desfazer (D25) |
 | `refresh()` · `actions()` · `undo({ id })` | Atualizar, listar e desfazer |
+| `takeDraft()` | O texto levado de "Mais opções" para o Registrar, lido uma vez só |
 
 App sem `installed()`: a galeria mostra "Atualize o app para usar a galeria".

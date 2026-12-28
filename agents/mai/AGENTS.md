@@ -153,8 +153,10 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 | `get_currently_watching` | Séries com status assistindo + próximo episódio |
 | `get_diary` | Histórico de sessões com paginação |
 | `get_upcoming` | Próximos episódios de séries "assistindo" (data futura ou hoje) |
-| `get_stats` | Estatísticas por ano (episódios, horas, nota média, top gêneros) |
-| `delete_series` | Soft delete (deleted=TRUE; watch_logs preservados) |
+| `get_stats` | Estatísticas por ano para o chat (episódios, horas, nota média, top gêneros) |
+| `delete_series` / `restore_series` | Tira do catálogo sem apagar as sessões / traz de volta (Desfazer) |
+| `get_favorites` / `set_favorites` | Até 4 séries favoritas, na ordem (só o webapp usa) |
+| `update_log` / `delete_log` | Corrige / apaga uma sessão e recalcula episódios vistos (só o webapp usa) |
 | `sync_metadata` | Atualiza TMDB + temporadas + episódios (skip-logic) |
 | `get_episodes_for_season` | Lista episódios de uma temporada específica |
 | `set_episode_watched` | Marca/desmarca episódio **cumulativo** (≤ N ao marcar, ≥ N ao desmarcar) |
@@ -204,15 +206,18 @@ WHERE id = %s
 erro (drift). O helper `_recompute_episodes_watched(series_id)` em `tools.py` centraliza esse
 padrão — **copiar esse helper ao replicar em outro agente**, nunca usar `episodes_watched + 1`.
 
-### Espelhamento backend ↔ cache otimista do frontend
+### Desfazer (`undo.py`, spec 106)
 
-`SeasonAccordion.tsx` replica a mesma lógica no cache local (optimistic update):
-- Marcar: `ep.episode_number <= en && ep.airing_status !== 'agendado'` → `watched: true`
-- Desmarcar: `ep.episode_number >= en` → `watched: false, watched_date: null`
-- Chave de busy separada por episódio (`"sn-en"`) e por temporada (`"season-sn"`)
+Cada gravação do webapp passa por `with_undo(series_id, ação)`: tira uma foto da série, dos episódios vistos e das
+sessões, roda a ação e devolve só o que mudou em `previous`, mais o `updated_at`. `undo_change` põe tudo de volta numa
+transação. Se a série mudou depois, recusa com `conflict` (409 no router) em vez de passar por cima.
+Ação nova que grave na série deve passar por `with_undo` no router; não é preciso escrever um desfazer para ela.
 
-Em caso de erro, o cache reverte ao snapshot salvo antes da chamada; `onProgressChange?.()` é
-chamado após sucesso para re-buscar `watched_count` das temporadas e a barra de progresso.
+### Estatísticas da página (`tools_stats.py`)
+
+`get_stats_payload(year, month)` devolve o contrato comum do `StatsPage`: episódios, séries, concluídas, largadas, horas
+(50 min por episódio) e nota média (só quando há nota), canais e gêneros por episódios, maior maratona e mais vista. Sem
+sequências de dias. "Largadas" usa `date_abandoned`, gravada por `update_status`.
 
 ---
 
@@ -279,51 +284,10 @@ Router em `webapp/backend/routers/series.py`. Segue o padrão dos outros routers
 
 ---
 
-## Frontend: /series/*
+## Frontend: `/mai/*` (Design System, spec 106)
 
-Shell em `webapp/frontend/src/pages/mai/MaiShell.tsx`.
-CSS OKLCH em `mai.css`, escopado em `.mai-shell`.
+Shell em `webapp/frontend/src/pages/mai/MaiShell.tsx`; telas, peças e regras em `webapp/docs/FRONTEND.md` § MaiShell.
 
-**Telas (7):** Home, Catálogo, Diário, Watchlist, Próximos, Stats, Detail (com SeasonAccordion exclusivo).
-
-**Componentes (12):**
-
-| Arquivo | O que faz |
-|---|---|
-| `SeasonAccordion.tsx` | Acordeão de temporadas com lazy-load de episódios via TMDB |
-| `Stars.tsx` + `RateInput` | Estrelas 0.5–5.0 (meia via clip-path) + input interativo |
-| `NextBar.tsx` | Footbar com próximo episódio agendado |
-| `PosterCard.tsx` | Pôster 2:3 — imagem TMDB ou fallback tipográfico Fraunces |
-| `EpisodeLine.tsx` | Linha de episódio no SeasonAccordion |
-| `StatusChip.tsx` | Badge colorido de status (assistindo/concluída/etc.) |
-| `MaiIcons.tsx` | Ícones SVG inline (sem dependência externa) |
-| `Toast.tsx` | Toast de feedback efêmero |
-| `Spark.tsx` | Sparkline de barras para stat-cards (últimos N dias) |
-| `Heatmap.tsx` | Grade mensal de 52 semanas com intensidade de sessões |
-| `ListStats.tsx` | "Meu acervo" — barra empilhada de status + tabela de totais |
-| `FavoriteSeries.tsx` | 4 slots de favoritas editáveis (localStorage `mai.favorites`) + SeriesPicker embutido |
-
-**HomeScreen** (`screens/HomeScreen.tsx`) — paridade total com design handoff:
-- Carrega em paralelo: `maiApi.list()` + `maiApi.stats()` + `maiApi.upcoming()` + `maiApi.diary(21)`
-- Hero com a última série logada (gradient, StatusChip, CTAs)
-- stat-row: 3 cards (Séries acompanhadas / Episódios 7 dias + Spark / Nota média)
-- profile-split: `FavoriteSeries` (esq.) + `ListStats` (dir.)
-- "Assistindo agora" — carrossel `.row-scroll`
-- home-split: watch-grid + painel lateral (atividade recente + próximos episódios)
-- "Esperando na fila" — carrossel de `quero_assistir`
-
-**StatsScreen** (`screens/StatsScreen.tsx`) — com Destaque do ano + Heatmap:
-- year-switch → `get_stats(year)` → `daily` + `highlight` (adicionados na Parte A)
-- `.yr-highlight` card: pôster + título + rede + estrelas + métricas do ano
-- `<Heatmap data={stats.daily} />` em largura cheia (oculto se sem dados)
-
-Rota registrada em `App.tsx` ANTES do catch-all `/*`:
-```tsx
-<Route path="/series/*" element={<MaiShell />} />
-```
-
-Token global em `index.css`: `--c-mai: #8b8cdb`, `--c-mai-dim: #221f40`.
-Agente registrado em `design/core/agents.ts` (personagem "Mai", label "Séries", rota `/series`); o `Layout.tsx` antigo foi removido na spec 071.
 ### Texto da série na nota do Caderno (`notes_bridge.py`, spec 080 fatia 3b)
 
 O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são o **espelho** que o agente/Hermes/webapp continuam lendo. Quem sincroniza é `agents/kurisu/notes/entities.py`; a regra de sessões é o helper `agents/kurisu/notes/session_sync.py` (data só atualiza se já existe; mais de um registro com texto no mesmo dia → a nota não mexe e avisa; texto vazio só limpa em pedido explícito; nunca apaga).
@@ -334,9 +298,8 @@ O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são
 | `### <data>` em `## Sessões` | `series_watch_logs.review` (pela `watched_date`) |
 
 - **Agente → nota:** `log_watch` e `set_notes` chamam `_push_note`. O TMDB não grava texto.
-- **Shell legado:** o `MaiShell` monta o `ToastHost` do DS e `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as cores da própria Mai (o tema do DS segue o do sistema, o da Mai é claro).
-- **Limites conhecidos:** `log_watch` usa `_today_sp()` (fuso de São Paulo) quando a data não vem; "Abrir a série" na faixa da nota cai em `/series` (sem rota por item).
-- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O modal de sessão (`LogWatchModal`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
+- **Limites conhecidos:** `log_watch` usa `_today_sp()` (fuso de São Paulo) quando a data não vem.
+- Página do item: `ItemNoteField` (editor em bloco `lazy`, grava na nota) + "Abrir no Caderno". O formulário de sessão (`LogForm`) usa o `SessionTextField` (mesmo editor, em bloco `lazy`); o texto sai com o registro e chega à nota pelo espelho. O Hermes anota com `anotar_no_item` (domínio `kurisu`, `resenha`/`sessao`). Nenhuma mudança no `toolset.py`.
 - **Rótulo da sessão (fatia 7c):** o título da sessão na nota é `### <data> · T2 · ep. 3–5` (`season_number` + `ep_start`/`ep_end`); o rótulo faz parte da chave da sessão: dois registros no mesmo dia com episódios diferentes têm um bloco cada.
 - Levar os textos que já existem: `scripts/migrate_kurisu_notes.py` (simula por padrão; `--apply` grava; dentro do `makima-web`).
 

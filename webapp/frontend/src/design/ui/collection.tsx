@@ -5,6 +5,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { BUCKET_LABEL, tagOptions, type CollectionSchema, type EnumFacet, type Facet } from '../core/collection'
 import { pluralize } from '../core/format'
+import { useListExporter } from '../headless/exporter'
 import type { UseCollection } from '../headless/useCollection'
 import { EmptyState, ErrorState, LoadingState } from './feedback'
 import { Icon } from './Icon'
@@ -33,6 +34,7 @@ export interface CollectionToolbarProps<T> {
 // Barra superior da coleção com campo de busca, menus de agrupamento/ordenação e botão de filtros.
 export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, searchPlaceholder = 'Buscar…', extra }: CollectionToolbarProps<T>) {
   const [menu, setMenu] = useState<'group' | 'sort' | null>(null)
+  const exporter = useListExporter()
   const groupLabel = c.state.groupBy === 'none' ? 'Nenhum' : schema.groups.find((g) => g.id === c.state.groupBy)?.label ?? 'Nenhum'
   const sortLabel = schema.sorts.find((s) => s.id === c.state.sortBy)?.label ?? ''
   const filterCount = c.chips.filter((x) => x.facetId !== 'q').length
@@ -68,6 +70,7 @@ export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, s
         {c.state.dir === 'asc' ? '↑' : '↓'}
       </Chip>
       <Chip on={filterCount > 0} icon="filter" onClick={onOpenFilters}>Filtros{filterCount > 0 ? ` · ${filterCount}` : ''}</Chip>
+      {exporter && c.result.count > 0 && <Chip icon="download" aria-label="Exportar esta lista" title="Exportar esta lista" onClick={() => exporter(schema, c.result.items)} />}
       {extra}
       <span className="ds-tb-sp" />
       {view && onView && (

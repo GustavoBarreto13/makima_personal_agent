@@ -225,3 +225,18 @@ def test_stream_aviso_anexado_inexistente_404():
         r = client.post("/api/chat/stream", json={"message": "oi", "about_notification_id": 999})
     assert r.status_code == 404
     add.assert_not_called()
+
+
+# ─── fotos na mensagem (spec 099) ─────────────────────────────────────────────
+
+def test_foto_protegida_e_recusada_antes_de_gravar():
+    from agents.kurisu.notes import attachments
+
+    pid = "0" * 8 + "-0000-4000-8000-" + "0" * 12
+    row = {"id": pid, "private": True, "gcs_key": "x"}
+    with patch.object(attachments, "_find", return_value=row), patch.object(attachments, "_bucket") as bucket, \
+            patch.object(chat_router.chat_store, "add_message") as grava:
+        resp = client.post("/api/chat/stream", json={"message": "olha", "images": [pid]})
+    assert resp.status_code == 400
+    bucket.assert_not_called()
+    grava.assert_not_called()

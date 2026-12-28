@@ -1,8 +1,9 @@
 // Shell da Maomao (spec 084): AppShell padrão com "Hoje" e "Diário". Todo registro abre um formulário curto.
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AppShell, useShellRoute, Page, SegmentedControl, SettingRow, toast, usePrefs, type NavGroup } from '../../design'
 import { getAgent } from '../../design/core/agents'
+import { carried } from '../../incoming/carry'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { ScreenBoundary } from '../akane/components/ScreenBoundary'
@@ -53,6 +54,9 @@ export function MaomaoShell() {
   const [prefs, setPrefs] = usePrefs('maomao', { art: 'herbario' })
   useDocumentTitle('Maomao · Nutrição', AGENT_TABS.maomao.icon)
   const [dialog, open] = useState<Dialog>()
+  // Veio uma refeição do "Compartilhar" ou do Registrar: o formulário já abre, e ele mesmo pega o conteúdo.
+  const { search } = useLocation()
+  useEffect(() => { if (carried('meal')) open({ kind: 'meal', block: 'pequena_dose' }) }, [search])
   const [rev, refresh] = useState(0)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)

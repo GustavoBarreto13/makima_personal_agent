@@ -1,8 +1,6 @@
 package br.com.gustavo.makima.widgets
 
 import androidx.compose.ui.graphics.Color
-import androidx.glance.color.ColorProvider
-import androidx.glance.unit.ColorProvider as FixedColor
 
 /** `#RRGGBB` → [Color]; ilegível = null. */
 fun hexColor(hex: String?): Color? {
@@ -19,28 +17,14 @@ fun onColor(bg: Color): Color {
 }
 
 /**
- * As cores de um widget como [androidx.glance.unit.ColorProvider] dia/noite (seguem o tema do sistema).
+ * As cores de um widget de dia e de noite.
  * Os valores vêm de [WidgetPalette], gerada dos tokens `--ds-*` do Design System — não inventar cor aqui.
+ *
+ * @param theme `auto` segue o celular; `light` ou `dark` usa a mesma paleta de dia e de noite.
  */
-class WColors(agent: String) {
-    private val l = WidgetPalette.of(agent, dark = false)
-    private val d = WidgetPalette.of(agent, dark = true)
+class WColors(agent: String, theme: String = "auto") {
+    constructor(agent: String, cfg: WidgetConfig) : this(agent, cfg.theme)
 
-    private fun pick(f: (WidgetColors) -> Color) = ColorProvider(day = f(l), night = f(d))
-
-    val card = pick { it.card }
-    val card2 = pick { it.card2 }
-    val ink1 = pick { it.ink1 }
-    val ink2 = pick { it.ink2 }
-    val ink3 = pick { it.ink3 }
-    val line = pick { it.line }
-    val danger = pick { it.danger }
-    val success = pick { it.success }
-    val onAccent = pick { it.onAccent }
-    val accent = pick { it.accent }
-    val tint = pick { it.tint }
-    val accentText = pick { it.accentText }
-
-    /** Cor de um hábito/fonte: o hex do servidor (`#RRGGBB`), igual nos dois temas; sem cor válida, o acento. */
-    fun custom(hex: String?): androidx.glance.unit.ColorProvider = hexColor(hex)?.let { FixedColor(it) } ?: accent
+    val light: WidgetColors = WidgetPalette.of(agent, dark = theme == "dark")
+    val dark: WidgetColors = WidgetPalette.of(agent, dark = theme != "light")
 }

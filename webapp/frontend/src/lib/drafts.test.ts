@@ -13,7 +13,14 @@ vi.mock('../pwa/session', () => ({ readLastUser: () => (account ? { email: accou
 beforeEach(() => { account = 'ana@example.com'; localStorage.clear(); __resetToasts() })
 afterEach(() => vi.restoreAllMocks())
 
-const open = (value: string | null, restore = vi.fn()) => renderHook(({ v }) => useFormDraft<string>('tarefa', v, restore), { initialProps: { v: value } })
+/** Abre o formulário vazio e escreve `value`. */
+const open = (value: string | null, restore = vi.fn()) => {
+  const form = renderHook(({ v }) => useFormDraft<string>('tarefa', v, restore, { title: (t) => t }), { initialProps: { v: '' as string } })
+  if (value) form.rerender({ v: value })
+  return form
+}
+/** Abre a edição do item 7, que hoje tem o texto `saved`. */
+const edit = (saved: string, item = 7) => renderHook(({ v }) => useFormDraft<string>('tarefa', v, vi.fn(), { item, title: (t) => t }), { initialProps: { v: saved } })
 
 it('fica separado por conta e some só da conta que saiu', () => {
   saveDraft('tarefa', 'da Ana')
@@ -61,4 +68,24 @@ it('sem conta conhecida nada fica guardado, e o formulário sabe disso para perg
   expect(open('texto').result.current.stored).toBe(false)
   account = 'ana@example.com'
   expect(open('texto').result.current.stored).toBe(true)
+})
+
+it('ao editar, cada item guarda o seu, e a faixa avisa se o item mudou desde então', () => {
+  const form = edit('versão 1')
+  expect(form.result.current.written).toBe(false)
+  form.rerender({ v: 'versão 1 com mais texto' })
+  form.unmount()
+  expect(open(null).result.current.offer).toBeNull()
+  expect(edit('outro', 8).result.current.offer).toBeNull()
+  expect(edit('versão 1').result.current).toMatchObject({ offer: 'versão 1 com mais texto', changed: false })
+  expect(edit('versão 2').result.current).toMatchObject({ offer: 'versão 1 com mais texto', changed: true })
+  // já salvo com esse mesmo texto em outro lugar: não há o que oferecer
+  expect(edit('versão 1 com mais texto').result.current.offer).toBeNull()
+})
+
+it('item apagado enquanto a pessoa escrevia: o formulário avisa, e o texto fica', () => {
+  const form = edit('a')
+  form.rerender({ v: 'Texto longo' })
+  act(() => form.result.current.failed(new Error('Tarefa não encontrada.')))
+  expect(form.result.current).toMatchObject({ gone: true, written: true })
 })

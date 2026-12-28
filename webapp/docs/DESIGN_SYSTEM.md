@@ -249,7 +249,7 @@ Encontrados na auditoria que originou o padrão:
   anual no `StatsPage`).
 - **Hub**: livros "este ano" são contados por `updated_at` (não por data de conclusão); "episódios" são
   sessões. O uso de `CURRENT_DATE`/`date.today()` já foi trocado por `today_sp()` / `AT TIME ZONE 'America/Sao_Paulo'`.
-- **Sem tela de stats:** Yato, tarefas da Kaguya (só foco). *(A Komi ganhou a sua na spec 077.)*
+- **Sem tela de stats:** tarefas da Kaguya (só foco). *(A Komi ganhou a sua na spec 077.)*
 
 ### Editor de notas — `NoteEditor` (spec 080)
 
@@ -288,6 +288,9 @@ tags/sumário/título em `core/notes.ts`. Autocomplete (`[[`, `@`, `#`, `/`) é 
 - **`primary` do `AppShell`**: a ação principal também fica disponível fora do shell (`useShellPrimary`, em `headless/`) e abre com `?registrar=1`. Use `capture: false` quando ela não for um registro (ex.: "Marcar tudo como lido").
 - **`SegmentedMenu`** (`overlay.tsx`): segmentos no computador e, no celular, um botão com menu. Use em `topbarExtra` para não espremer o título.
 - **`Modal bare`**: janela sem cabeçalho nem moldura interna, para painéis que desenham o próprio topo.
+- **`MoreFields`** (`form.tsx`): esconde os campos raros atrás de "Mais detalhes". Passe `filled` com "há algo preenchido aqui dentro": ele abre sozinho. A primeira tela do formulário fica com o que quase sempre se usa.
+- **`Cover` e `Img`** (`item.tsx`): capa no tamanho pedido (`mini`, `card`, `full`), com espaço reservado, o original como segunda tentativa e `fallback` se nada carregar. `Cover` ocupa todo o pai; para uma miniatura com tamanho próprio, use `Img`.
+- **Rascunho de formulário:** `lib/useFormDraft.ts` guarda no aparelho o que não foi salvo, por conta e por item, e avisa se o item mudou em outro lugar. Violet e Maomao usam nome genérico.
 - **`useAutoRefresh`** (`headless/`): recarga silenciosa ao voltar ao app e a cada N ms (antes vivia em `pages/makima/hooks.ts`, que reexporta).
 
 ## Movimento
@@ -474,7 +477,7 @@ imediato. Para ativar, use a skill `update-config`.
 6. Listas → `useCollection`; criação → `QuickCapture`; stats → `StatsPage`; detalhe → `DetailPage`.
 7. Apagar o CSS e os componentes mortos; marcar `migrating` e, ao concluir, `conformant`.
 
-Ordem sugerida (do menor para o maior): ~~Komi~~ (feito, spec 077) → Yato → Mai (ganha o "Voltar à Makima" que não tinha)
+Ordem sugerida (do menor para o maior): ~~Komi~~ (feito, spec 077) → ~~Yato~~ (feito, spec 107) → ~~Mai~~ (feito, spec 106)
 → ~~Frieren~~ (feito, spec 073) → ~~Akane~~ (feito, spec 072) → ~~Violet~~ (feito, spec 076) → ~~Marin~~ (feito, spec 074) → Nami → Kaguya. O Hub da Makima só adota tokens, tema e
 ícones (não tem sidebar).
 

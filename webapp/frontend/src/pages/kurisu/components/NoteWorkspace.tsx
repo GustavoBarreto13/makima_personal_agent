@@ -19,10 +19,17 @@ import { kurisuApi } from '../kurisuApi'
 import { pinFile } from '../lib/treeOps'
 import { runUndo, toastUndo } from '../lib/undo'
 import { openAttachment, sendAttachment } from '../lib/attachments'
-import { fileLabel } from '../lib/explorer'
+import { PRIVATE_FOLDER } from '../../../incoming/Review'
+import { dictate } from '../../../lib/dictation'
+import { HoldToTalk } from '../../../native/HoldToTalk'
+import { PhotoPicker } from '../../../media/PhotoPicker'
+import { openExport, textFormats } from '../../../media/exportStore'
+import { fileLabel, withAncestors } from '../lib/explorer'
 import { findLinked } from '../lib/links'
 import type { Outcome, PropertyMark, SaveStatus } from '../lib/saver'
 import type { ScrollSpot } from '../lib/noteSessions'
+import { ResumeOffer } from '../../../handoff/ResumeOffer'
+import { snippetAt, type Position } from '../../../handoff/resume'
 import { useTitleFollow } from '../lib/useTitleFollow'
 import type { AiAction, Note, RefProvider, TreeNode } from '../types'
 import type { CardKey } from '../../../design/core/noteBlocks'
@@ -735,12 +742,46 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     return () => { stop(); events.forEach((e) => box.removeEventListener(e, stop)) }
   }, [shownId, sessions])
 
+  // Continuar de onde parou em outro aparelho (spec 103): a letra do topo da tela.
+  const readPlace = () => {
+    const box = canvasRef.current
+    const pos = box ? editorRef.current?.posAt(box.getBoundingClientRect().top + 8) ?? null : null
+    return pos === null ? null : { pos, snippet: snippetAt(textNow() ?? '', pos) }
+  }
+  const goToPlace = ({ pos = 0 }: Position) => {
+    if (pos > (textNow() ?? '').length) return false
+    // Duas vezes: na primeira, o editor ainda estima a altura das linhas que não desenhou.
+    const place = () => {
+      const box = canvasRef.current
+      const line = editorRef.current?.lineTop(pos) ?? null
+      if (box && line !== null) box.scrollTop += line - box.getBoundingClientRect().top
+      return line !== null
+    }
+    const ok = place()
+    requestAnimationFrame(() => { place(); requestAnimationFrame(place) })
+    return ok
+  }
+
   const panel = properties.panel(noteId)
   const markdown = seen?.id === noteId ? seen.text : sessions.text(noteId) ?? note?.body_md ?? ''
   const accepted = k.saver.acceptedText(noteId)
   const sourceError = useMemo(() => (isDrawing || accepted === null ? undefined : validateFrontmatterSource(accepted, markdown)), [isDrawing, accepted, markdown])
 
   // Itens do menu "⋯"; alguns só aparecem conforme o tipo da nota (código, já ligada a item).
+  const [picking, setPicking] = useState(false)
+  /** PDF, texto ou os anexos. Usa o texto da tela, com o que ainda não subiu. */
+  const exportNote = () => {
+    if (!note) return
+    const text = () => k.saver.textOf(note.id) ?? note.body_md
+    const paths = [...new Set([...text().matchAll(/!\[\[(anexos\/[^\]|]+)/g)].map((m) => m[1]))].slice(0, 10)
+    openExport({
+      title: note.title, sensitive: withAncestors(note.folder)[0] === PRIVATE_FOLDER ? 'saúde' : undefined,
+      formats: [...textFormats(note.title, text), ...(paths.length ? [{
+        id: 'files', label: paths.length === 1 ? 'Anexo' : 'Anexos',
+        files: () => Promise.all(paths.map(async (p) => { const blob = await kurisuApi.attachmentBlob(p); return new File([blob], p.split('/').pop()!, { type: blob.type }) })),
+      }] : [])],
+    })
+  }
   const menuItems: MenuItem[] = [
     ...(isCodeNote ? [{ id: 'open-code', label: 'Abrir o código no editor', onSelect: () => { editorRef.current?.openCode() } }] : []),
     { id: 'add-property', label: 'Adicionar propriedade', onSelect: () => { readPanel(); if (properties.sourceOpen(noteId)) { if (sourceError) return; showSource(false) } setPanel({ collapsed: false, adding: true }) } },
@@ -753,6 +794,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
     ...(!isLinked ? [{ id: 'link-entity', label: 'Ligar a um item…', onSelect: () => void openLink() }] : []),
     { id: 'move', label: 'Mover ou renomear…', onSelect: () => void openMove() },
     { id: 'template', label: 'Salvar como modelo', onSelect: () => void saveAsTemplate() },
+    ...(!isDrawing ? [{ id: 'photos', label: 'Inserir fotos…', onSelect: () => setPicking(true) }] : []),
+    { id: 'export', label: 'Exportar…', onSelect: exportNote },
     { id: 'versions', label: 'Versões…', onSelect: () => void openVersions() },
     { id: 'trash', label: 'Mandar para a lixeira…', onSelect: () => void trash() },
   ]
@@ -811,6 +854,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
         </div>
       )}
 
+      {!isDrawing && <ResumeOffer kind="note" refId={note.id} box={canvasRef} read={readPlace} goTo={goToPlace} />}
+
       <div ref={canvasRef} className="kr-canvas" aria-label="Editor" onScroll={onScroll}>
         <div ref={docRef} className="kr-doc">
           <article className="kr-page">
@@ -867,6 +912,8 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
             {/* mousedown não rouba o foco: a seleção do texto continua lá para receber o formato */}
             {!isDrawing && <IconButton ref={formatRef} icon="font" size={16} label={k.prefs.capsule ? 'Recolher formatação' : 'Mostrar formatação'} aria-expanded={k.prefs.capsule}
               onMouseDown={(e) => e.preventDefault()} onClick={() => k.setPrefs({ capsule: !k.prefs.capsule })} />}
+            {/* Ditado: "nova linha", "nova tarefa" e outros comandos viram Markdown (lib/dictation.ts). */}
+            {!isDrawing && <HoldToTalk onText={(said) => editorRef.current?.insert(dictate(said))} />}
           </span>
         <span className="kr-document-state">
           <span className="kr-document-format">{formatName}</span>
@@ -880,11 +927,12 @@ export function NoteWorkspace({ noteId, onBack, focus, onFocus, tooltipParent, p
       {!isDrawing && k.prefs.capsule && <FormatBar className="kr-capsule" open onToggle={() => { k.setPrefs({ capsule: false }); formatRef.current?.focus() }} onFormat={(cmd) => editorRef.current?.format(cmd)}
         onColor={(kind, color) => editorRef.current?.setColor(kind, color)} />}
 
+      {picking && <PhotoPicker action="Pôr na nota" onClose={() => setPicking(false)} onDone={(files) => { setPicking(false); editorRef.current?.attach(files) }} />}
       {dialog === 'move' && <MoveDialog note={note} onClose={() => setDialog(null)} onMoved={onMoved} />}
       {dialog === 'link' && <LinkEntityDialog note={note} onClose={() => setDialog(null)} onLinked={onLinked} />}
       {dialog === 'versions' && <VersionsDialog noteId={note.id} onClose={() => setDialog(null)} onRestore={restoreVersion} />}
       {card && (
-        <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font={k.prefs.font} onClose={() => setCard(null)}
+        <CardDialog noteId={note.id} cardKey={card.key} inner={card.inner} data={data} preview={preview} font={k.prefs.font} onClose={() => setCard(null)}
           onSave={(content) => { if (!editorRef.current?.replaceCard(card.key, content)) toast('Esse cartão não está mais na nota.', { tone: 'error' }) }} />
       )}
     </div>

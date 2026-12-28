@@ -4,14 +4,14 @@
 
 import { onOfflineSynced } from '../../lib/offlineWrites'
 import { onCaptured } from '../../quick/actions'
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../../design'
 import { getAgent } from '../../design/core/agents'
 import { todayISO } from '../../design/core/format'
 import { useCommandProvider, type CommandProvider } from '../../design/headless/commands'
 import { usePrefs } from '../../design/headless/usePrefs'
-import { AppShell, useShellRoute, Button, SegmentedMenu, SettingRow, toast, type NavGroup } from '../../design'
+import { AppShell, useShellRoute, Button, IconButton, SegmentedMenu, SettingRow, toast, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
 import { kaguyaApi, type Space } from './api'
@@ -29,6 +29,7 @@ import { DateScreen, FilterScreen, GroupListScreen, GroupMatrixScreen, GtdScreen
 import { Archived, Logbook, Tags, Templates, Trash } from './screens/Records'
 import { DisplaySettings, Settings } from './screens/Settings'
 import { Stats } from './screens/Stats'
+import { syncFocusNotice } from '../../native/focusNotice'
 import { FocusCancelModal, FocusStartModal, FocusWidget, toastFocusEnded, togglePause } from './components/FocusSession'
 import { ContextsModal, GroupModal, ProjectModal, SmartListModal } from './components/OrganizeModals'
 import { InboxWizard, WeeklyReviewModal } from './components/ReviewFlows'
@@ -120,6 +121,12 @@ export function KaguyaShell() {
     const id = setInterval(() => { void loadActiveFocus() }, 30000)
     return () => clearInterval(id)
   }, [activeFocus, loadActiveFocus])
+  // No celular, o aviso fixo do foco acompanha o que mudou aqui.
+  const focusState = activeFocus && `${activeFocus.id}|${activeFocus.paused_at ?? ''}|${activeFocus.duration_planned_min}`
+  const lastFocus = useRef<string | null>(null)
+  useEffect(() => { if (lastFocus.current !== focusState) { lastFocus.current = focusState; syncFocusNotice() } }, [focusState])
+  // Registro oferecido no fim de uma leitura, jogo ou estudo.
+  const [suggest, setSuggest] = useState<{ label: string; href: string }>()
   // Abridores de modais de organização, entregues às telas pelo contexto (ficam estáveis, por isso useMemo sem dependências).
   const manage = useMemo<ManageActions>(() => ({
     project: (project, groupId) => setDialog({ kind: 'project', project, groupId }),
@@ -137,8 +144,9 @@ export function KaguyaShell() {
     try {
       const r = await kaguyaApi.focus.finish(activeFocus.id)
       setActiveFocus(null)
+      setSuggest(r.suggest)
       reload()
-      toastFocusEnded(r.session?.habit_checked_in ? 'Sessão concluída, com check-in do hábito.' : 'Sessão concluída.', activeFocus.id, r.session?.check_in_before, (s) => { setActiveFocus(s); reload() })
+      toastFocusEnded(r.session?.habit_checked_in ? 'Sessão concluída, com check-in do hábito.' : 'Sessão concluída.', activeFocus.id, r.session?.check_in_before, (s) => { setActiveFocus(s); setSuggest(undefined); reload() })
     } catch (e) { toast(e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível concluir a sessão.', { tone: 'error' }) }
   }
 
@@ -295,6 +303,12 @@ export function KaguyaShell() {
           />
         )}
         {activeFocus && <FocusWidget session={activeFocus} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
+        {suggest && !activeFocus && (
+          <aside className="kn-fw" aria-label="Registrar o que você fez">
+            <Button size="sm" variant="primary" onClick={() => { setSuggest(undefined); navigate(suggest.href) }}>{suggest.label}</Button>
+            <IconButton icon="close" label="Agora não" size={16} onClick={() => setSuggest(undefined)} />
+          </aside>
+        )}
         {dialog?.kind === 'search' && <SearchModal initial={dialog.q} onClose={() => setDialog(null)} />}
       </AppShell>
     </KaguyaContext.Provider>

@@ -62,11 +62,17 @@ Todas exigem login (cookie ou bearer). Tabelas `mobile_devices` e `push_devices`
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/api/devices` | Aparelhos conectados `{devices:[{id,name,created_at,last_used_at,current}]}` — `current` marca o que fez a chamada. |
+| `GET` | `/api/devices` | Aparelhos conectados `{devices:[{id,name,platform,created_at,last_used_at,current,accepts_items,accepts_push}], only_active}` — `current` marca o que fez a chamada. |
+| `PATCH` | `/api/devices/{id}` | `{name?, accepts_items?, accepts_push?}` → inclui `previous` (spec 103). |
+| `PUT` | `/api/devices/only-active` | `{on}`: avisar só no aparelho em uso. Vale para a conta toda. |
+| `POST` | `/api/devices/active` | Marca a hora do último uso. Só grava com a opção acima ligada. `204`. |
+| `GET` · `PUT` | `/api/devices/resume` | Onde a pessoa parou numa nota ou conversa (`kind`, `ref`, `position`). Item privado: `204` sem gravar. Some com 60 dias. |
+| `POST` | `/api/devices/{id}/unlock` | Outro aparelho libera este para criar um código novo da Makima, por 10 minutos (spec 100). O próprio aparelho recebe `403`. |
+| `POST` | `/api/devices/me/unlock/use` | Gasta essa permissão. `404` se não há. |
 | `DELETE` | `/api/devices/{id}` | Desconecta o aparelho (revoga o acesso em até ~1 min). `404` se não for do usuário. |
 | `GET` | `/api/devices/handoff` | "Continuar em outro aparelho" (spec 093): `{incoming:[{id,from_name,path,title}], sent:[{id,to_name,title,status}]}`. No navegador comum vêm vazias. |
-| `POST` | `/api/devices/handoff` | Corpo `{to_device, path, title?}`. Envia uma tela, válida por 24 h. `404` se o destino não está conectado; `422` se não é uma tela. O Android recebe um push sem o nome da tela. |
-| `POST` | `/api/devices/handoff/{id}/{accept\|refuse\|reopen\|cancel}` | Só o destino aceita, recusa e desfaz a recusa; só quem enviou cancela. `409` se já respondido ou vencido. |
+| `POST` | `/api/devices/handoff` | Corpo `{to_device, path, title?}`. Envia uma tela, válida por 24 h. `404` se o destino não está conectado; `422` se não é uma tela. Com `{to_device, inbox_id}` envia um item da caixa de entrada (spec 103); `409` se o destino não recebe conteúdo; item privado chega sem título. O Android recebe um push sem o nome da tela. |
+| `POST` | `/api/devices/handoff/{id}/{accept\|refuse\|reopen\|cancel\|save\|unsave}` | `save` deixa o conteúdo na caixa de entrada. Só o destino aceita, recusa e desfaz a recusa; só quem enviou cancela. `409` se já respondido ou vencido. |
 | `POST` | `/api/devices/push` | Corpo `{fcm_token, device_name?}`. Registra/atualiza o token de push (idempotente — pode chamar a cada abertura). `201` `{status, id}`. |
 | `DELETE` | `/api/devices/push/{id}` | Remove o registro de push. `404` se não existir. |
 
@@ -80,9 +86,12 @@ O token carrega `{kind, id}` e só age no próprio tipo; ação de outro tipo re
 
 | `kind` do token | Ações | Sucesso (`200`) |
 |---|---|---|
-| `task` | `complete` · `snooze_1h` · `tomorrow` | `{status, message, undo, undo_token, undo_action}`. Concluir de novo devolve ok, sem repetir. Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time` |
+| `task` | `complete` · `focus` · `snooze_1h` · `tomorrow` | `{status, message, undo, undo_token, undo_action}`. Concluir de novo devolve ok, sem repetir. Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time` |
 | `nami_inbox` (spec 092) | `nami_accept` · `nami_ignore` | `{status, message, undo: true, undo_token}` |
 | `task_undo` (o `undo_token` da tarefa, spec 093) | `task_undo` | `{status, message}`. `409` se a tarefa mudou depois ou se já foi desfeita |
+| `focus_undo` (spec 100) | `focus_undo` | Encerra o foco começado pelo aviso |
+| `notice` (spec 100) | `open` · `snooze_notice` | Lembra depois, uma vez só. `open` só abre a tela |
+| `notice_undo` | `notice_undo` | Cancela o "Lembrar depois" |
 | `nami_undo` (o `undo_token` acima) | `nami_undo` | `{status, message, undo: false, undo_token: null}` |
 
 Erros (`detail` pronto para mostrar): `400` ação inválida · `401` token inválido ou vencido · `403` token de outro tipo · `404` item não existe ·
@@ -99,9 +108,10 @@ sem atualizar, ele mostra o aviso sem botões. Em compra, `task_id` é só o nú
 
 ### Widgets da tela inicial (`/api/widgets/*`)
 
-Respostas mínimas para o código nativo dos widgets (Kotlin + Glance, `webapp/frontend/android/.../widgets/`). O widget roda **fora do WebView**
+Respostas mínimas para o código nativo dos widgets (Kotlin + `RemoteViews`, `webapp/frontend/android/.../widgets/`). O widget roda **fora do WebView**
 e não tem a sessão do app, então usa um **token próprio** (`webapp/backend/widget_auth.py`, salt `makima-widget`, 120 dias, atrelado ao aparelho:
 revogar o aparelho derruba os widgets). Esse token **só vale neste prefixo** — não abre o resto da API, e os outros tokens não valem aqui.
+As escritas de tarefa e hábito aceitam `Idempotency-Key`: o reenvio da fila do widget nunca grava duas vezes.
 Só `POST /token` usa a sessão normal (o app chama ao abrir e renova). Limites: 30 tarefas, 7 dias de agenda.
 
 | Método | Caminho | Descrição |
@@ -109,17 +119,57 @@ Só `POST /token` usa a sessão normal (o app chama ao abrir e renova). Limites:
 | `POST` | `/api/widgets/token` | **Sessão do app** (bearer com aparelho). Devolve `{token}`. `400` no site (sem aparelho). |
 | `GET` | `/api/widgets/sources` | Visões, listas, filtros salvos (+ built-ins GTD) e tags do widget de tarefas, já no formato `source`; e `agenda`: as fontes da agenda `[{id,name,group,color,on}]` como na barra lateral do Calendário da Kaguya — `group` "Makima" ou "Google" (um item por calendário do Google), `color` `#RRGGBB`, `on` = visível lá. |
 | `GET` | `/api/widgets/tasks?source=&space=&limit=` | `source`: `view:myday\|today\|next7\|inbox` · `project:<id>` · `filter:<id>` · `builtin:<chave>` · `tag:<nome>`. `{title,total,late,items:[{id,title,due,time,priority,late}],updated_at}`, atrasadas primeiro. `400` fonte desconhecida. |
-| `POST` | `/api/widgets/tasks/{id}/complete` | Concluir (idempotente). `409` se há subtarefas abertas (abrir o app); `404` inexistente. |
+| `POST` | `/api/widgets/tasks/{id}/complete` | Concluir (idempotente). Corpo opcional `{day, at}`: dia e hora do toque, para o envio atrasado cair no dia certo (`400` no futuro ou com mais de 7 dias). `409` se há subtarefas abertas (abrir o app); `404` inexistente. |
 | `POST` | `/api/widgets/tasks/{id}/reopen` | Desfazer a conclusão. |
 | `GET` | `/api/widgets/agenda?days=&sources=` | `days` 1–180 (padrão 30). `sources` = `tasks`, ids do hub (`nami,komi,frieren,violet,akane,marin,mai`) e `gcal:<id>` de **cada calendário do Google** (só os escolhidos; a escolha vale mesmo se o calendário estiver oculto no Calendário da Kaguya); **vazio = o que o Calendário da Kaguya mostra** (fontes e calendários visíveis nas prefs). `gcal` sozinho = todos os visíveis. `kinds` é obsoleto e ignorado. `overdue` (padrão `true`): inclui `overdue:[{id,title,due,time,priority}]` — tarefas abertas vencidas **antes de hoje**, mais antigas primeiro (até 50), como a Kaguya mostra em Hoje; compromisso (`type=event`) nunca atrasa; some se `tasks` estiver desmarcado. `{days:[{date,items:[{kind,title,time,end,loc,color,source,id}]}],errors,updated_at}` — só dias com itens (e hoje); `color` = `#RRGGBB` do calendário (pref da Kaguya, senão a cor nativa do Google); `kind` ∈ `task·event·birthday·bill·session·reading·diary`; compromisso da Kaguya (`type=event`) conta como `event`; Google sem os alertas de "Kaguya — Hábitos". Falha de uma fonte vira `errors` (ex.: `gcal`). |
 | `POST` | `/api/widgets/calendars/{id}` | Corpo `{color?: "#RRGGBB", visible?: bool}`. Grava as **mesmas prefs do Calendário da Kaguya** (`calendar_prefs`; mudar aqui muda lá). `id`: `tasks` (fonte de tarefas), id do hub ou `gcal:<id>`. `400` cor inválida. É POST porque o `HttpURLConnection` do Android não envia PATCH. |
 | `GET` | `/api/widgets/habits` | `{items:[{id,name,icon,color,consistency,recent_done,recent_total,done_today,week[7]}],today_index}`; `week` domingo → sábado com `done·miss·off·pending·future` (`off` = fora da agenda, inferido de `habit_schedules`). |
-| `POST` / `DELETE` | `/api/widgets/habits/{id}/checkin` | Marcar / desmarcar **hoje** (fuso de São Paulo). |
+| `POST` / `DELETE` | `/api/widgets/habits/{id}/checkin` | Marcar / desmarcar **hoje** (fuso de São Paulo) ou o dia do toque: corpo opcional `{day, at}` no `POST`, `?day=` no `DELETE` (mesmos limites de `complete`). |
+| `GET` | `/api/widgets/day` | Meu dia: `{priorities (até 3), more (até 10), more_count, tomorrow, updated_at}`, com a mesma regra do Hoje. Sem contagem de atraso. |
+| `GET` | `/api/widgets/care` | Maomao: `{blocks, water_ml, bottles, updated_at}`. Nunca devolve comida, sintoma, fase, suplemento, peso ou emoção. |
+| `POST` | `/api/widgets/care/meal` · `/care/water` | `{block, portion, day, at}` · `{bottle_id, quantity (1 ou 0.5), day, at}` → `{status, undo}`. Refeição já planejada só é confirmada. |
+| `GET` | `/api/widgets/now` · `/focus` | Até três sugestões `{task_id, title, first_step, minutes, list}` e o foco em andamento, ou `null`. |
+| `POST` | `/api/widgets/focus/start` · `/focus/{id}/pause` · `/resume` · `/finish` | Mesmas regras de `/api/tasks/focus/*`; `id` 0 é o foco em andamento. `409` se já há um. |
+| `GET` | `/api/widgets/continue?agents=&pinned=` | Até 4 obras `{agent, ref, title, progress, cover, action}`. |
+| `POST` | `/api/widgets/continue/{agent}/{ref}/advance` | `{from}` → `{undo}`; `409` se o progresso já mudou. |
+| `POST` | `/api/widgets/capture/parse` · `/capture` | Prévia e gravação da janela da Captura. `text` e `fields` podem ir juntos: `fields` (lista e dia do widget) só vale no que o texto não diz. |
+| `POST` | `/api/widgets/undo` | `{kind, ref, before}` → `200`, ou `409 {current}` se o item mudou depois. |
+
+`GET /tasks` aceita também `when`, `list_id`, `tag`, `saved`, `priority` e `space`; `GET /agenda` aceita `month=AAAA-MM`. Todo item de
+saúde sai com `private: true` e **sem o título**. Quando algo muda no servidor, o push silencioso `widgets_changed` (no máximo
+um por minuto, sem nomes nem valores; `webapp/backend/widget_signal.py`) manda os widgets se atualizarem.
+
+### Caixa de entrada (`/api/inbox/*`, spec 099)
+
+O que chegou de fora (link, texto ou arquivo) e espera decisão. Lógica em `webapp/backend/inbox_store.py`. Item privado mostra "Item protegido" e só vai para nota da pasta Privado ou refeição.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/inbox?status=open&before=` | `{items, has_more}`, sem o texto. |
+| `GET` | `/api/inbox/{id}` | O item inteiro. |
+| `POST` | `/api/inbox` | Com `Idempotency-Key`. `201`, ou `200 {existing}` se já existe. |
+| `PATCH` | `/api/inbox/{id}` | `{title?, project_id?, private?}` → inclui `previous`. |
+| `POST` | `/api/inbox/{id}/send` | `{to, fields}` → `{ref, href}`. |
+| `POST` | `/api/inbox/{id}/archive` · `/delete` · `/undo` | `undo` volta o último passo; `409 {current}` se o destino mudou. |
+
+Leituras ligadas a ela, sem gravar: `POST /api/finances/receipt/parse` (texto de recibo), `POST /api/finances/transactions/similar` (gasto parecido já lançado) e `GET /api/books/by-isbn/{isbn}`. `POST /api/hub/capture/parse` devolve `items`, com até 5 pedidos da mesma frase. `POST /api/chat/stream` aceita `images` (ids de anexo).
+
+### Cópia para usar sem internet (`/api/offline/*`, spec 102)
+
+Só para a sessão do app Android. A lista do que é copiado é fechada, em `webapp/backend/offline_catalog.py`; tela nova que deva funcionar sem internet entra ali.
+
+| Método | Caminho | Descrição |
+|---|---|---|
+| `GET` | `/api/offline/manifest` | Por agente, cada endereço com a sua versão, e os arquivos. Agente com erro vem `{error: true}` e o app mantém o que tem. |
+| `POST` | `/api/offline/batch` | `{paths}` (até 100) → `{entries: [{path, data}], gone}`. Endereço fora da lista: `400`. |
+| `GET` | `/api/offline/index` | Índice da busca sem internet. |
+| `GET` | `/api/idempotency/{key}` | `{state: done\|running\|unknown, response?}`. Só para a conta que usou a chave. |
+
+**Edição feita sem internet**: o cabeçalho `X-Offline-Base: 1` e o campo `base.fields` levam o valor de antes de cada campo. Quem mudou um campo diferente é juntado; se os dois lados mudaram o mesmo, `409` com `detail: {conflict, fields, mine, theirs, message}` e nada é gravado (`offline_edits.py`).
 
 ### Escrita offline (`Idempotency-Key`)
 
-O app enfileira escritas sem internet e reenvia depois. Em `POST /api/tasks`, `/api/tasks/{id}/complete`,
-`/api/tasks/bulk`, `/api/tasks/habits/{id}/checkin`, `/api/finances/transactions` e `/api/journal/bullets`, o cabeçalho
+O app enfileira escritas sem internet e reenvia depois. Nas rotas da lista de `webapp/backend/idempotency.py`, o cabeçalho
 opcional `Idempotency-Key` faz o servidor devolver a **mesma resposta** (cabeçalho `Idempotent-Replay: true`) se a chave já
 terminou antes, em vez de gravar de novo; `503` se outra requisição com a mesma chave ainda está em andamento. Sem o
 cabeçalho nada muda. Tabela `idempotency_keys`.
@@ -1205,9 +1255,14 @@ metadados do TMDB (API v4 Bearer). Contrato detalhado: `specs/022-mai-series/con
 | `GET` | `/api/series/watchlist` | Séries com status `quero_assistir`. | — |
 | `GET` | `/api/series/diary` | Diário de sessões em ordem cronológica decrescente. | `?limit=N` |
 | `GET` | `/api/series/upcoming` | Episódios futuros das séries `assistindo`. | — |
-| `GET` | `/api/series/stats` | Estatísticas anuais de séries assistidas. | `?year=YYYY` |
+| `GET` | `/api/series/stats` | `StatsPayload` da página de Estatísticas + `first_year`. | `?year=YYYY&month=M` |
+| `GET` / `PUT` | `/api/series/favorites` | Até 4 favoritas, na ordem. O `PUT` devolve `previous` (ids de antes). | `{ids: []}` |
+| `PATCH` / `DELETE` | `/api/series/logs/{log_id}` | Corrige / apaga uma sessão e recalcula o progresso. | `PATCH`: todos os campos da sessão (`null` apaga) |
 
 ### Detalhe, episódios e ações por série
+
+Toda gravação abaixo (e a das sessões) devolve `previous` e `updated_at`. Para desfazer, mande os dois em
+`POST /{series_id}/undo`; se a série mudou depois, a resposta é **409**. `DELETE /{series_id}` se desfaz com `/restore`.
 
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
@@ -1220,6 +1275,8 @@ metadados do TMDB (API v4 Bearer). Contrato detalhado: `specs/022-mai-series/con
 | `PATCH` | `/api/series/{series_id}/notes` | Salva anotações livres. | Body: `SetNotesBody` |
 | `POST` | `/api/series/{series_id}/sync-metadata` | Re-sincroniza metadados TMDB (upsert incremental; devolve 202). | — |
 | `DELETE` | `/api/series/{series_id}` | Soft delete (preserva o diário). | — |
+| `POST` | `/api/series/{series_id}/restore` | Traz de volta a série removida. | — |
+| `POST` | `/api/series/{series_id}/undo` | Desfaz a última gravação. | `{previous, expected_updated_at}` |
 | `PATCH` | `/api/series/{series_id}/episodes/{season_number}/{episode_number}` | Marca/desmarca um episódio como assistido. | Body: `ToggleEpisodeBody` |
 | `PATCH` | `/api/series/{series_id}/seasons/{season_number}/watched` | Marca/desmarca a temporada inteira como assistida. | Body: `ToggleSeasonBody` |
 | `GET` | `/api/series/{series_id}/seasons/{season_number}/episodes` | Episódios da temporada (sincroniza via TMDB se não houver cache local). | — |
@@ -1316,7 +1373,7 @@ voltam como `400` com `detail` em pt-BR (ex.: `'Bia' já é o nome ou apelido de
 Todos os endpoints exigem autenticação. Chamam as tools do Yato (`agents/yato/tools.py` +
 `tools_mobility.py` + `comfort_matrix.py`). Rotas fixas (`/apps`, `/comfort`,
 `/dossiers/{uf}/{city}/...`) registradas antes de `/trips/{trip_id}` (padrão `series.py`).
-Contrato detalhado: `specs/066-travel-agent/contracts/api-travel.md`.
+Gravações de viagem, roteiro, checklist e orçamento devolvem `previous`: mande-o de volta em `POST /trips/{id}/undo`.
 
 ### Viagens e roteiro
 
@@ -1325,20 +1382,25 @@ Contrato detalhado: `specs/066-travel-agent/contracts/api-travel.md`.
 | `GET` | `/api/travel/trips` | Lista viagens com filtro e ordenação. | `?status=&sort=&limit=N` |
 | `POST` | `/api/travel/trips` | Cria uma viagem (status inicial `planejando`; devolve 201). | Body: `CreateTripBody` |
 | `GET` | `/api/travel/trips/{trip_id}` | Detalhe de uma viagem. | — |
-| `PATCH` | `/api/travel/trips/{trip_id}` | Atualiza campos; pode devolver `{"status": "orphans_pending", ...}` se datas mudarem com itens fora do intervalo. | Body: `UpdateTripBody` |
-| `DELETE` | `/api/travel/trips/{trip_id}` | Remove a viagem (soft delete — `deleted=TRUE`); roteiro/checklist/orçamento ficam preservados no banco. | — |
+| `PATCH` | `/api/travel/trips/{trip_id}` | Atualiza campos. Se as novas datas deixam itens de fora, `orphan_action` diz o que fazer: `move` (último dia), `unschedule` (sem dia) ou `remove`. Sem ele, responde `{"status": "orphans_pending", ...}` e nada muda. | Body: `UpdateTripBody` |
+| `POST` | `/api/travel/trips/{trip_id}/undo` | Repõe o que uma gravação mudou. `409` se algo mudou depois. | `{previous}` |
+| `DELETE` | `/api/travel/trips/{trip_id}` | Manda a viagem para a lixeira, com tudo dentro. | — |
+| `POST` | `/api/travel/trips/{trip_id}/restore` | Devolve a viagem. | — |
+| `GET` | `/api/travel/stats` | `StatsPayload` do Design System, com `first_year`. | `?year=&month=` |
 | `POST` | `/api/travel/trips/{trip_id}/resolve-orphans` | Aplica mover/remover sobre os itens órfãos. | Body: `ResolveOrphansBody` |
-| `GET` | `/api/travel/trips/{trip_id}/itinerary` | Roteiro agrupado por dia, ordenado manhã→tarde→noite→posição. | — |
-| `POST` | `/api/travel/trips/{trip_id}/itinerary` | Adiciona item de roteiro (recusa data fora do intervalo; devolve 201). | Body: `AddItineraryItemBody` |
-| `PATCH` | `/api/travel/itinerary/{item_id}` | Atualiza campos de um item de roteiro. | Body: `UpdateItineraryItemBody` |
-| `DELETE` | `/api/travel/itinerary/{item_id}` | Remove um item de roteiro. | — |
+| `GET` | `/api/travel/trips/{trip_id}/itinerary` | Roteiro: `days` (por dia, manhã→tarde→noite→posição) e `unscheduled` (lugares sem dia). | — |
+| `POST` | `/api/travel/trips/{trip_id}/itinerary` | Adiciona lugar: só `title` é obrigatório (recusa data fora do intervalo; devolve 201). | Body: `AddItineraryItemBody` |
+| `PATCH` | `/api/travel/itinerary/{item_id}` | Atualiza campos. `null` esvazia dia, horário, endereço, transporte, custo ou notas. | Body: `UpdateItineraryItemBody` |
+| `DELETE` | `/api/travel/itinerary/{item_id}` | Manda o item para a lixeira (30 dias). | — |
+| `POST` | `/api/travel/itinerary/{item_id}/restore` | Devolve o item. | — |
 
 ### Dossiê de mobilidade e apps regionais
 
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
 | `GET` | `/api/travel/dossiers/{uf}/{city}` | Busca ou cria o dossiê da cidade — nunca pula pro veredito. | — |
-| `PUT` | `/api/travel/dossiers/{uf}/{city}/checks/{check_key}` | Registra o veredito de UM passo do protocolo. | Body: `UpsertCheckBody` |
+| `PUT` | `/api/travel/dossiers/{uf}/{city}/checks/{check_key}` | Registra o veredito de UM passo do protocolo. Devolve `check` e `previous`. | Body: `UpsertCheckBody` |
+| `POST` | `/api/travel/dossiers/{uf}/{city}/checks/{check_key}/undo` | Desfaz o último registro do passo. `409` se mudou depois. | `{previous, expected_checked_at}` |
 | `GET` | `/api/travel/dossiers/{uf}/{city}/strategy` | Estratégia de mobilidade consolidada a partir dos 7 checks. | — |
 | `GET` | `/api/travel/apps` | Apps de mobilidade candidatos — sempre "cobertura declarada — confirmar in-app". | `?uf=&city=` |
 
@@ -1349,7 +1411,8 @@ Contrato detalhado: `specs/066-travel-agent/contracts/api-travel.md`.
 | `GET` | `/api/travel/trips/{trip_id}/checklist` | Lista o checklist, opcionalmente filtrado por concluído. | `?done=true\|false` |
 | `POST` | `/api/travel/trips/{trip_id}/checklist` | Adiciona item manual (devolve 201). | Body: `AddChecklistItemBody` |
 | `PATCH` | `/api/travel/checklist/{item_id}` | Marca/desmarca e/ou renomeia um item. | Body: `UpdateChecklistItemBody` |
-| `DELETE` | `/api/travel/checklist/{item_id}` | Remove um item do checklist (hard delete). | — |
+| `DELETE` | `/api/travel/checklist/{item_id}` | Manda o item para a lixeira (30 dias). | — |
+| `POST` | `/api/travel/checklist/{item_id}/restore` | Devolve o item. | — |
 | `POST` | `/api/travel/trips/{trip_id}/checklist/regenerate` | Gera itens a partir dos vereditos do dossiê (sem duplicar, sem contradizer). | — |
 
 ### Matriz de conforto, orçamento e gastos (cross-agent Nami)
@@ -1362,6 +1425,7 @@ Contrato detalhado: `specs/066-travel-agent/contracts/api-travel.md`.
 | `GET` | `/api/travel/trips/{trip_id}/expenses` | Lista os gastos já lançados (lê a Nami pelos `nami_transaction_ids`). | — |
 | `POST` | `/api/travel/trips/{trip_id}/expenses` | Registra um gasto e lança na Nami **na mesma transação** (devolve 201). | Body: `LogExpenseBody` |
 | `DELETE` | `/api/travel/trips/{trip_id}/expenses/{nami_transaction_id}` | Remove o gasto e reverte a transação na Nami **na mesma transação** (simétrico ao registro). | — |
+| `POST` | `/api/travel/trips/{trip_id}/expenses/restore` | Devolve o gasto à viagem e à Nami, juntos. | `{nami_transaction_id, category}` |
 | `GET` | `/api/travel/trips/{trip_id}/readiness` | Atalho para a tela Início: checklist + dossiê + orçamento. | — |
 
 ---
@@ -1373,8 +1437,9 @@ Todas as rotas exigem login. O corpo (`body`) sempre chega **já sanitizado** (`
 
 | Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/api/notifications` | Lista sem corpo, do mais novo ao mais antigo. Query: `view` (`notifications` = tudo que não é newsletter, `newsletters`, `archived`; `unread` e `all` seguem aceitas por compatibilidade; padrão `notifications`), `read` (`false` = só não lidas, `true` = só lidas; omitido = sem filtro), `agent`, `kind`, `limit` (1–100, padrão 40), `cursor` (id). Devolve `{items, next_cursor}`; cada item traz `kind_label`, `read`, `archived`, `sender_id`. 422 para `view` inválida. |
+| `GET` | `/api/notifications` | Lista sem corpo, do mais novo ao mais antigo. Query: `view` (`notifications` = tudo que não é newsletter, `newsletters`, `archived`; `unread` e `all` seguem aceitas por compatibilidade; padrão `notifications`), `read` (`false` = só não lidas, `true` = só lidas; omitido = sem filtro), `agent`, `kind`, `limit` (1–100, padrão 40), `cursor` (id). Com `group=subject`, um por assunto, com `more`. Devolve `{items, next_cursor}`; cada item traz `kind_label`, `read`, `archived`, `sender_id`. 422 para `view` inválida. |
 | `POST` | `/api/notifications/desktop` | Só para o Makima Desktop (spec 093): entrega os avisos novos deste computador, uma vez cada. Itens com `{id, agent, title, text, link, token, actions:[{id, label}]}`. Respeita o canal `push`; durante o foco, só lembretes. `400` sem aparelho na sessão. |
+| `GET` · `PUT` | `/api/notifications/device-prefs` | O que ESTE aparelho mostra (spec 100): `{kinds, quiet_until}`. `400` no navegador comum. |
 | `GET` | `/api/notifications/unread-count` | `{total, by_agent, newsletters}` (fora do arquivo): `total`/`by_agent` contam só notificações (é o número do sino); `newsletters` são as edições não lidas. Nunca 500: sem banco devolve zero. |
 | `GET` | `/api/notifications/{id}` | Um aviso inteiro (com `body`). 404 se não existe. |
 | `PATCH` | `/api/notifications/{id}` | Corpo `{read?, archived?}`: marca lida/não lida, arquiva/desarquiva. 404 se não existe. |
@@ -1730,10 +1795,13 @@ Exige autenticação. Só **lê** dados: SQL direto via `run_select` ou tools j�
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
 | `GET` | `/api/hub/summary` | Agrega 2 stats reais por agente para os domínios do Hub (Nami, Frieren, Komi, Violet, Kaguya, Mai, Marin, Akane, Yato, Futaba, Maomao). Cada agente é calculado em try/except isolado — falha vira `null` naquela chave, resposta sempre 200. Valores já vêm formatados como string. Card da Nami (spec 092, FR-027): no azul, `stat` = livre esta semana (`"R$ X"`, rótulo `"livre esta semana"`), `stat2` = livre no mês (`"livre no mês"`); no mês estourado (`livre < 0`), ambos mostram o total do mês sem sinal (`"R$ X"`) com o mesmo rótulo do Início (`"passou do que entra"`, ou `"já saiu ou vai sair"` quando `renda_total == 0`); no fallback sem semanal, mostra `livre` com rótulo `"livre no mês"`. Tudo vem de `get_month_plan("")` (ou `"—"` se indisponível), sem o score 0–100 (a tool `get_financial_health_score` e `GET /api/finances/health` continuam disponíveis). Card do Yato: stat = próxima viagem (Cidade/UF · DD/MM), stat2 = prontidão do dossiê (`get_trip_readiness`, spec 066). | — |
-| `GET` | `/api/hub/today` | Painel "Hoje" da home (specs 087 e 097). `?light=1` liga o "dia leve". `first_steps[]` (até 3 candidatos ao destaque: `{task_id, title, first_step, minutes, reason, href}`), `priorities[]` (até 3, ou 2 no dia leve, contando o destaque e o foco ativo), `more[]` (até 10 das recolhidas) e `more_count` (total delas), calculados em `webapp/backend/hub_focus.py`; `now` (`focus` = sessão de foco ativa da Kaguya, com `task_id`, `next` = próximo compromisso de hoje ainda por vir, tirado da agenda; tarefa com horário não conta), `attention[]` (tarefas de outros dias para rever, sem contagem, contas/faturas a pagar da Nami, aniversários da Komi; só agentes visíveis no Calendar Hub e só até hoje + 6 dias; vencidos primeiro, depois por `day`; cada item com `tone`, `label`, `action`, `href`, `day?`), `events[]` (agenda de hoje + 6 dias em America/Sao_Paulo, deduplicada: Calendar Hub, tarefas e hábitos da Kaguya, viagens/roteiro da Yato, digest da Lucy, registro do dia da Violet; cada item `{id, agent, title, href, day, time?, overdue?, task?, habit?, target?, unit?}` — `task`/`habit` presentes = ações rápidas permitidas; `payment` = só abre a Nami; `value` = quanto do hábito já foi feito hoje; conta de saúde aparece como "Uma conta" e tarefa privada não aparece), `resume[]` (até 6 itens em andamento, com foco e viagem em curso; cada um com `action` `{type: episode\|pages\|open\|focus, label, payload}`; `open` quando não daria para desfazer com exatidão), `errors[]` (fontes indisponíveis; as demais seguem) e `numbers{}` (`nami_livre` usa exatamente o mesmo stat principal do card da Nami em `/summary`: `"livre esta semana"`, `"passou do que entra"`, `"já saiu ou vai sair"` sem renda ou fallback `"livre no mês"`, spec 092 FR-027; `kaguya_hoje`, `habitos`, `futaba_jogando`, `violet_dias`; valores já formatados). Cada bloco roda em try/except isolado — falha vira `null`/`[]`, resposta sempre 200. "Hoje" em America/Sao_Paulo (`agents.kaguya.tz`). | — Item que parece saúde vem com `private: true` em `events[]` e nas listas de tarefas: o widget da área de trabalho esconde o título. Tarefas trazem também `list` (`{id, name, color}`), `priority`, `space` e `tags[]`; em `events[]`, `ref` é a tarefa por trás do item e `appointment` marca compromisso. |
+| `GET` | `/api/hub/today` | Painel "Hoje" da home (specs 087 e 097). `?light=1` é a Baixa energia (uma ação pequena e uma alternativa). `first_steps[]` (até 3 candidatos ao destaque: `{task_id, title, first_step, minutes, reason, href}`), `priorities[]` (até 3, ou 2 na Baixa energia, contando o destaque e o foco ativo), `more[]` (até 10 das recolhidas) e `more_count` (total delas), calculados em `webapp/backend/hub_focus.py`; `now` (`focus` = sessão de foco ativa da Kaguya, com `task_id`, `next` = próximo compromisso de hoje ainda por vir, tirado da agenda; tarefa com horário não conta), `attention[]` (tarefas de outros dias para rever, sem contagem, contas/faturas a pagar da Nami, aniversários da Komi; só agentes visíveis no Calendar Hub e só até hoje + 6 dias; vencidos primeiro, depois por `day`; cada item com `tone`, `label`, `action`, `href`, `day?`), `events[]` (agenda de hoje + 6 dias em America/Sao_Paulo, deduplicada: Calendar Hub, tarefas e hábitos da Kaguya, viagens/roteiro da Yato, digest da Lucy, registro do dia da Violet; cada item `{id, agent, title, href, day, time?, overdue?, task?, habit?, target?, unit?}` — `task`/`habit` presentes = ações rápidas permitidas; `payment` = só abre a Nami; `value` = quanto do hábito já foi feito hoje; conta de saúde aparece como "Uma conta" e tarefa privada não aparece), `resume[]` (até 6 itens em andamento, com foco e viagem em curso; cada um com `action` `{type: episode\|pages\|open\|focus, label, payload}`; `open` quando não daria para desfazer com exatidão), `errors[]` (fontes indisponíveis; as demais seguem) e `numbers{}` (`nami_livre` usa exatamente o mesmo stat principal do card da Nami em `/summary`: `"livre esta semana"`, `"passou do que entra"`, `"já saiu ou vai sair"` sem renda ou fallback `"livre no mês"`, spec 092 FR-027; `kaguya_hoje`, `habitos`, `futaba_jogando`, `violet_dias`; valores já formatados). Cada bloco roda em try/except isolado — falha vira `null`/`[]`, resposta sempre 200. "Hoje" em America/Sao_Paulo (`agents.kaguya.tz`). | — Item que parece saúde vem com `private: true` em `events[]` e nas listas de tarefas: o widget da área de trabalho esconde o título. Tarefas trazem também `list` (`{id, name, color}`), `priority`, `space` e `tags[]`; em `events[]`, `ref` é a tarefa por trás do item e `appointment` marca compromisso. |
 | `GET` | `/api/hub/widget/tasks` | Tarefas abertas do widget, com filtros que se somam: `when` (`hoje`, `amanha`, `semana`, `sem-data`, `todas`), `list_id`, `tag`, `priority` (`3,2`), `space`, `saved` (filtro salvo). Devolve `{date, items[], total}`, itens no formato de `events[]`, até 100. Compromisso, adiada e privada ficam de fora. | — |
 | `GET` | `/api/hub/widget/filters` | O que os filtros oferecem: `lists[]`, `tags[]` (em uso) e `saved[]`, cada um `{id, name, private}`. | — |
 | `GET` | `/api/hub/widget/habits` | Todos os hábitos ativos com o estado de hoje: formato de `events[]` mais `icon`, `color`, `times`, `every`, `my_day`, `done` e `auto`. | — |
+| `GET` | `/api/hub/leisure?minutes=30\|60\|120` | Modo Lazer (spec 101): até três itens do próprio catálogo que cabem no tempo, os já começados primeiro. `light=1` tira os temas pesados; `skip` (`agente:id,…`) são os já mostrados. `{items[{agent, ref, title, cover, reason, href}], errors[]}`. Regra pura em `webapp/backend/leisure_pick.py`; nada vai para fora. | — |
+| `GET` | `/api/hub/project/{list_id}` | Modo Trabalho: até 5 tarefas e 3 notas do projeto. `{found, id, name, tasks[], total, notes[], errors[]}`; `found: false` = foi apagado. Item privado não entra. Lógica: `webapp/backend/hub_modes.py`. | — |
+| `GET` | `/api/hub/study?folder=` · `/api/hub/notebooks` | Modo Estudos: notas recentes de um caderno (ou de todos) e os cadernos para escolher. Saúde e diário ficam de fora. | — |
 | `POST` | `/api/hub/capture/parse` | Registro rápido (spec 097): lê uma linha (`{text}`) e devolve a **prévia sem gravar**. `kind`: `task`, `expense`, `income`, `note`, `open` (ação de outro agente, com destinos em `choices`) ou `chat` (pedido livre; o aparelho só envia com toque). Traz `fields` (com `account_id`/`card_id` da frase, do histórico ou da última conta usada), `missing`, `choices` (até 3), `options.accounts`, `people` e `warnings`. `action` (spec 093: `/diario`, `/foco`, `/buscar`, `/abrir`, leitura, jogo, filme e "o que tenho hoje?") traz `fields.do` e opções `do`, que o aparelho executa no agente. `rest` = segundo pedido da linha; `contacts` = pessoas sugeridas, ligadas só com toque. **Assunto de saúde nunca vira `chat`**: aponta para a Maomao. `@Nome` segue a regra 0/1/2+ da Komi. Motor puro: `webapp/backend/universal_capture.py`. | — |
 | `POST` | `/api/hub/capture/commit` | Grava o que a prévia mostrou (`{kind, fields, person_ids}`) na Nami, na Kaguya ou no Caderno (`note`), uma única vez por `Idempotency-Key`, e guarda no histórico. Devolve `{status, summary, undo:{kind,id}, capture_id, href}`. Lógica: `webapp/backend/capture_store.py`. | — |
 | `GET` | `/api/hub/capture/history` | Registros dos últimos 30 dias, do mais novo para o mais antigo: `{items, has_more}`. | `?limit=20&before=<created_at>` |
@@ -1742,10 +1810,20 @@ Exige autenticação. Só **lê** dados: SQL direto via `run_select` ou tools j�
 | `POST` | `/api/hub/capture/{id}/undo` · `/redo` | Desfaz (lixeira) ou refaz (traz de volta). Repetir não muda nada; `found:false` = nunca chegou ao servidor. **`409`** (`detail.message`) se o item mudou no agente depois; `{force:true}` segue após a revisão. | — |
 | `POST` | `/api/hub/capture/undo` | Formato antigo (`{kind, id}`), mantido para apps já instalados. | — |
 | `GET` | `/api/hub/search?q=` | Busca global (spec 097, `webapp/backend/hub_search.py`), a partir de 2 letras e sem ligar para acento: tarefas, listas, pessoas, livros, filmes, animes, séries, jogos, viagens, notas, cadernos, baralhos, contas e lançamentos. Notas também por significado. Devolve `{q, results[{id, kind, ref_id, group, agent, label, context, icon, href, date, pinnable}], errors[], private}`; cada fonte é isolada, e `errors` traz os nomes das que falharam. **Diário e saúde não entram** em resultado nem em contagem; `private: true` avisa que o texto parece de saúde, e o aparelho não o guarda nas recentes. | `agent`, `kind`, `since` (`AAAA-MM-DD`), `limit` |
-| `GET` · `POST` | `/api/hub/pins` | Itens fixados no Hoje e em Apps (`webapp/backend/hub_pins.py`), na ordem escolhida, com o nome atual lido no agente dono. Item apagado volta marcado como ausente. `POST {kind, ref_id}` fixa; item privado é recusado. | — |
+| `GET` · `POST` | `/api/hub/pins` | Itens fixados no Hoje e em Apps (`webapp/backend/hub_pins.py`), na ordem escolhida, com o nome atual lido no agente dono. Item apagado volta marcado como ausente. `POST {kind, ref_id}` fixa; item privado é recusado. `kind: "action"` fixa um formulário do Registrar (ids em `quick/catalog.ts`). | — |
 | `PUT` | `/api/hub/pins/order` | Grava a ordem (`{ids}`). | — |
 | `DELETE` · `POST` | `/api/hub/pins/{id}` · `/api/hub/pins/{id}/restore` | Retira dos fixados e desfaz a retirada, no mesmo lugar. O item em si não muda. | — |
 
+
+### Modos do Hoje (spec 101)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/api/hub/leisure?minutes=&light=&skip=` | Até 3 sugestões do próprio catálogo. |
+| `GET` | `/api/hub/project/{list_id}` | Tarefas e notas de uma lista. `404` se ela não existe mais. |
+| `GET` | `/api/hub/study?folder=` · `/api/hub/notebooks` | Um caderno num bloco só, e a lista de cadernos. |
+
+Foco com atividade (spec 100): `GET /api/tasks/focus/activities` lista o que dá para focar e `POST /api/tasks/focus/{id}/extend` soma 5 minutos.
 
 ## Chat com o Hermes (`/api/chat/*`)
 

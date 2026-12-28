@@ -1,6 +1,6 @@
 """Widgets do Android: token próprio, rotas /api/widgets/* e as funções puras da agenda e da semana dos hábitos."""
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +11,7 @@ from webapp.backend.main import app
 from webapp.backend.routers import widgets as w
 
 ROTA = "webapp.backend.routers.widgets"
+CONTEUDO = "webapp.backend.widget_content"
 EMAIL = "gustavobarreto1304@gmail.com"
 
 
@@ -96,12 +97,14 @@ def _task(i, due=None, time=None, prio=0):
 
 def test_lista_ordena_marca_atrasadas_e_limita(client, token):
     tasks = [_task(1, "2099-01-02"), _task(2, None), _task(3, "2000-01-01", "09:00"), _task(4, "2099-01-02", "08:00", 3)]
-    with patch(f"{ROTA}._source_tasks", return_value=("Meu Dia", tasks)):
+    with patch(f"{ROTA}._source_tasks", return_value=("Meu Dia", tasks)), patch("webapp.backend.hub_week.private_ids", return_value={3}), \
+         patch("webapp.backend.hub_widgets.task_details", return_value={}):
         r = client.get("/api/widgets/tasks?source=view:myday&limit=3", headers=_h(token))
     j = r.json()
     assert r.status_code == 200
     assert [i["id"] for i in j["items"]] == [3, 4, 1]  # atrasada, depois por data/hora; sem data fica fora do corte
     assert j["total"] == 4 and j["late"] == 1 and j["items"][0]["late"] is True
+    assert j["items"][0]["title"] == "Item privado" and j["items"][0]["private"] is True  # a 3 é privada: o título fica no servidor
 
 
 def test_fonte_desconhecida_e_400(client, token):
@@ -109,20 +112,66 @@ def test_fonte_desconhecida_e_400(client, token):
 
 
 def test_concluir_e_idempotente(client, token):
-    with patch(f"{ROTA}.run_select", return_value=[{"done": True}]), patch(f"{ROTA}.tools_tasks.complete_task") as c:
+    with patch(f"{CONTEUDO}.run_select", return_value=[{"done": True}]), patch(f"{ROTA}.tools_tasks.complete_task") as c:
         r = client.post("/api/widgets/tasks/5/complete", headers=_h(token))
     assert r.status_code == 200
     c.assert_not_called()
 
 
 def test_concluir_com_subtarefas_pede_o_app(client, token):
-    with patch(f"{ROTA}.run_select", return_value=[{"done": False}]), \
+    with patch(f"{CONTEUDO}.run_select", return_value=[{"done": False, "value": None}]), \
          patch(f"{ROTA}.tools_tasks.complete_task", return_value={"status": "ok", "needs_cascade": True}):
         assert client.post("/api/widgets/tasks/5/complete", headers=_h(token)).status_code == 409
 
 
+def test_toque_atrasado_vale_no_dia_do_toque(client, token):
+    """Sem internet às 23:50, enviado no dia seguinte: a ação cai no dia em que a pessoa tocou (FR-037)."""
+    ontem = w.now_sp() - timedelta(days=1)
+    corpo = {"day": ontem.date().isoformat(), "at": ontem.isoformat()}
+    with patch(f"{CONTEUDO}.run_select", return_value=[{"done": False, "value": None}]), \
+         patch(f"{ROTA}.tools_tasks.complete_task", return_value={"status": "ok"}) as concluir, \
+         patch(f"{ROTA}.tools_habits.check_in", return_value={"status": "ok"}) as marcar, \
+         patch(f"{ROTA}.tools_habits.remove_check_in", return_value={"status": "ok"}) as desmarcar:
+        assert client.post("/api/widgets/tasks/5/complete", headers=_h(token), json=corpo).status_code == 200
+        assert client.post("/api/widgets/habits/3/checkin", headers=_h(token), json=corpo).status_code == 200
+        assert client.delete(f"/api/widgets/habits/3/checkin?day={corpo['day']}", headers=_h(token)).status_code == 200
+        velho = {"day": (ontem - timedelta(days=9)).date().isoformat()}
+        assert client.post("/api/widgets/habits/3/checkin", headers=_h(token), json=velho).status_code == 400
+    assert concluir.call_args.kwargs["completed_at"] == ontem
+    assert marcar.call_count == 1  # o antigo demais não gravou
+    assert marcar.call_args.args[1] == desmarcar.call_args.args[1] == corpo["day"]
+
+
+def test_hora_do_toque_no_futuro_e_recusada():
+    agora = datetime(2026, 12, 2, 23, 58, tzinfo=w.SP_TZ)
+    assert w.touch_moment(None, agora) == (agora.date(), None)  # app antigo não manda nada
+    # Relógio dois minutos adiantado, já no dia seguinte: aceita.
+    adiantado = agora + timedelta(minutes=3)
+    assert w.touch_moment(w.Touch(day=adiantado.date(), at=adiantado), agora) == (adiantado.date(), adiantado)
+    with pytest.raises(w.HTTPException):
+        w.touch_moment(w.Touch(at=agora + timedelta(hours=1)), agora)
+
+
+def test_reenvio_do_widget_nao_grava_duas_vezes(client, token, monkeypatch):
+    """A fila reenvia com a mesma chave quando a resposta se perde: concluir, desfazer e reenviar não fecha de novo."""
+    from webapp.backend import idempotency as idem
+
+    guardado = {}
+    monkeypatch.setattr(idem, "begin", lambda k, rota, email: ("replay", *guardado[k]) if k in guardado else ("run",))
+    monkeypatch.setattr(idem, "finish", lambda k, status, corpo: guardado.update({k: (status, corpo)}))
+    cab = {**_h(token), "Idempotency-Key": "toque-1"}
+    with patch(f"{CONTEUDO}.run_select", return_value=[{"done": False, "value": None}]), \
+         patch(f"{ROTA}.tools_tasks.complete_task", return_value={"status": "ok"}) as concluir:
+        assert client.post("/api/widgets/tasks/5/complete", headers=cab).json()["undo"]["ref"] == 5
+        assert client.post("/api/widgets/tasks/5/complete", headers=cab).json()["undo"]["ref"] == 5
+    assert concluir.call_count == 1
+    assert idem.is_eligible("POST", "/api/widgets/tasks/5/reopen") and idem.is_eligible("DELETE", "/api/widgets/habits/3/checkin")
+    # A resposta de /token é uma credencial: nunca pode ficar guardada.
+    assert not idem.is_eligible("POST", "/api/widgets/token")
+
+
 def test_checkin_e_desfazer_usam_hoje(client, token):
-    with patch(f"{ROTA}.tools_habits.check_in", return_value={"status": "ok"}) as ci, \
+    with patch(f"{CONTEUDO}.run_select", return_value=[]), patch(f"{ROTA}.tools_habits.check_in", return_value={"status": "ok"}) as ci, \
          patch(f"{ROTA}.tools_habits.remove_check_in", return_value={"status": "ok"}) as rm:
         assert client.post("/api/widgets/habits/3/checkin", headers=_h(token)).status_code == 200
         assert client.delete("/api/widgets/habits/3/checkin", headers=_h(token)).status_code == 200
@@ -282,7 +331,7 @@ def test_atrasadas_entram_no_topo_da_agenda(client, token):
     with patch(f"{ROTA}.list_tasks_in_range", return_value=[]), patch(f"{ROTA}.aggregate", return_value={"items": [], "errors": []}), \
          patch(f"{ROTA}.today_sp", return_value=date(2026, 12, 2)), patch(f"{ROTA}.tools_tasks.list_tasks_today", return_value={"overdue": hoje, "today": []}), \
          patch("agents.kaguya.gcal.list_events", return_value=[]), patch("agents.kaguya.gcal.list_calendars", return_value=[]), \
-         patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]):
+         patch("agents.kaguya.calendar_prefs.get_calendar_prefs", return_value=[]), patch("webapp.backend.hub_week.private_ids", return_value=set()):
         r = client.get("/api/widgets/agenda?days=7", headers=_h(token)).json()
         sem = client.get("/api/widgets/agenda?days=7&overdue=false", headers=_h(token)).json()
         so_nami = client.get("/api/widgets/agenda?days=7&sources=nami", headers=_h(token)).json()
@@ -317,3 +366,39 @@ def test_agenda_respeita_os_tipos_pedidos():
     hub = [{"cal": "komi", "date": "2026-12-02", "title": "Bia"}, {"cal": "gcal", "date": "2026-12-02", "title": "Reunião"}]
     out = w.build_agenda(date(2026, 12, 2), 1, {"event"}, [], hub)
     assert [i["title"] for i in out[0]["items"]] == ["Reunião"]
+
+
+# ─── aviso silencioso ────────────────────────────────────────────────────────
+
+def test_aviso_junta_mudancas_e_sai_no_maximo_um_por_minuto(monkeypatch):
+    """Dez gravações seguidas no site viram um aviso só, sem nome nem valor, e o próximo espera um minuto."""
+    from webapp.backend import widget_signal as ws
+
+    marcados, enviados = [], []
+
+    class Relogio:
+        """Faz as vezes do timer: guarda o que foi marcado para o teste disparar na mão."""
+
+        def __init__(self, espera, fn):
+            marcados.append((espera, fn))
+
+        def start(self):
+            """Não conta tempo de verdade."""
+
+    monkeypatch.setattr(ws.threading, "Timer", Relogio)
+    monkeypatch.setattr(ws, "_last_sent", float("-inf"))
+    # Um teste anterior pode ter deixado um aviso marcado: aqui começa do zero.
+    monkeypatch.setattr(ws, "_timer", None)
+    monkeypatch.setattr(ws, "_pending", set())
+    monkeypatch.setattr("scheduler.notify_channels.push_silent", enviados.append)
+    for _ in range(10):
+        ws.changed(ws.sources_for("POST", "/api/tasks/5/complete"))
+    ws.changed(ws.sources_for("POST", "/api/maomao/meals"))
+    assert len(marcados) == 1
+    marcados[0][1]()
+    assert enviados == [{"kind": "widgets_changed", "sources": '["agenda", "care", "now", "tasks"]'}]
+    ws.changed({"tasks"})
+    assert marcados[1][0] > 55  # o segundo espera o minuto fechar
+    marcados[1][1]()
+    # Ler não muda nada, e o que o próprio widget grava não volta como aviso.
+    assert not ws.sources_for("GET", "/api/tasks") and not ws.sources_for("POST", "/api/widgets/undo")

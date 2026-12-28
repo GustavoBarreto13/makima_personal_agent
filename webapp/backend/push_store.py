@@ -55,13 +55,13 @@ def remove_push_device(push_id: str) -> bool:
 
 
 def list_push_tokens(device_id: str | None = None) -> list[dict]:
-    """Listar os aparelhos que podem receber push (id + token); com `device_id`, só o daquele login."""
+    """Listar os aparelhos que podem receber push (id, token e o login do aparelho); com `device_id`, só o daquele login."""
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT id, fcm_token FROM push_devices WHERE %(d)s::text IS NULL OR mobile_device_id = %(d)s ORDER BY created_at",
+            "SELECT id, fcm_token, mobile_device_id FROM push_devices WHERE %(d)s::text IS NULL OR mobile_device_id = %(d)s ORDER BY created_at",
             {"d": device_id},
         )
-        return [{"id": r[0], "fcm_token": r[1]} for r in cur.fetchall()]
+        return [{"id": r[0], "fcm_token": r[1], "device_id": r[2]} for r in cur.fetchall()]
 
 
 def remove_tokens(fcm_tokens: list[str]) -> int:

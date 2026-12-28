@@ -31,7 +31,12 @@ ACTION_MAX_AGE_SECONDS = 36 * 3600
 NOT_YET_MAX_AGE_SECONDS = 15 * 24 * 3600
 
 ACTIONS_BY_KIND: dict[str, tuple[str, ...]] = {
-    "task": ("complete", "snooze_1h", "tomorrow"),
+    "task": ("complete", "focus", "snooze_1h", "tomorrow"),
+    # Foco começado pelo aviso: o id é a sessão (spec 100).
+    "focus_undo": ("focus_undo",),
+    # Aviso comum da Central: o id é o aviso. "open" só abre a tela, e o servidor nunca o recebe para gravar.
+    "notice": ("open", "snooze_notice"),
+    "notice_undo": ("notice_undo",),
     # O id é o recibo com o antes e o depois da tarefa (agents/kaguya/reminder_undo.py).
     "task_undo": ("task_undo",),
     "nami_inbox": ("nami_accept", "nami_ignore"),

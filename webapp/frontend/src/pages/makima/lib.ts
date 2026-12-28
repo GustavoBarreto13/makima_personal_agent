@@ -33,10 +33,36 @@ export interface HomePrefs {
   appsView?: 'grid' | 'list'
   /** Página inicial ao abrir o app: uma tela do Hub ou o id de um agente. Padrão: Hoje. */
   start?: string
-  /** Ordem, ocultos e recolhidos dos blocos do Hoje. Sem isto, vale o padrão. */
+  /** Blocos do Hoje antes dos modos. Só é lido uma vez, para virar o modo Meu dia (ver modes.ts). */
   blocks?: BlockPrefs
-  /** Dia (AAAA-MM-DD) em que a pessoa ligou o "Dia leve". No dia seguinte deixa de valer sozinho. */
+  /** O antigo "Dia leve". Só é lido uma vez, para virar o modo Baixa energia. */
   lightDay?: string
+  /** Modo escolhido neste aparelho (spec 101). */
+  mode?: string
+  /** Último dia (AAAA-MM-DD) em que o modo vale. Só a Baixa energia usa. */
+  modeUntil?: string
+  /** Modo que volta quando a Baixa energia acaba. */
+  modeBefore?: string
+  /** Fim do silêncio que a Baixa energia ligou, para desligar só ele ao sair. */
+  modeQuiet?: string
+  /** O que a pessoa mudou em cada modo. O que falta vem do padrão. */
+  modes?: Record<string, ModePrefs>
+}
+
+/** O que dá para guardar num modo. */
+export interface ModePrefs {
+  /** Nome, só nos modos criados pela pessoa. */
+  name?: string
+  blocks?: BlockPrefs
+  sizes?: Partial<Record<BlockId, BlockSize>>
+  /** Até seis ids de quick/catalog.ts. */
+  shortcuts?: string[]
+  /** Projeto ou caderno do modo. */
+  ref?: { kind: 'project' | 'notebook'; id: string; name: string }
+  /** A pessoa aceitou menos avisos neste modo. */
+  quiet?: boolean
+  /** Widgets do celular (número de cada um) que a pessoa pôs para acompanhar este modo. */
+  widgets?: number[]
 }
 
 // ── telas do Hub ─────────────────────────────────────────────────────────────
@@ -91,7 +117,9 @@ export const moveWidget = (prefs: HomePrefs, id: string, dir: -1 | 1): string[] 
 
 // ── blocos do Hoje ───────────────────────────────────────────────────────────
 
-export type BlockId = 'agora' | 'prioridades' | 'compromissos' | 'atencao' | 'continuar' | 'fixados' | 'numeros'
+export type BlockId = 'agora' | 'prioridades' | 'compromissos' | 'atencao' | 'continuar' | 'fixados' | 'numeros' | 'projeto' | 'estudo' | 'lazer' | 'viagem'
+/** Compacto mostra o começo; completo mostra tudo de uma vez. */
+export type BlockSize = 'compact' | 'full'
 /** Aberto, recolhido (só o nome, um toque abre) ou oculto (só volta pelo "Organizar o Hoje"). */
 export type BlockMode = 'open' | 'collapsed' | 'hidden'
 export interface BlockPrefs { order: string[]; hidden: string[]; collapsed: string[] }
@@ -105,25 +133,40 @@ export const BLOCKS: { id: BlockId; label: string }[] = [
   { id: 'continuar', label: 'Quando quiser' },
   { id: 'fixados', label: 'Fixados' },
   { id: 'numeros', label: 'Seus números' },
+  { id: 'projeto', label: 'Projeto' },
+  { id: 'estudo', label: 'Estudar' },
+  { id: 'lazer', label: 'Para relaxar' },
+  { id: 'viagem', label: 'Viagem' },
 ]
+/** Blocos que nasceram com os modos. Quem organizou o Hoje antes deles não os vê até querer. */
+const EXTRA: string[] = ['projeto', 'estudo', 'lazer', 'viagem']
 const BLOCK_IDS: string[] = BLOCKS.map((b) => b.id)
 
 /** Como o Hoje nasce: tudo na ordem padrão, com os números recolhidos para a tela começar curta. */
-export const DEFAULT_BLOCKS: BlockPrefs = { order: BLOCK_IDS, hidden: [], collapsed: ['numeros'] }
+export const DEFAULT_BLOCKS: BlockPrefs = { order: BLOCK_IDS, hidden: EXTRA, collapsed: ['numeros'] }
 
 /** Blocos na ordem escolhida, cada um com o seu estado. */
 export function blockList(blocks: BlockPrefs = DEFAULT_BLOCKS): { id: BlockId; label: string; mode: BlockMode }[] {
   return inOrder(blocks.order, BLOCK_IDS).map((id) => ({
     ...BLOCKS.find((b) => b.id === id)!,
-    mode: blocks.hidden.includes(id) ? 'hidden' : blocks.collapsed.includes(id) ? 'collapsed' : 'open',
+    mode: EXTRA.includes(id) && !blocks.order.includes(id) ? 'hidden' : blocks.hidden.includes(id) ? 'hidden' : blocks.collapsed.includes(id) ? 'collapsed' : 'open',
   }))
 }
 
+/** Põe na lista os blocos que nasceram depois dela, mantendo-os escondidos. */
+const settle = (blocks: BlockPrefs): BlockPrefs => ({
+  ...blocks, order: inOrder(blocks.order, BLOCK_IDS), hidden: [...blocks.hidden, ...EXTRA.filter((id) => !blocks.order.includes(id) && !blocks.hidden.includes(id))],
+})
+
 /** Sobe (-1) ou desce (+1) um bloco. */
-export const moveBlock = (blocks: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, dir: -1 | 1): BlockPrefs => ({ ...blocks, order: shift(blocks.order, BLOCK_IDS, id, dir) })
+export const moveBlock = (blocks: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, dir: -1 | 1): BlockPrefs => {
+  const kept = settle(blocks)
+  return { ...kept, order: shift(kept.order, BLOCK_IDS, id, dir) }
+}
 
 /** Abre, recolhe ou oculta um bloco. */
-export function setBlockMode(blocks: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, mode: BlockMode): BlockPrefs {
+export function setBlockMode(current: BlockPrefs = DEFAULT_BLOCKS, id: BlockId, mode: BlockMode): BlockPrefs {
+  const blocks = settle(current)
   const without = (list: string[]) => list.filter((x) => x !== id)
   return {
     ...blocks,

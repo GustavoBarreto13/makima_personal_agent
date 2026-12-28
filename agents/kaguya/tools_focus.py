@@ -31,6 +31,9 @@ Ver ``specs/037-tasks-focus-pomodoro/data-model.md`` e o plano da spec 062 (flor
 vínculo com hábitos, overview de falhas).
 """
 
+import logging
+import os
+import threading
 from datetime import date, datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -42,6 +45,8 @@ from agents.db import get_conn, run_select
 from agents.kaguya import focus_achievements as FA
 from agents.kaguya import focus_stats as FS
 from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
+
+log = logging.getLogger("kaguya.focus")
 
 # Fuso do usuário (UTC-3) — toda derivação de "hoje" passa por aqui.
 _SP_TZ = ZoneInfo("America/Sao_Paulo")
@@ -67,8 +72,17 @@ _SESSION_COLUMNS = """
     fs.started_at, fs.ended_at,
     fs.duration_planned_min, fs.break_planned_min, fs.outcome, fs.cancel_reason, fs.note,
     -- Lido pelo JSON da linha: num banco sem a coluna (ela nasce na primeira pausa) vem vazio, sem erro
-    (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at
+    (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at,
+    -- Atividade do foco (spec 100). O nome vem de quem é dono do item; apagado, fica vazio.
+    to_jsonb(fs)->>'activity_kind' AS activity_kind, to_jsonb(fs)->>'activity_ref' AS activity_ref
 """
+
+# Atividades que podem dar nome a um foco: como achar o nome e o que oferecer ao concluir (rótulo e endereço).
+_ACTIVITIES = {
+    "book": ("SELECT title AS name FROM books WHERE id::text = %(id)s AND deleted = FALSE", "Registrar leitura", "/frieren/livro/{id}"),
+    "game": ("SELECT title AS name FROM games WHERE id::text = %(id)s AND deleted = FALSE", "Registrar sessão", "/futaba/sessao"),
+    "deck": ("SELECT name FROM anki_decks WHERE id::text = %(id)s AND deleted_at IS NULL", "Abrir o baralho", "/kurisu/cards/baralho/{id}"),
+}
 
 # Uma sessão pausada há mais tempo que isto foi esquecida.
 _PAUSE_LIMIT = timedelta(hours=12)
@@ -77,6 +91,70 @@ _PAUSE_LIMIT = timedelta(hours=12)
 def _today_sp() -> date:
     """Data de hoje no fuso do usuário (America/Sao_Paulo) — nunca UTC puro."""
     return _tz_today_sp()
+
+
+def _activity(kind: Optional[str], ref: Optional[str]) -> Optional[dict]:
+    """Dizer o nome da atividade do foco; ``None`` num foco comum.
+
+    Uma falha ao ler o outro agente deixa só o nome vazio: o relógio do foco não pode depender disso.
+    """
+    if not kind or kind not in _ACTIVITIES:
+        return None
+    try:
+        rows = run_select(_ACTIVITIES[kind][0], {"id": ref})
+    except Exception:  # noqa: BLE001
+        rows = []
+    return {"kind": kind, "ref": ref, "name": rows[0]["name"] if rows else None}
+
+
+def list_activities() -> list[dict]:
+    """Listar o que pode dar nome a um foco: livros em leitura, jogos em andamento e baralhos
+
+    Cada fonte falha sozinha: um agente fora do ar não esconde os outros.
+
+    Returns:
+        `[{"kind": "book"|"game"|"deck", "ref": str, "name": str}]`, em ordem alfabética dentro de cada tipo.
+    """
+    queries = {
+        "book": "SELECT id::text AS ref, title AS name FROM books WHERE status = 'lendo' AND deleted = FALSE ORDER BY title LIMIT 30",
+        "game": "SELECT id::text AS ref, title AS name FROM games WHERE status = 'jogando' AND deleted = FALSE ORDER BY title LIMIT 30",
+        "deck": "SELECT id::text AS ref, name FROM anki_decks WHERE deleted_at IS NULL ORDER BY name LIMIT 60",
+    }
+    found: list[dict] = []
+    for kind, sql in queries.items():
+        try:
+            found += [{"kind": kind, **dict(r)} for r in run_select(sql, {})]
+        except Exception:  # noqa: BLE001
+            continue
+    return found
+
+
+def _tell_phones(state: str, session: Optional[dict] = None, session_id: Optional[int] = None) -> None:
+    """Avisar os celulares, em silêncio, que o foco mudou (spec 100): o aviso fixo se corrige sozinho.
+
+    Vai só o número da sessão, o estado e a hora do fim, porque a mensagem passa pelo Google. Roda à parte: o Google
+    demorar não pode segurar o botão.
+
+    Args:
+        state: ``running``, ``paused`` ou ``ended``.
+        session: A sessão, quando ela continua aberta.
+        session_id: O número dela, quando já acabou.
+    """
+    data = {"kind": "focus_changed", "session_id": str(session["id"] if session else session_id), "state": state, "ends_at": ""}
+    if session and state == "running":
+        start = datetime.fromisoformat(session["started_at"])
+        data["ends_at"] = (start + timedelta(minutes=session["duration_planned_min"])).isoformat()
+
+    def send() -> None:
+        try:
+            from scheduler.notify_channels import push_silent
+
+            push_silent(data, collapse="focus", urgent=state != "ended")
+        except Exception as exc:  # noqa: BLE001 — o celular também se corrige quando o app abre
+            log.warning("aviso do foco não saiu (%s)", type(exc).__name__)
+
+    if os.environ.get("FIREBASE_CREDENTIALS_JSON"):
+        threading.Thread(target=send, daemon=True).start()
 
 
 def _serialize_session(row: dict) -> dict:
@@ -98,6 +176,7 @@ def _serialize_session(row: dict) -> dict:
         "cancel_reason": row.get("cancel_reason"),
         "note": row.get("note"),
         "paused_at": row["paused_at"].isoformat() if row.get("paused_at") else None,
+        "activity": _activity(row.get("activity_kind"), row.get("activity_ref")),
     }
 
 
@@ -219,6 +298,7 @@ def start_session(
     break_min: int = 5,
     force: bool = False,
     remember: bool = True,
+    activity: Optional[dict] = None,
 ) -> dict:
     """Inicia uma sessão de foco — de uma tarefa, de um hábito, ou avulsa (FR-001).
 
@@ -240,11 +320,14 @@ def start_session(
         break_min: Minutos de pausa planejados.
         force: Se ``True``, cancela a sessão ativa existente antes de iniciar.
         remember: Se ``False``, a duração vale só desta vez (os "15 minutos" do Hoje, spec 097).
+        activity: ``{"kind": "book"|"game"|"deck", "ref": id}`` para o foco levar o nome dela (spec 100).
 
     Returns:
         A sessão criada (com fase/tempo restante) ou
         ``{"status": "error", "message": "já existe uma sessão de foco ativa"}``.
     """
+    if activity and activity.get("kind") not in _ACTIVITIES:
+        return {"status": "error", "message": "essa atividade não pode ser usada no foco"}
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         # Só pode haver UMA sessão aberta por vez (índice único parcial no banco também garante).
@@ -272,10 +355,16 @@ def start_session(
             (task_id, habit_id, focus_min, break_min),
         )
         new_id = cur.fetchone()["id"]
+        if activity:
+            cur.execute("ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS activity_kind TEXT, ADD COLUMN IF NOT EXISTS activity_ref TEXT")
+            cur.execute("UPDATE focus_sessions SET activity_kind = %s, activity_ref = %s WHERE id = %s",
+                        (activity["kind"], str(activity["ref"]), new_id))
 
         cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s", (new_id,))
         row = dict(cur.fetchone())
-        return _derive_phase(row)
+        session = _derive_phase(row)
+    _tell_phones("running", session)
+    return session
 
 
 def _unpause(cur, session_id: int) -> None:
@@ -318,7 +407,38 @@ def pause_session(session_id: int, paused: bool) -> dict:
         row = cur.fetchone()
         if row is None:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
-        return _derive_phase(dict(row))
+        session = _derive_phase(dict(row))
+    _tell_phones("paused" if session["paused_at"] else "running", session)
+    return session
+
+
+def extend_session(session_id: int, minutes: int = 5) -> dict:
+    """Dar mais alguns minutos ao foco: ele passa a acabar daqui a ``minutes`` (spec 100, "Mais 5 minutos").
+
+    Args:
+        session_id: Sessão aberta, correndo ou já na pausa depois do tempo.
+        minutes: Quantos minutos a partir de agora (1 a 60).
+
+    Returns:
+        A sessão, ou erro se ela não está mais aberta.
+    """
+    minutes = max(1, min(int(minutes), 60))
+    with get_conn() as conn:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        _unpause(cur, session_id)
+        # Nunca encurta: pedir mais tempo com 10 minutos pela frente mantém os 10.
+        cur.execute(
+            "UPDATE focus_sessions SET duration_planned_min = GREATEST(duration_planned_min, "
+            "CEIL(EXTRACT(EPOCH FROM now() - started_at) / 60)::int + %s) WHERE id = %s AND ended_at IS NULL",
+            (minutes, session_id),
+        )
+        cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s AND fs.ended_at IS NULL", (session_id,))
+        row = cur.fetchone()
+        if row is None:
+            return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
+        session = _derive_phase(dict(row))
+    _tell_phones("running", session)
+    return session
 
 
 def finish_session(session_id: int, note: Optional[str] = None) -> dict:
@@ -336,8 +456,8 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         _unpause(cur, session_id)
         cur.execute(
-            "SELECT started_at, duration_planned_min, habit_id FROM focus_sessions "
-            "WHERE id = %s AND ended_at IS NULL",
+            "SELECT started_at, duration_planned_min, habit_id, to_jsonb(fs)->>'activity_kind' AS activity_kind, "
+            "to_jsonb(fs)->>'activity_ref' AS activity_ref FROM focus_sessions fs WHERE id = %s AND ended_at IS NULL",
             (session_id,),
         )
         row = cur.fetchone()
@@ -369,16 +489,22 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
                 value = old["value"] if old else None
                 check_in_before = {"existed": old is not None, "value": None if value is None else float(value)}
 
-        return {
-            "status": "ok",
-            "session": {
-                "id": session_id,
-                "duration_focused_min": duration_focused_min,
-                "outcome": "completed",
-                "habit_checked_in": habit_checked_in,
-                "check_in_before": check_in_before,
-            },
-        }
+    _tell_phones("ended", session_id=session_id)
+    done = {
+        "status": "ok",
+        "session": {
+            "id": session_id,
+            "duration_focused_min": duration_focused_min,
+            "outcome": "completed",
+            "habit_checked_in": habit_checked_in,
+            "check_in_before": check_in_before,
+        },
+    }
+    # Foco numa leitura, estudo ou jogo: oferece o registro, sem obrigar (FR-013).
+    if row.get("activity_kind") in _ACTIVITIES:
+        _sql, label, href = _ACTIVITIES[row["activity_kind"]]
+        done["suggest"] = {"label": label, "href": href.replace("{id}", row["activity_ref"] or "")}
+    return done
 
 
 def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
@@ -400,7 +526,8 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
         # rowcount 0 = nenhuma sessão aberta com esse id (já encerrada ou id errado).
         if cur.rowcount == 0:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
-        return {"status": "ok"}
+    _tell_phones("ended", session_id=session_id)
+    return {"status": "ok"}
 
 
 def reopen_session(session_id: int, check_in_before: Optional[dict] = None) -> dict:
@@ -439,7 +566,10 @@ def reopen_session(session_id: int, check_in_before: Optional[dict] = None) -> d
                 cur.execute("UPDATE habit_checkins SET value = %s WHERE habit_id = %s AND date = %s", (check_in_before["value"], row["habit_id"], dia))
             else:
                 cur.execute("DELETE FROM habit_checkins WHERE habit_id = %s AND date = %s", (row["habit_id"], dia))
-    return get_active_session()
+    session = get_active_session()
+    if session:
+        _tell_phones("paused" if session["paused_at"] else "running", session)
+    return session
 
 
 def discard_session(session_id: int) -> dict:
@@ -459,7 +589,8 @@ def discard_session(session_id: int) -> dict:
         cur.execute("DELETE FROM focus_sessions WHERE id = %s AND ended_at IS NULL", (session_id,))
         if cur.rowcount == 0:
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
-        return {"status": "ok"}
+    _tell_phones("ended", session_id=session_id)
+    return {"status": "ok"}
 
 
 def _query_sessions(

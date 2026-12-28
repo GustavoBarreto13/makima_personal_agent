@@ -44,6 +44,8 @@ export interface SessionDeps {
   refreshRequest(refreshToken: string): Promise<RefreshResult>
   /** Relógio em ms (injetável para os testes). */
   now(): number
+  /** O servidor não aceita mais este aparelho: apaga-se o que estava guardado nele. */
+  onRefused?(): void
 }
 
 /** Renova o token de acesso quando faltar menos que isso para vencer (evita vencer no meio do pedido). */
@@ -124,6 +126,7 @@ export class NativeSession {
     // 401/403: refresh inválido, expirado ou aparelho revogado → encerra a sessão aqui também.
     if (result.status === 401 || result.status === 403) {
       await this.deps.store.clear()
+      this.deps.onRefused?.()
       return null
     }
     // Outro erro do servidor (500, 503…): é instabilidade, não recusa. Trata como sem conexão.

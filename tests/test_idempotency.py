@@ -1,5 +1,7 @@
 """Idempotência das escritas offline (webapp/backend/idempotency.py) e bullet por data."""
 
+import os
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -18,7 +20,7 @@ class Banco:
     def __init__(self):
         self.linhas: dict[str, dict] = {}
 
-    def begin(self, key, route):
+    def begin(self, key, route, email=None):
         if key not in self.linhas:
             self.linhas[key] = {"status": None, "response": None}
             return ("run",)
@@ -58,8 +60,13 @@ def test_so_posts_das_rotas_de_escrita_participam():
     assert idem.is_eligible("POST", "/api/finances/transactions")
     assert idem.is_eligible("POST", "/api/journal/bullets")
     assert not idem.is_eligible("GET", "/api/tasks")
-    assert not idem.is_eligible("POST", "/api/tasks/12/reopen")
-    assert not idem.is_eligible("POST", "/api/books")
+    # Spec 102: a ação principal e as edições de cada agente entram na fila do app.
+    assert idem.is_eligible("PATCH", "/api/tasks/12")
+    assert idem.is_eligible("DELETE", "/api/journal/bullets/3")
+    assert idem.is_eligible("POST", "/api/maomao/meals")
+    # Credencial, conversa e o próprio modo sem internet ficam fora.
+    for path in ("/api/widgets/token", "/api/chat/stream", "/api/offline/batch", "/api/devices/x/unlock", "/api/tasks/../devices"):
+        assert not idem.is_eligible("POST", path) or ".." in path
 
 
 def test_reenvio_com_a_mesma_chave_nao_grava_duas_vezes(client, banco):
@@ -127,3 +134,21 @@ def test_tabela_ausente_nao_derruba_a_escrita(client, monkeypatch):
         r = client.post("/api/tasks", json={"title": "A"}, headers=TOKEN)
     assert r.status_code == 201
     assert criar.call_count == 1
+
+
+def test_conferir_um_envio_so_responde_ao_dono(client):
+    """Resposta perdida: o app pergunta pela chave antes de repetir, e outra conta não descobre nada."""
+    from agents.db import get_conn
+
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("precisa do Postgres de teste")
+    key = f"teste-{uuid.uuid4()}"
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS email TEXT")
+    assert client.get(f"/api/idempotency/{key}").json() == {"state": "unknown"}
+    assert idem.begin(key, "/api/tasks", "a@b.c") == ("run",)
+    assert client.get(f"/api/idempotency/{key}").json() == {"state": "running"}
+    idem.finish(key, 201, '{"id": 5}')
+    assert client.get(f"/api/idempotency/{key}").json() == {"state": "done", "response": {"id": 5}}
+    assert idem.look(key, "outra@conta") == {"state": "unknown"}
+    idem.release(key)

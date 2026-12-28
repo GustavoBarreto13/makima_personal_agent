@@ -3,7 +3,7 @@
 // seletores. Com `progress`, mostra uma faixa de progresso na base (livro em leitura).
 
 import type { CSSProperties, ReactNode } from 'react'
-import { hueFromName, Icon } from '../../../design'
+import { Cover, hueFromName, Icon } from '../../../design'
 import { cx } from '../../../design/ui/primitives'
 
 export function BookCover({ title, src, badge, small, titleOnCover = true, progress, selected, onOpen, label }: {
@@ -34,9 +34,7 @@ export function BookCover({ title, src, badge, small, titleOnCover = true, progr
       style={{ '--ds-ch': hueFromName(title) } as CSSProperties}
     >
       <span className="ds-cover ds-cover-poster fr-ccover">
-        {src
-          ? <img className="fr-cimg" src={src} alt="" loading="lazy" decoding="async" />
-          : <><Icon name="book" size={small ? 18 : 34} strokeWidth={1.5} />{titleOnCover && !small && <span className="ds-cv-t">{title}</span>}</>}
+        <Cover src={src} size={small ? 'mini' : 'card'} fallback={<><Icon name="book" size={small ? 18 : 34} strokeWidth={1.5} />{titleOnCover && !small && <span className="ds-cv-t">{title}</span>}</>} />
         {badge && <span className="ds-cv-r">{badge}</span>}
         {progress != null && progress > 0 && (
           // A largura é o próprio dado (porcentagem lida), não um estilo de layout.

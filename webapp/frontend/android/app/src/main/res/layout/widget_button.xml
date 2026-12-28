@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Botão que divide a linha por igual com os vizinhos. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wg_button"
+    android:layout_width="0dp"
+    android:layout_height="48dp"
+    android:layout_marginStart="3dp"
+    android:layout_marginEnd="3dp"
+    android:layout_weight="1">
+
+    <ImageView
+        android:id="@+id/wg_button_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/wg_round_16" />
+
+    <TextView
+        android:id="@+id/wg_button_text"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minWidth="48dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:textSize="14sp" />
+</FrameLayout>

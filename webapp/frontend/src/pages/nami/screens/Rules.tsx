@@ -3,7 +3,8 @@
 // O histórico fica recolhido: serve para achar e desfazer uma mudança antiga.
 
 import { useState } from 'react'
-import { Button, Collapse, ErrorState, Field, IconButton, Input, LoadingState, Modal, MoneyInput, Page, SectionHeader, SegmentedControl, Textarea } from '../../../design'
+import { Button, CancelButton, Collapse, ErrorState, Field, IconButton, Input, LoadingState, Modal, MoneyInput, Page, SectionHeader, SegmentedControl, Textarea } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { TipList } from '../components/TipList'
@@ -137,13 +138,17 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('regra', { kind, text, value }, (v) => { setKind(v.kind); setText(v.text); setValue(v.value) }, { item: item?.id ?? rule?.id, title: (v) => v.text.trim() || 'uma regra' })
   /** Grava e fecha; com erro, o formulário fica aberto e o que foi escrito não se perde. */
   const send = async (message: string, action: () => Promise<RuleSaved>) => {
     setSaving(true)
     try {
       onSaved(message, await action())
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError(friendly(e, 'Não consegui salvar. Tente de novo.'))
       setSaving(false)
     }
@@ -161,7 +166,7 @@ function RuleForm({ editing, onClose, onSaved }: { editing: Editing; onClose: ()
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
   return (
-    <Modal size="sm" title={rule?.nome ?? (item ? 'Editar instrução' : 'Nova instrução')} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}>
+    <Modal size="sm" title={rule?.nome ?? (item ? 'Editar instrução' : 'Nova instrução')} onClose={onClose} draft={kept} footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}>
       {rule && choices && (
         <Field label={HINTS[rule.id]} hint={custom ? 'Hoje vale o valor que você escolheu em Minhas dívidas. Escolha uma opção para trocar.' : undefined} error={error}>
           {() => <SegmentedControl label={rule.nome} value={text} options={choices} onChange={(v) => { setText(v); setError(null) }} />}

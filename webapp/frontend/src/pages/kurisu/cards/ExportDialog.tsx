@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Chip, Field, Icon, Modal, Select, SettingRow, Toggle, pluralize, toast } from '../../../design'
 import { ApiError } from '../../../lib/api'
 import { cardsApi, type Deck, type ExportFormat } from './api/cardsApi'
-import { saveFile } from './core/download'
+import { saveFile } from '../../../native/files'
 
 const FORMATS: [id: ExportFormat, label: string, hint: string][] = [
   ['apkg', 'Anki', 'Abre no Anki, com mídias e modelos.'],
@@ -28,9 +28,10 @@ export function ExportDialog({ decks, onClose }: { decks: Deck[]; onClose: () =>
     try {
       const file = await cardsApi.exportFile(deckId ? { deckId, format, scheduling } : { scheduling }, signal)
       if (signal.aborted) return
-      saveFile(file.blob, file.name)
+      const saved = await saveFile(new File([file.blob], file.name, { type: file.blob.type }))
+      if (!saved) return // desistiu de escolher onde salvar
       if (file.missing) return setMissing(file.missing)
-      toast('Arquivo pronto: ' + file.name)
+      toast('Arquivo pronto: ' + file.name, { undo: saved.undo && (() => void saved.undo!().catch((e: Error) => toast(e.message, { tone: 'error' }))) })
       onClose()
     } catch (err) {
       if (signal.aborted) return

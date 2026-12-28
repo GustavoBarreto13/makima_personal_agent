@@ -7,15 +7,16 @@
 // Função pura (sem rede): só olha o endereço. Resolver o título/ano do item é trabalho dos
 // agentes, depois, usando o `id` devolvido aqui.
 
-export type ShareAgent = 'akane' | 'mai' | 'marin' | 'frieren' | 'futaba'
+export type ShareAgent = 'akane' | 'mai' | 'marin' | 'frieren' | 'futaba' | 'yato'
 
 export interface SharedLink {
   /**
    * Agentes que podem registrar isso. Um só quando o link já diz (TMDB /movie → Akane);
-   * dois quando é ambíguo (IMDb não diferencia filme de série) — a tela pergunta.
+   * dois quando é ambíguo (IMDb não diferencia filme de série) — a tela pergunta. Nenhum quando o serviço é conhecido
+   * mas não é de um agente (YouTube, rede social): a tela sugere guardar.
    */
   agents: ShareAgent[]
-  /** Serviço de origem: 'letterboxd' | 'imdb' | 'tmdb' | 'mal' | 'anilist' | 'googlebooks' | 'isbn'. */
+  /** Serviço de origem: 'letterboxd' | 'imdb' | 'tmdb' | 'mal' | 'anilist' | 'googlebooks' | 'isbn' | 'steam' | 'amazon' | 'maps' | 'youtube' | 'social'. */
   provider: string
   /** Tipo do item dentro do serviço: 'film', 'title', 'movie', 'tv', 'anime', 'manga', 'book', 'isbn', 'short'. */
   kind: string
@@ -106,6 +107,26 @@ export function parseSharedLink(text: string): SharedLink | null {
     return make(['futaba'], 'steam', 'game', parts[1])
   }
 
+  // Amazon: /Nome-do-Livro/dp/<código>. O código de um livro é o ISBN-10 dele, então começa com número.
+  if (/^amazon\.[a-z.]+$/.test(host)) {
+    const at = parts.findIndex((p) => p === 'dp' || p === 'product')
+    const code = parts[at + 1] ?? ''
+    if (at >= 0 && /^\d{9}[\dXx]$/.test(code)) return make(['frieren'], 'amazon', 'book', code)
+  }
+
+  // Google Maps: um lugar. Os links curtos do celular não dizem o nome, mas o texto que vem junto diz.
+  if (host === 'maps.app.goo.gl' || (host === 'goo.gl' && parts[0] === 'maps') || host === 'maps.google.com' || (/^google\./.test(host) && parts[0] === 'maps')) {
+    return make(['yato'], 'maps', 'place', parts[parts[0] === 'maps' ? 2 : 0] ?? '')
+  }
+
+  // Vídeo e rede social: nenhum agente registra isto, mas são coisas para ver depois.
+  if (host === 'youtu.be' || (host.endsWith('youtube.com') && (url.searchParams.has('v') || parts[0] === 'shorts'))) {
+    return make([], 'youtube', 'video', host === 'youtu.be' ? parts[0] ?? '' : url.searchParams.get('v') ?? parts[1] ?? '')
+  }
+  if (/^(instagram\.com|x\.com|twitter\.com|tiktok\.com|vm\.tiktok\.com|reddit\.com|threads\.(net|com)|facebook\.com|bsky\.app)$/.test(host)) {
+    return make([], 'social', 'post', parts.at(-1) ?? '')
+  }
+
   return null
 }
 
@@ -142,6 +163,10 @@ export function shareSearchText(link: SharedLink): string {
     case 'tmdb': return humanize((parts[1] ?? '').replace(/^\d+-?/, ''))
     // Steam traz o nome no 3º trecho: /app/<id>/<Nome_do_Jogo>
     case 'steam': return humanize(parts[2] ?? '')
+    // Amazon: /<Nome-do-Livro>/dp/<código>
+    case 'amazon': return parts.indexOf('dp') > 0 ? humanize(parts[0]) : ''
+    // Maps: /maps/place/<Nome+do+Lugar>/@…
+    case 'maps': return parts[1] === 'place' ? humanize(parts[2] ?? '') : ''
     case 'mal':
     case 'anilist': return humanize(parts[2] ?? '')
     default: return ''
@@ -159,26 +184,4 @@ export function shareDeepLink(link: SharedLink, agent: ShareAgent): string {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
     .slice(0, 80)
   return slug ? `makima://${agent}/compartilhar/${slug}` : `makima://${agent}`
-}
-
-/** O que fazer com um texto compartilhado. */
-export type ShareAction =
-  | { kind: 'open'; link: string }
-  | { kind: 'choose'; options: { agent: ShareAgent; label: string; link: string }[] }
-  | { kind: 'unknown' }
-
-const AGENT_LABEL: Record<ShareAgent, string> = { akane: 'Filme', mai: 'Série', marin: 'Anime', frieren: 'Livro', futaba: 'Jogo' }
-
-/**
- * Decide o destino de um texto compartilhado: abre direto (um único agente possível), pergunta
- * (IMDb não diz se é filme ou série) ou desiste (link de um serviço desconhecido).
- */
-export function resolveShare(text: string): ShareAction {
-  const found = parseSharedLink(text)
-  if (!found) return { kind: 'unknown' }
-  if (found.agents.length === 1) return { kind: 'open', link: shareDeepLink(found, found.agents[0]) }
-  return {
-    kind: 'choose',
-    options: found.agents.map((agent) => ({ agent, label: AGENT_LABEL[agent], link: shareDeepLink(found, agent) })),
-  }
 }

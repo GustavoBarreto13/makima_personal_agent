@@ -1,0 +1,33 @@
+/* Trava da Makima (spec 100): tela de entrada, teclado de números, padrão e criação do código. */
+.lk-frame { z-index: 1000; overflow: auto; }
+.lk-body { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ds-space-3); padding: calc(var(--ds-space-5) + var(--ds-safe-top)) var(--ds-space-4) calc(var(--ds-space-5) + var(--ds-safe-bottom)); text-align: center; color: var(--ds-ink-2); }
+.lk-body h2 { margin: 0; font-family: var(--ds-font-display); font-size: 22px; line-height: 1.25; color: var(--ds-ink-1); }
+.lk-body p, .lk-setup p { margin: 0; max-width: 34ch; text-wrap: pretty; }
+.lk-body .ds-eic { width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-accent-deep); }
+.lk-pad { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-4); width: min(100%, 300px); }
+
+/* Números já digitados: só a quantidade. */
+.lk-count { display: flex; gap: 10px; min-height: 14px; }
+.lk-count i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ds-ink-3); box-sizing: border-box; }
+.lk-count i[data-on] { background: var(--ds-accent); border-color: var(--ds-accent); }
+.lk-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ds-space-2); width: 100%; }
+.ds-frame .lk-keys button { height: 64px; border: 0; border-radius: var(--ds-r-md); background: var(--ds-card); color: var(--ds-ink-1); font: 600 24px/1 var(--ds-font-sans); display: grid; place-items: center; touch-action: manipulation; transition: background-color var(--ds-dur-fast) var(--ds-ease-out); }
+.ds-frame .lk-keys button:active:not(:disabled) { background: var(--ds-accent-tint); }
+.ds-frame .lk-keys button:disabled { opacity: .45; }
+.ds-frame .lk-keys .lk-ok:not(:disabled) { background: var(--ds-accent); color: var(--ds-on-accent); }
+
+.lk-pattern { width: min(100%, 288px); aspect-ratio: 1; touch-action: none; user-select: none; }
+.lk-pattern[data-off] { opacity: .45; }
+.lk-pattern polyline { fill: none; stroke: var(--ds-accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.lk-pattern .lk-reach { fill: transparent; }
+.lk-pattern .lk-dot { fill: var(--ds-ink-3); transition: r var(--ds-dur-fast) var(--ds-ease-out); }
+.lk-pattern [aria-pressed='true'] .lk-dot { fill: var(--ds-accent); }
+.lk-pattern g:focus-visible { outline: none; }
+.lk-pattern g:focus-visible .lk-reach { stroke: var(--ds-accent); stroke-width: 3; }
+
+.lk-secret { display: flex; align-items: center; gap: var(--ds-space-1); width: 100%; }
+.lk-setup { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-3); text-align: center; }
+.lk-recovery { font-size: 19px; line-height: 1.6; letter-spacing: .06em; padding: var(--ds-space-3); border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); overflow-wrap: anywhere; user-select: text; }
+.lk-way { display: flex; flex-direction: column; align-items: stretch; gap: var(--ds-space-2); width: min(100%, 340px); text-align: left; }
+.lk-way h3 { margin: 0; font-size: 15px; color: var(--ds-ink-1); }
+@media (prefers-reduced-motion: reduce) { .lk-pattern .lk-dot, .ds-frame .lk-keys button { transition: none; } }

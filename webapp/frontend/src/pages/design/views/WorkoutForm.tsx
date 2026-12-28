@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { CaptureResult } from '../../../design/core/capture'
 import { todayISO } from '../../../design/core/format'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, DatePicker, Field, Input, Modal, NumberInput, RateInput, SegmentedControl, Select, TagInput, Textarea } from '../../../design'
+import { Button, DatePicker, Field, Input, Modal, MoreFields, NumberInput, RateInput, SegmentedControl, Select, TagInput, Textarea } from '../../../design'
 import { guessType, PLACES, type Workout, type WorkoutType } from '../demoData'
 
 // Rascunho do formulário: todos os campos que o usuário edita antes de salvar (nada vai ao servidor — é demonstração).
@@ -68,8 +68,11 @@ export function WorkoutForm({ workout, prefill, onClose, onSave }: { workout: Wo
       </div>
       <Field label="Local">{(a) => <Select {...a} value={d.place} onChange={(e) => set('place', e.target.value)}>{PLACES.map((p) => <option key={p}>{p}</option>)}</Select>}</Field>
       <div className="ds-field"><span className="ds-lbl-f">Nota</span><RateInput value={d.rating} onChange={(v) => set('rating', v)} /></div>
-      <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={d.tags} onChange={(t) => set('tags', t)} />}</Field>
-      <Field label="Notas">{(a) => <Textarea {...a} value={d.notes} placeholder="Como foi o treino?" onChange={(e) => set('notes', e.target.value)} />}</Field>
+      {/* Campo raro fica atrás de "Mais detalhes", que abre sozinho quando já há algo escrito. */}
+      <MoreFields filled={!!d.notes || d.tags.length > 0}>
+        <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={d.tags} onChange={(t) => set('tags', t)} />}</Field>
+        <Field label="Notas">{(a) => <Textarea {...a} value={d.notes} placeholder="Como foi o treino?" onChange={(e) => set('notes', e.target.value)} />}</Field>
+      </MoreFields>
     </Modal>
   )
 }

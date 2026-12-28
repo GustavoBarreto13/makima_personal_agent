@@ -1,23 +1,14 @@
-/**
- * yatoApi.ts — Yato · Viagens (fatia 066)
- *
- * Wrapper tipado sobre os endpoints REST /api/travel/*.
- * Componentes nunca fazem fetch diretamente — usam este objeto (regra §10 do
- * design-guide.md). Espelha o padrão de maiApi.ts.
- */
+// Cliente das rotas /api/travel/*. Componentes nunca fazem fetch direto: usam este objeto.
+// As gravações da viagem devolvem `previous`, que volta ao servidor em `undo` quando a pessoa desfaz.
 
+import type { StatsPayload } from '../../design/core/stats'
 import { api } from '../../lib/api'
 import type {
-  Trip, TripsListResponse, TripProfile, TripStatus, TripSort,
-  ItineraryDay, ItineraryItem, Period, TransportMode,
-  DossierResponse, MobilityStrategyResponse, MobilityApp, Verdict, CheckSource,
-  TripChecklistItem, BudgetResponse, BudgetCategory, TripExpense,
-  ComfortResponse, ComfortClass, TripReadiness, OrphansPendingResponse,
+  BudgetCategory, BudgetResponse, CheckKey, CheckSource, ComfortResponse, DossierResponse, Itinerary, ItineraryItem, MobilityApp, MobilityCheck,
+  MobilityStrategyResponse, OrphansPendingResponse, Period, TransportMode, Trip, TripChecklistItem, TripExpense, TripProfile, TripReadiness,
+  TripSort, TripStatus, TripsListResponse, Undoable, Verdict,
 } from './types'
 
-// ── Bodies de request ────────────────────────────────────────────────────────
-
-// Payload para criar uma nova viagem.
 export interface CreateTripBody {
   title?: string | null
   city: string
@@ -28,65 +19,24 @@ export interface CreateTripBody {
   notes?: string | null
 }
 
-// Payload para atualizar campos de uma viagem existente.
-export interface UpdateTripBody {
-  title?: string | null
-  start_date?: string
-  end_date?: string
-  profile?: TripProfile
-  status?: TripStatus
-  notes?: string | null
-}
+/** O que fazer com o que ficou fora das novas datas. */
+export type OrphanAction = 'move' | 'unschedule' | 'remove'
 
-// Payload para mover ou remover itens órfãos após encurtar as datas de uma viagem.
-export interface ResolveOrphansBody {
-  action: 'move' | 'remove'
-  item_ids: string[]
-  new_day_date?: string
-}
+export type UpdateTripBody = Partial<Omit<CreateTripBody, 'city' | 'state_uf'>> & { status?: TripStatus; orphan_action?: OrphanAction }
 
-// Payload para adicionar um item ao roteiro de um dia da viagem.
-export interface AddItineraryItemBody {
-  day_date: string
-  period: Period
-  start_time?: string | null
+/** Campo ausente fica como está; `null` esvazia. */
+export interface PlaceBody {
   title: string
+  day_date?: string | null
+  period?: Period
+  start_time?: string | null
   address?: string | null
   transport_mode?: TransportMode | null
   cost_estimate?: number | null
   notes?: string | null
 }
 
-// Payload parcial para atualizar ou reordenar um item do roteiro.
-export type UpdateItineraryItemBody = Partial<AddItineraryItemBody> & { position?: number }
-
-// Payload para registrar ou atualizar uma verificação no dossiê de mobilidade.
-export interface UpsertCheckBody {
-  verdict: Verdict
-  source: CheckSource
-  evidence?: string | null
-}
-
-// Payload para adicionar um item ao checklist da viagem.
-export interface AddChecklistItemBody {
-  label: string
-  category?: string | null
-}
-
-// Payload para marcar/desmarcar ou renomear um item do checklist.
-export interface UpdateChecklistItemBody {
-  done?: boolean
-  label?: string
-}
-
-// Estimativa de orçamento por categoria enviada ao salvar o planejamento.
-export interface BudgetEstimateItem {
-  category: BudgetCategory
-  estimated: number
-}
-
-// Payload para lançar um gasto real vinculado à viagem e à Nami.
-export interface LogExpenseBody {
+export interface ExpenseBody {
   category: BudgetCategory
   amount: number
   description: string
@@ -94,127 +44,59 @@ export interface LogExpenseBody {
   date?: string
 }
 
-// Resposta genérica de sucesso retornada pelos endpoints de mutação do Yato.
-interface OkResponse { status: string; [key: string]: unknown }
+export type CheckBody = { verdict: Exclude<Verdict, 'pendente' | 'na'>; source: CheckSource; evidence?: string | null }
+export type CheckChange = { check: MobilityCheck; previous: object }
 
-// ── Objeto de API ─────────────────────────────────────────────────────────
+const BASE = '/api/travel'
+const trip = (id: string) => `${BASE}/trips/${encodeURIComponent(id)}`
+const dossier = (uf: string, city: string) => `${BASE}/dossiers/${encodeURIComponent(uf)}/${encodeURIComponent(city)}`
 
-// Cliente REST tipado para todos os endpoints de viagens do Yato (/api/travel/*).
-export const yatoApi = {
-  // ── Viagens ────────────────────────────────────────────────────────────
-  listTrips: (params?: { status?: string; sort?: TripSort; limit?: number }) => {
-    const q = new URLSearchParams()
-    if (params?.status) q.set('status', params.status)
-    if (params?.sort) q.set('sort', params.sort)
-    if (params?.limit) q.set('limit', String(params.limit))
-    const qs = q.toString() ? `?${q}` : ''
-    return api.get<TripsListResponse>(`/api/travel/trips${qs}`)
-  },
-
-  // As tools do backend sempre devolvem {"status":"ok", "trip"|"item": {...}}
-  // (mesmo padrão de agents/mai/tools.py) — o router é fachada fina e não
-  // desembrulha; o client é quem normaliza para o objeto plano.
-  createTrip: (body: CreateTripBody) =>
-    api.post<{ status: string; trip: Trip }>('/api/travel/trips', body).then(r => r.trip),
-
-  getTrip: (tripId: string) =>
-    api.get<{ status: string; trip: Trip }>(`/api/travel/trips/${tripId}`).then(r => r.trip),
-
-  updateTrip: (tripId: string, body: UpdateTripBody) =>
-    api.patch<{ status: string; trip: Trip } | OrphansPendingResponse>(`/api/travel/trips/${tripId}`, body)
-      .then(res => ('trip' in res ? res.trip : res)),
-
-  resolveOrphans: (tripId: string, body: ResolveOrphansBody) =>
-    api.post<OkResponse>(`/api/travel/trips/${tripId}/resolve-orphans`, body),
-
-  deleteTrip: (tripId: string) =>
-    api.del<OkResponse>(`/api/travel/trips/${tripId}`),
-
-  // ── Roteiro ──────────────────────────────────────────────────────────────
-  listItinerary: (tripId: string) =>
-    api.get<{ days: ItineraryDay[] }>(`/api/travel/trips/${tripId}/itinerary`),
-
-  addItineraryItem: (tripId: string, body: AddItineraryItemBody) =>
-    api.post<{ status: string; item: ItineraryItem }>(`/api/travel/trips/${tripId}/itinerary`, body).then(r => r.item),
-
-  updateItineraryItem: (itemId: string, body: UpdateItineraryItemBody) =>
-    api.patch<{ status: string; item: ItineraryItem }>(`/api/travel/itinerary/${itemId}`, body).then(r => r.item),
-
-  deleteItineraryItem: (itemId: string) =>
-    api.del<OkResponse>(`/api/travel/itinerary/${itemId}`),
-
-  // ── Dossiê de mobilidade ─────────────────────────────────────────────────
-  getDossier: (uf: string, city: string) =>
-    api.get<DossierResponse>(`/api/travel/dossiers/${encodeURIComponent(uf)}/${encodeURIComponent(city)}`),
-
-  upsertCheck: (uf: string, city: string, checkKey: string, body: UpsertCheckBody) =>
-    api.put<OkResponse>(
-      `/api/travel/dossiers/${encodeURIComponent(uf)}/${encodeURIComponent(city)}/checks/${checkKey}`,
-      body,
-    ),
-
-  getStrategy: (uf: string, city: string) =>
-    api.get<MobilityStrategyResponse>(
-      `/api/travel/dossiers/${encodeURIComponent(uf)}/${encodeURIComponent(city)}/strategy`,
-    ),
-
-  suggestApps: (params: { uf?: string; city?: string }) => {
-    const q = new URLSearchParams()
-    if (params.uf) q.set('uf', params.uf)
-    if (params.city) q.set('city', params.city)
-    return api.get<{ apps: MobilityApp[] }>(`/api/travel/apps?${q}`)
-  },
-
-  // ── Conforto (motor puro) ────────────────────────────────────────────────
-  getComfort: (params: { hours: number; night?: boolean; profile?: string; has_ride_app?: boolean }) => {
-    const q = new URLSearchParams()
-    q.set('hours', String(params.hours))
-    if (params.night != null) q.set('night', String(params.night))
-    if (params.profile) q.set('profile', params.profile)
-    if (params.has_ride_app != null) q.set('has_ride_app', String(params.has_ride_app))
-    return api.get<ComfortResponse>(`/api/travel/comfort?${q}`)
-  },
-
-  // ── Checklist ────────────────────────────────────────────────────────────
-  listChecklist: (tripId: string, done?: boolean) =>
-    api.get<{ items: TripChecklistItem[] }>(
-      `/api/travel/trips/${tripId}/checklist${done != null ? `?done=${done}` : ''}`,
-    ),
-
-  addChecklistItem: (tripId: string, body: AddChecklistItemBody) =>
-    api.post<{ status: string; item: TripChecklistItem }>(`/api/travel/trips/${tripId}/checklist`, body).then(r => r.item),
-
-  updateChecklistItem: (itemId: string, body: UpdateChecklistItemBody) =>
-    api.patch<{ status: string; item: TripChecklistItem }>(`/api/travel/checklist/${itemId}`, body).then(r => r.item),
-
-  regenerateChecklist: (tripId: string) =>
-    api.post<{ status: string; added: number; skipped_existing: number }>(
-      `/api/travel/trips/${tripId}/checklist/regenerate`, {},
-    ),
-
-  deleteChecklistItem: (itemId: string) =>
-    api.del<OkResponse>(`/api/travel/checklist/${itemId}`),
-
-  // ── Orçamento e gastos ───────────────────────────────────────────────────
-  getBudget: (tripId: string) =>
-    api.get<BudgetResponse>(`/api/travel/trips/${tripId}/budget`),
-
-  setBudget: (tripId: string, items: BudgetEstimateItem[]) =>
-    api.put<OkResponse>(`/api/travel/trips/${tripId}/budget`, { items }),
-
-  listExpenses: (tripId: string) =>
-    api.get<{ expenses: TripExpense[] }>(`/api/travel/trips/${tripId}/expenses`),
-
-  logExpense: (tripId: string, body: LogExpenseBody) =>
-    api.post<{ status: string; budget_item: { category: string; actual: number }; nami_transaction_id: string }>(
-      `/api/travel/trips/${tripId}/expenses`, body,
-    ),
-
-  deleteExpense: (tripId: string, namiTransactionId: string) =>
-    api.del<OkResponse>(`/api/travel/trips/${tripId}/expenses/${namiTransactionId}`),
-
-  getReadiness: (tripId: string) =>
-    api.get<TripReadiness>(`/api/travel/trips/${tripId}/readiness`),
+/** Monta "?a=1&b=2" só com o que foi informado. */
+const query = (params: Record<string, string | number | boolean | undefined>): string => {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
+  return q.toString() ? `?${q}` : ''
 }
 
-export type { ComfortClass }
+export const yatoApi = {
+  // ── viagens ──
+  listTrips: (params: { status?: string; sort?: TripSort; limit?: number } = {}) => api.get<TripsListResponse>(`${BASE}/trips${query(params)}`),
+  createTrip: (body: CreateTripBody) => api.post<{ trip: Trip }>(`${BASE}/trips`, body).then((r) => r.trip),
+  updateTrip: (id: string, body: UpdateTripBody) => api.patch<({ status: 'ok'; trip: Trip } & Undoable) | OrphansPendingResponse>(trip(id), body),
+  deleteTrip: (id: string) => api.del(trip(id)),
+  restoreTrip: (id: string) => api.post(`${trip(id)}/restore`, {}),
+  undo: (id: string, previous: Undoable['previous']) => api.post(`${trip(id)}/undo`, { previous }),
+  getReadiness: (id: string) => api.get<TripReadiness>(`${trip(id)}/readiness`),
+  stats: (year: number) => api.get<StatsPayload & { first_year: number }>(`${BASE}/stats${query({ year })}`),
+
+  // ── roteiro ──
+  listItinerary: (id: string) => api.get<Itinerary>(`${trip(id)}/itinerary`),
+  addPlace: (id: string, body: PlaceBody) => api.post<{ item: ItineraryItem } & Undoable>(`${trip(id)}/itinerary`, body),
+  updatePlace: (itemId: string, body: Partial<PlaceBody>) => api.patch<{ item: ItineraryItem } & Undoable>(`${BASE}/itinerary/${itemId}`, body),
+  deletePlace: (itemId: string) => api.del(`${BASE}/itinerary/${itemId}`),
+  restorePlace: (itemId: string) => api.post(`${BASE}/itinerary/${itemId}/restore`, {}),
+
+  // ── checklist ──
+  listChecklist: (id: string, done?: boolean) => api.get<{ items: TripChecklistItem[] }>(`${trip(id)}/checklist${query({ done })}`),
+  addCheckItem: (id: string, body: { label: string; category?: string | null }) => api.post<Undoable>(`${trip(id)}/checklist`, body),
+  updateCheckItem: (itemId: string, body: { done?: boolean; label?: string }) => api.patch<Undoable>(`${BASE}/checklist/${itemId}`, body),
+  deleteCheckItem: (itemId: string) => api.del(`${BASE}/checklist/${itemId}`),
+  restoreCheckItem: (itemId: string) => api.post(`${BASE}/checklist/${itemId}/restore`, {}),
+  regenerateChecklist: (id: string) => api.post<{ added: number } & Undoable>(`${trip(id)}/checklist/regenerate`, {}),
+
+  // ── orçamento e gastos (o gasto entra e sai junto na Nami) ──
+  getBudget: (id: string) => api.get<BudgetResponse>(`${trip(id)}/budget`),
+  setBudget: (id: string, items: { category: BudgetCategory; estimated: number }[]) => api.put<Undoable>(`${trip(id)}/budget`, { items }),
+  listExpenses: (id: string) => api.get<{ expenses: TripExpense[] }>(`${trip(id)}/expenses`),
+  logExpense: (id: string, body: ExpenseBody) => api.post<{ nami_transaction_id: string }>(`${trip(id)}/expenses`, body),
+  deleteExpense: (id: string, tx: string) => api.del<{ nami_transaction_id: string; category: BudgetCategory }>(`${trip(id)}/expenses/${encodeURIComponent(tx)}`),
+  restoreExpense: (id: string, nami_transaction_id: string, category: BudgetCategory) => api.post(`${trip(id)}/expenses/restore`, { nami_transaction_id, category }),
+
+  // ── chegar e se locomover ──
+  getDossier: (uf: string, city: string) => api.get<DossierResponse>(dossier(uf, city)),
+  getStrategy: (uf: string, city: string) => api.get<MobilityStrategyResponse>(`${dossier(uf, city)}/strategy`),
+  saveCheck: (uf: string, city: string, key: CheckKey, body: CheckBody) => api.put<CheckChange>(`${dossier(uf, city)}/checks/${key}`, body),
+  undoCheck: (uf: string, city: string, c: CheckChange) => api.post(`${dossier(uf, city)}/checks/${c.check.check_key}/undo`, { previous: c.previous, expected_checked_at: c.check.checked_at }),
+  suggestApps: (uf: string, city: string) => api.get<{ apps: MobilityApp[] }>(`${BASE}/apps${query({ uf, city })}`),
+  getComfort: (p: { hours: number; night?: boolean; profile?: string; has_ride_app?: boolean }) => api.get<ComfortResponse>(`${BASE}/comfort${query(p)}`),
+}

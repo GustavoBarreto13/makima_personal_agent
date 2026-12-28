@@ -1,6 +1,7 @@
 // Cliente das rotas da busca global e dos itens fixados (/api/hub/search e /api/hub/pins). Componentes não chamam `fetch`.
 
 import { api } from '../lib/api'
+import { withHide } from '../native/protection'
 import type { AgentId } from '../design/core/agents'
 import type { IconName } from '../design/ui/icons'
 
@@ -52,9 +53,9 @@ export const searchApi = {
     const query = new URLSearchParams({ q })
     // Filtro vazio não vai no endereço: para o servidor, ausente quer dizer "todos".
     for (const [name, value] of Object.entries(filter)) if (value) query.set(name, String(value))
-    return api.get<SearchAnswer>(`/api/hub/search?${query}`)
+    return api.get<SearchAnswer>(withHide(`/api/hub/search?${query}`))
   },
-  pins: () => api.get<Pin[]>('/api/hub/pins'),
+  pins: () => api.get<Pin[]>(withHide('/api/hub/pins')),
   pin: (kind: string, ref_id: string) => api.post<Pin>('/api/hub/pins', { kind, ref_id }),
   unpin: (id: number) => api.del(`/api/hub/pins/${id}`),
   restore: (id: number) => api.post(`/api/hub/pins/${id}/restore`, {}),

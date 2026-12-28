@@ -1,3 +1,4 @@
+import { cardCaches, cardSeal } from '../../../../offline/cardFiles'
 import { openCardsDb } from './cardsDb'
 import { createMediaCache, type MediaCache } from './mediaCache'
 import { createSyncEngine } from './syncEngine'
@@ -7,7 +8,8 @@ export const networkFailure = (error: unknown) => disconnected() || error instan
 
 function createRuntime(db: Awaited<ReturnType<typeof openCardsDb>>) {
   const engine = createSyncEngine({ db })
-  const media = globalThis.caches ? createMediaCache({ db, caches: globalThis.caches }) : undefined
+  const caches = cardCaches()
+  const media = caches ? createMediaCache({ db, caches }) : undefined
   let downloads: Promise<unknown> = Promise.resolve()
   let paused = false
   let stop: (() => void) | undefined
@@ -48,7 +50,7 @@ export function offlineCards() {
     current = undefined
   }
   if (!factory) return Promise.reject(new Error('Armazenamento offline indisponível.'))
-  return current ??= openCardsDb(factory).then(createRuntime).catch(error => {
+  return current ??= openCardsDb(factory, cardSeal()).then(createRuntime).catch(error => {
     current = undefined
     throw error
   })

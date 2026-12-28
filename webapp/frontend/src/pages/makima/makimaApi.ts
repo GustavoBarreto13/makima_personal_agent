@@ -1,8 +1,9 @@
 // Cliente tipado dos endpoints da home (/api/hub/*, /api/chat/*). Os componentes nunca chamam `fetch` direto.
 
 import { api, authFetch, errorFromResponse } from '../../lib/api'
+import { isProtected, withHide } from '../../native/protection'
 import { parseSse } from './sse'
-import type { ChatAction, ChatMessage, ChatSession, FilterOption, HubEvent, HubSummary, TodayPayload, WidgetHabit } from './types'
+import type { ChatAction, ChatMessage, ChatSession, FilterOption, HubEvent, HubSummary, LeisureItem, ProjectPayload, StudyPayload, TodayPayload, WidgetHabit } from './types'
 
 export interface ChatStreamHandlers {
   onDelta: (text: string) => void
@@ -15,17 +16,26 @@ export interface ChatStreamHandlers {
 export interface ChatStreamOptions {
   threadId?: string
   aboutNotificationId?: number
+  /** Ids das fotos já enviadas. */
+  images?: string[]
 }
 
 export const makimaApi = {
-  /** Painel "Hoje" (cada bloco já isolado no backend). `light` = "dia leve": menos prioridades, da mais fácil para a mais difícil. */
-  today: (light = false) => api.get<TodayPayload>(`/api/hub/today${light ? '?light=1' : ''}`),
+  /** Painel "Hoje" (cada bloco já isolado no backend). `light` = Baixa energia: uma ação pequena e uma alternativa. */
+  today: (light = false) => api.get<TodayPayload>(withHide(`/api/hub/today${light ? '?light=1' : ''}`)),
   /** Widgets da área de trabalho: tarefas com filtros, o que dá para escolher neles e os hábitos de hoje. */
   widgetTasks: (query: string) => api.get<{ date: string; items: HubEvent[]; total: number }>(`/api/hub/widget/tasks${query}`),
   widgetFilters: () => api.get<{ lists: FilterOption[]; tags: FilterOption[]; saved: FilterOption[] }>('/api/hub/widget/filters'),
   widgetHabits: () => api.get<{ date: string; items: WidgetHabit[] }>('/api/hub/widget/habits'),
+  /** Conteúdo próprio dos modos (spec 101). Só leitura. */
+  project: (id: string) => api.get<ProjectPayload>(`/api/hub/project/${id}`),
+  study: (folder: string) => api.get<StudyPayload>(`/api/hub/study?folder=${encodeURIComponent(folder)}`),
+  notebooks: () => api.get<{ items: FilterOption[] }>('/api/hub/notebooks'),
+  leisure: (minutes: string, light: boolean, skip: string[]) => api.get<{ items: LeisureItem[]; errors: string[] }>(`/api/hub/leisure?minutes=${minutes}&light=${light ? 1 : 0}&skip=${encodeURIComponent(skip.join(','))}`)
+    // Obra de agente protegido não aparece no Hoje.
+    .then((r) => ({ ...r, items: r.items.filter((i) => !isProtected(i.agent)) })),
   /** Dois números reais por agente, para a aba Agentes. */
-  summary: () => api.get<HubSummary>('/api/hub/summary'),
+  summary: () => api.get<HubSummary>(withHide('/api/hub/summary')),
 
   chatStatus: () => api.get<{ enabled: boolean }>('/api/chat/status'),
   /** Histórico do chat do dia; com `threadId` (ex.: `aviso-41`), o da conversa sobre um aviso. */
@@ -48,7 +58,7 @@ export const makimaApi = {
     const res = await authFetch('/api/chat/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, thread_id: opts?.threadId, about_notification_id: opts?.aboutNotificationId }),
+      body: JSON.stringify({ message, thread_id: opts?.threadId, about_notification_id: opts?.aboutNotificationId, ...(opts?.images?.length ? { images: opts.images } : {}) }),
       signal,
     })
     if (!res.ok) throw await errorFromResponse(res)

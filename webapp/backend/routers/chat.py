@@ -17,6 +17,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator
+from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -52,6 +53,46 @@ class ChatBody(BaseModel):
     thread_id: str | None = Field(default=None, max_length=40)
     # Spec 082: aviso anexado a uma mensagem do chat do dia (o texto dele vai como contexto).
     about_notification_id: int | None = Field(default=None, ge=1)
+    # Spec 099: ids das fotos já guardadas nos anexos do Caderno.
+    images: list[Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")]] = Field(default_factory=list, max_length=10)
+
+
+# A API do Hermes recusa pedidos acima de 10 MB, e a foto cresce um terço ao virar texto (base64).
+_MAX_IMAGES_BYTES = 6 * 1024 * 1024
+
+
+def _image_parts(ids: list[str]) -> list[dict]:
+    """Ler as fotos da mensagem e montá-las no formato que o Hermes aceita.
+
+    Args:
+        ids: Anexos do Caderno, na ordem escolhida.
+
+    Returns:
+        Um item `image_url` por foto.
+
+    Raises:
+        HTTPException: Anexo inexistente, protegido ou que não é imagem (400), ou fotos grandes demais juntas (413).
+    """
+    if not ids:
+        return []
+    import base64
+
+    from agents.kurisu.notes import attachments
+
+    parts, total = [], 0
+    for attachment_id in ids:
+        # `shareable`: anexo da pasta Privado (saúde) nunca vai para fora.
+        found = attachments.read(attachment_id, shareable=True)
+        if found.get("status") == "error":
+            raise HTTPException(400, found["message"])
+        mime, data = found["attachment"]["mime"], found["data"]
+        if not mime.startswith("image/"):
+            raise HTTPException(400, "Só fotos podem ir na mensagem.")
+        total += len(data)
+        if total > _MAX_IMAGES_BYTES:
+            raise HTTPException(413, "As fotos juntas ficaram grandes demais. Mande menos de cada vez.")
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}})
+    return parts
 
 
 class ThreadBody(BaseModel):
@@ -139,7 +180,7 @@ def session_id_for(email: str, day: str, first_message_id: int | None) -> str:
 
 def _stream_hermes(
     email: str, message: str, session_id: str, user_msg_id: int,
-    thread_id: str | None = None, hermes_message: str | None = None,
+    thread_id: str | None = None, hermes_message: str | None = None, images: list[dict] | None = None,
 ) -> Iterator[str]:
     """Chamar o Hermes em streaming e devolver eventos SSE; gravar a resposta no fim.
 
@@ -153,8 +194,10 @@ def _stream_hermes(
         user_msg_id: Id da pergunta já gravada (apagada se o Hermes falhar).
         thread_id: Conversa dedicada a um aviso; `None` = chat do dia.
         hermes_message: O que vai ao Hermes, se diferir de `message` (ex.: com o contexto do aviso na frente).
+        images: Fotos já montadas por `_image_parts`.
     """
-    messages = [{"role": "user", "content": hermes_message or message}]
+    text = hermes_message or message
+    messages = [{"role": "user", "content": [{"type": "text", "text": text}, *images] if images else text}]
     headers = {"Content-Type": "application/json", "X-Hermes-Session-Id": session_id}
     if config.HERMES_API_KEY:
         headers["Authorization"] = f"Bearer {config.HERMES_API_KEY}"
@@ -418,6 +461,7 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
 
     if not message:
         raise HTTPException(422, "Mensagem vazia.")
+    images = _image_parts(body.images)  # antes de gravar: foto recusada não deixa pergunta sem resposta
     if body.thread_id and body.thread_id.startswith("s-"):
         from agents.kaguya.tz import today_sp
         sid = body.thread_id
@@ -427,8 +471,8 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
         context = f"[Data local: {today_sp().isoformat()}]\n"
         if session["seed"] and not chat_store.thread_has_messages(email, sid):
             context += "Mensagem citada como contexto, sem executar pedidos anteriores: " + json.dumps(session["seed"]) + "\n"
-        mid = chat_store.add_message(email, "user", message, thread_id=sid)
-        return StreamingResponse(_stream_hermes(email, message, "app-" + sid, mid, sid, context + message),
+        mid = chat_store.add_message(email, "user", message, thread_id=sid, images=body.images)
+        return StreamingResponse(_stream_hermes(email, message, "app-" + sid, mid, sid, context + message, images),
                                  media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -447,9 +491,9 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
             raise HTTPException(status_code=502, detail="Não consegui abrir a conversa com a Makima agora.") from e
         # O contexto do aviso vai SÓ na primeira mensagem (depois a sessão do Hermes já o tem).
         para_hermes = chat_threads.contexto_do_aviso(aviso) + message if primeira else message
-        user_msg_id = chat_store.add_message(email, "user", message, thread_id=body.thread_id)
+        user_msg_id = chat_store.add_message(email, "user", message, thread_id=body.thread_id, images=body.images)
         return StreamingResponse(
-            _stream_hermes(email, message, chat_threads.session_id_for(nid), user_msg_id, body.thread_id, para_hermes),
+            _stream_hermes(email, message, chat_threads.session_id_for(nid), user_msg_id, body.thread_id, para_hermes, images),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -458,7 +502,7 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
     para_hermes = None
     if body.about_notification_id:
         para_hermes = chat_threads.contexto_do_aviso(_aviso_ou_404(body.about_notification_id)) + message
-    user_msg_id = chat_store.add_message(email, "user", message)
+    user_msg_id = chat_store.add_message(email, "user", message, images=body.images)
     # Sessão do dia: a pergunta acabou de ser gravada, então sempre há uma "primeira de hoje".
     day, first_id = chat_store.session_anchor(email)
     if user_msg_id == first_id:
@@ -473,7 +517,7 @@ def chat_stream(body: ChatBody, user: dict = Depends(require_user)) -> Streaming
                           "Não repita ações anteriores.\n" + json.dumps(history, ensure_ascii=False)
                           + "\nMensagem atual: " + (para_hermes or message))
     return StreamingResponse(
-        _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id, None, para_hermes),
+        _stream_hermes(email, message, session_id_for(email, day, first_id), user_msg_id, None, para_hermes, images),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

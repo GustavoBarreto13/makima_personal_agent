@@ -287,3 +287,16 @@ CREATE TABLE IF NOT EXISTS series_episode_watches (
     PRIMARY KEY (series_id, cycle, season_number, episode_number)
 );
 CREATE INDEX IF NOT EXISTS idx_ep_watches_cycle ON series_episode_watches (series_id, cycle, season_number);
+
+
+-- ─────────────────────────────────────────────────────────────
+-- Spec 106 (Mai no Design System)
+-- ─────────────────────────────────────────────────────────────
+-- Dia em que a série foi largada, para as estatísticas do ano. NULL = não está largada.
+ALTER TABLE series ADD COLUMN IF NOT EXISTS date_abandoned DATE;
+
+-- Até 4 séries favoritas no Início, na ordem escolhida. Antes ficavam só no navegador.
+CREATE TABLE IF NOT EXISTS series_favorites (
+    series_id TEXT    PRIMARY KEY REFERENCES series(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL
+);

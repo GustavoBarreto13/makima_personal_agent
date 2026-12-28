@@ -216,6 +216,48 @@ describe('Seus números', () => {
   })
 })
 
+describe('modos', () => {
+  const useMode = async (user: ReturnType<typeof open>, name: string) => {
+    await user.click(await screen.findByRole('button', { name: /^Modo: / }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: new RegExp(`^${name}`) }))
+    await user.click(screen.getByRole('button', { name: `Usar ${name}` }))
+  }
+
+  it('trocar mostra a prévia, mantém o texto do Registrar, não grava nada e tem Desfazer', async () => {
+    api.today.mockResolvedValue(BUSY)
+    const user = open()
+    await screen.findByText('Responder o contador')
+    const field = screen.getAllByRole('textbox')[0] as HTMLTextAreaElement
+    await user.type(field, '32 almoço')
+    await user.click(screen.getByRole('button', { name: 'Modo: Meu dia. Trocar' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /^Viagem/ }))
+    expect(within(dialog).getByText('Viagem, Compromissos, Precisa de você')).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Usar Viagem' }))
+    expect(screen.getByRole('button', { name: 'Modo: Viagem. Trocar' })).toBeTruthy()
+    expect(field.value).toBe('32 almoço')
+    await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+    expect(screen.getByRole('button', { name: 'Modo: Meu dia. Trocar' })).toBeTruthy()
+    for (const fn of Object.values(kaguya)) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('Baixa energia mostra uma coisa só, com outra sugestão, sem pendências nem contagem', async () => {
+    api.today.mockResolvedValue({ ...BUSY, first_steps: STEPS.slice(0, 2) })
+    const user = open()
+    await screen.findByText('Responder o contador')
+    await useMode(user, 'Baixa energia')
+    expect(await screen.findByText('Vamos com calma hoje.')).toBeTruthy()
+    expect(api.today).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByText('Tarefas de outros dias para rever')).toBeNull()
+    expect(screen.queryByText(/para outro momento/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Outra sugestão' }))
+    expect(screen.getByRole('heading', { name: 'Revisar a apresentação' })).toBeTruthy()
+    // O interruptor do pé desliga e devolve o modo de antes.
+    await user.click(screen.getByRole('switch', { name: 'Baixa energia' }))
+    expect(await screen.findByRole('heading', { name: /Depois/ })).toBeTruthy()
+  })
+})
+
 describe('tela Apps', () => {
   it('lista os agentes, mostra o número só quando existe e tem ação rápida curta', async () => {
     const user = open('#agentes')

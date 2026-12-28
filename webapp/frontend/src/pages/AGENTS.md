@@ -14,9 +14,9 @@ Shells ativos por domínio + referência do Design System (`design/`) e `Login.t
 | `kaguya/` | `KaguyaShell.tsx` | `kaguyaApi` em `kaguya/api.ts` | `kaguya.css` + `legacy.css` (Design System) | `/kaguya/*` |
 | `akane/` | `AkaneShell.tsx` (sobre o `AppShell` do DS) | `akaneApi` em `akane/akaneApi.ts` | `akane.css` (só complementos do DS, tokens `--ds-*`) | `/akane/*` |
 | `marin/` | `MarinShell.tsx` (sobre o `AppShell` do DS, spec 074) | `marinApi` em `marin/marinApi.ts` | `marin.css` (só complementos `.mr-*` do DS) | `/marin/*` |
-| `mai/` | `MaiShell.tsx` | `maiApi` em `mai/maiApi.ts` | `mai.css` | `/mai/*` |
+| `mai/` | `MaiShell.tsx` (sobre o `AppShell` do DS, spec 106) | `maiApi` em `mai/maiApi.ts` | `mai.css` (só complementos `.ma-*` do DS) | `/mai/*` |
 | `komi/` | `KomiShell.tsx` (sobre o `AppShell` do DS, spec 077) | `komiApi` em `komi/komiApi.ts` | `komi.css` (só complementos `.km-*` do DS) | `/komi/*` |
-| `yato/` | `YatoShell.tsx` | `yatoApi` em `yato/yatoApi.ts` | `yato.css` | `/yato/*` |
+| `yato/` | `YatoShell.tsx` (sobre o `AppShell` do DS, spec 107) | `yatoApi` em `yato/yatoApi.ts` | `yato.css` (só complementos `.yt-*` do DS) | `/yato/*` |
 | `makima/` | `MakimaShell.tsx` (sobre o `AppShell` do DS) | `makimaApi` em `makima/makimaApi.ts` | `makima.css` | `/` (exata, `#hoje`, `#conversar`, `#agentes` = tela Apps) |
 | `kurisu/` | `KurisuShell.tsx` (sobre o `AppShell` do DS, spec 080) | `kurisuApi` em `kurisu/kurisuApi.ts` | `kurisu.css` (complementos do DS) | `/kurisu/*` |
 | `avisos/` | `AvisosShell.tsx` (sobre o `AppShell` do DS, spec 078) | `avisosApi` em `avisos/notificationsApi.ts` | `avisos.css` (complementos do DS) | `/avisos/*` |
@@ -35,11 +35,7 @@ Na raiz de `pages/` só existe `Login.tsx` (as antigas páginas soltas de finan�
 
 ### CSS: isolamento por domínio
 
-Cada Shell tem seu próprio arquivo CSS com tokens OKLCH (`--garnet`, `--sapphire`, etc.) declarados dentro de um seletor de escopo — a classe raiz do Shell (`.vl-app`, `.nami-app`, ``.akane-shell`, `.marin-shell`, `.mai-shell`, `.yato-shell`, `.mkA`). Tokens de um domínio **não são visíveis** no outro.
-
-> **Atenção (vazamento conhecido):** `mai.css` tem classes genéricas (`.hero`, `.page`) que vazam entre
-> shells no bundle único do Vite (o da Violet acabou com a migração para o DS, spec 076).
-> Correções de vazamento devem ser escopadas na classe raiz do shell afetado, com resets explícitos.
+Cada Shell tem seu próprio arquivo CSS com tokens OKLCH (`--garnet`, `--sapphire`, etc.) declarados dentro de um seletor de escopo — a classe raiz do Shell (`.vl-app`, `.nami-app`, ``.akane-shell`, `.marin-shell`, `.mkA`). Tokens de um domínio **não são visíveis** no outro.
 
 - Usar somente os tokens declarados no CSS do próprio domínio.
 - Não importar `nami.css` dentro de `violet/`, nem o inverso.

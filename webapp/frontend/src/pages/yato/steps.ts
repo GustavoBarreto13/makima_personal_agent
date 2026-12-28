@@ -7,7 +7,8 @@
  * CHECK_KEYS); este arquivo só nomeia o que já existe lá, não decide nada.
  */
 
-import type { CheckKey } from './types'
+import type { IconName } from '../../design'
+import type { CheckKey, CheckSource, MobilityStrategy } from './types'
 
 export interface StepMeta {
   key: CheckKey
@@ -49,17 +50,23 @@ export const STEPS: StepMeta[] = [
 
 export const STEP_BY_KEY: Record<string, StepMeta> = Object.fromEntries(STEPS.map(s => [s.key, s]))
 
-export const SOURCES: [string, string][] = [
+export const SOURCES: [CheckSource, string][] = [
   ['simulacao_in_app', 'simulação in-app'], ['pagina_oficial', 'página oficial'],
   ['google_maps', 'Google Maps'], ['moovit', 'Moovit'],
   ['contato_hospedagem', 'contato com hospedagem'], ['relato_local', 'relato local'], ['outro', 'outro'],
 ]
 
-export const STRATEGY_LABEL: Record<string, { txt: string; emoji: string }> = {
-  caminhavel: { txt: 'Caminhável', emoji: '🚶' },
-  transporte_publico: { txt: 'Transporte público', emoji: '🚌' },
-  app_corrida: { txt: 'App de corrida', emoji: '🚗' },
-  taxi_mototaxi: { txt: 'Táxi / mototáxi', emoji: '🛺' },
-  transfer_hospedagem: { txt: 'Transfer da hospedagem', emoji: '🚐' },
-  carro_alugado: { txt: 'Carro alugado', emoji: '🚗' },
+export const STRATEGY: Record<MobilityStrategy, { label: string; icon: IconName }> = {
+  caminhavel: { label: 'Dá para ir a pé', icon: 'steps' },
+  transporte_publico: { label: 'Transporte público', icon: 'run' },
+  app_corrida: { label: 'App de corrida', icon: 'car' },
+  taxi_mototaxi: { label: 'Táxi ou mototáxi', icon: 'car' },
+  transfer_hospedagem: { label: 'Transfer da hospedagem', icon: 'people' },
+  carro_alugado: { label: 'Carro alugado', icon: 'car' },
+}
+
+/** Fonte mais provável de cada passo, já marcada no assistente. */
+export const DEFAULT_SOURCE: Record<CheckKey, CheckSource> = {
+  porte_cidade: 'pagina_oficial', uber: 'simulacao_in_app', '99': 'simulacao_in_app', indrive: 'simulacao_in_app',
+  transporte_publico: 'google_maps', hospedagem_transfer: 'contato_hospedagem', deslocamentos: 'google_maps',
 }

@@ -1,5 +1,6 @@
 // Tipos, rótulos e cliente tipado da Maomao (spec 084). A tela liga o design à API; o design/ nunca chama a rede.
-import { api, authFetch, apiUrl } from '../../lib/api'
+import { cleanImage } from '../../media/prepareImage'
+import { api, authFetch, apiUrl, errorFromResponse } from '../../lib/api'
 
 export const base = '/api/maomao'
 
@@ -109,10 +110,19 @@ export const getSymptoms = (days = 7) => api.get<{ symptoms: Symptom[] }>(`${bas
 /** Foto do prato servida pelo backend (precisa de sessão; nunca é uma URL pública). */
 export const photoUrl = (id: string) => apiUrl(`${base}/photos/${id}`)
 
+/** Guarda a foto sem ler: nada vai para uma IA. */
+export async function keepPhoto(file: File): Promise<string> {
+  const form = new FormData()
+  form.append('file', await cleanImage(file))
+  const res = await authFetch(`${base}/meals/photo`, { method: 'POST', body: form })
+  if (!res.ok) throw await errorFromResponse(res)
+  return ((await res.json()) as { photo: { id: string } }).photo.id
+}
+
 /** Envia a foto: guarda, lê com a IA e (com `save`) já registra a refeição. Erros viram mensagem legível. */
 export async function sendPhoto(file: File, fields: { day: string; block: Block; portion: Portion }, save = true) {
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', await cleanImage(file))
   form.append('day', fields.day)
   form.append('block', fields.block)
   form.append('portion_eaten', fields.portion)

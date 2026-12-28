@@ -11,7 +11,7 @@ Usage:
 
 from agents.db import get_conn
 from notifications.kinds import KINDS
-from notifications.prefs import channels_for
+from notifications.prefs import HOLD_MINUTES, channels_for, in_use, muted_devices
 from notifications.schema import ensure_schema
 
 # Lembrete tem hora: depois disto ele já não ajuda, e continua na Central.
@@ -23,7 +23,7 @@ URGENT = ("reminder",)
 
 # Texto dos botões, na ordem em que o aviso foi criado.
 ACTION_LABELS = {
-    "complete": "Concluir", "snooze_1h": "Adiar 1h", "tomorrow": "Amanhã",
+    "complete": "Concluir", "focus": "Focar", "snooze_1h": "Adiar 1h", "tomorrow": "Amanhã",
     "nami_accept": "Tá certo", "nami_ignore": "Ignorar", "nami_paid": "Paguei", "nami_not_yet": "Ainda não",
 }
 
@@ -71,9 +71,12 @@ def claim(device_id: str) -> list[dict]:
     import psycopg2.extras
 
     ensure_schema()
-    kinds = [k for k in KINDS if k != "newsletter" and "push" in channels_for(k)]
+    # O que este computador desligou não é reservado: se a pessoa ligar de novo, os recentes ainda aparecem (spec 100).
+    kinds = [k for k in KINDS if k != "newsletter" and "push" in channels_for(k) and device_id not in muted_devices(k, timed=k in URGENT)]
     if _focusing():
         kinds = [k for k in kinds if k in URGENT]
+    # A pessoa está no celular, e não aqui: o aviso só vem para cá se ficar sem resposta (spec 103).
+    wait = HOLD_MINUTES if in_use("android") and device_id not in in_use("windows") else 0
     with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
             """
@@ -83,11 +86,12 @@ def claim(device_id: str) -> list[dict]:
                  WHERE n.kind = ANY(%(kinds)s) AND n.read_at IS NULL AND n.archived_at IS NULL
                    AND n.created_at > NOW() - make_interval(mins =>
                        CASE WHEN n.kind = ANY(%(urgent)s) THEN %(short)s ELSE %(long)s END)
+                   AND (n.kind = ANY(%(urgent)s) OR n.created_at <= NOW() - make_interval(mins => %(wait)s))
                 ON CONFLICT DO NOTHING RETURNING notification_id
             )
             SELECT n.id, n.kind, n.agent, n.title, n.summary, n.link, n.action
               FROM notifications n JOIN novos ON novos.notification_id = n.id ORDER BY n.id
             """,
-            {"device": device_id, "kinds": kinds, "urgent": list(URGENT), "short": REMINDER_MINUTES, "long": OTHER_MINUTES},
+            {"device": device_id, "kinds": kinds, "urgent": list(URGENT), "short": REMINDER_MINUTES, "long": OTHER_MINUTES, "wait": wait},
         )
         return [_to_item(row) for row in cur.fetchall()]

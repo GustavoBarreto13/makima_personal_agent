@@ -21,3 +21,23 @@
 - Se o Android apaga o IndexedDB quando falta espaço. Se apagar, a fila vai para um arquivo do app antes de qualquer outra tarefa.
 - Quais listas filtram no servidor: cada combinação de filtro é outro endereço. As comuns entram no índice, e o resto filtra no celular.
 - Quais tabelas do diário e da Maomao não têm `updated_at`.
+
+## O que foi medido e o que mudou (27/12/2026)
+
+**Tamanho em produção** (só contagens): perto de 55 a 60 MB sem compressão, quase tudo notas do Caderno. São uns 5 mil endereços, em cerca de 50 lotes.
+
+| Dado | Linhas | Tamanho |
+|---|---|---|
+| Notas do Caderno | 3.324 (2.440 ativas) | 43 MB de texto; a maior tem 283 KB |
+| Versões de notas | 536 | 2,7 MB |
+| Tarefas | 958 | 1,2 MB |
+| Filmes · animes · jogos | 1.406 · 378 · 617 | 1,6 · 0,7 · 1,1 MB |
+| Avisos | 306 | 1,5 MB |
+| Diário | 1.552 momentos em 378 páginas | 0,85 MB |
+| Livros · séries · pessoas · refeições | 108 · 15 · 28 · 22 | pouco |
+
+O tempo da primeira cópia, o pouco espaço e o reinício ainda precisam do celular.
+
+- **Versão** vem de uma marca que o Postgres já põe em cada linha (`xmin`), então a falta de `updated_at` em algumas tabelas não atrapalha.
+- **Conflito** compara o valor de antes de cada campo. A lista de resumos que não servem de "antes" fica em `src/offline/rules.ts` (`isDigest`): achada ao comparar as telas com o banco, evita uma pergunta falsa.
+- **Limite conhecido**: rascunhos de formulário no app ficam na área privada do Android, sem a criptografia do cofre.

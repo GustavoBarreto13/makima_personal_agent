@@ -3,6 +3,8 @@
 // Ao carregar, verifica com o backend se o usuário está autenticado via cookie de sessão.
 // Se autenticado, renderiza o layout completo com sidebar e as rotas de cada página.
 
+import { LeaveGuard, type LeaveChoice } from './offline/LeaveGuard'
+import { eraseVault, setVaultOwner } from './offline/boot'
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'  // Hooks do React: efeito colateral, estado local e carregamento sob demanda
 import { flushSync } from 'react-dom'
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'  // Roteamento de páginas SPA
@@ -22,7 +24,6 @@ import { YatoShell }  from './pages/yato/YatoShell'            // Shell de viage
 import { MakimaShell } from './pages/makima/MakimaShell'        // Hub central da Makima — rota / em tela cheia (spec 023)
 import { AvisosShell } from './pages/avisos/AvisosShell'        // Central de Avisos — digests, lembretes e newsletters para ler (spec 078)
 import { MobileBar, StartPage } from './MobileBar'            // Barra de baixo do celular, itens globais do topo e página inicial (spec 097)
-import { LegacyMobileFrame } from './LegacyMobileFrame'       // A mesma barra para Mai e Yato, ainda fora do AppShell
 import { QuickProvider } from './quick/QuickProvider'         // Registrar de qualquer tela (spec 097)
 import { SearchProvider } from './search/SearchProvider'      // Busca em todos os agentes e itens fixados (spec 097)
 import { Button, ConfirmHost, LoadingState, OverlayRootContext, confirm } from './design'
@@ -46,9 +47,10 @@ import { clearTabSessions } from './pages/kurisu/lib/tabs'             // Sessã
 import { clearOfflineWrites, flushOfflineWrites, setOfflineOwner, unsentWrites } from './lib/offlineWrites' // Fila do que foi feito sem internet
 import { clearOfflineData } from './pwa/register'        // Apaga do aparelho os dados em cache ao sair
 import { webStorage } from './design/headless/web'       // Porta de armazenamento do Design System
-import { clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
+import { ACCESS_LOST, clearNativeSession, isNativeApp, signOut, storedUser } from './native/nativeAuth' // Sessão do app Android
 import { clearDesktopData, isDesktop, signOutDesktop } from './native/desktop' // Sessão do programa do Windows (spec 093)
 import { ErrorState } from './design/ui/feedback'        // Estado de erro padrão (tela "sem conexão")
+import { AreaLock } from './native/AreaLock'             // Trava dos agentes protegidos (app Android)
 import { AppLock } from './native/AppLock'              // Bloqueio por biometria ao abrir o app Android
 import { DesktopGo } from './native/DesktopGo'          // Pedidos de tela vindos do programa do Windows
 import { NativeBridge } from './native/NativeBridge'    // Deep links, botão voltar, privacidade e push (app Android)
@@ -98,6 +100,8 @@ function App() {
   const [finishing, setFinishing] = useState(false)
   const [closeError, setCloseError] = useState(false)
   const closeLock = useRef(false)
+  // Há registros que só existem aqui: a pessoa escolhe o que fazer antes de sair.
+  const [leaving, setLeaving] = useState<{ left: number; busy: boolean; choose: (choice: LeaveChoice) => void } | null>(null)
   // A pessoa já confirmou que quer apagar as respostas? Vale também para "Tentar de novo" se a limpeza falhar.
   const discardPending = useRef(false)
   // O mesmo para as imagens de desenho que ainda não subiram.
@@ -133,14 +137,14 @@ function App() {
       if (reason === 'logout') {
         // Última chance de enviar o que esperava internet. Só o que sobrar vira pergunta.
         await flushOfflineWrites()
-        const left = unsentWrites()
-        if (left && !(await confirm({
-          title: 'Sair e apagar o que não foi enviado?',
-          body: `Tentei enviar agora e ${left === 1 ? '1 registro continua' : `${left} registros continuam`} só neste aparelho. Se você apagar, não dá para recuperar.`,
-          confirmLabel: 'Apagar e sair',
-          cancelLabel: 'Continuar conectado',
-          danger: true,
-        }))) return
+        for (let left = unsentWrites(); left > 0; left = unsentWrites()) {
+          const choice = await new Promise<LeaveChoice>((resolve) => setLeaving({ left, busy: false, choose: resolve }))
+          if (choice === 'back') return
+          if (choice === 'discard') break
+          setLeaving({ left, busy: true, choose: () => {} })
+          await flushOfflineWrites()
+        }
+        setLeaving(null)
       }
       if (reason === 'logout' && globalThis.indexedDB) {
         const { db } = await runtime.offlineCards()
@@ -173,15 +177,22 @@ function App() {
           if (isDesktop()) await signOutDesktop()
         }
         signedOut = true
-      } else if (isNativeApp()) await clearNativeSession()
+      } else if (isNativeApp()) {
+        await clearNativeSession()
+        // Aparelho desconectado ou sem acesso: nada desta conta fica nele, nem o que esperava envio (spec 102, FR-010).
+        discardPending.current = true
+        discardImages.current = true
+      }
       // A sessão acabou: sem o último usuário e o cache da API, o modo sem internet não reabre os dados.
       // As abas do Caderno guardam só IDs, mas são da conta que está saindo.
       const account = readLastUser(webStorage)?.email
-      if (reason === 'logout') forgetPlaces()
-      if (reason === 'logout' && account) { clearTabSessions(window.sessionStorage, account); clearAccountDrafts(account) }
+      const wipe = reason === 'logout' || isNativeApp()
+      if (wipe) forgetPlaces()
+      if (wipe && account) { clearTabSessions(window.sessionStorage, account); clearAccountDrafts(account) }
       // Valores de propriedade ainda não salvos são texto da pessoa: não ficam para quem entrar depois.
-      if (reason === 'logout') clearPropertyDrafts(window.sessionStorage)
-      if (reason === 'logout') clearOfflineWrites()
+      if (wipe) clearPropertyDrafts(window.sessionStorage)
+      if (wipe) clearOfflineWrites()
+      if (account) await eraseVault(account)
       webStorage.remove(LAST_USER_KEY)
       await clearOfflineData()
       if (discardImages.current) await images.clearKeptImages()
@@ -201,6 +212,7 @@ function App() {
       setCloseError(true)
     } finally {
       closeLock.current = false
+      setLeaving(null)
       setFinishing(false)
       setClosing(finished || !signedOut ? undefined : 'expired')
     }
@@ -216,6 +228,16 @@ function App() {
     }).catch(() => {})
     return () => { active = false; stop?.() }
   }, [user, closing])
+  // App Android: o cofre do uso sem internet só abre com a conta conhecida (e a trava aberta).
+  useEffect(() => { if (user && !closing) setVaultOwner(user.email) }, [user, closing])
+  // O servidor deixou de aceitar este aparelho com o app aberto.
+  const lost = useRef(() => {})
+  lost.current = () => { if (user && !closing) void endSession('expired') }
+  useEffect(() => {
+    const on = () => lost.current()
+    window.addEventListener(ACCESS_LOST, on)
+    return () => window.removeEventListener(ACCESS_LOST, on)
+  }, [])
   useEffect(() => {
     let cancelado = false
     setLoading(true)
@@ -248,6 +270,7 @@ function App() {
   }, [attempt]) // roda de novo só quando o usuário pede para tentar outra vez
 
   if (closing) {
+    if (leaving) return <StandaloneScreen><LeaveGuard left={leaving.left} busy={leaving.busy} onChoose={leaving.choose} /></StandaloneScreen>
     return <StandaloneScreen>
       {finishing || !closeError ? <LoadingState variant="stat" count={1} /> : <>
         <ErrorState title="A limpeza ficou pendente"
@@ -314,6 +337,8 @@ function App() {
       <Route path="*" element={<QuickProvider>
       <SearchProvider>
       <MobileBar>
+      {/* App Android: agente protegido pede a trava antes de mostrar qualquer coisa. No site não faz nada. */}
+      <AreaLock>
       <Routes>
         {/* Rotas canônicas por nome do agente (/frieren, /kaguya…). A tela e o item aberto vivem no caminho
             (/frieren/livro/12); o #hash antigo é convertido pelo useShellRoute. Todas antes do catch-all. */}
@@ -325,11 +350,11 @@ function App() {
         <Route path="/marin/*" element={<MarinShell />} />
         <Route path="/futaba/*" element={<FutabaShell />} />
         <Route path="/maomao/*" element={<MaomaoShell />} />
-        <Route path="/mai/*" element={<LegacyMobileFrame agent="mai"><MaiShell /></LegacyMobileFrame>} />
+        <Route path="/mai/*" element={<MaiShell />} />
         <Route path="/komi/*" element={<KomiShell />} />
         {/* Kurisu · Caderno — notas em Markdown (spec 080). */}
         <Route path="/kurisu/*" element={<Suspense fallback={null}><KurisuShell /></Suspense>} />
-        <Route path="/yato/*" element={<LegacyMobileFrame agent="yato"><YatoShell /></LegacyMobileFrame>} />
+        <Route path="/yato/*" element={<YatoShell />} />
         {/* Central de Avisos (spec 078) — /avisos/notificacoes, /avisos/newsletters, /avisos/notificacoes/ler/12… */}
         <Route path="/avisos/*" element={<AvisosShell />} />
 
@@ -349,6 +374,7 @@ function App() {
         {/* Qualquer outro endereço volta para o Hub. */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </AreaLock>
       </MobileBar>
       </SearchProvider>
       </QuickProvider>} />

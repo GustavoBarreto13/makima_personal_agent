@@ -17,7 +17,7 @@ Regras (pt-BR):
       Em dinheiro a data olha para trás ("sábado" é o que passou); em tarefa, para a frente;
     - comandos com barra (`/gasto`, `/task`, `/nota`, `/diario`, `/foco`, `/buscar`, `/abrir`) dizem o destino sem dúvida;
     - "li até a página 152", "joguei duas horas de X", "quero assistir X" e "o que tenho hoje?" → `action` (spec 093);
-    - dois pedidos na mesma linha: a prévia é do primeiro e o segundo volta em `rest`;
+    - dois pedidos na mesma linha: a prévia é do primeiro e o segundo volta em `rest`; `split_requests` separa até cinco;
     - `@Nome` fica em `mentions`; quem resolve a pessoa (regra 0/1/2+ da Komi) é o router.
 
 Usage:
@@ -464,6 +464,68 @@ def _split_first(text: str, today: date) -> tuple[str, str]:
         elif (a and _TASK_VERB_RE.match(rest)) or (b and _TASK_VERB_RE.match(first)):
             return first, rest
     return text, ""
+
+
+MAX_ITEMS = 5
+# Onde uma fala pode mudar de assunto. Só vira corte se os DOIS lados forem pedidos claros.
+_BREAK_RE = re.compile(r"\s*[;,.\n]\s+(?:e\s+)?(?:tamb[ée]m\s+|depois\s+)?|\s+(?:e\s+(?:tamb[ée]m|depois)|e|tamb[ée]m|depois)\s+", re.I)
+_LEAD_WORDS_RE = re.compile(r"^(?:(?:eu\s+)?(?:preciso|tenho\s+que|quero|lembrar\s+de|lembra\s+de|me\s+lembra\s+de)\s+)(?=(?:comprar|ligar|pagar|marcar|enviar|mandar|levar|buscar|pegar|falar|agendar|fazer|limpar|responder)\b)", re.I)
+
+
+def _opens_request(part: str, today: date) -> str:
+    """Dizer que tipo de pedido começa aqui: "money", "task", "other" ou "" (nenhum pedido claro)"""
+    clean = _LEAD_WORDS_RE.sub("", part.strip())
+    if _NOTE_RE.match(clean):
+        return "other"
+    if _parse_action(clean, _norm(clean)) or _MEDIA_RE.match(_norm(clean)):
+        return "other"
+    if _EXPENSE_RE.match(clean) or _INCOME_RE.match(clean) or _MONEY_VERB_RE.match(clean):
+        return "money"
+    if _TASK_VERB_RE.match(clean):
+        return "task"
+    # Saúde só abre um pedido pelo verbo ("tomei", "almocei"): "dor" no meio da frase é continuação.
+    if re.match(r"(?:almocei|jantei|lanchei|comi|bebi)\b", _norm(clean)):
+        return "other"
+    money = _parse_money(clean, today, [])
+    return "money" if money and money["confidence"] == "high" else ""
+
+
+def split_requests(text: str, today: date) -> list[str]:
+    """Separar uma fala em até cinco pedidos. Na dúvida não separa: a frase inteira volta sozinha (spec 099, FR-020).
+
+    "comprar pão e ligar pro João" continua um pedido só, porque o "e" entre duas tarefas pode ser uma tarefa com dois
+    passos; com vírgula, ponto ou "e também", são duas.
+
+    Args:
+        text: O que a pessoa falou ou escreveu.
+        today: Hoje, no fuso de São Paulo.
+
+    Returns:
+        Os pedidos, na ordem. Mais de cinco: o quinto leva o resto junto, para nada se perder.
+
+    Example:
+        >>> split_requests("gastei 32 no almoço, ligar pro João amanhã e li até a página 50", date(2026, 11, 15))
+        ['gastei 32 no almoço', 'ligar pro João amanhã', 'li até a página 50']
+    """
+    raw = text.strip()
+    if not raw or raw.startswith("/") or _NOTE_RE.match(raw) or _IDEA_RE.match(raw) or _FEELING_RE.search(_norm(raw)):
+        return [raw] if raw else []
+    parts: list[str] = []
+    start, kind = 0, _opens_request(raw, today)
+    if not kind:
+        return [raw]
+    for m in _BREAK_RE.finditer(raw):
+        if len(parts) == MAX_ITEMS - 1:
+            break
+        before, after = raw[start:m.start()].strip(), raw[m.end():].strip()
+        following = _opens_request(after, today) if before and after else ""
+        plain_and = m.group().strip().lower() == "e"
+        # O pedido de antes precisa se sustentar sozinho: "paguei" sem mais nada não é um gasto.
+        if not following or len(before.split()) < 2 or (plain_and and kind == following == "task"):
+            continue
+        parts.append(before)
+        start, kind = m.end(), following
+    return [*parts, raw[start:].strip(" .;,")] if parts else [raw]
 
 
 def parse_line(text: str, today: date) -> dict:

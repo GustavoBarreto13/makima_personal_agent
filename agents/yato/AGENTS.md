@@ -35,7 +35,7 @@ yato_agent (Agent ADK — singleton, sem MCP)
     ├── tools_mobility.py   → dossiê + protocolo de 7 passos + estratégia + apps
     └── comfort_matrix.py   → motor PURO (sem banco): matriz ANTT + fila de ROI
 
-Webapp (/travel/*)
+Webapp (/yato/*)
     ↓
 webapp/backend/routers/travel.py  (fachada fina)
     └── agents/yato/tools.py       (ÚNICA dona da lógica de negócio)
@@ -68,16 +68,20 @@ roteiro itinerante (A → B → C) se modela como viagens encadeadas.
 | `start_date` / `end_date` | DATE | `end_date >= start_date`, intervalo ≤ 60 dias |
 | `profile` | TEXT | `economia` \| `equilibrado` \| `conforto` |
 | `status` | TEXT | `planejando` → `confirmada` → `em_curso` → `concluida`; `cancelada` de qualquer estado anterior |
-| `deleted` | BOOLEAN | Soft delete |
+| `deleted` | BOOLEAN | Lixeira: `restore_trip` devolve |
 
 Entrar em `confirmada` pela primeira vez congela o dossiê de mobilidade da cidade
 em `trip_mobility_snapshots` (ver abaixo) — na mesma transação do UPDATE.
 
 ### Tabela `trip_items`
 
-Roteiro dia a dia. `period` (manha/tarde/noite) é **obrigatório**; `start_time` é
-opcional (Edge Cases: período basta). `position` ordena dentro do par
+Lugares do roteiro. Só `title` é obrigatório: `day_date` e `period` vazios são um lugar
+guardado **sem dia** (`list_itinerary` devolve `days` e `unscheduled`). Com dia, o período
+vale `manha` quando não vem; `start_time` é sempre opcional. `position` ordena dentro do par
 `(day_date, period)`. Recusa `day_date` fora de `[trips.start_date, end_date]`.
+
+`deleted_at` (aqui e em `trip_checklist_items`) é a lixeira: toda leitura filtra
+`deleted_at IS NULL`, e o que passou de 30 dias some de vez na próxima exclusão.
 
 ### Tabelas `mobility_dossiers` + `mobility_checks`
 
@@ -126,7 +130,8 @@ Implementadas em `agents/yato/tools.py` (+ `tools_mobility.py`). Todas retornam
 |---|---|
 | `create_trip` / `list_trips` / `get_trip` / `update_trip` | CRUD de viagens; `update_trip` pode devolver `orphans_pending` |
 | `delete_trip` | Soft delete (`deleted=TRUE`) — roteiro/checklist/orçamento ficam preservados |
-| `resolve_trip_orphans` | Aplica mover/remover sobre itens órfãos de uma mudança de datas |
+| `resolve_trip_orphans` | Move para outro dia, deixa sem dia (`unschedule`) ou remove o que ficou fora das novas datas |
+| `restore_trip` / `restore_itinerary_item` / `restore_checklist_item` / `restore_trip_expense` | Desfazem a exclusão (também no Hermes). O gasto volta na viagem e na Nami na mesma transação |
 | `add_itinerary_item` / `list_itinerary` / `update_itinerary_item` / `delete_itinerary_item` | Roteiro dia a dia |
 | `get_or_create_mobility_dossier` | Abre/retoma o dossiê da cidade — nunca pula pro veredito |
 | `record_mobility_check` | Grava UM passo do protocolo por vez |
@@ -134,7 +139,7 @@ Implementadas em `agents/yato/tools.py` (+ `tools_mobility.py`). Todas retornam
 | `suggest_mobility_apps` | Apps regionais candidatos — sempre "cobertura declarada" |
 | `list_checklist` / `add_checklist_item` / `set_checklist_item_done` | Checklist (no `toolset.py`, ou seja, também para o Hermes/MCP) |
 | `update_checklist_item` | Edita rótulo/categoria de um item. **Só no webapp** (`routers/travel.py`): não está no `toolset.py`, o Hermes não a enxerga |
-| `delete_checklist_item` | Remove um item do checklist (hard delete) |
+| `delete_checklist_item` | Manda o item do checklist para a lixeira |
 | `regenerate_checklist_from_dossier` | Gera itens a partir dos vereditos (sem duplicar, sem contradizer) |
 | `recommend_comfort_class` | Fachada sobre `comfort_matrix.recommend()` |
 | `set_trip_budget` / `get_trip_budget` / `list_trip_expenses` | Orçamento e histórico de gastos |
@@ -173,7 +178,7 @@ Mapa de categoria Yato → Nami (fixo):
 
 `account` é parâmetro **obrigatório** de `log_trip_expense` — sem default financeiro, mesma
 regra de `complete_payment_task` da Kaguya (agente confirma a conta com o usuário antes de
-chamar; webapp usa um seletor no `LogExpenseModal`, populado via `namiApi.getAccounts()`).
+chamar; webapp usa o seletor do `ExpenseForm`, com as contas de `namiApi.getAccounts()`).
 Bug de produção corrigido: a versão original resolvia silenciosamente para uma conta fixa
 `"Generico"` que nunca existiu nas contas reais (`Itaú`/`Nubank`) — todo lançamento de gasto
 falhava. Achado ao validar `delete_trip_expense` ao vivo via MCP em produção.
@@ -204,56 +209,26 @@ os agentes.
 
 ---
 
-## Webapp: /travel/*
+## Desfazer (spec 107)
 
-Router em `webapp/backend/routers/travel.py`. Rotas fixas (`/apps`, `/comfort`,
-`/dossiers/{uf}/{city}/...`) registradas antes de `/trips/{trip_id}` (padrão
-`series.py`). Ver `webapp/docs/API.md` para o contrato completo.
+- **`undo.py`**: `with_undo(trip_id, ação)` compara a viagem antes e depois e devolve `previous`, só com o que mudou e uma
+  marca. `undo_change(trip_id, previous)` repõe; se outra gravação mexeu nas mesmas linhas, devolve conflito em vez de
+  passar por cima. Orçamento volta só no estimado: o gasto tem caminho próprio (`restore_trip_expense`).
+- **`actual`** do orçamento é somado das transações vivas da Nami, então apagar o gasto por lá também aparece aqui.
+- **`change_trip_dates(..., orphan_action)`**: muda as datas e trata o que sobrou na mesma transação. Sem
+  `orphan_action`, só pergunta (`orphans_pending`) e nada é gravado.
+- **`tools_stats.py`**: `get_stats_payload(year)` no contrato `StatsPayload`. Viagem futura e cancelada não contam.
+- Bancos antigos: `python -m scripts.migrate_yato_ds` (ensaio) e `--apply`, **antes** de publicar o código.
 
-## Frontend: /travel/*
+## Webapp
 
-Shell completo em `webapp/frontend/src/pages/yato/` (padrão dos demais shells —
-ver `webapp/frontend/src/pages/AGENTS.md`), estética "caderno de bordo /
-dossiê" (kraft, mapa topográfico, carimbos de veredito), portada fielmente de
-`specs/066-travel-agent/design_handoff_yato_viagens/`.
+Router fino em `webapp/backend/routers/travel.py`; contrato em `webapp/docs/API.md`. Telas em
+`webapp/frontend/src/pages/yato/`, no Design System; mapa em `webapp/docs/FRONTEND.md`.
 
-```
-webapp/frontend/src/pages/yato/
-├── YatoShell.tsx      # sidebar + topbar + footbar + roteamento interno + modais globais
-├── yatoApi.ts          # client de /api/travel/* — desembrulha {status,trip|item:...} das tools
-├── types.ts / dateUtils.ts / steps.ts / yato.css / TweaksPanel.tsx
-├── screens/            # HomeScreen, TripsScreen, TripDetailScreen, MobilityScreen, BudgetScreen, ChecklistScreen
-├── components/         # MobilityDossier ⭐, VerdictChip, ReadinessMeter/Line, TripCard, DayColumn,
-│                        # ItineraryItem, AppSuggestionCard, ComfortMatrix, BudgetBar, ChecklistRow, Icon
-├── modals/              # Modal, NewTripModal, NewItemModal, LogExpenseModal, ProtocolWizard
-└── ui/Toast.tsx
-```
-
-**Gotcha ao consumir as tools pelo REST** — todas devolvem `{"status":"ok", "trip"|"item": {...}}`
-(o router é fachada fina, não desembrulha). `yatoApi.ts` já normaliza isso: `createTrip`/`getTrip`
-resolvem para o `Trip` direto, `updateTrip` resolve para `Trip | {status:"orphans_pending", ...}`,
-`addItineraryItem`/`updateItineraryItem`/`addChecklistItem`/`updateChecklistItem` resolvem para o
-item direto. Só `list_trips`, `get_trip_budget`, `get_mobility_strategy`,
-`get_or_create_mobility_dossier`, `recommend_comfort_class` e `get_trip_readiness` já são planos
-(sem chave de wrapper) — conferir sempre contra `agents/yato/tools.py` antes de assumir o shape.
-
-**Datas exibidas a partir de timestamp** (`last_checked_at`, `checked_at`) — nunca `iso.slice(0,10)`
-(erra o dia perto da meia-noite UTC); usar `isoDateOnly()` de `dateUtils.ts`, que lê o fuso LOCAL do
-navegador (mesma regra de `todayLocalISO()`).
-
-**Checklist — categoria é livre, não são 3 baldes temporais.** O design-guide fala em "antes de
-comprar/embarcar/na chegada", mas `trip_checklist_items.category` é texto livre e
-`regenerate_checklist_from_dossier` gera `app`/`contato`/`seguranca` — `ChecklistScreen.tsx` agrupa
-dinamicamente pelas categorias que existem nos dados (mais um balde fixo "geral"), não pelos 3
-grupos do mock.
-
-**Sem "contatos locais"** — o mock do design tem um painel de contatos da cidade; não há tabela nem
-tool para isso no schema real (066 não inclui essa entidade), então `MobilityScreen.tsx` não o
-renderiza — nada de inventar dado que a tool não devolve.
-
-Rota `<Route path="/travel/*" element={<YatoShell />} />` em `App.tsx`, antes do catch-all `/*`.
-Entrada no roster da Makima em `pages/makima/lib.ts` (mapa de captura por agente) e `design/core/agents.ts` (o `Layout.tsx` antigo foi removido na spec 071);
-cor do agente em `--c-yato` / `--c-yato-dim` (`index.css`).
+- `yatoApi.updateTrip` pode responder `orphans_pending` (HTTP 200): não é erro, é a pergunta das datas.
+- O dia de `checked_at`/`last_checked_at` vem de `localDay()` (`lib/trips.ts`), nunca de `slice(0, 10)`.
+- A categoria do checklist é texto livre: a tela agrupa pelo que existe nos dados.
+- O mapa recebe só o endereço, e só no toque.
 
 ---
 

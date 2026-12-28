@@ -21,6 +21,7 @@ from typing import Any
 
 import psycopg2.extras
 
+from agents.db import run_select
 from agents.nami.boleto import tipo_de_conta
 from agents.nami.pareamento import JANELA_DIAS, conciliar, parecidos, tem_o_nome
 from agents.nami.schema import com_banco, erro
@@ -363,3 +364,26 @@ def _desfazer_valor(cur: Any, p: dict) -> tuple[bool, str]:
 
 # Ação gravada em `nami_undo` -> como desfazer.
 _DESFAZER = {"valor_esperado": _desfazer_valor}
+
+
+def gasto_parecido(name: str, valor: float, data: date) -> dict | None:
+    """Achar um gasto já lançado que parece ser o mesmo deste recibo (spec 099).
+
+    Args:
+        name: Loja.
+        valor: Valor em reais.
+        data: Dia da compra.
+
+    Returns:
+        ``{id, name, valor, data}`` do mais perto, ou ``None``. É só para perguntar: nada é ligado sozinho.
+    """
+    rows = run_select(
+        "SELECT id, name, valor, data FROM transactions WHERE deleted = FALSE AND tipo = 'Despesa' AND valor = %(v)s "
+        "AND data BETWEEN %(a)s AND %(b)s",
+        {"v": round(valor, 2), "a": data - timedelta(days=JANELA_DIAS), "b": data + timedelta(days=JANELA_DIAS)})
+    # Mesmo valor em dias vizinhos já basta para perguntar; o nome parecido só decide qual mostrar primeiro.
+    rows.sort(key=lambda r: (not parecidos(name, r["name"]), abs((r["data"] - data).days)))
+    if not rows:
+        return None
+    r = rows[0]
+    return {"id": r["id"], "name": r["name"], "valor": float(r["valor"]), "data": r["data"].isoformat()}

@@ -62,7 +62,7 @@ export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: st
         <div className="ds-list" aria-label="Resultados da busca" aria-busy={searching}>
           {results.map((r) => (
             <button key={r.malId} type="button" className="ds-lrow mr-hit" disabled={adding !== null} onClick={() => void add(r)}>
-              <Img src={r.poster} ratio="poster" className="mr-mini" fallback={<Icon name="anime" size={16} />} />
+              <Img src={r.poster} ratio="poster" size="mini" className="mr-mini" fallback={<Icon name="anime" size={16} />} />
               <span className="ds-t">
                 <b>{r.title}</b>
                 <span>{[TYPE_LABEL[r.type] ?? r.type, r.season || (r.year ? String(r.year) : ''), r.episodes ? `${r.episodes} eps` : null, r.score ? `MAL ${r.score.toFixed(1)}` : null].filter(Boolean).join(' · ')}</span>

@@ -13,6 +13,6 @@
     android:configure="br.com.gustavo.makima.widgets.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable|configuration_optional"
     android:initialLayout="@layout/widget_loading"
-    android:previewLayout="@layout/widget_loading"
+    android:previewImage="@drawable/wg_preview_agenda"
     android:description="@string/widget_agenda_desc"
     android:widgetCategory="home_screen" />

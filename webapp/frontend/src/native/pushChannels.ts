@@ -26,6 +26,7 @@ export const PUSH_CHANNELS: PushChannelDef[] = [
   { id: 'kaguya', name: 'Kaguya · Tarefas', description: 'Resumo do dia, vencimentos e revisão semanal.', private: false },
   { id: 'nami', name: 'Nami · Finanças', description: 'Orçamento, cobranças e relatório do mês.', private: true },
   { id: 'violet', name: 'Violet · Diário', description: 'Revisão semanal e lembretes do diário.', private: true },
+  { id: 'maomao', name: 'Maomao · Alimentação', description: 'Lembretes de refeição, água e suplementos.', private: true },
   { id: 'komi', name: 'Komi · Aniversários', description: 'Aniversários e lembretes de pessoas.', private: false },
   { id: 'lucy', name: 'Lucy · E-mails', description: 'Resumo matinal dos e-mails.', private: true },
   { id: 'yato', name: 'Yato · Viagens', description: 'Lembretes das suas viagens.', private: false },

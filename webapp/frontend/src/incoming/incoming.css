@@ -1,0 +1,28 @@
+/* Receber e guardar (spec 099). Usa os tokens do Design System; `.in-` é só daqui. */
+
+.in-review { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.in-review p { margin: 0; overflow-wrap: anywhere; }
+.in-review > .ds-btn { align-self: flex-start; }
+.in-review .qk-go { flex: none; }
+.in-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+.in-row p { margin: 0; }
+/* O destino sugerido ocupa a linha: é a resposta mais provável, ao alcance do polegar. */
+.in-main { width: 100%; }
+.in-link { color: var(--ds-accent-deep); font-size: var(--ds-text-sm); }
+
+.in-preview { margin: 0; display: flex; flex-direction: column; gap: var(--ds-space-1); }
+.in-preview img { max-width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--ds-r-sm); }
+.in-preview iframe { width: 100%; height: 240px; border: 0; border-radius: var(--ds-r-sm); }
+.in-preview pre { margin: 0; padding: var(--ds-space-3); max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--ds-text-sm); background: var(--ds-card-2); border-radius: var(--ds-r-sm); }
+.in-preview figcaption { font-size: var(--ds-text-xs); color: var(--ds-ink-2); overflow-wrap: anywhere; }
+.in-error { color: var(--ds-danger); }
+
+/* ── guardados ── */
+.in-list { display: flex; flex-direction: column; }
+.in-item { display: flex; align-items: center; gap: var(--ds-space-3); min-height: 60px; border-top: 1px solid var(--ds-line-2); }
+.in-item:first-child { border-top: 0; }
+.in-item[data-new] { background: var(--ds-accent-tint); border-radius: var(--ds-r-sm); }
+.in-item svg { flex: none; color: var(--ds-ink-3); }
+.ds-frame .in-open { flex: 1; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; padding: 0; border: 0; background: none; color: var(--ds-ink-1); font: inherit; text-align: left; cursor: pointer; }
+.in-open b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-open small { color: var(--ds-ink-3); font-size: var(--ds-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,7 @@
 // Entradas da Nami: boletos do e-mail, conta que chegou e importação de fatura/extrato (spec 092, US 2, 9 e 11).
 // Fica fora do namiApi.ts para não disputar o arquivo com as outras frentes. Os textos vêm de fora: são só dado.
 
+import { saveFile, type Saved } from '../../native/files'
 import { api, authFetch, errorFromResponse } from '../../lib/api'
 
 export interface Boleto {
@@ -48,13 +49,10 @@ export const entradasApi = {
   /** Os que já foram aceitos e ainda não venceram há muito, os mais próximos primeiro. */
   savedBoletos: (): Promise<{ items: Boleto[] }> => api.get(`${BASE}/boletos?limit=3`),
   /** Baixa pelo mesmo caminho autenticado do resto: um link comum não levaria o login do app no celular. */
-  downloadPdf: async (id: string): Promise<void> => {
+  downloadPdf: async (id: string): Promise<Saved> => {
     const res = await authFetch(`${BASE}/boletos/${id}/pdf`)
     if (!res.ok) throw await errorFromResponse(res)
-    const url = URL.createObjectURL(await res.blob())
-    const link = Object.assign(document.createElement('a'), { href: url, download: 'boleto.pdf' })
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    return saveFile(new File([await res.blob()], 'boleto.pdf', { type: 'application/pdf' }))
   },
   /** Valor de conta, importação ou "ignorar as antigas". */
   undo: (undo_token: string): Promise<{ changed: boolean; message: string }> => api.post(`${BASE}/entradas/undo`, { undo_token }),

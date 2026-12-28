@@ -5,12 +5,13 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { App as CapApp } from '@capacitor/app'
-import { PrivacyScreen } from '@capacitor-community/privacy-screen'
 import { parseDeepLink } from '../lib/deepLink'
+import { toast } from '../design/headless/toast'
 import { useTheme } from '../design/headless/useTheme'
 import { isNativeApp } from './nativeAuth'
 import { closeTopOverlay, decideBack, hasOpenOverlay } from './backButton'
-import { isSensitiveRoute } from './privacy'
+import { syncFocusNotice } from './focusNotice'
+import { applyPrivacy, holdPrivacy, isSensitiveRoute } from './privacy'
 import { applyStatusBar } from './statusBar'
 import { flushOfflineWrites } from '../lib/offlineWrites'
 import { initPush } from './push'
@@ -28,7 +29,11 @@ export function NativeBridge() {
     if (!isNativeApp()) return
     const open = (url: string) => {
       const rota = parseDeepLink(url)
-      if (!rota) return
+      if (!rota) {
+        // Link de uma versão mais nova, ou quebrado: abre o Hoje e diz por quê. O endereço de login não é um link de tela.
+        if (url.toLowerCase().startsWith('makima://')) { navigate('/'); toast('Este link não abre nenhuma tela desta versão. Fiquei no Hoje.') }
+        return
+      }
       // Os shells leem a rota do React Router: navegar basta para trocar de tela ou abrir o formulário do atalho.
       navigate(rota)
     }
@@ -38,8 +43,8 @@ export function NativeBridge() {
     const sub = CapApp.addListener('appUrlOpen', (e) => open(e.url))
     // Toque numa notificação push traz o link no campo `data.link`.
     void initPush(open)
-    // "Compartilhar → Makima": links de filmes, animes e livros vindos de outros apps.
-    const stopShare = initShare(open)
+    // "Compartilhar → Makima": o que veio de outros apps aparece numa prévia (src/incoming).
+    const stopShare = initShare()
     return () => {
       void sub.then((h) => h.remove())
       stopShare()
@@ -50,11 +55,11 @@ export function NativeBridge() {
   useEffect(() => {
     if (!isNativeApp()) return
     // Os widgets da tela inicial não têm a sessão do app: ao abrir e a cada volta, renova o token deles.
-    void syncWidgetToken()
+    void syncWidgetToken().then(syncFocusNotice)
     const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
         void flushOfflineWrites()
-        void syncWidgetToken()
+        void syncWidgetToken().then(syncFocusNotice)
       }
     })
     return () => {
@@ -81,11 +86,14 @@ export function NativeBridge() {
     }
   }, [])
 
-  // Diário e Finanças: sem print e sem prévia em "apps recentes".
+  // Diário, Finanças, Alimentação e E-mail: sem print e sem prévia em "apps recentes". Os agentes protegidos pedem o mesmo
+  // na trava deles (AreaLock).
+  const secure = isSensitiveRoute(pathname)
   useEffect(() => {
     if (!isNativeApp()) return
-    void (isSensitiveRoute(pathname) ? PrivacyScreen.enable() : PrivacyScreen.disable()).catch(() => {})
-  }, [pathname])
+    if (secure) return holdPrivacy()
+    applyPrivacy()
+  }, [secure])
 
   // Ícones da barra de status acompanham o tema.
   useEffect(() => {

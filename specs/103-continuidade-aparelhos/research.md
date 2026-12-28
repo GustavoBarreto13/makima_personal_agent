@@ -12,3 +12,10 @@
 | D8 | Aviso segurado por 5 minutos pelo scheduler, que já entrega avisos | Um lugar só decide | Cada aparelho decidir |
 
 **A conferir em T001**: se o leitor de PDF atual informa e aceita a página, e se o chat já guarda a conversa certa nos dois lados.
+
+## O que T001 e T006 acharam (27/12/2026)
+
+- **PDF**: a Makima não tem leitor próprio. O arquivo abre em outra aba, então não há página para lembrar. O servidor já aceita `pdf`, para quando houver um.
+- **Chat**: o ponto guardado é a mensagem no topo da tela e se a pessoa estava no fim (`end`). No fim, nada é oferecido.
+- **Foco**: a sessão é única no servidor, que recusa começar outra.
+- **Cartões, leituras, jogos e viagem**: o andamento já vem só do servidor. No aparelho ficam apenas preferências de visual e rascunhos. Nada a corrigir.

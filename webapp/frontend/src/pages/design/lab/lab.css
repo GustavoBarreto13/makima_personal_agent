@@ -39,3 +39,63 @@
   .dp-root .lab-split .ds-lrow .ds-stars { display: none; }
   .dp-root .lab-split .ds-lrow .ds-t b, .dp-root .lab-split .ds-lrow .ds-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 }
+
+/* Modos do Hoje (spec 101): quatro celulares em miniatura. */
+.labm { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--ds-space-5); }
+.labm-one { display: grid; grid-template-rows: auto 1fr; gap: var(--ds-space-2); min-width: 0; margin: 0; }
+.labm-one figcaption span { display: block; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.labm-screen { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-3); min-width: 0; padding: var(--ds-space-4); border: 1px solid var(--ds-line); border-radius: var(--ds-r-lg); background: var(--ds-card); }
+.labm-screen h4, .labm-screen p { margin: 0; }
+.labm-screen p { color: var(--ds-ink-2); font-size: var(--ds-text-md); }
+.labm-field { width: 100%; padding: var(--ds-space-2) var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); color: var(--ds-ink-3); }
+.labm-strip { display: flex; gap: var(--ds-space-2); width: 100%; padding-block: var(--ds-space-1); overflow-x: auto; }
+.labm-strip > * { flex: none; }
+
+/* Telas das specs 099, 100, 102 e 104 (LabScreens). */
+.labm-row { display: flex; align-items: center; gap: var(--ds-space-3); width: 100%; min-height: 40px; }
+.labm-row svg { flex: none; color: var(--ds-accent); }
+.labm-row small { display: block; color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.labm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-2); width: 100%; }
+.labm-line { display: flex; align-items: center; gap: var(--ds-space-1); }
+.labm-toast { width: 100%; padding: var(--ds-space-2) var(--ds-space-3); border-radius: var(--ds-r-md); background: var(--ds-ink-1); }
+.labm-screen .labm-toast { color: var(--ds-card); }
+.labm-bar { width: 100%; height: 6px; overflow: hidden; border-radius: var(--ds-r-pill); background: var(--ds-line); }
+.labm-bar i { display: block; width: 40%; height: 100%; background: var(--ds-accent); }
+.labm-screen[data-look="center"] { align-items: center; justify-content: center; text-align: center; }
+.labm-screen[data-look="foot"] { align-items: center; justify-content: space-between; }
+
+/* Propostas de arte da Mai e do Yato (LabArts). */
+.labm-screen dl { display: grid; grid-template-columns: auto 1fr; gap: var(--ds-space-2) var(--ds-space-3); width: 100%; margin: 0; }
+.labm-screen dt { font-variant-numeric: tabular-nums; }
+.labm-screen dd { min-width: 0; margin: 0; }
+.labm-screen hr { width: calc(100% + 2 * var(--ds-space-4)); margin: 0 calc(-1 * var(--ds-space-4)); border: 0; border-top: 2px dashed var(--ds-line-2); }
+.labm-screen > .ds-btn:last-child { margin-top: auto; }
+
+.labm-screen[data-look="guide"] { border-radius: var(--ds-r-xs); font-family: var(--ds-font-serif); }
+.labm-screen[data-look="guide"] h4 { width: 100%; padding-bottom: var(--ds-space-2); border-bottom: 3px double currentColor; font-size: var(--ds-text-xl); }
+.labm-screen[data-look="guide"] dl { gap: 0; }
+.labm-screen[data-look="guide"] :is(dt, dd) { padding: var(--ds-space-2) 0; border-bottom: 1px solid var(--ds-line); }
+.labm-screen[data-look="guide"] dt { padding-right: var(--ds-space-3); font-family: var(--ds-font-mono); font-size: var(--ds-text-sm); }
+
+.labm-screen[data-look="title"] { --ds-ink-1: var(--ds-white); --ds-ink-2: color-mix(in oklab, var(--ds-white) 78%, transparent); align-items: center; min-height: 300px; border: 0; background: oklch(0.2 0.05 var(--ds-accent-h)); color: var(--ds-ink-1); text-align: center; }
+.labm-screen[data-look="title"] small { color: var(--ds-ink-2); }
+.labm-screen[data-look="title"] small:first-child { margin-top: var(--ds-space-8); }
+.labm-screen[data-look="title"] h4 { font-family: var(--ds-font-serif-display); font-size: var(--ds-text-2xl); font-weight: 400; line-height: 1.1; }
+
+.labm-tapes { display: flex; gap: var(--ds-space-1); width: 100%; padding-bottom: var(--ds-space-1); border-bottom: 6px solid var(--ds-line-2); }
+.labm-tapes b { flex: 1; height: 150px; padding: var(--ds-space-3) 0; border-radius: var(--ds-r-xs) var(--ds-r-xs) 0 0; background: linear-gradient(oklch(0.32 0.07 var(--ds-accent-h)) 0 18%, oklch(0.95 0.03 90) 18% 88%, oklch(0.32 0.07 var(--ds-accent-h)) 88%); color: oklch(0.25 0.03 var(--ds-accent-h)); font-family: var(--ds-font-hand); font-size: var(--ds-text-xl); line-height: 1.6; text-align: center; writing-mode: vertical-rl; }
+
+.labm-screen[data-look="log"] { background: repeating-linear-gradient(transparent 0 27px, var(--ds-line) 27px 28px), var(--ds-card); font-family: var(--ds-font-hand); }
+.labm-screen[data-look="log"] h4 { font-size: var(--ds-text-2xl); line-height: 28px; }
+.labm-screen[data-look="log"] p { color: var(--ds-ink-1); font-size: var(--ds-text-xl); line-height: 28px; }
+.labm-stamp { align-self: flex-end; padding: var(--ds-space-2) var(--ds-space-3); border: 3px double var(--ds-accent-deep); border-radius: var(--ds-r-pill); color: var(--ds-accent-deep); font-family: var(--ds-font-script); font-weight: 700; text-transform: uppercase; transform: rotate(6deg); }
+
+.labm-screen[data-look="pass"] { border-radius: var(--ds-r-md); }
+.labm-from { display: flex; align-items: center; justify-content: space-between; width: calc(100% + 2 * var(--ds-space-4)); margin: calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-4)) 0; padding: var(--ds-space-3) var(--ds-space-4); border-radius: var(--ds-r-md) var(--ds-r-md) 0 0; background: var(--ds-accent); color: var(--ds-on-accent); font-size: var(--ds-text-2xl); }
+.labm-screen[data-look="pass"] dl { grid-template-columns: repeat(3, 1fr); grid-template-rows: auto auto; grid-auto-flow: column; gap: 0 var(--ds-space-3); }
+.labm-screen[data-look="pass"] dt { color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
+.labm-screen[data-look="pass"] dd { font-weight: 700; }
+
+.labm-screen[data-look="board"] { border: 0; border-radius: var(--ds-r-xs); background: oklch(0.2 0.02 var(--ds-accent-h)); color: oklch(0.88 0.13 85); font-family: var(--ds-font-mono); }
+.labm-screen[data-look="board"] dl { gap: 0; }
+.labm-screen[data-look="board"] :is(dt, dd) { padding: var(--ds-space-2) var(--ds-space-2) var(--ds-space-2) 0; border-bottom: 1px solid oklch(0.36 0.02 var(--ds-accent-h)); }

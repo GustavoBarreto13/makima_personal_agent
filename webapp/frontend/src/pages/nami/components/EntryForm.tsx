@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addDaysISO, fmtMoney, todayISO } from '../../../design/core/format'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Chip, DatePicker, DraftNotice, Field, Input, Modal, MoneyInput, NumberInput, PersonPicker, SegmentedControl, Select, Textarea, type PersonOption } from '../../../design'
+import { Button, CancelButton, Chip, DatePicker, Field, Input, Modal, MoneyInput, MoreFields, NumberInput, PersonPicker, SegmentedControl, Select, Textarea, type PersonOption } from '../../../design'
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { komiApi } from '../../komi/komiApi'
 import { useNami } from '../context'
@@ -45,30 +45,23 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
   const nami = useNami()
   const [d, setD] = useState<EntryDraft>(initial)
   const [people, setPeople] = useState<PersonOption[]>(() => (editing?.people ?? []).map((p) => ({ id: p.id, name: p.name })))
-  // "Mais detalhes" já abre quando há observação ou pessoa vinculada (senão o usuário não veria o que já está preenchido).
-  const [more, setMore] = useState(() => !!initial.notes || (editing?.people?.length ?? 0) > 0)
   const [error, setError] = useState<DraftError | null>(null)
   const [saving, setSaving] = useState(false)
-  // `dirty` faz o modal pedir confirmação antes de descartar o que foi digitado.
-  const [dirty, setDirty] = useState(false)
   const [suggestions, setSuggestions] = useState<EntrySuggestion[]>([])
   // O campo de parcelas guarda o TEXTO: apagar tudo para digitar "10" não pode virar "1" no meio do caminho.
   const [installmentsText, setInstallmentsText] = useState(() => String(initial.installments))
 
-  // Lançamento novo com algo escrito fica guardado no aparelho. Na edição não: o original já está salvo no servidor.
-  const written = !editing && (dirty || !!initial.name.trim() || !!initial.valor)
-  const kept = useFormDraft<Stored>(editing ? null : 'lancamento', written ? { entry: d, people } : null, (s) => {
+  // O que ainda não foi salvo fica guardado no aparelho. O que veio pronto da linha rápida também conta como escrito.
+  const kept = useFormDraft<Stored>('lancamento', { entry: d, people }, (s) => {
     setD(s.entry)
     setPeople(s.people)
     setInstallmentsText(String(s.entry.installments))
-    setMore(!!s.entry.notes || s.people.length > 0)
-    setDirty(true)
     setError(null)
-  })
+  }, { item: editing?.id, title: draftTitle, seeded: !editing && (!!initial.name.trim() || !!initial.valor) })
 
   const today = useMemo(() => todayISO(), [])
-  // Todo campo muda por aqui: marca o formulário como alterado e limpa o erro anterior.
-  const set = (patch: Partial<EntryDraft>) => { setD((cur) => ({ ...cur, ...patch })); setDirty(true); setError(null) }
+  // Todo campo muda por aqui: limpa o erro anterior.
+  const set = (patch: Partial<EntryDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
 
   // Autocompletar: lançamentos parecidos que já existem (categoria e cartão da última vez).
   useEffect(() => {
@@ -106,9 +99,9 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
     try {
       await nami.save(draft, editing)
       kept.done()
-      setDirty(false)
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'valor', message: e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.' })
     } finally {
       setSaving(false)
@@ -124,17 +117,15 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
     <Modal
       title={title}
       onClose={onClose}
-      dirty={dirty && !kept.stored}
+      draft={kept}
       footer={
         <>
-          {editing && <Button variant="ghost" icon="delete" onClick={() => { void nami.remove(editing).then((deleted) => { if (deleted) { setDirty(false); onClose() } }) }} disabled={saving}>Excluir</Button>}
-          <Button disabled={saving} onClick={() => { if (written) kept.discard(); onClose() }}>{written ? 'Descartar' : 'Cancelar'}</Button>
+          {editing && <Button variant="ghost" icon="delete" onClick={() => { void nami.remove(editing).then((deleted) => { if (deleted) { kept.done(); onClose() } }) }} disabled={saving}>Excluir</Button>}
+          <CancelButton draft={kept} onClose={onClose} disabled={saving} />
           <Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : editing ? 'Salvar alterações' : 'Salvar'}</Button>
         </>
       }
     >
-      {kept.offer && <DraftNotice title={draftTitle(kept.offer)} onResume={kept.resume} onDiscard={kept.discardOffer} />}
-
       <SegmentedControl
         label="Tipo de lançamento"
         value={d.kind}
@@ -155,7 +146,7 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
         <div className="nm-suggest" role="group" aria-label="Lançamentos parecidos">
           <span className="ds-hint">Parecido com:</span>
           {suggestions.map((s) => (
-            <Chip key={`${s.name}-${s.categoria}`} onClick={() => { setD((cur) => applySuggestion({ ...cur, valor: cur.valor ?? s.valor }, [s], nami.sources)); setDirty(true) }}>
+            <Chip key={`${s.name}-${s.categoria}`} onClick={() => { setD((cur) => applySuggestion({ ...cur, valor: cur.valor ?? s.valor }, [s], nami.sources)) }}>
               {s.name} · {s.categoria} · {s.conta}
             </Chip>
           ))}
@@ -240,11 +231,7 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
         </Field>
       )}
 
-      <div>
-        <Button variant="ghost" size="sm" icon={more ? 'up' : 'down'} onClick={() => setMore((v) => !v)} aria-expanded={more}>Mais detalhes</Button>
-      </div>
-      {more && (
-        <>
+      <MoreFields filled={!!d.notes || people.length > 0}>
           <Field label="Observação">{(a) => <Textarea {...a} value={d.notes} placeholder="Algo para lembrar depois" onChange={(e) => set({ notes: e.target.value })} />}</Field>
           {!isTransfer && d.installments <= 1 && (
             <Field label="Pessoa" hint="Vincule a quem esse lançamento se refere (Komi).">
@@ -252,15 +239,14 @@ export function EntryForm({ initial, editing, onClose }: EntryFormProps) {
                 <PersonPicker
                   id={a.id}
                   value={people}
-                  onChange={(p) => { setPeople(p); setDirty(true) }}
+                  onChange={setPeople}
                   search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
                   onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
                 />
               )}
             </Field>
           )}
-        </>
-      )}
+      </MoreFields>
     </Modal>
   )
 }

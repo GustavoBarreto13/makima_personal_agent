@@ -1,5 +1,6 @@
 package br.com.gustavo.makima.widgets
 
+import br.com.gustavo.makima.lock.LockStore
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -23,14 +24,16 @@ sealed interface ApiResult {
 object WidgetApi {
     private const val TIMEOUT_MS = 12_000
     private const val TAG = "MakimaWidget"
+    private val WORKS = setOf("frieren", "marin", "mai", "futaba")
 
     suspend fun get(ctx: Context, path: String): ApiResult = call(ctx, "GET", path)
     suspend fun post(ctx: Context, path: String): ApiResult = call(ctx, "POST", path)
     /** POST com corpo JSON. (O HttpURLConnection do Android não aceita PATCH: o servidor usa POST nessas rotas.) */
     suspend fun post(ctx: Context, path: String, body: org.json.JSONObject): ApiResult = call(ctx, "POST", path, body.toString())
-    suspend fun delete(ctx: Context, path: String): ApiResult = call(ctx, "DELETE", path)
+    /** Um passo da fila. A chave faz o servidor gravar uma vez só, mesmo que o pedido chegue duas vezes. */
+    suspend fun send(ctx: Context, r: WidgetRequest): ApiResult = call(ctx, r.method, r.path, r.body?.toString(), r.key)
 
-    private suspend fun call(ctx: Context, method: String, path: String, body: String? = null): ApiResult = withContext(Dispatchers.IO) {
+    private suspend fun call(ctx: Context, method: String, path: String, body: String? = null, key: String? = null): ApiResult = withContext(Dispatchers.IO) {
         val token = WidgetStore.token(ctx) ?: return@withContext ApiResult.LoginNeeded
         val base = WidgetStore.apiBase(ctx)
         if (base.isBlank()) return@withContext ApiResult.Offline
@@ -42,6 +45,7 @@ object WidgetApi {
                 readTimeout = TIMEOUT_MS
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
+                if (key != null) setRequestProperty("Idempotency-Key", key)
                 if (method == "POST") {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -53,7 +57,7 @@ object WidgetApi {
             // Só método, caminho e status (nunca o token nem o conteúdo): é o que permite diagnosticar um widget vazio pelo logcat.
             Log.i(TAG, "$method ${path.substringBefore('?')} -> $code (${text.length} bytes)")
             when {
-                code in 200..299 -> ApiResult.Ok(runCatching { JSONObject(text) }.getOrDefault(JSONObject()))
+                code in 200..299 -> WidgetStore.markLoggedIn(ctx).let { ApiResult.Ok(runCatching { JSONObject(text) }.getOrDefault(JSONObject())) }
                 code == 401 || code == 403 -> { WidgetStore.markNeedsLogin(ctx); ApiResult.LoginNeeded }
                 code in 400..499 -> ApiResult.Rejected(code, runCatching { JSONObject(text).optString("detail") }.getOrDefault("").ifBlank { "Não foi possível." })
                 else -> ApiResult.Offline
@@ -68,8 +72,17 @@ object WidgetApi {
 
     /** Busca uma fonte, guarda no cache e devolve o resultado. Falha de rede não apaga o cache antigo. */
     suspend fun refresh(ctx: Context, key: String): ApiResult {
-        val r = get(ctx, SourceKey.path(key))
-        if (r is ApiResult.Ok) WidgetStore.saveCache(ctx, key, r.json)
+        val askedAt = System.currentTimeMillis()
+        var path = SourceKey.path(key)
+        // Obra de agente protegido nem é pedida: assim ela não fica guardada aqui (spec 100).
+        if (SourceKey.kindOf(key) == SourceKey.KIND_CONTINUE && LockStore.agents(ctx).isNotEmpty()) {
+            path += (if ('?' in path) "&" else "?") + "agents=" + (WORKS - LockStore.agents(ctx)).ifEmpty { setOf("nenhum") }.joinToString(",")
+        }
+        val r = get(ctx, path)
+        if (r is ApiResult.Ok) {
+            WidgetStore.saveCache(ctx, key, r.json, askedAt)
+            if (SourceKey.kindOf(key) == SourceKey.KIND_CONTINUE) withContext(Dispatchers.IO) { Covers.fetch(ctx, parseContinue(r.json)) }
+        } else WidgetStore.markTry(ctx, key, ok = false)
         return r
     }
 }

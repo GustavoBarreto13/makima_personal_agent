@@ -1,191 +1,116 @@
 package br.com.gustavo.makima.widgets
 
+import br.com.gustavo.makima.lock.LockStore
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.LocalSize
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.provideContent
-import androidx.glance.background
-import androidx.glance.LocalContext
-import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.ColumnScope
-import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.layout.padding
-import androidx.glance.layout.width
-import androidx.glance.unit.ColorProvider
-import androidx.glance.unit.ColorProvider as FixedColor
-import org.json.JSONObject
+import android.widget.RemoteViews
+import androidx.compose.ui.graphics.Color
+import br.com.gustavo.makima.R
 
-/** Agenda: tarefas, eventos, aniversários, contas e cinema dos próximos dias (período e tipos configuráveis). */
-class AgendaWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
+// Widget Agenda (spec 098, US2), parecido com o do Google Calendar: o dia em UMA linha acima dos blocos, que usam a
+// largura toda. A visão de mês está em AgendaMonth.kt.
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val cfg = WidgetStore.config(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
-        val load = loadSource(context, SourceKey.of(SourceKey.KIND_AGENDA, cfg), ::parseAgenda)
-        provideContent { AgendaContent(context, cfg, load) }
-    }
-}
+/** O nome da classe não muda nunca: é por ele que o Android acha os widgets que já estão na tela de quem atualizou. */
+class AgendaReceiver : ViewsReceiver()
 
-class AgendaReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = AgendaWidget()
-    override fun onEnabled(context: Context) = WidgetUpdater.schedule(context)
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) = appWidgetIds.forEach { WidgetStore.deleteConfig(context, it) }
-}
+/** Linhas demais deixam a entrega ao Android pesada. O resto está no Calendário, a um toque. */
+private const val MAX_ROWS = 90
 
-/** Cada tipo de item usa o acento do agente de onde vem (Kaguya, Komi, Nami, Akane, Frieren, Violet) — o mesmo do mockup. */
-private fun agentOf(kind: String) = when (kind) { "birthday" -> "komi"; "bill" -> "nami"; "session" -> "akane"; "reading" -> "frieren"; "diary" -> "violet"; else -> "kaguya" }
-private fun glyph(kind: String) = when (kind) { "task" -> "☐"; "birthday" -> "✦"; "bill" -> "R$"; "session" -> "▶"; "reading" -> "▤"; "diary" -> "✎"; else -> "◷" }
-
-@Composable
-private fun AgendaContent(ctx: Context, cfg: JSONObject, load: Load<AgendaPayload>) {
-    val c = WColors("kaguya")
-    val g = gridOf(LocalSize.current)
-    val discreet = cfg.optBoolean("discreet")
-    val days = cfg.optInt("days", SourceKey.DEFAULT_AGENDA_DAYS)
+fun drawAgenda(ctx: Context, id: Int, g: Grid): RemoteViews {
+    val cfg = WidgetStore.config(ctx, id)
+    val small = g.cols <= 2 || g.rows <= 1
+    if (cfg.view == "month" && !small && g.rows >= 3) return drawMonth(ctx, id, g, cfg)
+    // No tamanho pequeno o mês não cabe: a fonte é a da lista, sem mudar a escolha guardada.
+    val (load, foot) = read(ctx, SourceKey.of(SourceKey.KIND_AGENDA, if (cfg.view == "month") cfg.copy(view = "list") else cfg), setOf(ActionKind.TASK), { parseAgenda(it).without(LockStore.agents(ctx)) })
     val today = dayKey()
+    val clock = clockLabel(System.currentTimeMillis())
+    val days = (load as? Load.Data)?.value?.days.orEmpty()
 
-    WidgetCard(c, onClick = openApp(ctx, "makima://kaguya")) {
-        Column(modifier = GlanceModifier.fillMaxSize()) {
-            if (StateBody(c, ctx, load)) return@Column
-            val data = load as Load.Data<AgendaPayload>
-            val all = data.value.days
-            val late = data.value.overdue
-            val flat = all.flatMap { d -> d.items.map { d to it } }
-            val title = if (days == 1) "Hoje" else if (days <= 7) "Próx. $days dias" else "Agenda"
-            if (g.cols <= 2 && g.rows <= 2) {
-                NextEvent(c, ctx, flat, late, discreet, today)
-            } else {
-                WidgetHeader(c, title, null, if (data.stale) null else openApp(ctx, "makima://kaguya/nova"), narrow = g.cols <= 2)
-                if (flat.isEmpty() && late.isEmpty()) Message(c, if (days == 1) "Dia livre" else "Período livre") else DayList(c, ctx, all, late, g, discreet, today)
-            }
-            StaleLine(c, load)
+    return Pen(ctx, id, cfg, "kaguya").run {
+        val tools = listOf(Tool(R.drawable.wg_ic_days, "Ver o mês", Taps.option("view", "month")), Tool(R.drawable.wg_ic_add, "Adicionar", Taps.write("tarefa", day = today)))
+        val head = if (small && load is Load.Data) null else monthName(today, today)
+        frame(head, "makima://kaguya/calendario", foot, footed = !small || (g.rows > 1 && speaks(foot)), big = !small, tools = if (small || load !is Load.Data) emptyList() else tools).apply {
+            if (state(load)) return@apply
+            if (small) {
+                // Hoje e o próximo que ainda não acabou. Se o próximo é de outro dia, a linha do dia diz qual.
+                val next = nextBlock(days, today, clock)
+                val open = tap(Taps.open("makima://kaguya/calendario"))
+                val parts = listOf(dayLine(next?.date ?: today, today), if (next == null) free() else block(next, today, cfg.private, inList = false, place = false))
+                body(*parts.toTypedArray())
+                setOnClickPendingIntent(R.id.wg_body, open)
+            } else list(agendaRows(days, today, clock).take(MAX_ROWS).map { agendaRow(it, today, cfg.private) }, types = 5)
         }
     }
 }
 
-/** 2×2: o PRÓXIMO compromisso (não tarefa) em destaque, e o que vem depois. */
-@Composable
-private fun NextEvent(c: WColors, ctx: Context, flat: List<Pair<AgendaDay, AgendaItem>>, late: List<TaskItem>, discreet: Boolean, today: String) {
-    // Só atrasadas (nada marcado daqui para a frente): a mais antiga em destaque, com a caixinha de concluir.
-    if (flat.isEmpty() && late.isNotEmpty()) {
-        val t = late.first()
-        if (discreet) return Message(c, "${late.size} ${if (late.size == 1) "atrasada" else "atrasadas"}")
-        Column(modifier = GlanceModifier.fillMaxSize().clickable(openApp(ctx, "makima://kaguya/tarefa/${t.id}"))) {
-            WText("Atrasada", c.danger, 12, bold = true)
-            WText(t.title, c.ink1, 16, bold = true, maxLines = 4, modifier = GlanceModifier.defaultWeight())
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WText((t.due?.let { pastLabel(it, today) } ?: "") + if (late.size > 1) " · +${late.size - 1}" else "", c.danger, 12, modifier = GlanceModifier.defaultWeight())
-                CheckBox(c, false, t.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to t.id, KEY_TITLE to t.title)))
-            }
-        }
-        return
+private fun Pen.agendaRow(row: AgendaRow, today: String, private: Boolean): Pair<Long, RemoteViews> = when (row) {
+    is AgendaRow.Day -> rowId("day/" + row.date) to inset(dayLine(row.date, today)).apply { setOnClickFillInIntent(R.id.wg_line, Taps.open("makima://kaguya/calendario")) }
+    is AgendaRow.Block -> {
+        // Uma tarefa pode aparecer em dois dias (repetição): o dia entra no número da linha.
+        val key = "block/${row.date}/" + if (row.item.id != null) "task/${row.item.id}" else "${row.n}/${row.item.title}/${row.item.time}"
+        rowId(key) to inset(block(row, today, private, inList = true))
     }
-    val first = flat.firstOrNull { it.second.kind != "task" } ?: flat.firstOrNull() ?: return Message(c, "Nada marcado")
-    val second = flat.firstOrNull { it !== first && it.second.kind != "task" } ?: flat.firstOrNull { it !== first }
-    val k = WColors(agentOf(first.second.kind))
-    Column(modifier = GlanceModifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            hexColor(first.second.color)?.let { Dot(FixedColor(it), 8); Spacer(GlanceModifier.width(6.dp)) }
-            WText((dayLabel(first.first.date, today) ?: "") + (timeLabel(first.second)?.let { " · $it" } ?: ""), k.accentText, 12, bold = true)
+    AgendaRow.Now -> rowId("now") to inset(piece(R.layout.widget_now_line).apply { tint(R.id.wg_rule) { it.ink1 }; tint(R.id.wg_day_dot) { it.ink1 } })
+    AgendaRow.Free -> rowId("free") to inset(free())
+}
+
+/** A lista vai até a borda do cartão: a margem fica dentro de cada linha. */
+private fun Pen.inset(v: RemoteViews): RemoteViews = piece(R.layout.widget_block_row).apply { addView(R.id.wg_line, v) }
+
+private fun Pen.free() = text(R.layout.widget_text, "Nada marcado hoje") { it.ink3 }
+
+/** "26 sábado", numa linha só, com hoje dentro de um círculo. */
+fun Pen.dayLine(date: String, today: String): RemoteViews = piece(R.layout.widget_day).apply {
+    val isToday = date == today
+    show(R.id.wg_day_dot, isToday); show(R.id.wg_day_today, isToday); show(R.id.wg_day_number, !isToday)
+    tint(R.id.wg_day_dot) { it.accent }
+    val number = "${date.takeLast(2).toInt()}"
+    setTextViewText(R.id.wg_day_today, number); ink(R.id.wg_day_today) { it.onAccent }
+    setTextViewText(R.id.wg_day_number, number); ink(R.id.wg_day_number) { it.ink1 }
+    setTextViewText(R.id.wg_day_name, dowLong(date)); ink(R.id.wg_day_name) { it.ink1 }
+    setContentDescription(R.id.wg_row, (if (isToday) "Hoje, " else "") + "$number, ${dowLong(date)}")
+}
+
+/** As cores de um bloco: a do calendário. O que já passou e as tarefas ficam mais claros, com texto escuro. */
+private class Hue(val item: AgendaItem, val past: Boolean) {
+    private val color = hexColor(item.color)
+    private val light = past || item.kind == "task"
+    fun back(p: WidgetColors): Color = when { item.private && item.kind != "task" -> soft(p); light -> mix(color ?: p.accent, p.card, if (past) 0.16f else 0.22f); else -> color ?: p.accent }
+    fun text(p: WidgetColors): Color = when { item.done || past -> p.ink3; light || item.private -> p.ink1; else -> color?.let(::onColor) ?: p.onAccent }
+    fun ring(p: WidgetColors): Color = if (item.done) p.ink3 else color ?: p.accent
+}
+
+/** @param inList Na lista o toque é uma linha do aviso único; fora dela, um aviso próprio. */
+private fun Pen.block(row: AgendaRow.Block, today: String, private: Boolean, inList: Boolean, place: Boolean = true): RemoteViews {
+    val i = row.item
+    val hue = Hue(i, row.past)
+    val task = i.kind == "task" && i.id != null
+    val allDay = i.time == null && !task
+    val title = if (private) "Ocupado" else listOfNotNull(i.title, i.part).joinToString(", ")
+    return piece(if (allDay) R.layout.widget_block_day else R.layout.widget_block).apply {
+        tint(R.id.wg_block, hue::back)
+        setTextViewText(R.id.wg_row_title, title)
+        ink(R.id.wg_row_title, hue::text)
+        strike(R.id.wg_row_title, i.done)
+        line(R.id.wg_row_detail, listOfNotNull(timeLabel(i), i.loc.takeIf { place && !private }).joinToString(" · "), hue::text)
+        val when_ = listOfNotNull(dayLabel(row.date, today)?.lowercase(), i.time?.let { spoken(it, i.end) }).joinToString(", ")
+        setContentDescription(R.id.wg_row, "$title, $when_" + if (row.past) ", já passou" else "")
+        // No modo privado a caixinha some: ninguém conclui sem saber o quê.
+        show(R.id.wg_check, task && !private)
+        val open = Taps.open(if (task) "makima://kaguya/tarefa/${i.id}" else "makima://kaguya/calendario")
+        val tap = if (task && !private) checkTap(i.id!!, i.title, i.done) else null
+        if (tap != null) {
+            setImageViewResource(R.id.wg_check, if (i.done) R.drawable.wg_ring_on else R.drawable.wg_ring_off)
+            tint(R.id.wg_check, hue::ring)
+            setContentDescription(R.id.wg_check, checkLabel(i.title, i.done))
+            if (inList) setOnClickFillInIntent(R.id.wg_check, tap) else setOnClickPendingIntent(R.id.wg_check, tap(tap))
         }
-        WText(if (discreet) "${flat.size} ${if (flat.size == 1) "compromisso" else "compromissos"}" else first.second.title, c.ink1, 16, bold = true, maxLines = 3, modifier = GlanceModifier.defaultWeight())
-        if (!discreet && second != null) WText(second.second.title, c.ink3, 12)
-        WText("${flat.size} ${if (flat.size == 1) "item" else "itens"}" + if (late.isNotEmpty()) " · ${late.size} atrasadas" else "", if (late.isNotEmpty()) c.danger else c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
+        val whole = if (i.done && tap != null) tap else open
+        if (inList) setOnClickFillInIntent(R.id.wg_row, whole) else setOnClickPendingIntent(R.id.wg_row, tap(whole))
     }
 }
 
-/**
- * Todos os dias com algo (e hoje), numa lista que ROLA — nada é cortado nem some. Antes a agenda tinha um "orçamento" de
- * linhas e, com muitos eventos de hoje, o resto (tarefas, animes, aniversários) ficava de fora.
- * No modo discreto cada dia mostra só a contagem.
- */
-@Composable
-private fun ColumnScope.DayList(c: WColors, ctx: Context, all: List<AgendaDay>, late: List<TaskItem>, g: Grid, discreet: Boolean, today: String) {
-    val pendingToday = all.firstOrNull { it.date == today }?.items?.count { it.kind == "task" } ?: 0
-    LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-        // "Atrasadas" no topo, como em Hoje na Kaguya: tarefas abertas que venceram antes de hoje (a grade do calendário só olha para a frente).
-        if (late.isNotEmpty()) {
-            item { WText("Atrasadas · ${late.size}", c.danger, 12, bold = true, modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp)) }
-            if (discreet) item { WText("${late.size} ${if (late.size == 1) "tarefa" else "tarefas"}", c.ink3, 12, modifier = GlanceModifier.padding(bottom = 4.dp)) }
-            else items(late.size) { i -> OverdueRow(c, late[i], today) }
-        }
-        if (pendingToday > 0 && g.rows >= 3) item {
-            WText("$pendingToday ${if (pendingToday == 1) "tarefa pendente" else "tarefas pendentes"}", c.accentText, 12, bold = true, modifier = GlanceModifier.padding(bottom = 4.dp))
-        }
-        items(all.size) { i -> DayRow(c, ctx, all[i], discreet, today, wide = g.cols >= 3) }
-    }
-}
-
-@Composable
-private fun OverdueRow(c: WColors, t: TaskItem, today: String) {
-    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CheckBox(c, false, t.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to t.id, KEY_TITLE to t.title)))
-        Column(modifier = GlanceModifier.defaultWeight().clickable(openApp(LocalContext.current, "makima://kaguya/tarefa/${t.id}"))) { WText(t.title, c.ink1, 14, maxLines = 2) }
-        Spacer(GlanceModifier.width(8.dp))
-        WText(t.due?.let { pastLabel(it, today) } ?: "", c.danger, 12)
-    }
-}
-
-@Composable
-private fun DayRow(c: WColors, ctx: Context, d: AgendaDay, discreet: Boolean, today: String, wide: Boolean) {
-    Row(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(modifier = GlanceModifier.width(36.dp).clickable(openApp(ctx, "makima://kaguya/calendario")), horizontalAlignment = Alignment.CenterHorizontally) {
-            WText(dowShort(d.date), c.ink3, 11)
-            if (d.date == today) Dot(c.accent, 26) { WText("${d.date.takeLast(2).toInt()}", c.onAccent, 13, bold = true) }
-            else WText("${d.date.takeLast(2).toInt()}", c.ink1, 15, bold = true)
-        }
-        Spacer(GlanceModifier.width(8.dp))
-        Column(modifier = GlanceModifier.defaultWeight()) {
-            when {
-                d.items.isEmpty() -> WText("Nada marcado", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                discreet -> WText("${d.items.size} ${if (d.items.size == 1) "item" else "itens"}", c.ink3, 12, modifier = GlanceModifier.padding(top = 4.dp))
-                else -> d.items.forEach { Pill(ctx, it, wide) }
-            }
-        }
-    }
-}
-
-/** Texto de horário como no widget do Google: "14:30–15:15", ou só o início quando não há fim. */
-private fun timeLabel(item: AgendaItem): String? = item.time?.let { t -> if (item.end != null && item.end != t) "$t–${item.end}" else t }
-
-/** Toque no item: a tarefa abre no app; o resto abre o Calendário da Kaguya. */
-private fun itemLink(item: AgendaItem) = if (item.kind == "task" && item.id != null) "makima://kaguya/tarefa/${item.id}" else "makima://kaguya/calendario"
-
-@Composable
-private fun Pill(ctx: Context, item: AgendaItem, wide: Boolean) {
-    val own = hexColor(item.color)
-    val k = WColors(agentOf(item.kind))
-    // Com cor de calendário: pílula sólida nessa cor (como no Google); sem cor: o tom do agente de onde o item vem.
-    val bg: ColorProvider = own?.let { FixedColor(it) } ?: k.tint
-    val fg: ColorProvider = own?.let { FixedColor(onColor(it)) } ?: k.accentText
-    val glyph = if (item.kind == "event") null else glyph(item.kind)
-    Row(
-        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp).background(bg).cornerRadius(10.dp).padding(horizontal = 8.dp, vertical = 4.dp).clickable(openApp(ctx, itemLink(item))),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (glyph != null) { WText(glyph, fg, 12, bold = true); Spacer(GlanceModifier.width(6.dp)) }
-        Column(modifier = GlanceModifier.defaultWeight()) {
-            WText(item.title, fg, 13)
-            if (wide && !item.loc.isNullOrBlank()) WText(item.loc, fg, 11)
-        }
-        timeLabel(item)?.let { Spacer(GlanceModifier.width(6.dp)); WText(it, fg, 12) }
-    }
+/** "das 14 às 15 horas", "11 horas", "16 e 30": como o leitor de tela diz um horário. */
+fun spoken(time: String, end: String?): String {
+    fun say(t: String) = t.split(":").map { it.toInt() }.let { (h, m) -> if (m == 0) "$h" else "$h e $m" }
+    return if (end != null && end != time) "das ${say(time)} às ${say(end)}" + (if (end.endsWith("00")) " horas" else "") else say(time) + if (time.endsWith("00")) " horas" else ""
 }

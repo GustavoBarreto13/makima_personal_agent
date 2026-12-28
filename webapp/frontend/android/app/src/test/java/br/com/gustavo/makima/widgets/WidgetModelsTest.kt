@@ -64,11 +64,9 @@ class WidgetModelsTest {
     @Test
     fun leAgendaPorDia() {
         val payload = parseAgenda(
-            JSONObject("""{"days":[{"date":"2026-12-02","items":[{"kind":"event","title":"Reunião","time":"14:30","source":"gcal"}]},{"date":"2026-12-03","items":[]}],
-                "overdue":[{"id":7,"title":"Velha","due":"2026-10-16","time":null,"priority":3}]}"""),
+            JSONObject("""{"days":[{"date":"2026-12-02","items":[{"kind":"event","title":"Reunião","time":"14:30","source":"gcal"}]},{"date":"2026-12-03","items":[]}]}"""),
         )
         val days = payload.days
-        assertEquals("Velha", payload.overdue[0].title); assertEquals(true, payload.overdue[0].late)
         assertEquals(2, days.size)
         assertEquals("14:30", days[0].items[0].time)
         assertTrue(days[1].items.isEmpty())
@@ -94,21 +92,27 @@ class WidgetModelsTest {
     }
 
     @Test
-    fun dataCurtaDoQueFicouParaTras() {
-        assertEquals("Ontem", pastLabel("2026-11-30", today = "2026-12-01"))
-        assertEquals("sáb 28", pastLabel("2026-11-28", today = "2026-12-01"))
-        assertEquals("16 out", pastLabel("2026-10-16", today = "2026-12-01")) // mais de uma semana: o mês entra
+    fun chaveDeCacheEPathDaFonte() {
+        val key = SourceKey.of(SourceKey.KIND_TASKS, WidgetConfig(view = "list", source = "tag:#estudo"))
+        // Modo do app (spec 101): só o widget ligado muda, e só no dia dele.
+        val mode = JSONObject("""{"widgets":[7],"buttons":["nota"],"project":{"id":"3","name":"Casa"},"day":"2026-12-27"}""")
+        assertEquals(WidgetConfig(view = "list", filters = mapOf("list_id" to "3"), title = "Casa", buttons = listOf("nota")), WidgetConfig().under(mode, 7, "2026-12-27"))
+        assertEquals(WidgetConfig(), WidgetConfig().under(mode, 8, "2026-12-27"))
+        assertEquals(WidgetConfig(), WidgetConfig().under(mode, 7, "2026-12-28"))
+        assertEquals("tasks|tag:#estudo", key)
+        assertEquals("day", SourceKey.of(SourceKey.KIND_TASKS, WidgetConfig()))
+        assertNull(SourceKey.of(SourceKey.KIND_CARE, WidgetConfig(private = true))) // Maomao privada não busca nada
+        assertEquals("/api/widgets/tasks?source=tag%3A%23estudo", SourceKey.path(key!!))
+        // Sem fontes escolhidas, o servidor usa o que o Calendário da Kaguya mostra; o período padrão é de 30 dias (sem o limite de 7).
+        assertEquals("/api/widgets/agenda?days=30&overdue=false", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, WidgetConfig())!!))
+        assertEquals("/api/widgets/agenda?days=90&sources=tasks,nami&overdue=false", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, WidgetConfig(days = 90, sources = "tasks,nami"))!!))
+        assertEquals("/api/widgets/habits", SourceKey.path(SourceKey.of(SourceKey.KIND_HABITS, WidgetConfig())!!))
     }
 
     @Test
-    fun chaveDeCacheEPathDaFonte() {
-        val key = SourceKey.of(SourceKey.KIND_TASKS, JSONObject().put("source", "tag:#estudo"))
-        assertEquals("tasks|tag:#estudo", key)
-        assertEquals("/api/widgets/tasks?source=tag%3A%23estudo", SourceKey.path(key!!))
-        // Sem fontes escolhidas, o servidor usa o que o Calendário da Kaguya mostra; o período padrão é de 30 dias (sem o limite de 7).
-        assertEquals("/api/widgets/agenda?days=30", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject())!!))
-        assertEquals("/api/widgets/agenda?days=30&overdue=false", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("overdue", false))!!))
-        assertEquals("/api/widgets/agenda?days=90&sources=tasks,nami", SourceKey.path(SourceKey.of(SourceKey.KIND_AGENDA, JSONObject().put("days", 90).put("sources", "tasks,nami"))!!))
-        assertEquals("/api/widgets/habits", SourceKey.path(SourceKey.of(SourceKey.KIND_HABITS, JSONObject())!!))
+    fun gradeDoMesTemSemanasInteirasADeDomingo() {
+        val dez = monthCells("2026-12") // dia 1 é terça
+        assertEquals(0, dez.size % 7); assertEquals("2026-12-01", dez[2]); assertNull(dez[1]); assertEquals(31, dez.count { it != null })
+        assertEquals(28, monthCells("2026-02").size) // fevereiro que começa no domingo: quatro semanas exatas
     }
 }

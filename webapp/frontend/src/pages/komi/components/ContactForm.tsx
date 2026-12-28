@@ -2,7 +2,8 @@
 // ligação, vídeo), quando, em que espaço (só pergunta se a pessoa é de trabalho e pessoal) e uma linha.
 
 import { useMemo, useState } from 'react'
-import { Button, DatePicker, Field, Modal, PersonPicker, SegmentedControl, Textarea, type PersonOption } from '../../../design'
+import { Button, CancelButton, DatePicker, Field, Modal, PersonPicker, SegmentedControl, Textarea, type PersonOption } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { useKomi } from '../context'
 import type { ContactDraft } from '../lib/capture'
 import { INTERACTION, INTERACTION_ORDER } from '../lib/kinds'
@@ -23,7 +24,6 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
   const set = (patch: Partial<ContactDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
   const err = (field: string) => (error?.field === field ? error.message : null)
   // Compara com o rascunho inicial: se nada mudou, fechar não pede confirmação.
-  const dirty = JSON.stringify(d) !== JSON.stringify(initial)
 
   // Busca local (as pessoas já estão carregadas): por qualquer um dos nomes, só dentro do espaço escolhido no topo.
   const search = useMemo(() => (q: string): PersonOption[] => {
@@ -35,6 +35,8 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
       .map(asOption)
   }, [komi.people])
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('contato', d, setD, { title: (v) => v.note.trim() || 'um contato' })
   // Pessoa dos dois espaços herda o espaço escolhido no topo (padrão pessoal); as demais, o espaço delas.
   const submit = async () => {
     if (!person) { setError({ field: 'person', message: 'Escolha com quem foi o contato.' }); return }
@@ -42,8 +44,10 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
     setSaving(true)
     try {
       await komi.saveContact({ ...d, context: person.context === 'both' ? d.context ?? (komi.prefs.space === 'work' ? 'work' : 'personal') : person.context })
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'form', message: e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.' })
       setSaving(false)
     }
@@ -53,11 +57,11 @@ export function ContactForm({ initial, onClose }: { initial: ContactDraft; onClo
     <Modal
       title="Registrar contato"
       size="md"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button>
         </>
       }

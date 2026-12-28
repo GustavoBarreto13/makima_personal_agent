@@ -1,4 +1,4 @@
-// Rotas reais do Yato: /yato, /yato/viagens, /yato/viagem/<id>, /yato/roteiro, /yato/mobilidade, /yato/orcamento, /yato/checklist.
+// Rotas reais do Yato, incluindo os endereços antigos sem id (/yato/roteiro, /yato/orcamento e /yato/checklist).
 
 import { describe, expect, it } from 'vitest'
 import { navFromSub, subFromNav } from './routes'
@@ -11,6 +11,10 @@ describe('navFromSub', () => {
     ['roteiro', { view: 'trip', param: null }],
     ['mobilidade', { view: 'mobility', param: null }],
     ['orcamento', { view: 'budget', param: null }],
+    ['viagem/t-9/orcamento', { view: 'budget', param: 't-9' }],
+    ['viagem/t-9/viagens', { view: 'trip', param: 't-9' }],
+    ['mobilidade/MG/Ouro%20Preto', { view: 'mobility', param: 'MG/Ouro Preto' }],
+    ['estatisticas', { view: 'stats', param: null }],
     ['checklist', { view: 'checklist', param: null }],
     ['qualquer', { view: 'home', param: null }],
   ])('%j → %j', (sub, nav) => {
@@ -36,9 +40,11 @@ describe('subFromNav', () => {
     ['trip', 't-9', 'viagem/t-9'],
     ['trip', undefined, 'roteiro'],
     ['mobility', undefined, 'mobilidade'],
+    ['mobility', 'MG/Ouro Preto', 'mobilidade/MG/Ouro%20Preto'],
+    ['checklist', 't-9', 'viagem/t-9/checklist'],
     ['budget', undefined, 'orcamento'],
     ['checklist', undefined, 'checklist'],
-  ])('%s/%s → %j', (view, param, sub) => {
+  ] as const)('%s/%s → %j', (view, param, sub) => {
     expect(subFromNav(view, param)).toBe(sub)
   })
 })

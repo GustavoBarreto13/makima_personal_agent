@@ -10,9 +10,11 @@ Usage:
     app.include_router(finances_router.router, prefix="/api/finances", tags=["finances"])
 """
 
+import logging
+
 # Imports do FastAPI: APIRouter (agrupa rotas), Depends (injeção de dependências),
 # HTTPException (lança erros HTTP), Query (extrai query params tipados)
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 # BaseModel é a base para todos os modelos Pydantic (validação de body da requisição)
 from pydantic import BaseModel, Field
@@ -21,7 +23,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 
 # timedelta é usado para calcular datas padrão (primeiro do mês seguinte, etc.)
-from datetime import timedelta
+from datetime import date, timedelta
 
 # require_user é a dependência de autenticação — bloqueia rotas não autenticadas
 from webapp.backend.deps import require_user
@@ -91,7 +93,7 @@ from agents.nami.tools_credit_cards import (
 from agents.nami.tools_plan import get_month_plan
 # Caixa "Pra conferir" e começo em 3 passos (spec 092)
 from agents.nami.tools_inbox import (
-    MAX_IDS, accept_inbox, ignore_inbox, list_inbox, restore_inbox, top_categories, update_inbox_item,
+    MAX_IDS, accept_inbox, get_inbox_item, ignore_inbox, list_inbox, restore_inbox, top_categories, update_inbox_item,
 )
 from agents.nami.tools_setup import finish_setup, get_setup, restart_tracking, skip_setup, undo_setup
 from agents.nami.tools_stats import get_stats_payload
@@ -217,6 +219,8 @@ def _check_result(result: dict) -> dict:
 # ─── Criação do router ────────────────────────────────────────────────────────
 
 # O prefixo "/api/finances" é adicionado em main.py quando este router é incluído
+log = logging.getLogger("webapp.finances")
+
 router = APIRouter()
 
 
@@ -694,24 +698,45 @@ def inbox_patch_endpoint(item_id: str, body: InboxPatchBody, user: dict = Depend
     return _check_result(update_inbox_item(item_id, body.model_dump(exclude_unset=True)))
 
 
+def _notice(change: str, ids: list[str]) -> None:
+    """Contar à Central que as compras foram resolvidas (`resolve`) ou voltaram (`reopen`); nunca levanta erro (spec 100)"""
+    try:
+        from notifications import store
+
+        # Só o que mudou de verdade: uma compra que não pôde ser aceita continua pedindo resposta.
+        ids = [i.split("~")[0] for i in ids]  # o Desfazer manda o recibo, que começa pelo id
+        done = {i for i in ids if (get_inbox_item(i).get("item") or {}).get("status") != "pending"}
+        subjects = [f"nami_inbox:{i}" for i in ids if (i in done) == (change == "resolve")]
+        getattr(store, change)(*subjects)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("não consegui atualizar o aviso de uma compra (%s)", type(exc).__name__)
+
+
 @router.post("/inbox/accept")
-def inbox_accept_endpoint(body: InboxAcceptBody, user: dict = Depends(require_user)) -> dict:
+def inbox_accept_endpoint(body: InboxAcceptBody, tasks: BackgroundTasks, user: dict = Depends(require_user)) -> dict:
     """Confirmar pendências ("Tá certo"): cada uma vira um lançamento; repetir não duplica."""
-    return _check_result(
+    result = _check_result(
         accept_inbox(body.ids, body.force_ids, body.recurrence_ids, body.installment_refund_ids, body.loan_ids)
     )
+    if result.get("accepted"):
+        tasks.add_task(_notice, "resolve", body.ids)
+    return result
 
 
 @router.post("/inbox/ignore")
-def inbox_ignore_endpoint(body: InboxIdsBody, user: dict = Depends(require_user)) -> dict:
+def inbox_ignore_endpoint(body: InboxIdsBody, tasks: BackgroundTasks, user: dict = Depends(require_user)) -> dict:
     """Ignorar pendências; repetir não muda nada."""
-    return _check_result(ignore_inbox(body.ids))
+    result = _check_result(ignore_inbox(body.ids))
+    tasks.add_task(_notice, "resolve", body.ids)
+    return result
 
 
 @router.post("/inbox/restore")
-def inbox_restore_endpoint(body: InboxIdsBody, user: dict = Depends(require_user)) -> dict:
+def inbox_restore_endpoint(body: InboxIdsBody, tasks: BackgroundTasks, user: dict = Depends(require_user)) -> dict:
     """Desfazer "Tá certo" ou "Ignorar"; repetir não muda nada."""
-    return _check_result(restore_inbox(body.ids))
+    result = _check_result(restore_inbox(body.ids))
+    tasks.add_task(_notice, "reopen", body.ids)
+    return result
 
 
 @router.get("/categories/top")
@@ -815,6 +840,36 @@ def export_transactions(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class ReceiptBody(BaseModel):
+    """Texto de um recibo, lido da foto pelo próprio celular."""
+
+    text: str = Field(default="", max_length=20_000)
+
+
+class SimilarBody(BaseModel):
+    """O que a pessoa está prestes a lançar."""
+
+    name: str = Field(max_length=200)
+    valor: float = Field(gt=0)
+    data: date
+
+
+@router.post("/receipt/parse")
+def parse_receipt_route(body: ReceiptBody, user: dict = Depends(require_user)) -> dict:
+    """Ler loja, valor e data do texto de um recibo (spec 099). Não grava; campo incerto volta vazio."""
+    from agents.nami.receipt_parse import parse_receipt
+
+    return parse_receipt(body.text, _today_date())
+
+
+@router.post("/transactions/similar")
+def similar_transaction(body: SimilarBody, user: dict = Depends(require_user)) -> dict:
+    """Achar um gasto já lançado que parece este: `{"similar": {id, name, valor, data} | None}`."""
+    from agents.nami.tools_entradas import gasto_parecido
+
+    return {"similar": gasto_parecido(body.name, body.valor, body.data)}
 
 
 @router.post("/transactions", status_code=201)

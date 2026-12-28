@@ -55,7 +55,7 @@ export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => v
         <div className="ds-list" aria-busy={state === 'loading'}>
           {results.map((r) => (
             <button key={r.tmdb_id} type="button" className="ds-lrow ax-hit" onClick={() => void apply(r)}>
-              <Img src={r.poster_url} ratio="poster" className="ax-mini" fallback={<Icon name="movie" size={16} />} />
+              <Img src={r.poster_url} ratio="poster" size="mini" className="ax-mini" fallback={<Icon name="movie" size={16} />} />
               <span className="ds-t"><b>{r.title}</b><span>{[r.year, r.director[0]].filter(Boolean).join(' · ')}</span></span>
               {r.tmdb_id === movie.tmdb_id && <span className="ds-mono">atual</span>}
             </button>

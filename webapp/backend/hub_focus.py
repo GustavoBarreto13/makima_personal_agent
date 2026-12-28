@@ -12,7 +12,7 @@ Usage:
 
 from __future__ import annotations
 
-# Limite da spec (FR-030): três coisas à vista, contando o destaque. Em "dia leve", uma ação e uma alternativa.
+# Limite da spec (FR-030): três coisas à vista, contando o destaque. Em "Baixa energia", uma ação e uma alternativa.
 MAX_VISIBLE = 3
 MAX_LIGHT = 2
 # Quantas das recolhidas vão junto para a tela abrir na hora. Quem quiser todas abre a Kaguya.
@@ -55,7 +55,7 @@ def plan(tasks: list[dict], today: str, free_min: int | None = None, next_time: 
          focus: dict | None = None) -> dict:
     """Escolher o primeiro passo e as prioridades do dia
 
-    Primeiro passo: cabe no tempo livre, depois é de hoje, depois pede menos esforço. No "dia leve", o esforço vem na frente.
+    Primeiro passo: cabe no tempo livre, depois é de hoje, depois pede menos esforço. Na Baixa energia, o esforço vem na frente.
     Prioridades: o primeiro passo mais as tarefas mais importantes, para algo leve não esconder o que tem prazo.
 
     Args:
@@ -64,7 +64,7 @@ def plan(tasks: list[dict], today: str, free_min: int | None = None, next_time: 
         today: Data de hoje em São Paulo (AAAA-MM-DD).
         free_min: Minutos até o próximo compromisso; None quando não há nenhum.
         next_time: Horário desse compromisso (HH:MM).
-        light: Se a pessoa ligou o "dia leve".
+        light: Se a pessoa ligou a Baixa energia.
         focus: Foco em andamento (`task_id` da tarefa dele, se houver). Ele ocupa o destaque e conta no limite.
 
     Returns:
@@ -95,7 +95,7 @@ def plan(tasks: list[dict], today: str, free_min: int | None = None, next_time: 
                 "reason": _reason(task, today, free_min, next_time), "href": f"/kaguya/tarefa/{task['id']}"}
 
     steps = sorted(tasks, key=ease)[:limit]
-    # Em "dia leve" a segunda opção é a próxima mais leve; nos outros dias, são as que mais importam.
+    # Na Baixa energia, a segunda opção é a próxima mais leve; nos outros dias, são as que mais importam.
     others = steps[1:] if light else sorted((t for t in tasks if t not in steps[:1]), key=weight)
     shown = (steps[:1] + others)[:limit]
     left = sorted((t for t in tasks if t not in shown), key=weight)

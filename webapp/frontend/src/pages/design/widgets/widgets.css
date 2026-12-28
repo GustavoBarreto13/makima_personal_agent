@@ -3,6 +3,7 @@
    `--h` (OKLCH) sobre o L/C do acento do tema, então vale em claro e escuro. */
 
 .dp-root .wg-intro { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.dp-root .wg-older { margin-top: 40px; }
 .dp-root .wg-intro h3 { font-family: var(--ds-font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.022em; }
 .dp-root .wg-intro p { color: var(--ds-ink-3); max-width: 72ch; }
 .dp-root .wg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 14px; }

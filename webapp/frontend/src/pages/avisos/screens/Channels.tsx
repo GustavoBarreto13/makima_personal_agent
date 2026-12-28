@@ -2,16 +2,42 @@
 // É aqui que a central substitui os digests do WhatsApp/Discord: desligue o canal e o digest só chega aqui.
 
 import { useCallback, useEffect, useState } from 'react'
-import { ErrorState, LoadingState, Toggle, toast } from '../../../design'
+import { Button, ErrorState, LoadingState, SettingRow, Toggle, toast } from '../../../design'
+import { devicesApi } from '../../../handoff/devicesApi'
 import { agentOf } from '../lib'
 import { avisosApi } from '../notificationsApi'
-import type { Channel, KindPref, PrefsPayload } from '../types'
+import type { Channel, DevicePrefs, KindPref, PrefsPayload } from '../types'
 import { AgentMark } from '../components/AgentMark'
 
 // Nome mostrado de cada canal extra (a Central é sempre ligada e fica à parte).
 const CHANNEL_LABEL: Record<Channel, string> = { push: 'Push no app', whatsapp: 'WhatsApp', discord: 'Discord', telegram: 'Telegram' }
 
+const QUIET = [{ label: '1 hora', minutes: 60 }, { label: '3 horas', minutes: 180 }]
+
 export function Channels() {
+  // O que este aparelho mostra. Fica vazio no site, que não recebe push.
+  const [mine, setMine] = useState<DevicePrefs | null>(null)
+  useEffect(() => { avisosApi.devicePrefs().then(setMine, () => {}) }, [])
+  const setHere = async (body: Parameters<typeof avisosApi.setDevicePrefs>[0], undo: typeof body, message: string) => {
+    const put = (b: typeof body) => avisosApi.setDevicePrefs(b).then(setMine)
+    try {
+      await put(body)
+      toast(message, { undo: () => void put(undo).catch(() => toast('Não deu para desfazer agora.', { tone: 'error' })) })
+    } catch { toast('Não consegui salvar neste aparelho.', { tone: 'error' }) }
+  }
+  // "Só no aparelho em uso" vale para a conta toda (spec 103).
+  const [onlyActive, setOnlyActive] = useState<boolean | null>(null)
+  useEffect(() => { devicesApi.onlyActive().then(setOnlyActive, () => {}) }, [])
+  const changeActive = async (on: boolean) => {
+    const put = (v: boolean) => devicesApi.setOnlyActive(v).then(() => setOnlyActive(v))
+    try {
+      await put(on)
+      toast(on ? 'Os avisos aparecem só onde você está.' : 'Os avisos aparecem em todos os aparelhos.', { undo: () => void put(!on).catch(() => toast('Não deu para desfazer agora.', { tone: 'error' })) })
+    } catch { toast('Não consegui salvar agora.', { tone: 'error' }) }
+  }
+  const quiet = mine?.quiet_until && new Date(mine.quiet_until) > new Date() ? new Date(mine.quiet_until) : null
+  // Desfazer o "ligar de novo" devolve o tempo que faltava.
+  const left = quiet ? Math.max(1, Math.round((quiet.getTime() - Date.now()) / 60000)) : 0
   const [data, setData] = useState<PrefsPayload | null>(null)
   const [error, setError] = useState(false)
 
@@ -44,6 +70,17 @@ export function Channels() {
         Tudo o que os agentes enviam fica guardado na central, sempre. Aqui você escolhe onde mais cada tipo de aviso deve chegar.
         Para parar de receber o digest no WhatsApp ou no Discord, desligue o canal: ele continua aqui, pronto para ler.
       </p>
+      {mine && (
+        <SettingRow title="Silêncio neste aparelho" help={quiet ? `Até ${quiet.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}. Os avisos continuam chegando na central.` : 'Nenhum aviso toca por um tempo. Nada é mandado por outro canal no lugar.'}>
+          {quiet ? <Button size="sm" onClick={() => void setHere({ quiet_minutes: 0 }, { quiet_minutes: left }, 'Avisos ligados de novo.')}>Ligar de novo</Button>
+            : QUIET.map((q) => <Button key={q.minutes} size="sm" onClick={() => void setHere({ quiet_minutes: q.minutes }, { quiet_minutes: 0 }, `Silêncio por ${q.label}.`)}>{q.label}</Button>)}
+        </SettingRow>
+      )}
+      {onlyActive !== null && (
+        <SettingRow title="Avisar só no aparelho em uso" help="Sem resposta em 5 minutos, o aviso aparece no outro também. Lembrete com hora marcada sempre vai ao celular. A Makima guarda só a hora do último uso.">
+          <Toggle label="Avisar só no aparelho em uso" checked={onlyActive} onChange={(on) => void changeActive(on)} />
+        </SettingRow>
+      )}
       <ul className="av-kinds">
         {data.kinds.map((k) => (
           <li key={k.kind} className="av-kind">
@@ -55,6 +92,13 @@ export function Channels() {
             </div>
             <div className="av-kind-ch" role="group" aria-label={`Canais de ${k.label}`}>
               <span className="av-ch av-ch-fixed"><span>Central</span><Toggle label="Central (sempre ligada)" checked onChange={() => { /* fixo */ }} /></span>
+              {mine && k.channels.includes('push') && (
+                <span className="av-ch">
+                  <span>Neste aparelho</span>
+                  <Toggle label={`Neste aparelho para ${k.label}`} checked={mine.kinds[k.kind] !== false}
+                    onChange={(on) => void setHere({ kinds: { [k.kind]: on } }, { kinds: { [k.kind]: !on } }, on ? `${k.label} aparece neste aparelho.` : `${k.label} não aparece mais neste aparelho.`)} />
+                </span>
+              )}
               {data.channels.map((c) => (
                 <span key={c} className="av-ch">
                   <span>{CHANNEL_LABEL[c]}</span>

@@ -1,7 +1,8 @@
 // Criar ou editar uma lista de animes (nome, descrição e se é um ranking).
 
 import { useState } from 'react'
-import { Button, Chip, Field, Input, Modal, Textarea } from '../../../design'
+import { Button, CancelButton, Chip, Field, Input, Modal, Textarea } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { useMarin } from '../context'
 import { marinApi } from '../marinApi'
@@ -21,8 +22,9 @@ export function ListForm({ list, onClose, onSaved }: {
   const [saving, setSaving] = useState(false)
 
   // Mudou algo em relação à lista original (ou ao vazio, se for nova)?
-  const dirty = name !== (list?.name ?? '') || description !== (list?.description ?? '') || ranked !== (list?.ranked ?? false)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('lista-anime', { name, description, ranked }, (v) => { setName(v.name); setDescription(v.description); setRanked(v.ranked) }, { item: list?.id, title: (v) => v.name.trim() || 'uma lista' })
   // Cria ou edita. Na criação, o id novo é devolvido a quem chamou (onSaved) para poder abrir a lista; sem id do servidor, é falha.
   const save = async () => {
     const n = name.trim()
@@ -39,8 +41,10 @@ export function ListForm({ list, onClose, onSaved }: {
       marin.reload()
       toast(list ? 'Lista atualizada' : 'Lista criada', { tone: 'success' })
       onSaved?.(id)
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'form', message: e instanceof Error ? e.message : 'Não foi possível salvar.' })
       setSaving(false)
     }
@@ -50,9 +54,9 @@ export function ListForm({ list, onClose, onSaved }: {
     <Modal
       title={list ? 'Editar lista' : 'Nova lista'}
       size="sm"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
       <div className="ds-stack">
         <Field label="Nome" error={error?.field === 'name' ? error.message : null}>

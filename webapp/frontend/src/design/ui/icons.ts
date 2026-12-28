@@ -3,7 +3,7 @@
 // só vale como conteúdo escolhido pelo usuário (ex.: o ícone de uma lista).
 
 import {
-  Activity, AlertTriangle, Apple, ArrowLeft, ArrowLeftRight, ArrowRight, AtSign, Award, Banknote, Bell, BookOpen, Brain, Calendar, CalendarDays, CalendarSync, Car, ChevronDown,
+  Activity, AlertTriangle, CloudOff, Apple, ArrowLeft, ArrowLeftRight, ArrowRight, AtSign, Award, Banknote, Bell, BookOpen, Brain, Calendar, CalendarDays, CalendarSync, Car, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, Check, CheckCircle2, CircleQuestionMark, Clapperboard, Clock, Command, Copy, CreditCard, Download, Dumbbell, Ellipsis, Eye, EyeOff,
   FlaskConical, Film, Filter, Flag, Flame, Footprints, Gamepad2, Gift, GraduationCap, Grid2x2, HandCoins, Hash, Heart, HeartPulse, House, Inbox, Info, Keyboard, Landmark, Laptop, Layers, LayoutGrid,
   SquarePen, Leaf, Library, Link, List, ListChecks, Mail, MapPin, Medal, Menu, MessageSquare, Minus, Monitor, Moon, Palette, PawPrint, Pencil, PiggyBank, Pill, Plane, Play, Plus,
@@ -15,7 +15,7 @@ import {
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
   Table, TreePine, AlarmClock, Maximize2, Minimize2, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, GalleryVerticalEnd, Volume2, PenLine, FileInput, type LucideIcon,
-  ChevronsDownUp, FilePlus2, NotebookPen, PanelLeft, PanelLeftClose, PanelRightClose, CornerDownRight, ArrowUpRight, Tags,
+  ChevronsDownUp, FilePlus2, NotebookPen, PanelLeft, PanelLeftClose, PanelRightClose, CornerDownRight, ArrowUpRight, Tags, Image as ImageIcon, Share2, ScanBarcode, ScanText,
 } from 'lucide-react'
 
 export const ICONS = {
@@ -28,7 +28,7 @@ export const ICONS = {
   apps: LayoutGrid, grid: Grid2x2, list: List, command: Command, keyboard: Keyboard,
   // sistema
   sun: Sun, moon: Moon, prefs: SlidersHorizontal, palette: Palette, phone: Smartphone, desktop: Monitor, bell: Bell, info: Info, help: CircleQuestionMark,
-  warning: AlertTriangle, success: CheckCircle2, sparkles: Sparkles, minus: Minus,
+  warning: AlertTriangle, cloudOff: CloudOff, success: CheckCircle2, sparkles: Sparkles, minus: Minus,
   // tempo
   calendar: Calendar, days: CalendarDays, clock: Clock, timer: Timer, sunrise: Sunrise,
   // dados
@@ -67,7 +67,7 @@ export const ICONS = {
   // pessoas (Komi, spec 077): aniversário, chamada de vídeo e mesclar duas pessoas; `gift`, `phone`, `people`, `heart` e `work` já existem acima
   cake: Cake, video: Video, merge: GitMerge,
   // nutrição (Maomao, spec 084): foto do prato, água/hidratação e peso
-  camera: Camera, water: Droplets, weight: Scale,
+  camera: Camera, image: ImageIcon, share: Share2, barcode: ScanBarcode, scan: ScanText, water: Droplets, weight: Scale,
   // explorador do Caderno (Kurisu, spec 090): marca, nova nota, modos da lateral e abrir/ocultar a lateral
   notebook: NotebookPen, 'note-add': FilePlus2, files: Files, tags: Tags, 'collapse-all': ChevronsDownUp,
   'side-open': PanelLeft, 'side-close': PanelLeftClose, 'detail-close': PanelRightClose, backlink: CornerDownRight, outlink: ArrowUpRight,

@@ -8,3 +8,10 @@
 .ofl-text mark { margin: 0 -6px; padding: 0 6px; border-radius: 4px; background: var(--ds-accent-tint); color: inherit; }
 /* Três escolhas não cabem numa linha do celular */
 .ds-modal:has(.ofl-pair) .ds-m-f { flex-wrap: wrap; }
+/* O mesmo campo com dois valores */
+.ofl-field { padding: var(--ds-space-3) 0; border-top: 1px solid var(--ds-line); }
+.ofl-field h3 { margin: 0 0 var(--ds-space-2); font-size: 14px; }
+.ofl-field dl { display: grid; grid-template-columns: auto 1fr; gap: var(--ds-space-1) var(--ds-space-3); margin: 0 0 var(--ds-space-3); font-size: 14px; }
+.ofl-field dt { color: var(--ds-ink-2); }
+.ofl-field dd { max-height: 30vh; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ofl-leave { display: grid; gap: var(--ds-space-2); width: min(320px, 100%); }

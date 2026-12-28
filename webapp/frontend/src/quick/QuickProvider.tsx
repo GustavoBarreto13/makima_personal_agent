@@ -6,9 +6,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { IconButton, currentShellPrimary, useCommandProvider, useShellPrimary } from '../design'
 import { AGENTS } from '../design/core/agents'
 import { isInBase } from '../design/headless/useShellRoute'
+import { takeWidgetDraft } from '../native/widgets'
 import type { Kind } from './types'
 
-export interface QuickSeed { text?: string; kind?: Kind }
+export interface QuickSeed { text?: string; kind?: Kind; /** Ação do catálogo que abre já escolhida (formulário fixado). */ action?: string }
 interface Quick {
   /** Dados com que o painel abriu; `null` = fechado. */
   seed: QuickSeed | null
@@ -37,9 +38,13 @@ export function QuickProvider({ children }: { children: ReactNode }) {
     const mine = action && AGENTS.find((a) => a.id === action.agent)
     if (pathname !== '/' && !(mine && isInBase(pathname, mine.route))) return
     handled.current = key
+    const picked = query.get('tipo') ?? undefined
     query.delete('registrar')
+    query.delete('tipo')
     navigate({ pathname, search: query.toString() }, { replace: true })
-    if (pathname === '/') open()
+    // Vindo do widget de Captura, o painel abre com o que já estava escrito lá.
+    if (pathname === '/' && picked) open({ action: picked })
+    else if (pathname === '/') void takeWidgetDraft().then((d) => open({ text: d.text, kind: d.kind as Kind | undefined }))
     else action!.run()
   }, [pathname, search, key, primary, navigate, open])
 

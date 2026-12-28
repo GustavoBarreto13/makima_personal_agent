@@ -1,0 +1,15 @@
+/* Galeria de widgets do celular: complementos ao Design System, só com tokens. */
+.wgx { display: flex; flex-direction: column; gap: var(--ds-space-2); margin-bottom: var(--ds-space-5); }
+.wgx-list { display: flex; flex-direction: column; gap: var(--ds-space-3); margin: 0; padding: 0; list-style: none; }
+.wgx-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ds-space-3); padding: var(--ds-space-3); }
+/* O fundo faz o papel da foto da tela inicial: sem ele, o cartão do widget some no cartão da galeria. */
+.wgx-stage { grid-column: 1 / -1; display: grid; place-items: center; max-height: 220px; overflow: hidden; padding: var(--ds-space-3); border-radius: var(--ds-r-md); background: var(--ds-card-2); }
+.wgx-stage img { display: block; width: 100%; max-width: 304px; height: auto; align-self: start; }
+.wgx-stage img[data-size='pequeno'] { max-width: 144px; }
+.wgx-text p { margin: 2px 0 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.wgx-steps { margin-bottom: var(--ds-space-4); padding: var(--ds-space-4); }
+.wgx-steps ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-3); margin: var(--ds-space-3) 0; padding: 0; list-style: none; font-size: var(--ds-text-sm); text-align: center; }
+.wgx-art { display: block; width: 48px; margin: 0 auto var(--ds-space-2); }
+.wgx-line { fill: none; stroke: var(--ds-ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wgx-hot { stroke: var(--ds-accent); }
+.wgx-fill { fill: var(--ds-accent); }

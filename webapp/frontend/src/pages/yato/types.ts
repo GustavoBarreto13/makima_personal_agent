@@ -49,34 +49,21 @@ export type CitySize = 'capital' | 'media' | 'pequena'
 // Classe de conforto recomendada para transporte rodoviário.
 export type ComfortClass = 'convencional' | 'executivo' | 'semi_leito' | 'leito' | 'leito_cama'
 
-// ── Telas e tweaks (sem persistência no servidor) ───────────────────────────
+// ── Telas ────────────────────────────────────────────────────────────────────
 
-// Telas principais do módulo Yato.
-export type YatoView = 'home' | 'trips' | 'trip' | 'mobility' | 'budget' | 'checklist'
-
-// Modo de tema visual do módulo.
-export type ThemeMode = 'dark' | 'light'
-// Paleta de cor de destaque selecionável pelo usuário.
-export type Accent = 'azul' | 'ouro' | 'carmim' | 'musgo'
-// Densidade visual dos cartões e listas.
-export type Density = 'large' | 'medium' | 'compact'
-// Critério de ordenação da lista de viagens.
+/** Telas do Yato. `trip`, `budget`, `checklist` e `arrive` são as abas da página da viagem. */
+export type YatoView = 'home' | 'trips' | 'trip' | 'budget' | 'checklist' | 'arrive' | 'mobility' | 'stats'
+/** Critério de ordenação aceito pelo servidor. */
 export type TripSort = 'recent' | 'upcoming' | 'title'
 
-// Preferências visuais e de ordenação salvas localmente no navegador.
-export interface Tweaks {
-  tema: 'Escuro' | 'Claro'
-  acento: 'Azul-cachecol' | 'Ouro' | 'Carmim' | 'Musgo'
-  densidade: 'Grande' | 'Médio' | 'Compacto'
-  textura: boolean
-  ordenacao: 'Data de ida' | 'Criada' | 'Prontidão' | 'Orçamento'
-}
-
-// Estado de navegação interno do Yato (tela ativa e parâmetro opcional).
+/** Tela aberta e parâmetro: id da viagem nas abas, "UF/Cidade" na mobilidade. */
 export interface NavState {
   view: YatoView
   param: string | null
 }
+
+/** O que uma gravação mudou, para mandar de volta no Desfazer. */
+export interface Undoable { previous?: { changed: object; mark: string } }
 
 // ── Entidade: Trip ───────────────────────────────────────────────────────────
 
@@ -99,15 +86,21 @@ export interface Trip {
 export interface ItineraryItem {
   id: string
   trip_id?: string
-  day_date?: string   // presente em endpoints que não agrupam por dia; ausente dentro de ItineraryDay.items
-  period: Period
-  start_time: string | null   // HH:MM ou null — nunca inventar
+  day_date: string | null   // null = lugar guardado sem dia
+  period: Period | null
+  start_time: string | null   // HH:MM:SS ou null — nunca inventar
   title: string
   address: string | null
   transport_mode: TransportMode | null
   cost_estimate: number | null
   notes?: string | null
   position: number
+}
+
+// Roteiro da viagem: dias com itens e lugares ainda sem dia.
+export interface Itinerary {
+  days: ItineraryDay[]
+  unscheduled: ItineraryItem[]
 }
 
 // Agrupamento de itens do roteiro por data.

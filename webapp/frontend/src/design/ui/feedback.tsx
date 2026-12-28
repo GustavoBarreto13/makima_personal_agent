@@ -1,7 +1,7 @@
 // Feedback: ToastHost, Skeleton, EmptyState, ErrorState.
 // Regra: TODA lista/tela trata os 4 estados: carregando (skeleton), vazio, erro e com dados.
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { dismissToast, useToastItems, type ToastItem } from '../headless/toast'
 import { Icon } from './Icon'
@@ -102,8 +102,30 @@ export function EmptyState({ icon = 'sparkles', title, hint, action, portrait }:
   )
 }
 
+/** Pedido de abrir o Registrar para anotar algo que só dá para fazer com internet. Quem monta o app escuta. */
+export const NOTE_FOR_LATER = 'makima:note-for-later'
+const watchNetwork = (cb: () => void) => {
+  window.addEventListener('online', cb)
+  window.addEventListener('offline', cb)
+  return () => { window.removeEventListener('online', cb); window.removeEventListener('offline', cb) }
+}
+/** O aparelho está sem internet agora? */
+export const useOffline = (): boolean => useSyncExternalStore(watchNetwork, () => navigator.onLine === false, () => false)
+
 // Exibe um estado de erro com mensagem e botão opcional para tentar novamente.
 export function ErrorState({ title = 'Não foi possível carregar', hint = 'A conexão com o servidor falhou. Seus dados estão salvos. Tente de novo.', onRetry }: { title?: string; hint?: ReactNode; onRetry?: () => void }) {
+  const offline = useOffline()
+  // Sem internet não é erro: a cópia do aparelho não tem esta parte. Dá para anotar e resolver depois.
+  if (offline) {
+    return (
+      <div className="ds-empty" role="status">
+        <div className="ds-eic"><Icon name="cloudOff" size={24} /></div>
+        <h3>Esta parte precisa de internet</h3>
+        <p>O resto da Makima continua funcionando.</p>
+        <Button onClick={() => window.dispatchEvent(new Event(NOTE_FOR_LATER))}>Deixar anotado</Button>
+      </div>
+    )
+  }
   return (
     <div className="ds-empty" role="alert">
       <div className="ds-eic" style={{ background: 'var(--ds-danger-tint)', color: 'var(--ds-danger)' }}><Icon name="warning" size={24} /></div>
@@ -116,14 +138,44 @@ export function ErrorState({ title = 'Não foi possível carregar', hint = 'A co
 
 // ── Rascunho guardado ────────────────────────────────────────────────────────
 
+/** O rascunho de um formulário, visto pela janela dele. Quem guarda é o `lib/useFormDraft` (o Design System não grava nada). */
+export interface DraftState {
+  /** Nome do rascunho de antes, para oferecer (`null` se não há). */
+  offer: string | null
+  /** O item em edição mudou desde esse rascunho. */
+  changed: boolean
+  /** Há algo escrito agora? */
+  written: boolean
+  /** O que está escrito já está guardado no aparelho? Se não, fechar precisa perguntar. */
+  stored: boolean
+  /** O item em edição não existe mais: salvar não vai funcionar. */
+  gone: boolean
+  /** Continua o rascunho oferecido. O que já tinha sido escrito aqui vira outro rascunho, e não se perde. */
+  resume: () => void
+  /** Descarta o rascunho oferecido e segue com o formulário como está. */
+  discardOffer: () => void
+  /** Descarta o que está escrito agora (quem chama fecha o formulário). */
+  discard: () => void
+  /** Copia os textos escritos. */
+  copy: () => void
+}
+
 /** Faixa no alto do formulário: havia algo começado. A pessoa continua dali ou descarta; ignorar também vale. */
-export function DraftNotice({ title, onResume, onDiscard }: { title: string; onResume: () => void; onDiscard: () => void }) {
+export function DraftNotice({ draft }: { draft: DraftState }) {
+  if (draft.gone) return (
+    <div className="ds-draft" role="alert">
+      <Icon name="info" size={16} />
+      <p>Este item foi apagado em outro lugar. Seu texto continua aqui.</p>
+      <Button size="sm" onClick={draft.copy}>Copiar texto</Button>
+    </div>
+  )
+  if (!draft.offer) return null
   return (
     <div className="ds-draft" role="group" aria-label="Rascunho guardado">
       <Icon name="edit" size={16} />
-      <p>Você tinha começado: <b>{title}</b></p>
-      <Button size="sm" onClick={onResume}>Continuar</Button>
-      <Button size="sm" variant="ghost" onClick={onDiscard}>Descartar</Button>
+      <p>Você tinha começado: <b>{draft.offer}</b>{draft.changed && ' O item mudou depois disso.'}</p>
+      <Button size="sm" onClick={draft.resume}>Continuar</Button>
+      <Button size="sm" variant="ghost" onClick={draft.discardOffer}>Descartar</Button>
     </div>
   )
 }

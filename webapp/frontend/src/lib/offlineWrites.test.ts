@@ -73,7 +73,8 @@ describe('writeOrQueue', () => {
     const ids = m.ler('makima-offline-queue').map((i: { id: string }) => i.id)
 
     const enviados: string[] = []
-    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url.startsWith('/api/idempotency/')) return resposta(200, { state: 'unknown' })
       enviados.push(new Headers(init.headers).get('Idempotency-Key')!)
       return resposta(201)
     }))
@@ -86,17 +87,17 @@ describe('writeOrQueue', () => {
     expect(m.ler('makima-offline-queue')).toEqual([])
   })
 
-  it('resposta perdida (504): confere sozinho com o mesmo id, sem criar outro envio', async () => {
+  it('resposta perdida (504): confere sozinho pela chave, sem enviar de novo', async () => {
     const m = await carregar()
     vi.useFakeTimers()
     try {
-      const fetchMock = vi.fn().mockResolvedValueOnce(resposta(504)).mockResolvedValue(resposta(201, { id: 7 }))
+      const fetchMock = vi.fn().mockResolvedValueOnce(resposta(504)).mockResolvedValue(resposta(200, { state: 'done', response: { id: 7 } }))
       vi.stubGlobal('fetch', fetchMock)
       expect(await m.writeOrQueue('POST', '/api/tasks', { title: 'A' })).toEqual({ queued: true })
       await vi.advanceTimersByTimeAsync(3_000)
-      const ids = fetchMock.mock.calls.map((c) => new Headers(c[1].headers).get('Idempotency-Key'))
-      expect(ids).toHaveLength(2)
-      expect(ids[1]).toBe(ids[0])
+      // Pergunta ao servidor pela chave e, como ele já gravou, não envia de novo.
+      const id = new Headers(fetchMock.mock.calls[0][1].headers).get('Idempotency-Key')
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/tasks', `/api/idempotency/${id}`])
       expect(m.ler('makima-offline-queue')).toEqual([])
     } finally { vi.useRealTimers() }
   })

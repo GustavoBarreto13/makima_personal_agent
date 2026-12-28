@@ -5,7 +5,8 @@ import { fmtPercent } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Field, Input, Modal, MoneyInput, NumberInput, SegmentedControl, Select, Tabs, Textarea } from '../../../design'
+import { Button, CancelButton, Field, Input, Modal, MoneyInput, MoreFields, NumberInput, SegmentedControl, Select, Tabs, Textarea } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { useNami } from '../context'
 import { namiApi } from '../namiApi'
 import type { BankLoan, PersonalLoan } from '../types'
@@ -34,11 +35,11 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
   }))
   const [errors, setErrors] = useState<LoanErrors>({})
   const [saving, setSaving] = useState(false)
-  // dirty: o usuário mexeu em algo? O Modal usa isso para avisar antes de descartar alterações.
-  const [dirty, setDirty] = useState(false)
   // Atualiza o rascunho, marca como alterado e limpa os erros antigos.
-  const set = (patch: Partial<LoanDraft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
+  const set = (patch: Partial<LoanDraft>) => { setD((c) => ({ ...c, ...patch })); setErrors({}) }
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('emprestimo', d, setD, { item: loan?.id, title: (v) => v.nome.trim() || 'um empréstimo' })
   // Ao criar, todos os valores financeiros são exigidos; ao editar, nome, parcelas pagas e de onde sai (folha ou conta); o resto do contrato é imutável.
   const save = async () => {
     const e: LoanErrors = {}
@@ -73,10 +74,11 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
         })
         nami.offerUndo(message, { type: 'loan-created', id: r.id })
       }
-      setDirty(false)
+      
       nami.reload()
+      kept.done()
       onClose()
-    } catch (err) { setErrors({ nome: err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.' }) }
+    } catch (err) { kept.failed(err); setErrors({ nome: err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.' }) }
     finally { setSaving(false) }
   }
 
@@ -85,7 +87,7 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     if (!loan) return
     const ok = await confirm({ title: `Apagar ${loan.name}?`, body: 'O contrato sai da lista. Lançamentos de parcelas já pagas continuam nas contas.', confirmLabel: 'Apagar', danger: true })
     if (!ok) return
-    try { await namiApi.deleteLoan(loan.id); nami.noUndo(); toast(`${loan.name} apagado`); nami.reload(); setDirty(false); onClose() }
+    try { await namiApi.deleteLoan(loan.id); nami.noUndo(); toast(`${loan.name} apagado`); nami.reload(); kept.done(); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível apagar.', { tone: 'error' }) }
   }
   // Ctrl/Cmd+Enter salva sem precisar do mouse; preventDefault evita que o navegador trate a tecla.
@@ -95,11 +97,11 @@ export function LoanForm({ loan, onClose }: { loan: BankLoan | null; onClose: ()
     <Modal
       title={loan ? 'Editar empréstimo' : 'Novo empréstimo'}
       onClose={onClose}
-      dirty={dirty}
+      draft={kept}
       footer={
         <>
           {loan && <Button variant="ghost" icon="delete" onClick={() => void remove()} disabled={saving}>Apagar</Button>}
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       }
@@ -193,6 +195,8 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('emprestimo-pessoa', { direction, person, total, parcelas, pagas, day, dated, note }, (v) => { setDirection(v.direction); setPerson(v.person); setTotal(v.total); setParcelas(v.parcelas); setPagas(v.pagas); setDay(v.day); setDated(v.dated); setNote(v.note) }, { item: loan?.id, title: (v) => v.person.trim() || 'um empréstimo' })
   // Valida na ordem: pessoa, valor, parcelas pagas; só então grava (cria ou atualiza).
   const save = async () => {
     if (!person.trim()) { setError('Quem é a pessoa?'); return }
@@ -205,8 +209,9 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
       nami.noUndo()
       toast(loan ? 'Empréstimo atualizado' : 'Empréstimo registrado', { tone: 'success' })
       nami.reload()
+      kept.done()
       onClose()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
+    } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
     finally { setSaving(false) }
   }
 
@@ -215,7 +220,7 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     if (!loan) return
     const ok = await confirm({ title: `Remover o empréstimo com ${loan.person_name}?`, confirmLabel: 'Remover', danger: true })
     if (!ok) return
-    try { await namiApi.deletePersonalLoan(loan.id); nami.noUndo(); toast('Empréstimo removido'); nami.reload(); onClose() }
+    try { await namiApi.deletePersonalLoan(loan.id); nami.noUndo(); toast('Empréstimo removido'); nami.reload(); kept.done(); onClose() }
     catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível remover.', { tone: 'error' }) }
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
@@ -224,11 +229,11 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
     <Modal
       size="sm"
       title={loan ? 'Editar empréstimo' : 'Novo empréstimo entre pessoas'}
-      onClose={onClose}
+      onClose={onClose} draft={kept}
       footer={
         <>
           {loan && <Button variant="ghost" icon="delete" onClick={() => void remove()} disabled={saving}>Remover</Button>}
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       }
@@ -247,7 +252,9 @@ export function PersonalLoanForm({ loan, onClose }: { loan: PersonalLoan | null;
       </div>
       {mine && <div className="ds-field"><span className="ds-lbl-f">Quando pagar</span><SegmentedControl label="Quando pagar" value={dated ? 'day' : 'none'} onChange={(v) => setDated(v === 'day')} options={[{ value: 'none', label: 'Sem data' }, { value: 'day', label: 'Tem dia certo' }]} /></div>}
       {hasDay && <Field label="Dia do mês da parcela" hint={mine ? 'Entra em A pagar e já sai do livre.' : 'Sem juros: é um acordo informal.'}>{(a) => <NumberInput {...a} min={1} max={28} value={day} onChange={(e) => setDay(Number(e.target.value))} />}</Field>}
-      <Field label="Observação">{(a) => <Textarea {...a} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+      <MoreFields filled={!!note}>
+        <Field label="Observação">{(a) => <Textarea {...a} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+      </MoreFields>
     </Modal>
   )
 }

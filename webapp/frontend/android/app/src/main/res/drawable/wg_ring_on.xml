@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Círculo marcado da tarefa na Agenda, com o visto vazado (evenOdd). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="19dp" android:height="19dp" android:viewportWidth="19" android:viewportHeight="19">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M9.5,0 A9.5,9.5 0 1 1 9.5,19 A9.5,9.5 0 1 1 9.5,0 Z M7.9,14 L15,6.9 L13.6,5.5 L7.9,11.2 L5.4,8.7 L4,10.1 Z" />
+</vector>

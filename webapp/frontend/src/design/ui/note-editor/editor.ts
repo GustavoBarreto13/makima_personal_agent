@@ -122,6 +122,9 @@ const attachPoints = StateField.define<ReadonlyMap<object, number>>({
   },
 })
 
+/** Arquivos escolhidos fora do editor (menu da nota): entram onde está o cursor. */
+export const insertFiles = StateEffect.define<File[]>()
+
 export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState {
   // Quando o envio termina, o editor pode já estar mostrando OUTRA nota: `apply` acha a de origem, na tela ou guardada.
   // Se o texto dela foi trocado pelo do servidor, o ponto marcado não existe mais e o arquivo entra no fim.
@@ -172,6 +175,9 @@ export function createNoteState(doc: string, cfg: NoteStateConfig): EditorState 
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.contentAttributes.of({ 'aria-label': 'Texto da nota', spellcheck: 'true', lang: 'pt-BR', autocapitalize: 'sentences' }),
     attachPoints,
+    EditorView.updateListener.of((u) => {
+      for (const tr of u.transactions) for (const e of tr.effects) if (e.is(insertFiles)) setTimeout(() => void attach(u.view, e.value, u.view.state.selection.main.head))
+    }),
     landingField,
     cfg.setup?.extensions ?? [],
     EditorView.domEventHandlers({

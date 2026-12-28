@@ -6,7 +6,8 @@ import { fmtPercent, MONTHS_LONG, todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, EmptyState, ErrorState, Field, IconButton, LoadingState, Modal, MoneyInput, Page, ProgressBar, SectionHeader, Select, StatusChip } from '../../../design'
+import { Button, CancelButton, EmptyState, ErrorState, Field, IconButton, LoadingState, Modal, MoneyInput, Page, ProgressBar, SectionHeader, Select, StatusChip } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { cx } from '../../../design/ui/primitives'
 import { useNami } from '../context'
 import { useLoad } from '../lib/useLoad'
@@ -103,6 +104,8 @@ function BudgetForm({ month, envelope, taken, onClose }: { month: string; envelo
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('limite', { categoria, limite }, (v) => { setCategoria(v.categoria); setLimite(v.limite) }, { item: envelope?.categoria, title: (v) => v.categoria || 'um limite' })
   const save = async () => {
     if (!categoria) { setError('Escolha uma categoria.'); return }
     if (limite === null || !(limite > 0)) { setError('Informe o limite do mês.'); return }
@@ -112,14 +115,15 @@ function BudgetForm({ month, envelope, taken, onClose }: { month: string; envelo
       nami.noUndo()
       toast(`Limite de ${nami.categories.find((c) => c.id === categoria)?.name ?? categoria} definido`, { tone: 'success' })
       nami.reload()
+      kept.done()
       onClose()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
+    } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
     finally { setSaving(false) }
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
 
   return (
-    <Modal size="sm" title={envelope ? 'Editar limite' : 'Novo limite'} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}>
+    <Modal size="sm" title={envelope ? 'Editar limite' : 'Novo limite'} onClose={onClose} draft={kept} footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}>
       <Field label="Categoria">
         {(a) => <Select {...a} value={categoria} disabled={!!envelope} onChange={(e) => setCategoria(e.target.value)}>{options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>}
       </Field>

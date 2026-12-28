@@ -24,7 +24,7 @@ from agents.db import run_dml
 from agents.kaguya import reminder_engine as eng
 from agents.kaguya import reminder_sources
 from agents.kaguya.tz import now_sp
-from scheduler.notify_channels import send_notification
+from scheduler.notify_channels import send_notification, send_postponed
 
 log = logging.getLogger("app-reminders")
 
@@ -127,6 +127,12 @@ def run(now: datetime | None = None) -> dict:
             falhas_envio += 1
             _release(r.key)
             log.warning("Push não entregue (%s); tentará de novo até fechar a janela.", r.key)
+
+    # Avisos em que a pessoa tocou "Depois" (spec 100). Uma falha aqui não pode atrapalhar os lembretes.
+    try:
+        send_postponed()
+    except Exception:  # noqa: BLE001
+        log.exception("Falha ao repetir os avisos adiados.")
 
     if now.minute == 0:  # uma vez por hora basta
         try:

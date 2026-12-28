@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ShellExtrasProvider, type MobileNavItem } from './design'
+import { NOTE_FOR_LATER, ShellExtrasProvider, type MobileNavItem } from './design'
 import { readJSON } from './design/core/ports'
 import { webStorage } from './design/headless/web'
 import { RESUME } from './lib/NavMemoryObserver'
@@ -12,6 +12,8 @@ import { DEFAULT_PREFS, HUB_HASH, startPath, viewFromHash, type HomePrefs, type 
 import { QuickButton, useQuick } from './quick/QuickProvider'
 import { QuickSheet } from './quick/QuickSheet'
 import { Handoff } from './handoff/Handoff'
+import { Incoming } from './incoming/Receive'
+import { ExportMenu } from './media/ExportMenu'
 import { PendingWrites } from './offline/PendingWrites'
 import { Routines } from './routines/Routines'
 import { DesktopUpdate } from './native/DesktopUpdate'
@@ -45,8 +47,15 @@ function useMobileItems(): MobileNavItem[] {
 
 export function MobileBar({ children }: { children: ReactNode }) {
   const items = useMobileItems()
+  const quick = useQuick()
+  // "Deixar anotado", nas telas que precisam de internet: abre o Registrar por cima, sem sair dali.
+  useEffect(() => {
+    const note = () => quick.open()
+    window.addEventListener(NOTE_FOR_LATER, note)
+    return () => window.removeEventListener(NOTE_FOR_LATER, note)
+  }, [quick])
   return (
-    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /><PendingWrites /><Routines /></>} mobileNav={items}>
+    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /><Incoming /><ExportMenu /><PendingWrites /><Routines /></>} mobileNav={items}>
       <DesktopKeys />
       {children}
     </ShellExtrasProvider>

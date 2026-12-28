@@ -1,7 +1,8 @@
 // Primitivos do padrão: botões, chips, segmentado, status, tag, progresso, avatar, toggle, kbd.
 // Regras: uma ação primária por contexto; ação destrutiva nunca é primária; cor nunca é o único sinal.
 
-import { useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useImageSource } from '../headless/imageSource'
 import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
 import type { IconName } from './icons'
@@ -180,9 +181,11 @@ export function hueFromName(name: string): number {
 
 /** Foto redonda da pessoa, ou iniciais com cor derivada do nome. */
 export function Avatar({ name, src, size = 34 }: { name: string; src?: string | null; size?: number }) {
+  const [broken, setBroken] = useState<string>()
+  const shown = useImageSource(src, !!src && broken === src)
   const style = { '--ds-ah': hueFromName(name), width: size, height: size, fontSize: Math.round(size * 0.36) } as React.CSSProperties
-  return src ? (
-    <img src={src} alt="" className="ds-avatar" style={{ ...style, objectFit: 'cover' }} />
+  return shown ? (
+    <img src={shown} alt="" className="ds-avatar" style={{ ...style, objectFit: 'cover' }} onError={() => setBroken(src ?? undefined)} />
   ) : (
     <span className="ds-avatar" style={style} aria-hidden="true">{initials(name)}</span>
   )

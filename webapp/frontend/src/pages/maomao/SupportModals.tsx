@@ -1,7 +1,9 @@
 // Apoio e experimentos da Maomao (spec 084, Fatia 3): "Tá difícil comer agora", experimento semanal e relatório.
 // Tom: acolhedor, sem cobrança. Nada aqui usa cor de alerta; o timer é só texto e botões do design/.
+import { openExport, textFormats } from '../../media/exportStore'
 import { useEffect, useRef, useState } from 'react'
-import { Button, ErrorState, Field, Input, LoadingState, Modal, SegmentedControl, Textarea, toast } from '../../design'
+import { Button, CancelButton, ErrorState, Field, Input, LoadingState, Modal, SegmentedControl, Textarea, toast } from '../../design'
+import { useFormDraft } from '../../lib/useFormDraft'
 import type { Actions } from './MaomaoShell'
 import { api } from '../../lib/api'
 import {
@@ -167,18 +169,24 @@ export function ExperimentCreateModal({ run, close, busy }: BaseProps) {
   const [hypothesis, setHypothesis] = useState('')
   const [action, setAction] = useState('')
   const [days, setDays] = useState('7')
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('experimento-comida', { title, hypothesis, action, days }, (v) => { setTitle(v.title); setHypothesis(v.hypothesis); setAction(v.action); setDays(v.days) }, { title: () => 'um experimento' })
   return (
     <Modal
       title="Novo experimento da semana"
       onClose={close}
+      draft={kept}
       footer={
+        <>
+        <CancelButton draft={kept} onClose={close} disabled={busy} />
         <Button
           variant="primary"
           disabled={busy || !title.trim()}
-          onClick={() => run(() => createExperiment({ title: title.trim(), hypothesis: hypothesis.trim(), action: action.trim(), days: Number(days) }), 'Experimento criado. Sem pressa.')}
+          onClick={() => run(kept.saving(() => createExperiment({ title: title.trim(), hypothesis: hypothesis.trim(), action: action.trim(), days: Number(days) })), 'Experimento criado. Sem pressa.')}
         >
           Criar
         </Button>
+        </>
       }
     >
       <div className="mm-stack">
@@ -262,14 +270,6 @@ export function ConsultationReportModal({ close }: { close: () => void }) {
       toast('Não consegui copiar. Tente baixar o arquivo.', { tone: 'error' })
     }
   }
-  const download = (text: string) => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'relatorio-maomao-30-dias.md'
-    link.click()
-    URL.revokeObjectURL(url)
-  }
   return (
     <Modal
       title="Relatório de consulta"
@@ -281,8 +281,8 @@ export function ConsultationReportModal({ close }: { close: () => void }) {
             <Button icon="copy" onClick={() => void copy(state.markdown)}>
               Copiar
             </Button>
-            <Button variant="primary" icon="download" onClick={() => download(state.markdown)}>
-              Baixar .md
+            <Button variant="primary" icon="download" onClick={() => openExport({ title: 'Relatório de consulta', sensitive: 'saúde', formats: textFormats('Relatório de consulta', () => state.markdown) })}>
+              Exportar
             </Button>
           </>
         ) : undefined

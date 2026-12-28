@@ -120,6 +120,7 @@ describe('Hábitos', () => {
     const user = await open()
     await user.click((await screen.findAllByRole('button', { name: 'Novo hábito' }))[0])
     await user.type(await screen.findByLabelText('Nome'), 'Correr')
+    await user.click(screen.getByRole('button', { name: 'Mais detalhes' }))
     await user.click(screen.getByRole('switch', { name: /mensurável/ }))
     await user.type(screen.getByLabelText('Meta'), '5')
     await user.type(screen.getByLabelText('Unidade'), 'km')

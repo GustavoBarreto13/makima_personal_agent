@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Testes da tela da Maomao (spec 084): registro em poucos toques, tom sem culpa e sem meta de água.
+import * as exportStore from '../../media/exportStore'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,12 +10,15 @@ import { __resetToasts } from '../../design/headless/toast'
 import { MaomaoShell } from './MaomaoShell'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn() }))
+// O jsdom não sabe redesenhar imagens.
+vi.mock('../../media/prepareImage', () => ({ cleanImage: async (f: File) => f }))
 vi.mock('../../lib/api', () => ({
   api: http,
   authFetch: vi.fn(),
   apiUrl: (p: string) => p,
 }))
 beforeAll(() => {
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
   mockMatchMedia(false)
   mockLayoutApis()
 })
@@ -592,12 +596,10 @@ it('Padrões: troca o período para 14 dias e mostra vazio e erro com "Tentar de
   expect(screen.queryByText('Peso')).toBeNull()
 })
 
-it('Relatório de consulta: mostra o Markdown de 30 dias e permite copiar e baixar', async () => {
+it('Relatório de consulta: mostra o Markdown de 30 dias e permite copiar e exportar', async () => {
   const escrever = vi.fn().mockResolvedValue(undefined)
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrever }, configurable: true })
-  const baixar = vi.fn()
-  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(baixar)
+  const exportar = vi.spyOn(exportStore, 'openExport').mockImplementation(() => {})
   const user = show('#padroes')
   // O userEvent instala o próprio clipboard; o espião entra depois dele.
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrever }, configurable: true })
@@ -606,8 +608,9 @@ it('Relatório de consulta: mostra o Markdown de 30 dias e permite copiar e baix
   expect(http.get).toHaveBeenCalledWith('/api/maomao/report?days=30&format=markdown')
   await user.click(screen.getByRole('button', { name: 'Copiar' }))
   expect(escrever).toHaveBeenCalledWith(expect.stringContaining('Top Safe Foods'))
-  await user.click(screen.getByRole('button', { name: 'Baixar .md' }))
-  expect(baixar).toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Exportar' }))
+  // Saúde: a exportação avisa antes de o arquivo sair.
+  expect(exportar).toHaveBeenCalledWith(expect.objectContaining({ sensitive: 'saúde' }))
 })
 
 it('Relatório com erro oferece "Tentar de novo"', async () => {
@@ -751,33 +754,41 @@ it('edita e arquiva suplemento e garrafa', async () => {
   await waitFor(() => expect(http.patch).toHaveBeenCalledWith('/api/maomao/bottles/7', { active: false }))
 })
 
-it('foto com IA em 2 passos: lê sem salvar, mostra a leitura editável e só então salva com photo_id e vision_json', async () => {
+it('foto: só é guardada; a IA lê quando a pessoa toca em Ler a foto e aceita o aviso', async () => {
+  localStorage.removeItem('ds:consents')
   const { authFetch } = await import('../../lib/api')
   const vision = { foods: ['arroz', 'frango'], texture_prep: 'cozido macio', nutrient_groups: ['carboidrato', 'proteína'], confidence: 'alta', summary: 'Arroz com frango' }
-  vi.mocked(authFetch).mockResolvedValue({ ok: true, json: async () => ({ photo_id: 'ph9', vision, vision_failed: false }) } as Response)
+  const asked: string[] = []
+  vi.mocked(authFetch).mockImplementation(async (url) => {
+    asked.push(String(url))
+    return { ok: true, json: async () => (String(url).endsWith('/photo') ? { photo: { id: 'ph9' } } : { photo_id: 'ph9', vision, vision_failed: false }) } as Response
+  })
   const user = show()
   await openBlock(user, 'Almoço', 'Foto')
   const dialog = within(await screen.findByRole('dialog'))
-  const input = dialog.getByLabelText('Escolher foto do prato') as HTMLInputElement
-  await user.upload(input, new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
+  await user.upload(dialog.getByLabelText('Escolher foto') as HTMLInputElement, new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
+  await dialog.findByText('Foto guardada. Ninguém leu.')
+  // Nada foi para o Gemini sem o toque.
+  expect(asked).toEqual(['/api/maomao/meals/photo'])
+  await user.click(dialog.getByRole('button', { name: 'Ler a foto' }))
+  await user.click(await screen.findByRole('button', { name: 'Agora não' }))
+  expect(asked).toHaveLength(1)
+  await user.click(dialog.getByRole('button', { name: 'Ler a foto' }))
+  await user.click(await screen.findByRole('button', { name: 'Pode ler' }))
   expect(await dialog.findByText(/arroz, frango/)).toBeTruthy()
-  expect(http.post).not.toHaveBeenCalledWith('/api/maomao/meals', expect.anything())
-  const form = vi.mocked(authFetch).mock.calls[0][1]!.body as FormData
-  expect(form.get('save_meal')).toBe('false')
-  expect((dialog.getByLabelText('O que é o prato?') as HTMLInputElement).value).toBe('Arroz com frango')
+  expect(asked[1]).toBe('/api/maomao/meals/analyze-photo')
   await user.click(dialog.getByRole('button', { name: 'Salvar' }))
   await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ photo_id: 'ph9', vision_json: vision, title: 'Arroz com frango' })))
 })
 
-it('se a IA falhar, dá para tentar de novo e seguir com o registro manual', async () => {
+it('se a foto não subir, dá para seguir com o registro manual', async () => {
   const { authFetch } = await import('../../lib/api')
-  vi.mocked(authFetch).mockResolvedValue({ ok: false, json: async () => ({ detail: 'Serviço fora do ar' }) } as Response)
+  vi.mocked(authFetch).mockRejectedValue(new Error('Serviço fora do ar'))
   const user = show()
   await openBlock(user, 'Almoço')
   const dialog = within(await screen.findByRole('dialog'))
-  await user.upload(dialog.getByLabelText('Escolher foto do prato'), new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
+  await user.upload(dialog.getByLabelText('Escolher foto'), new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
   expect(await dialog.findByText(/Serviço fora do ar/)).toBeTruthy()
-  expect(dialog.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
   await user.type(dialog.getByLabelText('O que é o prato?'), 'Sopa')
   await user.click(dialog.getByRole('button', { name: 'Salvar' }))
   await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/maomao/meals', expect.objectContaining({ title: 'Sopa' })))

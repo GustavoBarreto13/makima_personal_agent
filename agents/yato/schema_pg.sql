@@ -52,10 +52,11 @@ CREATE TABLE IF NOT EXISTS trip_items (
     id              TEXT PRIMARY KEY,
     trip_id         TEXT NOT NULL REFERENCES trips(id),
 
-    day_date        DATE NOT NULL,  -- deve estar em [trips.start_date, trips.end_date] (FR-004)
+    -- NULL = lugar guardado sem dia (spec 107); com dia, deve estar em [trips.start_date, trips.end_date] (FR-004)
+    day_date        DATE,
 
-    -- valores: manha | tarde | noite
-    period          TEXT NOT NULL,
+    -- valores: manha | tarde | noite; NULL = sem período escolhido
+    period          TEXT,
 
     start_time      TIME,  -- opcional — período basta (Edge Cases)
 
@@ -70,8 +71,16 @@ CREATE TABLE IF NOT EXISTS trip_items (
     position        INTEGER NOT NULL DEFAULT 0,  -- ordem dentro do par (day_date, period)
 
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- preenchido = na lixeira: some de toda leitura e é apagado de vez depois de 30 dias
+    deleted_at      TIMESTAMPTZ
 );
+
+-- Bancos criados antes da spec 107
+ALTER TABLE trip_items ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE trip_items ALTER COLUMN day_date DROP NOT NULL;
+ALTER TABLE trip_items ALTER COLUMN period DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_trip_items_trip ON trip_items (trip_id);
 CREATE INDEX IF NOT EXISTS idx_trip_items_day  ON trip_items (trip_id, day_date);
@@ -195,8 +204,13 @@ CREATE TABLE IF NOT EXISTS trip_checklist_items (
     -- valores: dossie | manual
     origin          TEXT NOT NULL DEFAULT 'manual',
 
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- preenchido = na lixeira (mesma regra de trip_items)
+    deleted_at      TIMESTAMPTZ
 );
+
+ALTER TABLE trip_checklist_items ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_trip_checklist_items_trip ON trip_checklist_items (trip_id);
 

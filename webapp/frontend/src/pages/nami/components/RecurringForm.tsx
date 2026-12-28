@@ -5,7 +5,8 @@ import { todayISO } from '../../../design/core/format'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Field, Input, Modal, MoneyInput, NumberInput, SegmentedControl, SettingRow, Select, Toggle } from '../../../design'
+import { Button, CancelButton, Field, Input, Modal, MoneyInput, NumberInput, SegmentedControl, SettingRow, Select, Toggle } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { useNami } from '../context'
 import { dueDay, KIND_ONE, kindOf, nextBillingDate } from '../lib/recurring'
 import { namiApi } from '../namiApi'
@@ -34,9 +35,8 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
   })
   const [errors, setErrors] = useState<Errors>({})
   const [saving, setSaving] = useState(false)
-  const [dirty, setDirty] = useState(false)
   // Todo ajuste passa por aqui: aplica, marca o formulário como alterado (pergunta antes de fechar) e limpa erros antigos.
-  const set = (patch: Partial<Draft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
+  const set = (patch: Partial<Draft>) => { setD((c) => ({ ...c, ...patch })); setErrors({}) }
 
   // Entrada cai numa conta; despesa pode sair de conta ou cartão.
   const options = nami.sources.filter((s) => d.kind !== 'renda' || s.kind === 'account')
@@ -46,6 +46,8 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
   // a conta (entrada só cai em conta, nunca em cartão).
   const changeKind = (kind: RecurringKind) => set({ kind, categoria: DEFAULT_CATEGORY[kind], auto: kind === 'assinatura', conta: kind === 'renda' && nami.sources.find((s) => s.name === d.conta)?.kind === 'card' ? '' : d.conta })
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('recorrente', d, setD, { item: item?.id, title: (v) => v.name.trim() || 'uma conta que se repete' })
   // Valida tudo de uma vez (mostra todos os erros juntos) e grava. Na edição, só manda a data do próximo vencimento
   // se o dia mudou, para não reiniciar o ciclo à toa.
   const save = async () => {
@@ -65,10 +67,12 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
       }
       nami.noUndo()
       toast(item ? 'Recorrente atualizado' : `${KIND_ONE[d.kind]} cadastrada: ${d.name.trim()}`, { tone: 'success' })
-      setDirty(false)
+      
       nami.reload()
+      kept.done()
       onClose()
     } catch (err) {
+      kept.failed(err)
       setErrors({ name: err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.' })
     } finally {
       setSaving(false)
@@ -91,7 +95,9 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
           auto_lancar: item.auto_lancar, next_billing: item.next_billing, next_billing_day: dueDay(item),
         },
       })
-      setDirty(false)
+      
+      kept.done()
+      
       onClose()
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Não foi possível remover.', { tone: 'error' })
@@ -104,11 +110,11 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
     <Modal
       title={item ? `Editar ${item.name}` : 'Novo recorrente'}
       onClose={onClose}
-      dirty={dirty}
+      draft={kept}
       footer={
         <>
           {item && <Button variant="ghost" icon="delete" onClick={() => void remove()} disabled={saving}>Remover</Button>}
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       }

@@ -4,8 +4,9 @@
 
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
-  Button, EmptyState, Field, Icon, IconButton, Input, Menu, Modal, Page, SectionHeader, Textarea, type MenuItem,
+  Button, CancelButton, EmptyState, Field, Icon, IconButton, Input, Menu, Modal, Page, SectionHeader, Textarea, type MenuItem,
 } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { cx } from '../../../design/ui/primitives'
@@ -60,6 +61,8 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
   // Indica se a requisição de salvamento está em andamento.
   const [saving, setSaving] = useState(false)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('estante', { name, description, color }, (v) => { setName(v.name); setDescription(v.description); setColor(v.color) }, { item: shelf?.id, title: (v) => v.name.trim() || 'uma estante' })
   // Só o nome é obrigatório; a mesma tela cria (sem `shelf`) ou edita (com `shelf`).
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à estante.'); return }
@@ -70,8 +73,10 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
       else await frierenApi.createShelf(body)
       frieren.reload()
       toast(shelf ? 'Estante atualizada' : 'Estante criada', { tone: 'success' })
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError(e instanceof Error ? e.message : 'Não foi possível salvar.')
       setSaving(false)
     }
@@ -81,9 +86,9 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
     <Modal
       title={shelf ? 'Editar estante' : 'Nova estante'}
       size="sm"
-      dirty={name !== (shelf?.name ?? '') || description !== (shelf?.description ?? '') || color !== initialColor}
+      draft={kept}
       onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" icon="check" disabled={saving} onClick={() => void save()}>Salvar</Button></>}
     >
       <div className="ds-stack" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void save() } }}>
         <Field label="Nome" error={error && !name.trim() ? error : null}>

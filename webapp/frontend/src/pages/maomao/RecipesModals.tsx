@@ -1,7 +1,9 @@
 // Modais de receitas, freezer e compras da Maomao (spec 084, Fatia 2).
 // Divulgação progressiva: o essencial aparece primeiro; sabor, textura e detalhes ficam recolhidos.
+import { openExport, textFormats } from '../../media/exportStore'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, Field, Input, Modal, NumberInput, SegmentedControl, Select, Textarea, Toggle, confirm } from '../../design'
+import { Button, CancelButton, Chip, Field, Input, Modal, MoreFields, NumberInput, SegmentedControl, Select, Textarea, Toggle, confirm } from '../../design'
+import { useFormDraft } from '../../lib/useFormDraft'
 import { api } from '../../lib/api'
 import {
   base,
@@ -54,7 +56,6 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
   const [tagList, setTagList] = useState<DigestibilityTag[]>(start?.digestibility_tags ?? [])
   const [safe, setSafe] = useState(start?.is_safe_food ?? false)
   const [kit, setKit] = useState(start?.is_lifesaver_kit ?? false)
-  const [more, setMore] = useState(Boolean(draft))
   const [flavor, setFlavor] = useState(start?.flavor_pref ?? '')
   const [texture, setTexture] = useState(start?.texture_note ?? '')
   const [thaw, setThaw] = useState<ThawAcceptance>(start?.thaw_acceptance ?? 'nao_testado')
@@ -62,6 +63,11 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
   const [servings, setServings] = useState<number>(start?.servings_base ?? 1)
   const [ingredients, setIngredients] = useState<RecipeIngredient[]>(start?.ingredients ?? [])
   const [steps, setSteps] = useState((start?.steps ?? []).join('\n'))
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('receita', { name, category, energy, tagList, safe, kit, flavor, texture, thaw, sensitive, servings, ingredients, steps }, (v) => {
+    setName(v.name); setCategory(v.category); setEnergy(v.energy); setTagList(v.tagList); setSafe(v.safe); setKit(v.kit); setFlavor(v.flavor); setTexture(v.texture)
+    setThaw(v.thaw); setSensitive(v.sensitive); setServings(v.servings); setIngredients(v.ingredients); setSteps(v.steps)
+  }, { item: recipe?.id, title: () => (recipe ? 'mudanças nesta receita' : 'uma receita'), seeded: !!draft })
 
   const toggleTag = (t: DigestibilityTag) => setTagList((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))
   const setIngredient = (i: number, patch: Partial<RecipeIngredient>) =>
@@ -83,7 +89,7 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
       ingredients: ingredients.filter((i) => i.name.trim()),
       steps: steps.split('\n').map((s) => s.trim()).filter(Boolean),
     }
-    run(() => (recipe ? api.patch(`${base}/recipes/${recipe.id}`, body) : api.post(`${base}/recipes`, body)), 'Receita guardada')
+    run(kept.saving(() => (recipe ? api.patch(`${base}/recipes/${recipe.id}`, body) : api.post(`${base}/recipes`, body))), 'Receita guardada')
   }
 
   return (
@@ -91,6 +97,7 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
       title={recipe ? 'Editar receita' : draft ? 'Revisar receita importada' : 'Nova receita'}
       onClose={close}
       size="lg"
+      draft={kept}
       footer={
         <>
           {recipe && onArchive ? (
@@ -98,6 +105,7 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
               Arquivar
             </Button>
           ) : null}
+          <CancelButton draft={kept} onClose={close} disabled={busy} />
           <Button variant="primary" disabled={busy || !name.trim()} onClick={save}>
             Salvar
           </Button>
@@ -139,11 +147,8 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
           </div>
         </Group>
 
-        <Button variant="ghost" size="sm" iconRight={more ? 'up' : 'down'} onClick={() => setMore(!more)}>
-          {more ? 'Menos detalhes' : 'Sabor, textura, ingredientes e passos (opcional)'}
-        </Button>
-        {more && (
-          <>
+        {/* Ao editar, abre se a receita já tem ingredientes ou passos: nada preenchido fica escondido. */}
+        <MoreFields filled={!!draft || !!flavor || !!texture || !!sensitive || !!steps || ingredients.length > 0} label="Sabor, textura, ingredientes e passos">
             <Field label="Sabor (retorno da nutri)">{(c) => <Input {...c} value={flavor} onChange={(e) => setFlavor(e.target.value)} placeholder="Ex.: gosto de ervas, sem pimenta" />}</Field>
             <Field label="Textura">{(c) => <Input {...c} value={texture} onChange={(e) => setTexture(e.target.value)} placeholder="Ex.: bem macia, desmancha" />}</Field>
             <Group label="Depois de descongelar">
@@ -177,8 +182,7 @@ export function RecipeFormModal({ run, close, busy, recipe, draft, onArchive }: 
               </div>
             </Group>
             <Field label="Passos" hint="Um passo por linha.">{(c) => <Textarea {...c} rows={5} value={steps} onChange={(e) => setSteps(e.target.value)} />}</Field>
-          </>
-        )}
+        </MoreFields>
       </div>
     </Modal>
   )
@@ -195,12 +199,14 @@ export async function askArchive(name: string): Promise<boolean> {
 export function RecipeImportModal({ run, close, busy, onDraft }: BaseProps & { onDraft: (draft: RecipeDraft) => void }) {
   const [text, setText] = useState('')
   const draft = useRef<RecipeDraft | undefined>(undefined)
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('receita-colada', text, setText, { title: () => 'uma receita colada' })
   const isLink = /^\s*https?:\/\//i.test(text)
   return (
     <Modal
       title="Importar receita"
       onClose={close}
-      dirty={text.trim().length > 0}
+      draft={kept}
       footer={
         <Button
           variant="primary"
@@ -208,9 +214,9 @@ export function RecipeImportModal({ run, close, busy, onDraft }: BaseProps & { o
           disabled={busy || !text.trim() || isLink}
           onClick={() =>
             run(
-              async () => {
+              kept.saving(async () => {
                 draft.current = (await importRecipeText(text)).draft_recipe
-              },
+              }),
               'Rascunho pronto para revisar',
               () => draft.current && onDraft(draft.current),
             )
@@ -250,8 +256,16 @@ export function CookingModeModal({ recipe, close }: { recipe: Recipe; close: () 
     const qty = scaleQty(i.qty, scale)
     return [qty === null ? '' : fmtQty(qty), i.unit, i.name].filter(Boolean).join(' ')
   }
+  /** A receita em texto, na escala escolhida. */
+  const sheet = () => [
+    `# ${recipe.name}`, `Rende cerca de ${servingsText(Math.round(recipe.servings_base * scale * 10) / 10)}.`,
+    `## Ingredientes\n\n${recipe.ingredients.map((i) => `- ${label(i)}`).join('\n')}`,
+    `## Passo a passo\n\n${recipe.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
+    recipe.sensitive_adaptation ? `**Modo Sensível:** ${recipe.sensitive_adaptation}` : '',
+  ].filter(Boolean).join('\n\n') + '\n'
   return (
-    <Modal title={`Modo Cozinha · ${recipe.name}`} onClose={close} size="lg">
+    <Modal title={`Modo Cozinha · ${recipe.name}`} onClose={close} size="lg"
+      footer={<Button icon="download" onClick={() => openExport({ title: recipe.name, sensitive: 'saúde', formats: textFormats(recipe.name, sheet) })}>Exportar</Button>}>
       <div className="mm-stack mm-cook">
         <Group label="Quanto fazer?" hint={`Rende cerca de ${servingsText(Math.round(recipe.servings_base * scale * 10) / 10)}.`}>
           <SegmentedControl

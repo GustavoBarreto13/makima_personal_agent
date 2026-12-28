@@ -1,5 +1,7 @@
 // Tipos da home da Makima ("Hoje") — espelham GET /api/hub/today e GET /api/hub/summary.
 
+import type { AgentId } from '../../design/core/agents'
+
 /** Número já formatado pelo backend (o front só exibe). */
 export interface Stat {
   v: string
@@ -121,6 +123,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   actions: ChatAction[]
+  /** Fotos que foram com a mensagem (ids dos anexos do Caderno). */
+  images?: string[]
   created_at?: string
   /** O usuário apertou Parar: a resposta ficou pela metade. */
   stopped?: boolean
@@ -164,6 +168,18 @@ export interface WidgetHabit extends HubEvent {
 
 /** Opção de um filtro. `private` = o nome parece saúde e não aparece no widget fechado. */
 export interface FilterOption { id: string; name: string; private?: boolean }
+
+/** Sugestão do modo Lazer (GET /api/hub/leisure). */
+export interface LeisureItem { agent: AgentId; ref: string; title: string; cover: string | null; reason: string; href: string }
+
+/** Nota mostrada nos blocos de modo. */
+export interface NoteLink { id: string; title: string; href: string }
+
+/** Bloco do modo Trabalho (GET /api/hub/project/{id}). `found: false` = o projeto não existe mais. */
+export type ProjectPayload = { found: false } | { found: true; id: number; name: string; tasks: HubEvent[]; total: number; notes: NoteLink[]; errors: string[] }
+
+/** Bloco do modo Estudos (GET /api/hub/study). */
+export type StudyPayload = { found: false } | { found: true; folder: string; name: string; notes: NoteLink[] }
 
 export interface ChatSession {
   id: string

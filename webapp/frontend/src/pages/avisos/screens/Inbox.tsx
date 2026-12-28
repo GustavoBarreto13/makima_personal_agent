@@ -2,16 +2,17 @@
 // Desktop largo: duas colunas (lista à esquerda, leitura à direita). Celular: a lista, e o aviso abre em tela cheia.
 // Todas as ações são otimistas e têm Desfazer; o sino e a navegação recontam pelo evento `avisos:changed`.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Button, Chip, confirm, EmptyState, ErrorState, LoadingState, SegmentedControl, toast, todayISO, useHotkeys, type ReaderPrefs,
 } from '../../../design'
+import { Guard } from '../../../native/AreaLock'
 import { parseDeepLink } from '../../../lib/deepLink'
 import { Reader } from '../components/Reader'
 import { NoticeRow } from '../components/NoticeRow'
 import { agentOf, groupByDay, hasReadFilter, type Route } from '../lib'
-import { avisosApi, notifyChanged } from '../notificationsApi'
+import { AVISOS_CHANGED, avisosApi, notifyChanged } from '../notificationsApi'
 import { makimaApi } from '../../makima/makimaApi'
 import type { ListView, Notice, ReadFilter } from '../types'
 
@@ -59,12 +60,17 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [more, setMore] = useState(false)
   const [agentFilter, setAgentFilter] = useState<string | null>(null)  // agente escolhido nos chips (null = todos)
+  const [deciding, setDeciding] = useState(false)                      // só os que esperam uma resposta
+  const [decisions, setDecisions] = useState<Notice[]>([])
+  const [older, setOlder] = useState<Record<number, Notice[]>>({})      // avisos mais antigos do mesmo assunto, já abertos
   const [detail, setDetail] = useState<Notice | null>(null)             // aviso aberto, com o texto inteiro
   // "Hoje" calculado uma vez; vem do helper do DS, que usa o fuso local (UTC-3) e não toISOString().
   const today = useMemo(() => todayISO(), [])
 
   // Em Arquivadas não há filtro de leitura; nas outras abas o par Não lidas · Lidas manda para o servidor.
-  const readOpts = useMemo(() => (hasReadFilter(view) ? { read: filter === 'read' } : {}), [view, filter])
+  const readOpts = useMemo(() => ({
+    ...(view === 'notifications' && { group: true }), ...(deciding ? { state: 'decision' as const } : hasReadFilter(view) ? { read: filter === 'read' } : {}),
+  }), [view, filter, deciding])
 
   // Carrega a primeira página. Se já havia lista na tela, não volta para "carregando" (evita piscar ao recarregar).
   const load = useCallback(async () => {
@@ -72,6 +78,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     try {
       const page = await avisosApi.list(view, readOpts)
       setItems(page.items)
+      setOlder({})
       setCursor(page.next_cursor)
       setState('ready')
     } catch {
@@ -79,8 +86,27 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }, [view, readOpts])
 
-  // Trocar de aba ou de Não lidas/Lidas limpa o filtro por agente.
-  useEffect(() => { setAgentFilter(null) }, [view, filter])
+  // Até três que esperam uma resposta ficam no topo das não lidas. Sem eles a lista continua inteira.
+  const asking = view === 'notifications' && filter === 'unread' && !deciding
+  useEffect(() => {
+    if (!asking) { setDecisions([]); return }
+    let live = true
+    const read = () => void avisosApi.list('notifications', { state: 'decision', limit: 3, group: true }).then((p) => { if (live) setDecisions(p.items) }, () => {})
+    read()
+    window.addEventListener(AVISOS_CHANGED, read)
+    return () => { live = false; window.removeEventListener(AVISOS_CHANGED, read) }
+  }, [asking, rev])
+  // Abre ou recolhe os avisos mais antigos do mesmo assunto.
+  const toggleOlder = async (n: Notice) => {
+    if (older[n.id]) { setOlder(({ [n.id]: _, ...rest }) => rest); return }
+    try {
+      const page = await avisosApi.list(view, { ...readOpts, group: false, subject: n.subject! })
+      setOlder((cur) => ({ ...cur, [n.id]: page.items.filter((x) => x.id < n.id) }))
+    } catch { toast('Não consegui abrir os outros avisos.', { tone: 'error' }) }
+  }
+
+  // Trocar de aba ou de Não lidas/Lidas limpa os filtros.
+  useEffect(() => { setAgentFilter(null); setDeciding(false) }, [view, filter])
   useEffect(() => { void load() }, [load, rev])
 
   // Próxima página; ignora ids repetidos (um aviso novo pode ter deslocado a paginação).
@@ -100,7 +126,9 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
 
   // Atualização otimista: muda o aviso na lista e no painel de leitura sem esperar o servidor.
   const patchLocal = useCallback((id: number, patch: Partial<Notice>) => {
-    setItems((cur) => cur.map((n) => (n.id === id ? { ...n, ...patch } : n)))
+    const change = (list: Notice[]) => list.map((n) => (n.id === id ? { ...n, ...patch } : n))
+    setItems(change)
+    setOlder((cur) => Object.fromEntries(Object.entries(cur).map(([k, list]) => [k, change(list)])))
     setDetail((d) => (d && d.id === id ? { ...d, ...patch } : d))
   }, [])
 
@@ -140,6 +168,10 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     const archived = !n.archived
     // Sai da lista atual (Arquivadas ↔ as demais) e, se estava aberto, volta para a lista.
     setItems((cur) => cur.filter((x) => x.id !== n.id))
+    setDecisions((cur) => cur.filter((x) => x.id !== n.id))
+    setOlder((cur) => Object.fromEntries(Object.entries(cur).map(([k, list]) => [k, list.filter((x) => x.id !== n.id)])))
+    // Atrás deste havia outros do mesmo assunto: o mais novo deles toma o lugar.
+    if (n.more) void load()
     if (selectedId === n.id) goto({ view, filter })
     try {
       await avisosApi.setState(n.id, { archived })
@@ -216,7 +248,8 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   }
 
   // visible: lista após o filtro por agente · agents: agentes presentes (viram chips) · groups: visíveis agrupados por dia.
-  const visible = useMemo(() => (agentFilter ? items.filter((n) => n.agent === agentFilter) : items), [items, agentFilter])
+  // O que já está em destaque no topo não se repete na lista.
+  const visible = useMemo(() => items.filter((n) => (!agentFilter || n.agent === agentFilter) && !decisions.some((d) => d.id === n.id)), [items, agentFilter, decisions])
   const agents = useMemo(() => [...new Set(items.map((n) => n.agent))], [items])
   const groups = useMemo(() => groupByDay(visible, today), [visible, today])
 
@@ -256,6 +289,21 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     return path ? () => navigate(path) : null
   }
 
+  const row = (n: Notice): ReactNode => (
+    <Fragment key={n.id}>
+      <NoticeRow
+        notice={n}
+        selected={n.id === selectedId}
+        onOpen={() => goto({ view, filter, id: n.id })}
+        onToggleRead={() => void toggleRead(n)}
+        onToggleArchive={() => void toggleArchive(n)}
+        onMore={n.subject ? () => void toggleOlder(n) : undefined}
+        opened={!!older[n.id]}
+      />
+      {older[n.id]?.map((o) => row({ ...o, more: 0 }))}
+    </Fragment>
+  )
+
   return (
     <div className={`av-split${selectedId ? ' av-has-sel' : ''}`}>
       <section className="av-list" aria-label="Avisos">
@@ -277,26 +325,24 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
                 ))}
               </span>
             )}
+            {view === 'notifications' && filter === 'unread' && <Chip on={deciding} aria-pressed={deciding} onClick={() => setDeciding(!deciding)}>Para decidir</Chip>}
             {hasReadFilter(view) && filter === 'read' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
           </div>
         )}
         {state === 'loading' && <LoadingState variant="row" count={6} />}
         {state === 'error' && <ErrorState onRetry={() => void load()} />}
-        {state === 'ready' && visible.length === 0 && <EmptyState icon={EMPTY[view][filter].icon} title={EMPTY[view][filter].title} hint={EMPTY[view][filter].hint} />}
+        {state === 'ready' && decisions.length > 0 && !agentFilter && (
+          <div className="av-day">
+            <h3 className="av-day-h ds-mono">Esperando você</h3>
+            <ul className="av-rows">{decisions.map(row)}</ul>
+          </div>
+        )}
+        {state === 'ready' && visible.length === 0 && !decisions.length && <EmptyState icon={EMPTY[view][filter].icon} title={EMPTY[view][filter].title} hint={EMPTY[view][filter].hint} />}
         {state === 'ready' && groups.map((g) => (
           <div key={g.key} className="av-day">
             <h3 className="av-day-h ds-mono">{g.label}</h3>
             <ul className="av-rows">
-              {g.items.map((n) => (
-                <NoticeRow
-                  key={n.id}
-                  notice={n}
-                  selected={n.id === selectedId}
-                  onOpen={() => goto({ view, filter, id: n.id })}
-                  onToggleRead={() => void toggleRead(n)}
-                  onToggleArchive={() => void toggleArchive(n)}
-                />
-              ))}
+              {g.items.map(row)}
             </ul>
           </div>
         ))}
@@ -308,7 +354,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
       <section className="av-pane" aria-label="Leitura">
         {detail
           ? (
-            <Reader
+            <Guard key={detail.id} agent={detail.agent} onCancel={() => goto({ view, filter })}><Reader
               notice={detail}
               prefs={prefs}
               onPrefs={onPrefs}
@@ -320,7 +366,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
               chatExists={chatExists}
               onHideSender={() => void hideSender(detail)}
               onUnsubscribe={() => void unsubscribe(detail)}
-            />
+            /></Guard>
           )
           : selectedId
             ? <LoadingState variant="row" count={3} />

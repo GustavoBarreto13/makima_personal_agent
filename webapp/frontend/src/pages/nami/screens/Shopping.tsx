@@ -5,7 +5,8 @@ import { useRef, useState } from 'react'
 import { toast } from '../../../design/headless/toast'
 import { confirm } from '../../../design/headless/confirm'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Chip, EmptyState, ErrorState, Field, IconButton, Input, LoadingState, Modal, MoneyInput, Page, SectionHeader, Select, Tabs } from '../../../design'
+import { Button, CancelButton, Chip, EmptyState, ErrorState, Field, IconButton, Input, LoadingState, Modal, MoneyInput, Page, SectionHeader, Select, Tabs } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { cx } from '../../../design/ui/primitives'
 import { useNami } from '../context'
 import { useLoad } from '../lib/useLoad'
@@ -153,17 +154,20 @@ function ItemRow({ item, onToggle, onRemove, onEdit }: { item: ShoppingItem; onT
 function ListModal({ list, onClose, onDone }: { list: ShoppingList | null; onClose: () => void; onDone: (id: string) => void }) {
   const [name, setName] = useState(list?.name ?? '')
   const [error, setError] = useState<string | null>(null)
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('lista-compras', { name }, (v) => { setName(v.name) }, { item: list?.id, title: (v) => v.name.trim() || 'uma lista' })
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à lista.'); return }
     try {
       if (list) { await namiApi.updateShoppingList(list.id, { name: name.trim() }); onDone(list.id) }
       else { const r = await namiApi.createShoppingList(name.trim()); onDone(r.id) }
+      kept.done()
       onClose()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
+    } catch (e) { kept.failed(e); setError(e instanceof Error ? e.message : 'Não foi possível salvar.') }
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (ev) => { ev.preventDefault(); void save() } }])
   return (
-    <Modal size="sm" title={list ? 'Renomear lista' : 'Nova lista'} onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()}>Salvar</Button></>}>
+    <Modal size="sm" title={list ? 'Renomear lista' : 'Nova lista'} onClose={onClose} draft={kept} footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={() => void save()}>Salvar</Button></>}>
       <Field label="Nome" error={error}>{(a) => <Input {...a} data-autofocus="" value={name} placeholder="Ex.: Farmácia" autoComplete="off" onChange={(e) => { setName(e.target.value); setError(null) }} />}</Field>
     </Modal>
   )
@@ -174,13 +178,15 @@ function ItemModal({ item, onClose, onDone }: { item: ShoppingItem; onClose: () 
   const [name, setName] = useState(item.name)
   const [qty, setQty] = useState(item.quantidade ?? '')
   const [price, setPrice] = useState<number | null>(item.preco_estimado ?? null)
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('item-compras', { name, qty, price }, (v) => { setName(v.name); setQty(v.qty); setPrice(v.price) }, { item: item.id, title: (v) => v.name.trim() || 'um item' })
   const save = async () => {
     if (!name.trim()) return
-    try { await namiApi.updateShoppingItem(item.id, { name: name.trim(), quantidade: qty, preco_estimado: price ?? undefined }); onDone(); onClose() }
-    catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível salvar.', { tone: 'error' }) }
+    try { await namiApi.updateShoppingItem(item.id, { name: name.trim(), quantidade: qty, preco_estimado: price ?? undefined }); onDone(); kept.done(); onClose() }
+    catch (e) { kept.failed(e); toast(e instanceof Error ? e.message : 'Não foi possível salvar.', { tone: 'error' }) }
   }
   return (
-    <Modal size="sm" title="Editar item" onClose={onClose} footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()}>Salvar</Button></>}>
+    <Modal size="sm" title="Editar item" onClose={onClose} draft={kept} footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={() => void save()}>Salvar</Button></>}>
       <Field label="Nome">{(a) => <Input {...a} data-autofocus="" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
       <div className="ds-cols2" style={{ gap: 12 }}>
         <Field label="Quantidade">{(a) => <Input {...a} value={qty} placeholder="Ex.: 2kg" onChange={(e) => setQty(e.target.value)} />}</Field>

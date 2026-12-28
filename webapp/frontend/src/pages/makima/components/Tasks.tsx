@@ -27,6 +27,18 @@ export async function completeTask(id: number, refresh: () => void): Promise<voi
   }
 }
 
+/** Começa um foco de 15 min, numa tarefa ou livre. `remember: false` deixa a duração de costume como está. */
+export async function startFocus(taskId: number | null, refresh: () => void): Promise<void> {
+  try {
+    const session = await kaguyaApi.focus.start({ task_id: taskId, focus_min: 15, break_min: 5, remember: false })
+    saved('Foco de 15 min começou', () => kaguyaApi.focus.discard(session.id), refresh)
+  } catch (e) {
+    failed(e, 'Não deu para começar agora.')
+    // Já havia um foco aberto em outro lugar: recarrega para mostrá-lo aqui.
+    if (e instanceof ApiError) refresh()
+  }
+}
+
 /** Bolinha de concluir: 22 px à vista, 44 px de área de toque. */
 export function CheckDot({ label, onCheck }: { label: string; onCheck: () => Promise<void> }) {
   // Enquanto grava, a bolinha fica marcada e não aceita outro toque.
@@ -51,7 +63,9 @@ export function TaskRow({ step, go, refresh, hide }: TaskProps & { step: Step })
 }
 
 /** Destaque do "Agora": uma tarefa só, com um botão principal e três discretos. */
-export function Lead({ step, date, go, refresh, hide, onSwap, onTalk }: TaskProps & {
+export function Lead({ step, date, go, refresh, hide, compact, onSwap, onTalk }: TaskProps & {
+  /** Só o nome e o botão principal. */
+  compact?: boolean
   step: Step
   /** Hoje no servidor (AAAA-MM-DD); as opções de adiar partem daqui. */
   date: string
@@ -63,20 +77,7 @@ export function Lead({ step, date, go, refresh, hide, onSwap, onTalk }: TaskProp
   const [busy, setBusy] = useState(false)
   const title = hide ? 'Detalhes ocultos' : step.title
 
-  // Começa um foco de 15 min nesta tarefa. `remember: false` deixa a duração de costume como está.
-  const start = async () => {
-    setBusy(true)
-    try {
-      const session = await kaguyaApi.focus.start({ task_id: step.task_id, focus_min: 15, break_min: 5, remember: false })
-      saved('Foco de 15 min começou', () => kaguyaApi.focus.discard(session.id), refresh)
-    } catch (e) {
-      failed(e, 'Não deu para começar agora.')
-      // Já havia um foco aberto em outro lugar: recarrega para mostrá-lo aqui.
-      if (e instanceof ApiError) refresh()
-    } finally {
-      setBusy(false)
-    }
-  }
+  const start = () => { setBusy(true); void startFocus(step.task_id, refresh).finally(() => setBusy(false)) }
 
   return (
     <div className="mk-now" key={step.task_id}>
@@ -89,12 +90,12 @@ export function Lead({ step, date, go, refresh, hide, onSwap, onTalk }: TaskProp
         </div>
         {onTalk && <IconButton icon="journal" label="Conversar sobre isto" onClick={onTalk} />}
       </div>
-      <Button variant="primary" block icon="play" disabled={busy} onClick={() => void start()}>Começar 15 min</Button>
-      <div className="mk-quiet">
+      <Button variant="primary" block icon="play" disabled={busy} onClick={start}>Começar 15 min</Button>
+      {!compact && <div className="mk-quiet">
         <button type="button" onClick={() => setSheet('split')}>Dividir</button>
         {onSwap && <button type="button" onClick={onSwap}>Trocar</button>}
         <button type="button" onClick={() => setSheet('later')}>Adiar</button>
-      </div>
+      </div>}
       {sheet === 'split' && <SplitSheet step={step} title={title} refresh={refresh} onClose={() => setSheet(undefined)} />}
       {sheet === 'later' && <LaterSheet step={step} date={date} refresh={refresh} onClose={() => setSheet(undefined)} />}
     </div>

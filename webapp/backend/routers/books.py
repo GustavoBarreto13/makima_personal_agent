@@ -47,6 +47,7 @@ from agents.frieren.tools import (
 
 # Função de consulta estruturada — retorna dict (não string HTML)
 from agents.frieren.tools import get_book_by_id
+from agents.frieren.tools import find_by_isbn
 
 
 # Tools de estantes, feed de atividade e heatmap — retornam dicts com status
@@ -551,6 +552,23 @@ def replace_favorites(body: FavoritesBody, user: dict = Depends(require_user)) -
         A vitrine nova.
     """
     return _dict_check(set_book_favorites(body.ids))
+
+
+@router.get("/by-isbn/{isbn}")
+def book_by_isbn(isbn: str, user: dict = Depends(require_user)) -> dict:
+    """Achar um livro pelo código de barras: primeiro na biblioteca, depois no Google Books (spec 099).
+
+    Args:
+        isbn: Os 10 ou 13 dígitos do código, com ou sem hífens.
+        user: Dados do usuário autenticado.
+
+    Returns:
+        `{"status": "ok", "owned": {id, title, status} | None, "found": metadados | None}`.
+    """
+    found = find_by_isbn(isbn)
+    if found.get("status") == "error":
+        raise HTTPException(status_code=400, detail=found["message"])
+    return found
 
 
 @router.get("/search-google")

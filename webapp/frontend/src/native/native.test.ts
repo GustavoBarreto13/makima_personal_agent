@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { closeTopOverlay, decideBack, hasOpenOverlay } from './backButton'
 import { isSensitiveRoute } from './privacy'
-import { LOCK_GRACE_MS, shouldLock } from './appLockRules'
+import { LOCK_GRACE_MS, OpenAreas, shouldLock, waitLabel } from './appLockRules'
 import { DEFAULT_CHANNEL_ID, PUSH_CHANNELS, channelFor } from './pushChannels'
 import { parseDeepLink } from '../lib/deepLink'
 
@@ -50,7 +50,7 @@ describe('overlay no DOM', () => {
 })
 
 describe('isSensitiveRoute', () => {
-  it.each(['/violet', '/violet/dia/2026-10-12', '/journal', '/journal/x', '/nami', '/nami/contas'])('%s é sensível', (r) => {
+  it.each(['/violet', '/violet/dia/2026-10-12', '/journal', '/journal/x', '/nami', '/nami/contas', '/maomao', '/maomao/dia', '/Lucy'])('%s é sensível', (r) => {
     expect(isSensitiveRoute(r)).toBe(true)
   })
   it.each(['/', '/kaguya', '/frieren', '/violetx', '/journalx', '/namix'])('%s não é sensível', (r) => {
@@ -79,6 +79,28 @@ describe('shouldLock', () => {
   })
 })
 
+describe('áreas protegidas', () => {
+  it('dentro não há prazo; fora, vale por 2 minutos; o app sair da tela tranca tudo', () => {
+    const areas = new OpenAreas()
+    expect(areas.isOpen('violet', 0)).toBe(false)
+    areas.open('violet')
+    expect(areas.isOpen('violet', 999 * LOCK_GRACE_MS)).toBe(true)
+    areas.leave('violet', 1000)
+    expect(areas.isOpen('violet', 1000 + LOCK_GRACE_MS - 1)).toBe(true)
+    expect(areas.isOpen('violet', 1000 + LOCK_GRACE_MS)).toBe(false)
+    // Voltar depois do prazo não reabre sozinho.
+    areas.enter('violet', 1000 + LOCK_GRACE_MS)
+    expect(areas.isOpen('violet', 1000 + LOCK_GRACE_MS)).toBe(false)
+    areas.open('violet'); areas.open('nami')
+    areas.closeAll()
+    expect(areas.isOpen('violet', 0) || areas.isOpen('nami', 0)).toBe(false)
+  })
+  it('a espera aparece em minutos e segundos', () => {
+    expect(waitLabel(30_000)).toBe('0:30')
+    expect(waitLabel(119_001)).toBe('2:00')
+  })
+})
+
 describe('canais de push', () => {
   it('agente conhecido usa o próprio canal; desconhecido cai no geral', () => {
     expect(channelFor('Kaguya')).toBe('kaguya')
@@ -88,7 +110,7 @@ describe('canais de push', () => {
   })
   it('Nami, Violet e Lucy escondem o conteúdo na tela de bloqueio (igual ao backend)', () => {
     const privados = PUSH_CHANNELS.filter((c) => c.private).map((c) => c.id).sort()
-    expect(privados).toEqual(['lucy', 'nami', 'violet'])
+    expect(privados).toEqual(['lucy', 'maomao', 'nami', 'violet'])
   })
   it('todo canal tem id único', () => {
     const ids = PUSH_CHANNELS.map((c) => c.id)

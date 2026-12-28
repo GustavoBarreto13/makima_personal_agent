@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { parseDeepLink } from './deepLink'
-import { parseSharedLink, resolveShare, shareDeepLink, shareSearchText } from './shareTarget'
+import { parseSharedLink, shareDeepLink, shareSearchText } from './shareTarget'
 
 describe('parseSharedLink', () => {
   it.each([
@@ -16,6 +16,12 @@ describe('parseSharedLink', () => {
     ['https://anilist.co/anime/21/ONE-PIECE', ['marin'], 'anilist', 'anime', '21'],
     ['https://anilist.co/manga/30002/Berserk', ['frieren'], 'anilist', 'manga', '30002'],
     ['https://books.google.com.br/books?id=zyTCAlFPjgYC&hl=pt', ['frieren'], 'googlebooks', 'book', 'zyTCAlFPjgYC'],
+    ['https://www.amazon.com.br/Hobbit-J-R-R-Tolkien/dp/8595084742/ref=sr_1_1', ['frieren'], 'amazon', 'book', '8595084742'],
+    ['https://www.google.com/maps/place/Museu+do+Amanh%C3%A3/@-22.89,-43.18,17z', ['yato'], 'maps', 'place', 'Museu+do+Amanh%C3%A3'],
+    ['https://maps.app.goo.gl/AbC123', ['yato'], 'maps', 'place', 'AbC123'],
+    ['https://youtu.be/dQw4w9WgXcQ?si=x', [], 'youtube', 'video', 'dQw4w9WgXcQ'],
+    ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', [], 'youtube', 'video', 'dQw4w9WgXcQ'],
+    ['https://www.instagram.com/p/XyZ/', [], 'social', 'post', 'XyZ'],
   ])('%s', (texto, agents, provider, kind, id) => {
     expect(parseSharedLink(texto)).toMatchObject({ agents, provider, kind, id })
   })
@@ -43,12 +49,13 @@ describe('parseSharedLink', () => {
     ['https://myanimelist.net/anime/abc'], // id inválido
     ['https://evil.com/?u=https://letterboxd.com/film/x/'], // domínio errado
     ['12345'],
+    ['https://www.amazon.com.br/Cafeteira/dp/B08N5WRWNW'], // produto, não livro
   ])('não reconhece %j', (texto) => {
     expect(parseSharedLink(texto)).toBeNull()
   })
 })
 
-describe('shareSearchText / shareDeepLink / resolveShare', () => {
+describe('shareSearchText / shareDeepLink', () => {
   it('tira o título do endereço (Letterboxd, TMDB, MAL, AniList)', () => {
     const t = (u: string) => shareSearchText(parseSharedLink(u)!)
     expect(t('https://letterboxd.com/film/parasite-2019/')).toBe('parasite 2019')
@@ -76,13 +83,6 @@ describe('shareSearchText / shareDeepLink / resolveShare', () => {
     expect(shareDeepLink(parseSharedLink('https://www.imdb.com/title/tt0111161/')!, 'mai')).toBe('makima://mai')
   })
 
-  it('resolveShare: um agente abre direto; IMDb pergunta; desconhecido desiste', () => {
-    expect(resolveShare('olha: https://www.themoviedb.org/tv/1399-game-of-thrones')).toEqual({ kind: 'open', link: 'makima://mai/compartilhar/game-of-thrones' })
-    const imdb = resolveShare('https://www.imdb.com/title/tt0111161/')
-    expect(imdb.kind).toBe('choose')
-    expect(imdb.kind === 'choose' && imdb.options.map((o) => o.label)).toEqual(['Filme', 'Série'])
-    expect(resolveShare('https://exemplo.com/x')).toEqual({ kind: 'unknown' })
-  })
 
   it('links da loja Steam vão para a Futaba (jogos) e abrem a busca pelo nome', () => {
     const l = parseSharedLink('Joga isso: https://store.steampowered.com/app/1245620/ELDEN_RING/')!

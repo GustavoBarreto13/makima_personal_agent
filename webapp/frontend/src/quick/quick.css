@@ -52,6 +52,15 @@
 .qk-hint svg { flex: none; }
 .qk-err { color: var(--ds-danger); }
 
+/* ── vários pedidos ── */
+.qk-many { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.qk-many ul { list-style: none; display: flex; flex-direction: column; min-height: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
+.qk-many li { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; border-top: 1px solid var(--ds-line-2); }
+.qk-many-on { flex: none; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+.qk-many-on input { width: 22px; height: 22px; accent-color: var(--ds-accent); }
+.qk-many-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.qk-many-text { min-height: 28px; margin: 0; padding: 0 4px; color: var(--ds-ink-1); overflow-wrap: anywhere; }
+
 /* ── recentes e todas as ações ── */
 .qk-view { display: flex; flex-direction: column; min-height: 0; max-height: min(560px, 70vh); }
 .qk-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; }

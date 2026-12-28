@@ -6,12 +6,14 @@ Execute com:
 """
 
 import os
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 from agents.db import run_dml, run_select
 from agents.kaguya import tools_focus, tools_tasks
+from agents.kaguya.tz import today_sp
 from notifications import desktop, prefs, store
 from tests.agents.db_testing import banco_temporario
 from tests.agents.komi_testing import SCHEMAS_COMPLETOS
@@ -72,7 +74,9 @@ def acao(token, action):
 def test_desfazer_do_aviso_vale_uma_vez(action):
     from webapp.backend.push_actions import sign_action_token
 
-    tarefa = tools_tasks.create_task("Regar", due_date="2026-12-28", due_time="10:00", recurrence={"rrule": "FREQ=DAILY", "mode": "fixed"})
+    # Longe de hoje: numa data que já é amanhã, "Amanhã" não mudaria nada
+    dia = (today_sp() + timedelta(days=5)).isoformat()
+    tarefa = tools_tasks.create_task("Regar", due_date=dia, due_time="10:00", recurrence={"rrule": "FREQ=DAILY", "mode": "fixed"})
     id = tarefa.get("task_id") or tarefa["id"]
     estado = "SELECT id, due_date, due_time, completed_at FROM tasks WHERE deleted_at IS NULL ORDER BY id"
     antes = run_select(estado)

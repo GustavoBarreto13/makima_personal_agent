@@ -456,6 +456,60 @@ def _find_book_by_query(query: str) -> dict | None:
     return rows[0]
 
 
+def isbn_forms(isbn: str) -> list[str]:
+    """Escrever um ISBN nas formas em que ele pode estar guardado (13 e 10 dígitos).
+
+    Returns:
+        As formas válidas, a de 13 primeiro. Vazio quando o código não é de livro (dígito final não confere).
+
+    Example:
+        >>> isbn_forms("978-85-359-0277-8")
+        ['9788535902778', '8535902775']
+        >>> isbn_forms("7891000100103")
+        []
+    """
+    code = re.sub(r"[\s-]", "", isbn or "").upper()
+    if re.fullmatch(r"\d{9}[\dX]", code):
+        total = sum((10 - i) * (10 if c == "X" else int(c)) for i, c in enumerate(code))
+        if total % 11:
+            return []
+        core = code[:9]
+    elif re.fullmatch(r"97[89]\d{10}", code):
+        if sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(code)) % 10:
+            return []
+        if code.startswith("979"):
+            return [code]  # os 979 não têm forma de 10 dígitos
+        core = code[3:12]
+    else:
+        return []
+    check13 = -sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate("978" + core)) % 10
+    check10 = -sum((10 - i) * int(c) for i, c in enumerate(core)) % 11
+    return [f"978{core}{check13}", core + ("X" if check10 == 10 else str(check10))]
+
+
+def find_by_isbn(isbn: str) -> dict:
+    """Procurar um livro pelo ISBN: primeiro na biblioteca, depois no Google Books. Não grava nada.
+
+    Args:
+        isbn: Código lido ou digitado.
+
+    Returns:
+        ``{"status": "ok", "owned", "found"}``. ``owned`` = já está na biblioteca; ``found`` = achado fora dela.
+    """
+    forms = isbn_forms(isbn)
+    if not forms:
+        return {"status": "error", "message": "Este código não é de um livro. Confira os números."}
+    columns = "SELECT id, title, status FROM books WHERE deleted = FALSE AND "
+    rows = run_select(columns + "REPLACE(isbn, '-', '') = ANY(%(forms)s) ORDER BY updated_at DESC LIMIT 1", {"forms": forms})
+    if rows:
+        return {"status": "ok", "owned": rows[0], "found": None}
+    found = next(iter(_fetch_google_books(f"isbn:{forms[0]}", max_results=1)), None)
+    if found and found["google_books_id"]:
+        # A mesma edição pode ter sido cadastrada pelo título, sem o ISBN.
+        rows = run_select(columns + "google_books_id = %(gid)s LIMIT 1", {"gid": found["google_books_id"]})
+    return {"status": "ok", "owned": rows[0] if rows else None, "found": None if rows else found}
+
+
 def _parse_volume(volume_id: str, info: dict) -> dict:
     """Extrai os metadados de um `volumeInfo` da Google Books API para o formato interno.
 

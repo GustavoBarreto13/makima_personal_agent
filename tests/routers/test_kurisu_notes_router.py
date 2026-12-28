@@ -99,9 +99,10 @@ def test_sem_login_nenhuma_rota_responde(client_anonimo):
 def test_idempotencia_cobre_post_e_patch_das_notas():
     assert is_eligible("POST", "/api/kurisu/notes")
     assert is_eligible("PATCH", "/api/kurisu/notes/3f2a-bc")
-    assert not is_eligible("PATCH", "/api/kurisu/notes/3f2a/move")
-    assert not is_eligible("DELETE", "/api/kurisu/notes/3f2a")
-    assert not is_eligible("PATCH", "/api/tasks/12")
+    # Spec 102: mover e apagar também esperam na fila sem internet.
+    assert is_eligible("PATCH", "/api/kurisu/notes/3f2a/move")
+    assert is_eligible("DELETE", "/api/kurisu/notes/3f2a")
+    assert not is_eligible("GET", "/api/kurisu/notes/3f2a")
 
 
 # ── fatia 2: links, backlinks, nota do dia e modelos ─────────────────────────────

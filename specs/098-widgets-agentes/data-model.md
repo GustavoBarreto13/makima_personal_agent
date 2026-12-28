@@ -20,12 +20,24 @@ Campo ausente recebe o padrão. A opção antiga de mostrar atrasadas na Agenda 
 
 ## Ação do widget (`actions`, até 50 já enviadas, por 7 dias; as que esperam envio não têm limite)
 
-`id`, `label` (vazio se a instância é privada), `kind`, `ref`, `undoPath`, `undoBody`, `before`, `day` e `doneAt` (dia e hora do toque, em São Paulo), `state` (`sending`, `done`, `failed`, `undone`).
+| Campo | O que é |
+|---|---|
+| `id` | Também é a chave de reenvio. A volta usa `<id>-undo` |
+| `kind`, `ref` | O que foi feito (`task`, `habit`, `habit_off`) e em qual item. O endereço de ida e o de volta saem daqui |
+| `label` | Nome do item; vazio se a instância é privada |
+| `day`, `at` | Dia (São Paulo) e instante do toque |
+| `state` | `sending`, `done`, `failed`, `undone` |
+| `tried` | O pedido já saiu alguma vez. Sem isto, desfazer só cancela, sem mandar a volta |
+| `undoWaiting` | A volta ainda espera envio |
+| `touchedAt`, `settledAt` | Último toque e hora da resposta. Definem os 60 segundos do Desfazer e se o dado guardado já inclui a ação |
+| `message` | O motivo, quando o servidor recusa |
+
+**A resposta do servidor nunca é alterada.** As ações são aplicadas por cima dela na hora de desenhar (`applyActions`), por isso desfazer ou receber uma recusa não precisa de cópia do estado anterior. O código está em `WidgetLog.kt`; a configuração, em `WidgetConfig.kt`.
 
 ```text
 toque ──▶ sending ──ok──▶ done ──desfazer──▶ undone
              ├──sem internet──▶ continua em sending e tenta depois
-             └──recusado──▶ failed (o item volta ao estado de `before`)
+             └──recusado──▶ failed (a ação deixa de ser aplicada e o item volta)
 ```
 
 O widget já mostra o resultado em `sending`. Desfazer nesse estado cancela o envio ou, se ele já saiu, envia a volta em seguida. Ações do mesmo item saem na ordem em que foram feitas.

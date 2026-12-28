@@ -13,7 +13,7 @@ Usage:
     app.include_router(series_router.router, prefix="/api/series", tags=["series"])
 """
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -21,6 +21,8 @@ from pydantic import BaseModel
 from webapp.backend.deps import require_user
 
 # ── Tools da Mai — importadas diretamente (sem instanciar agente ADK) ─────────
+from agents.mai.tools_stats import get_stats_payload
+from agents.mai.undo import undo_change, with_undo
 from agents.mai.tools import (
     search_series,
     add_series,
@@ -35,8 +37,12 @@ from agents.mai.tools import (
     get_watchlist,
     get_diary,
     get_upcoming,
-    get_stats,
+    delete_log,
     delete_series,
+    get_favorites,
+    restore_series,
+    set_favorites,
+    update_log,
     sync_metadata,
     get_episodes_for_season,
     set_episode_watched,   # toggle cumulativo de episódio individual (checkbox da DetailScreen)
@@ -59,8 +65,10 @@ def _check_result(result: dict) -> dict:
         O mesmo dict se status == "ok".
 
     Raises:
-        HTTPException: 400 se status == "error".
+        HTTPException: 400 se status == "error"; 409 se a série mudou depois (Desfazer).
     """
+    if result.get("conflict"):
+        raise HTTPException(status_code=409, detail=result["message"])
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message", "Erro desconhecido."))
     return result
@@ -70,6 +78,13 @@ def _check_result(result: dict) -> dict:
 
 # O prefixo "/api/series" é adicionado em main.py
 router = APIRouter()
+
+
+def _log_change(log_id: str, action) -> dict:
+    """Mudar uma sessão guardando como desfazer; a série dela sai do próprio diário."""
+    from agents.mai.tools import _log_row
+    log = _log_row(log_id)
+    return with_undo(log["series_id"], action) if log else action()
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -108,6 +123,36 @@ class RateSeriesBody(BaseModel):
 class SetNotesBody(BaseModel):
     """Body para salvar anotações livres do usuário."""
     notes: str  # Texto das anotações (pode ser '' para limpar)
+
+
+class FavoritesBody(BaseModel):
+    """Body para trocar as séries favoritas do Início."""
+    ids: list[str]  # até 4, em ordem
+
+
+class UpdateLogBody(BaseModel):
+    """Body para corrigir uma sessão. Só entra o que foi enviado: `null` apaga o campo, ausente não mexe."""
+    watched_date: Optional[str] = None
+    season_number: Optional[int] = None
+    ep_start: Optional[int] = None
+    ep_end: Optional[int] = None
+    episodes_count: Optional[int] = None
+    rating: Optional[float] = None
+    review: Optional[str] = None
+
+
+class PreviousState(BaseModel):
+    """O que uma gravação mudou, devolvido por ela mesma em `previous` (`agents/mai/undo.py`)."""
+    fields: dict[str, Any] = {}
+    seen: dict[str, list] = {}
+    again: dict[str, list] = {}
+    logs: dict[str, list] = {}
+
+
+class UndoBody(BaseModel):
+    """Body para desfazer uma gravação."""
+    previous: PreviousState
+    expected_updated_at: str  # `updated_at` que veio junto de `previous`
 
 
 class ToggleEpisodeBody(BaseModel):
@@ -202,7 +247,7 @@ def get_diary_endpoint(
     """Retornar o diário de sessões em ordem cronológica decrescente.
 
     Args:
-        limit: Máximo de sessões (padrão 50, máximo 200).
+        limit: Máximo de sessões (padrão 50, máximo 1000).
         user: Usuário autenticado.
 
     Returns:
@@ -223,20 +268,36 @@ def get_upcoming_endpoint(user: dict = Depends(require_user)) -> dict:
 
 @router.get("/stats")
 def get_stats_endpoint(
-    year: Optional[int] = Query(default=None, description="Ano de referência (padrão: ano atual)"),
+    year: int = Query(default=0, description="Ano (0 = ano atual)"),
+    month: Optional[int] = Query(default=None, description="Mês 1-12; vazio = ano inteiro"),
     user: dict = Depends(require_user),
 ) -> dict:
-    """Retornar estatísticas anuais de séries assistidas.
+    """Estatísticas de séries no contrato `StatsPayload` do Design System (spec 106)."""
+    return _check_result(get_stats_payload(year=year, month=month))
 
-    Args:
-        year: Ano (padrão: ano atual).
-        user: Usuário autenticado.
 
-    Returns:
-        Dict com total_series, total_episodes, total_hours, avg_rating,
-        top_genres, top_networks, by_status, monthly (12 valores).
-    """
-    return _check_result(get_stats(year=year))
+@router.get("/favorites")
+def get_favorites_endpoint(user: dict = Depends(require_user)) -> dict:
+    """As séries favoritas do Início, em ordem."""
+    return _check_result(get_favorites())
+
+
+@router.put("/favorites")
+def set_favorites_endpoint(body: FavoritesBody, user: dict = Depends(require_user)) -> dict:
+    """Trocar as favoritas (até 4). `previous` traz os ids de antes, para desfazer."""
+    return _check_result(set_favorites(body.ids))
+
+
+@router.patch("/logs/{log_id}")
+def update_log_endpoint(log_id: str, body: UpdateLogBody, user: dict = Depends(require_user)) -> dict:
+    """Corrigir uma sessão do diário, com progresso recalculado."""
+    return _check_result(_log_change(log_id, lambda: update_log(log_id, body.model_dump(exclude_unset=True))))
+
+
+@router.delete("/logs/{log_id}")
+def delete_log_endpoint(log_id: str, user: dict = Depends(require_user)) -> dict:
+    """Tirar uma sessão do diário. Volta com `POST /{series_id}/undo`."""
+    return _check_result(_log_change(log_id, lambda: delete_log(log_id)))
 
 
 # ── Criação ──────────────────────────────────────────────────────────────────
@@ -321,7 +382,7 @@ def log_watch_endpoint(
         Dict com 'log_id' e 'episodes_count' registrados.
     """
     return _check_result(
-        log_watch(
+        with_undo(series_id, lambda: log_watch(
             series_id=series_id,
             watched_date=body.watched_date,
             season_number=body.season_number,
@@ -331,20 +392,20 @@ def log_watch_endpoint(
             rating=body.rating,
             review=body.review,
             rewatch=body.rewatch,
-        )
+        ))
     )
 
 
 @router.post("/{series_id}/rewatch")
 def start_rewatch_endpoint(series_id: str, user: dict = Depends(require_user)) -> dict:
     """Iniciar uma nova rodada de rewatch para uma série concluída."""
-    return _check_result(start_rewatch(series_id=series_id))
+    return _check_result(with_undo(series_id, lambda: start_rewatch(series_id=series_id)))
 
 
 @router.delete("/{series_id}/rewatch")
 def cancel_rewatch_endpoint(series_id: str, user: dict = Depends(require_user)) -> dict:
     """Cancelar um rewatch em andamento sem apagar sessões do diário."""
-    return _check_result(cancel_rewatch(series_id=series_id))
+    return _check_result(with_undo(series_id, lambda: cancel_rewatch(series_id=series_id)))
 
 
 @router.patch("/{series_id}/status")
@@ -363,7 +424,7 @@ def update_status_endpoint(
     Returns:
         Dict com 'series_id' e 'new_status'.
     """
-    return _check_result(update_status(series_id=series_id, status=body.status))
+    return _check_result(with_undo(series_id, lambda: update_status(series_id=series_id, status=body.status)))
 
 
 @router.patch("/{series_id}/rating")
@@ -382,7 +443,7 @@ def rate_series_endpoint(
     Returns:
         Dict com 'series_id' e 'rating'.
     """
-    return _check_result(rate_series(series_id=series_id, rating=body.rating))
+    return _check_result(with_undo(series_id, lambda: rate_series(series_id=series_id, rating=body.rating)))
 
 
 @router.patch("/{series_id}/notes")
@@ -401,7 +462,7 @@ def set_notes_endpoint(
     Returns:
         Dict com status='ok'.
     """
-    return _check_result(set_notes(series_id=series_id, notes=body.notes))
+    return _check_result(with_undo(series_id, lambda: set_notes(series_id=series_id, notes=body.notes)))
 
 
 @router.post("/{series_id}/sync-metadata", status_code=202)
@@ -441,6 +502,18 @@ def delete_series_endpoint(
     return _check_result(delete_series(series_id=series_id))
 
 
+@router.post("/{series_id}/restore")
+def restore_series_endpoint(series_id: str, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a exclusão de uma série."""
+    return _check_result(restore_series(series_id))
+
+
+@router.post("/{series_id}/undo")
+def undo_endpoint(series_id: str, body: UndoBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer uma gravação com o `previous` que ela devolveu. `409` se a série mudou depois."""
+    return _check_result(undo_change(series_id, body.previous.model_dump(), body.expected_updated_at))
+
+
 @router.patch("/{series_id}/episodes/{season_number}/{episode_number}")
 def toggle_episode_endpoint(
     series_id: str,
@@ -468,12 +541,12 @@ def toggle_episode_endpoint(
         Dict com watched, episodes_watched (novo total da série) e changed (bool).
     """
     return _check_result(
-        set_episode_watched(
+        with_undo(series_id, lambda: set_episode_watched(
             series_id=series_id,
             season_number=season_number,
             episode_number=episode_number,
             watched=body.watched,
-        )
+        ))
     )
 
 
@@ -502,11 +575,11 @@ def toggle_season_endpoint(
         Dict com series_id, season_number, watched e episodes_watched (novo total).
     """
     return _check_result(
-        set_season_watched(
+        with_undo(series_id, lambda: set_season_watched(
             series_id=series_id,
             season_number=season_number,
             watched=body.watched,
-        )
+        ))
     )
 
 

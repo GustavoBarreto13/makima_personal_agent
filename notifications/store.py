@@ -24,8 +24,11 @@ BULK_ACTIONS = ("read", "unread", "archive", "unarchive", "archive_read")
 
 # Colunas da listagem: de propósito SEM o corpo (pesado); o corpo só vem em get()
 _LIST_COLUMNS = (
-    "id, kind, agent, title, summary, body_format, link, sender_id, created_at, read_at, archived_at"
+    "id, kind, agent, title, summary, body_format, link, sender_id, created_at, read_at, archived_at, subject, resolved_at, action"
 )
+
+# Botões que pedem uma decisão: só estes sobem para o destaque da Central (FR-007).
+DECISIONS = ("nami_accept", "nami_paid", "complete")
 
 # Filtro de cada visão (sempre sobre a tabela `notifications`).
 _VIEW_WHERE = {
@@ -61,6 +64,10 @@ def _row(r: dict, with_body: bool = False) -> dict:
         "archived_at": _iso(r["archived_at"]),
         "read": r["read_at"] is not None,  # lido = tem carimbo de leitura
         "archived": r["archived_at"] is not None,
+        "subject": r.get("subject"),
+        "resolved": r.get("resolved_at") is not None,
+        # Ainda espera uma resposta? O botão do aviso e a tela da Central usam o mesmo critério.
+        "decision": r.get("resolved_at") is None and any(a in DECISIONS for a in (r.get("action") or {}).get("actions", [])),
     }
     # O corpo (HTML) só vai quando alguém abre o aviso, para a lista ficar leve
     if with_body:
@@ -82,11 +89,13 @@ def record(
     sender_id: int | None = None,
     dedup_key: str | None = None,
     action: dict | None = None,
+    subject: str | None = None,
 ) -> int | None:
     """Grava um aviso na central.
 
     O corpo é sanitizado aqui — quem chama manda o texto bruto. `dedup_key` repetido não grava de novo.
     `action` diz o que os botões podem fazer: `{"kind", "id", "actions"}` (spec 093).
+    `subject` é o item de que o aviso fala (`task:42`): avisos do mesmo item andam juntos (spec 100).
 
     Returns:
         O id do aviso novo, ou `None` se o `dedup_key` já existia.
@@ -100,8 +109,8 @@ def record(
         cur.execute(
             """
             INSERT INTO notifications (kind, agent, title, summary, body, body_format, link,
-                                       source_ref, sender_id, dedup_key, action)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                       source_ref, sender_id, dedup_key, action, subject)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             -- Mesma dedup_key = mesmo aviso: não grava de novo (e RETURNING volta vazio)
             ON CONFLICT (dedup_key) DO NOTHING
             RETURNING id
@@ -118,6 +127,7 @@ def record(
                 sender_id,
                 dedup_key,
                 json.dumps(action) if action else None,
+                subject,
             ),
         )
         row = cur.fetchone()
@@ -131,12 +141,17 @@ def list_(
     agent: str | None = None,
     kind: str | None = None,
     read: bool | None = None,
+    subject: str | None = None,
+    state: str | None = None,
+    group: bool = False,
     limit: int = 40,
     cursor: int | None = None,
 ) -> dict:
     """Lista paginada por cursor (id decrescente), sem o corpo.
 
     `read=False` traz só as não lidas e `read=True` só as lidas; `None` não filtra por leitura.
+    `state`: `open` (não resolvidas), `decision` (esperam uma resposta) ou `archived`.
+    `group=True` traz só o aviso mais novo de cada assunto, com `more` = quantos outros há dele nesta visão.
 
     Returns:
         `{"items": [...], "next_cursor": int | None}`.
@@ -155,6 +170,22 @@ def list_(
         where.append("read_at IS NOT NULL")
     elif read is False:
         where.append("read_at IS NULL")
+    if subject:
+        where.append("subject = %(subject)s")
+        params["subject"] = subject
+    if state == "archived":
+        where[0] = _VIEW_WHERE["archived"]
+    elif state in ("open", "decision"):
+        where.append("resolved_at IS NULL")
+    if state == "decision":
+        where.append("action->'actions' ?| %(decisions)s")
+        params["decisions"] = list(DECISIONS)
+    more = "0"
+    if group:
+        # O mais novo do assunto representa os outros. Os filtros valem dos dois lados: um lido não esconde um não lido.
+        same = " AND ".join(where)
+        more = f"(SELECT COUNT(*) FROM notifications o WHERE o.subject = n.subject AND o.id < n.id AND {same})"
+        where.append(f"(subject IS NULL OR id = (SELECT MAX(o.id) FROM notifications o WHERE o.subject = n.subject AND {same}))")
     # Paginação por cursor: "traga os anteriores ao último id que você já viu"
     if cursor:
         where.append("id < %(cursor)s")
@@ -162,13 +193,13 @@ def list_(
     limit = max(1, min(int(limit), 100))  # entre 1 e 100 itens por página
     params["lim"] = limit + 1  # pedimos 1 a mais só para saber se existe próxima página
     rows = run_select(
-        f"SELECT {_LIST_COLUMNS} FROM notifications WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %(lim)s",
+        f"SELECT {_LIST_COLUMNS}, {more} AS more FROM notifications n WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT %(lim)s",
         params,
     )
     tem_mais = len(rows) > limit
     rows = rows[:limit]  # descarta o item "sentinela" extra
     return {
-        "items": [_row(r) for r in rows],
+        "items": [{**_row(r), "more": int(r.get("more") or 0)} for r in rows],
         # Só devolve cursor se houver mais; o front o reenvia para pedir a página seguinte
         "next_cursor": rows[-1]["id"] if tem_mais and rows else None,
     }
@@ -293,6 +324,117 @@ def bulk(
         return [r[0] for r in cur.fetchall()]
 
 
+def resolve(*subjects: str) -> int:
+    """Marcar como resolvidos todos os avisos de um item e tirá-los dos celulares (spec 100).
+
+    O aviso não some da Central: fica lido. Sem nenhum aviso aberto do assunto, não faz nada e não chama o Google.
+
+    Args:
+        subjects: Assuntos, como `task:42`.
+
+    Returns:
+        Quantos avisos mudaram.
+    """
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE notifications SET resolved_at = NOW(), read_at = COALESCE(read_at, NOW()), remind_at = NULL "
+            "WHERE subject = ANY(%s) AND resolved_at IS NULL RETURNING subject", (list(subjects),))
+        changed = [r[0] for r in cur.fetchall()]
+    if changed:
+        from notifications.withdraw import withdraw
+
+        for subject in set(changed):
+            withdraw(subject)
+    return len(changed)
+
+
+def reopen(*subjects: str) -> int:
+    """Desfazer `resolve`: os avisos do item voltam a esperar resposta (continuam lidos)"""
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET resolved_at = NULL WHERE subject = ANY(%s) AND resolved_at IS NOT NULL", (list(subjects),))
+        return cur.rowcount
+
+
+def snooze(notification_id: int, minutes: int = 60) -> str:
+    """Guardar o "Lembrar depois" de um aviso. Só vale uma vez e não muda a data do item (FR-006).
+
+    Returns:
+        `ok`, `again` (já estava marcado ou já repetiu), `done` (resolvido ou arquivado) ou `missing`.
+    """
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE notifications SET remind_at = NOW() + make_interval(mins => %s) WHERE id = %s AND remind_at IS NULL "
+            "AND reminded_at IS NULL AND resolved_at IS NULL AND archived_at IS NULL", (minutes, notification_id))
+        if cur.rowcount:
+            return "ok"
+        cur.execute("SELECT resolved_at IS NOT NULL OR archived_at IS NOT NULL FROM notifications WHERE id = %s", (notification_id,))
+        row = cur.fetchone()
+    return "missing" if row is None else "done" if row[0] else "again"
+
+
+def unsnooze(notification_id: int) -> bool:
+    """Desfazer o "Lembrar depois", se ele ainda não repetiu"""
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET remind_at = NULL WHERE id = %s AND remind_at IS NOT NULL", (notification_id,))
+        return cur.rowcount > 0
+
+
+def claim_reminders() -> list[dict]:
+    """Pegar os avisos cuja hora de repetir chegou. Pegar e marcar são o mesmo comando, então cada um sai uma vez só.
+
+    Returns:
+        `[{"id", "kind", "agent", "title", "summary", "link", "subject", "action"}]`.
+    """
+    import psycopg2.extras
+
+    ensure_schema()
+    with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(
+            "UPDATE notifications SET remind_at = NULL, reminded_at = NOW() WHERE remind_at <= NOW() AND resolved_at IS NULL "
+            "AND archived_at IS NULL RETURNING id, kind, agent, title, summary, link, subject, action")
+        return [dict(r) for r in cur.fetchall()]
+
+
+def hold(notification_id: int, minutes: int, push: dict) -> bool:
+    """Segurar o push de um aviso: a pessoa está no computador, que já o mostra (spec 103).
+
+    Args:
+        notification_id: Aviso gravado.
+        minutes: Quanto esperar por uma resposta.
+        push: O que mandar ao celular depois, sem o token dos botões.
+    """
+    import json
+
+    ensure_schema()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE notifications SET held_until = NOW() + make_interval(mins => %s), held_push = %s WHERE id = %s",
+                    (minutes, json.dumps(push), notification_id))
+        return cur.rowcount > 0
+
+
+def claim_held() -> list[dict]:
+    """Pegar os avisos segurados que ninguém respondeu. O lido, resolvido ou arquivado enquanto isso é esquecido.
+
+    Returns:
+        `[{"id", "kind", "agent", "title", "subject", "action", "push", "waited"}]`; `waited` = minutos desde que o aviso nasceu.
+    """
+    import psycopg2.extras
+
+    ensure_schema()
+    with get_conn() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(
+            "WITH due AS (SELECT id, held_push FROM notifications WHERE held_until <= NOW() FOR UPDATE SKIP LOCKED) "
+            "UPDATE notifications n SET held_until = NULL, held_push = NULL FROM due WHERE n.id = due.id "
+            "RETURNING n.id, n.kind, n.agent, n.title, n.subject, n.action, due.held_push AS push, "
+            "EXTRACT(EPOCH FROM NOW() - n.created_at)::int / 60 AS waited, "
+            "(n.read_at IS NOT NULL OR n.resolved_at IS NOT NULL OR n.archived_at IS NOT NULL) AS over")
+        return [dict(r) for r in cur.fetchall() if not r["over"]]
+
+
 def unread_count() -> dict:
     """Quantas não lidas (fora do arquivo).
 
@@ -340,4 +482,8 @@ def purge(*, reminder_days: int = 7, archived_days: int = 180) -> dict:
             (archived_days,),
         )
         apagados = cur.rowcount
+        # Passo 3: escolhas de aparelhos que foram desconectados (spec 100)
+        cur.execute("SELECT to_regclass('mobile_devices')")
+        if cur.fetchone()[0]:
+            cur.execute("DELETE FROM notification_device_prefs p WHERE NOT EXISTS (SELECT 1 FROM mobile_devices d WHERE d.id = p.device_id AND d.revoked_at IS NULL)")
     return {"archived": arquivados, "deleted": apagados}

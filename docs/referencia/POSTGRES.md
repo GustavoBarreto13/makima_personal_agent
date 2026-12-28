@@ -65,7 +65,7 @@ diferentes.
 | **Viagens** | Agente Yato | `trips`, `trip_items`, `mobility_dossiers`, `mobility_checks`, `trip_mobility_snapshots`, `mobility_apps`, `trip_checklist_items`, `trip_budget_items` |
 | **Central de Avisos** | `notifications/` | `notifications`, `notification_prefs`, `newsletter_senders` |
 | **Infraestrutura** (agendador de jobs) | `scheduler/` | `scheduler_runs` |
-| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `device_handoffs`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
+| **Webapp e App Android** (aparelhos, push, idempotência, chat) | `webapp/backend/` | `mobile_devices`, `device_handoffs`, `resume_points`, `desktop_login_codes`, `push_devices`, `idempotency_keys`, `quick_captures`, `inbox_items`, `hub_pins`, `app_chat_messages`, `app_chat_sessions` |
 
 ---
 
@@ -1796,6 +1796,7 @@ Catálogo de séries de TV. Dedup por `tmdb_id` quando disponível.
 | `notes` | TEXT | SIM | — | Anotações sobre a série inteira (≠ review por sessão). |
 | `date_started` | DATE | SIM | — | Primeira sessão (inferida pelo `log_watch`). |
 | `date_finished` | DATE | SIM | — | Quando `episodes_watched >= episodes_count` (inferida). |
+| `date_abandoned` | DATE | SIM | — | Dia em que virou `abandonada`; limpa ao sair dessa situação (spec 106). |
 | `source` | TEXT | SIM | — | `manual` \| `tmdb_sync`. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
@@ -1803,6 +1804,15 @@ Catálogo de séries de TV. Dedup por `tmdb_id` quando disponível.
 
 **Índices:** `idx_series_tmdb` — **único parcial** em `(tmdb_id) WHERE tmdb_id IS NOT NULL` ·
 `idx_series_status` · `idx_series_deleted` · `idx_series_norm`.
+
+### `series_favorites` *(spec 106)*
+
+Até 4 séries favoritas do Início da Mai. Antes ficavam só no navegador.
+
+| Coluna | Tipo | Nulo? | Default | Descrição |
+|---|---|---|---|---|
+| `series_id` | TEXT | PK | — | **FK** → `series(id)`. |
+| `position` | INTEGER | NÃO | — | Ordem na prateleira. |
 
 ### `seasons`
 
@@ -2572,8 +2582,8 @@ Roteiro dia a dia — uma linha por atividade.
 |---|---|---|---|---|
 | `id` | TEXT | PK | — | UUID. |
 | `trip_id` | TEXT | NÃO | — | **FK** → `trips(id)`. |
-| `day_date` | DATE | NÃO | — | Data dentro de `[trips.start_date, trips.end_date]`. |
-| `period` | TEXT | NÃO | — | `manha` \| `tarde` \| `noite`. |
+| `day_date` | DATE | SIM | — | Data dentro de `[trips.start_date, trips.end_date]`. NULL = lugar sem dia (spec 107). |
+| `period` | TEXT | SIM | — | `manha` \| `tarde` \| `noite`. NULL = sem dia. |
 | `start_time` | TIME | SIM | — | Horário opcional. |
 | `title` | TEXT | NÃO | — | Nome da atividade. |
 | `address` | TEXT | SIM | — | Endereço em texto livre. |
@@ -2581,6 +2591,7 @@ Roteiro dia a dia — uma linha por atividade.
 | `cost_estimate` | NUMERIC(10,2) | SIM | — | Custo estimado. |
 | `notes` | TEXT | SIM | — | Notas. |
 | `position` | INTEGER | NÃO | `0` | Ordem dentro do par `(day_date, period)`. |
+| `deleted_at` | TIMESTAMPTZ | SIM | — | Lixeira por 30 dias (spec 107). |
 | `created_at` / `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação / atualização. |
 
 **Índices:** `idx_trip_items_trip (trip_id)` · `idx_trip_items_day (trip_id, day_date)`.
@@ -2659,6 +2670,7 @@ Checklist pré-embarque (semeado do dossiê ou manual).
 | `category` | TEXT | SIM | — | Categoria livre (`app`, `documento`, `contato`…). |
 | `done` | BOOLEAN | NÃO | `FALSE` | Concluído. |
 | `position` | INTEGER | NÃO | `0` | Ordem. |
+| `deleted_at` | TIMESTAMPTZ | SIM | — | Lixeira por 30 dias (spec 107). |
 | `origin` | TEXT | NÃO | `'manual'` | `dossie` \| `manual`. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 
@@ -2729,6 +2741,10 @@ Cada aviso enviado por um agente. Sem FKs.
 | `sender_id` | BIGINT | `newsletter_senders.id` (só `kind='newsletter'`; sem FK) |
 | `dedup_key` | TEXT UNIQUE | Impede gravar duas vezes o mesmo aviso (ex.: `lucy_digest:2026-12-01`) |
 | `action` | JSONB | Item que os botões do aviso alteram (spec 093). `NULL` = aviso sem botões |
+| `subject` | TEXT | Assunto (`task:42`): junta avisos do mesmo item e retira todos ao resolver (spec 100) |
+| `resolved_at` | TIMESTAMPTZ | Resolvido em qualquer aparelho |
+| `remind_at` / `reminded_at` | TIMESTAMPTZ | "Lembrar depois", uma vez só |
+| `held_until` / `held_push` | TIMESTAMPTZ / JSONB | Push do celular esperando resposta no computador em uso (spec 103) |
 | `created_at` / `read_at` / `archived_at` | TIMESTAMPTZ | Lida = `read_at` preenchido; arquivada = `archived_at` |
 
 Índices: feed `(archived_at, id DESC)`, não lidas (parcial) e por `kind`. Retenção (`notifications_purge`): lembretes lidos há mais de 7 dias vão para o arquivo; arquivados há mais de 180 dias são apagados.
@@ -2736,6 +2752,10 @@ Cada aviso enviado por um agente. Sem FKs.
 ### `notification_deliveries`
 
 `notification_id` · `device_id` · `delivered_at`. Diz que o aviso já apareceu naquele computador, para não repetir (Makima Desktop, spec 093).
+
+### `notification_device_prefs`
+
+`device_id` · `kind` · `enabled` (**PK** `device_id, kind`). Tipo ligado ou desligado num aparelho só (spec 100). Sem linha, vale a regra geral.
 
 ### `notification_prefs`
 
@@ -2867,6 +2887,11 @@ canal `push` (`scheduler/notify_channels.py`), fila offline (`idempotency.py`) e
 | `created_at` / `last_used_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. Base da expiração deslizante de 90 dias. |
 | `revoked_at` | `TIMESTAMPTZ` | `NULL` = ativo. Preenchido no logout, ao "desconectar" ou reuso de refresh. |
 | `platform` | `TEXT NOT NULL` | `DEFAULT 'android'`. `android` (app do celular) ou `windows` (Makima Desktop, spec 093). |
+| `quiet_until` | `TIMESTAMPTZ` | Silêncio só deste aparelho até essa hora (spec 100). |
+| `unlock_until` | `TIMESTAMPTZ` | Permissão, dada por outro aparelho, para criar um código novo da Makima. Usada uma vez (spec 100). |
+| `accepts_items` / `accepts_push` | `BOOLEAN NOT NULL` | `DEFAULT TRUE`. Se recebe conteúdo e avisos (spec 103). |
+| `only_active` | `BOOLEAN NOT NULL` | `DEFAULT FALSE`. "Avisar só no aparelho em uso"; igual em todas as linhas da conta (spec 103). |
+| `active_at` | `TIMESTAMPTZ` | Último uso. Só preenchido com a opção acima ligada. |
 
 **Índice:** `idx_mobile_devices_email (email) WHERE revoked_at IS NULL`.
 
@@ -2885,7 +2910,11 @@ Código de uso único do login do Makima Desktop (`webapp/backend/desktop_auth.p
 
 #### `device_handoffs`
 
-`id` · `email` · `from_device` · `from_name` · `to_device` · `path` · `title` · `status` (`pending`, `accepted`, `refused`, `cancelled`) · `created_at` · `answered_at` · `expires_at` (24 h). Telas enviadas de um aparelho para outro (spec 093). Os dois aparelhos são **FK** → `mobile_devices(id) ON DELETE CASCADE`. **Índice:** `idx_device_handoffs_to (to_device) WHERE status = 'pending'`.
+`id` · `email` · `from_device` · `from_name` · `to_device` · `path` · `title` · `status` (`pending`, `accepted`, `refused`, `cancelled`, `saved`) · `kind` (`screen` ou `item`) · `inbox_id` (item enviado, spec 103) · `created_at` · `answered_at` · `expires_at` (24 h). Telas enviadas de um aparelho para outro (spec 093). Os dois aparelhos são **FK** → `mobile_devices(id) ON DELETE CASCADE`. **Índice:** `idx_device_handoffs_to (to_device) WHERE status = 'pending'`.
+
+#### `resume_points`
+
+Onde a pessoa parou (spec 103, `webapp/backend/resume.py`; criada também sob demanda). **PK** `(email, kind, ref_id)` · `kind` (`note`, `pdf`, `chat`) · `position` JSONB · `device_id` · `updated_at`. Só o ponto mais recente; some com 60 dias. Nunca diário, saúde ou pasta Privado.
 
 #### `push_devices`
 
@@ -2906,6 +2935,7 @@ Reenvio seguro das escritas feitas offline (`webapp/backend/idempotency.py`).
 | Coluna | Tipo | Regras / propósito |
 |---|---|---|
 | `key` | `TEXT` | PK. Valor do cabeçalho `Idempotency-Key`. |
+| `email` | `TEXT` | Conta do pedido: só ela consulta a chave (spec 102). Criada no primeiro uso. |
 | `route` | `TEXT NOT NULL` | Rota que reservou a chave (só depuração). |
 | `status` | `INTEGER` | `NULL` = em andamento; preenchido (2xx) quando terminou. |
 | `response` | `TEXT` | Corpo JSON da resposta, devolvido idêntico nos reenvios. |
@@ -2929,6 +2959,27 @@ Histórico do painel Registrar (spec 097, `webapp/backend/capture_store.py`; cri
 | `undone_at` | `TIMESTAMPTZ` | Quando foi desfeito. |
 
 **Índice:** `idx_quick_captures_email (email, created_at DESC)`.
+
+#### `inbox_items`
+
+Caixa de entrada (spec 099, `webapp/backend/inbox_store.py`; criada também sob demanda).
+
+| Coluna | Tipo | Regras / propósito |
+|---|---|---|
+| `id` | `TEXT` | PK. Igual ao `Idempotency-Key` do aparelho. |
+| `email` | `TEXT NOT NULL` | Dono. |
+| `kind` | `TEXT NOT NULL` | `link` \| `text` \| `pdf` \| `image` \| `bank`. |
+| `title` / `url` / `body` | `TEXT` | Conteúdo recebido. |
+| `attachment_id` | `TEXT` | Arquivo em `kurisu_attachments` (ligação lógica). |
+| `source` | `TEXT NOT NULL` | De onde veio. |
+| `fingerprint` | `TEXT NOT NULL` | Link normalizado ou sha256: reconhece o repetido. |
+| `private` | `BOOLEAN NOT NULL` | Saúde: fora de busca, Chat, Hoje, widgets e avisos. |
+| `project_id` | `BIGINT` | Lista da Kaguya escolhida. |
+| `status` | `TEXT NOT NULL` | `open` \| `sent` \| `archived` \| `deleted`. |
+| `sent_to` / `sent_ref` / `sent_snapshot` | `TEXT` / `TEXT` / `JSONB` | Destino e retrato do item criado, para o Desfazer notar mudança. |
+| `created_at` / `changed_at` | `TIMESTAMPTZ NOT NULL` | `DEFAULT NOW()`. |
+
+**Índices:** `idx_inbox_items_email (email, status, created_at DESC)` e `uq_inbox_items_open (email, fingerprint) WHERE status = 'open'`.
 
 #### `hub_pins`
 
@@ -2958,6 +3009,7 @@ Histórico da aba **Conversar** (conversa própria do app com o Hermes, separada
 | `content` | TEXT | NÃO | — | Texto da mensagem. |
 | `actions` | JSONB | NÃO | `'[]'` | Cartões do que os agentes fizeram nesta resposta: `[{agent, tool, label, call_id?, state?}]`. `state` = `confirmed` (resultado estruturado de sucesso; no pagamento conjunto exige `tx_id`) ou `failed`; ausente = sem comprovante (spec 087). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
+| `images` | JSONB | NÃO | `'[]'` | Fotos da mensagem: ids em `kurisu_attachments` (spec 099). |
 | `thread_id` | TEXT | SIM | — | `NULL` = chat principal; `aviso-<id>` = conversa "Conversar sobre isso" de um aviso (spec 082); `s-<32 hex>` = sessão pessoal (`app_chat_sessions`, spec 087). Índice `idx_app_chat_messages_thread (email, thread_id, id DESC)`. |
 
 **Índice:** `idx_app_chat_messages_email (email, id DESC)`.

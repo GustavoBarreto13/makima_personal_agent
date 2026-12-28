@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Chip, DatePicker, ErrorState, Field, Input, LoadingState, Modal, MoneyInput, NumberInput, SegmentedControl, Select } from '../../../design'
+import { Button, CancelButton, Chip, DatePicker, ErrorState, Field, Input, LoadingState, Modal, MoneyInput, NumberInput, SegmentedControl, Select } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { useNami } from '../context'
 import { goalsApi, newRequestId, type Goal, type GoalAction, type GoalKind, type GoalPatch } from '../goalsApi'
 import { keyOf } from '../lib/entry'
@@ -45,10 +46,12 @@ export function GoalForm({ goal, onClose, onDone }: { goal?: Goal; onClose: () =
   const [each, setEach] = useState<number | null>(goal?.compra?.parcelado.valor_parcela ?? null)
   const [debt, setDebt] = useState('')
   const debts = useKeep(() => (kind === 'divida' && !goal ? namiApi.getDebts() : Promise.resolve(null)), `dividas-${kind}`, 0)
-  const { sending, error, setError, send } = useSend((r) => { onClose(); onDone?.(r.meta) })
+  const { sending, error, setError, send } = useSend((r) => { kept.done(); onClose(); onDone?.(r.meta) })
   const isDebt = kind === 'divida'
   const chosen = debts.data?.dividas.find((d) => `${d.tipo}:${d.id}` === debt)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('meta-dinheiro', { kind, name, value, date, weekly, compare, times, each, debt }, (v) => { setKind(v.kind); setName(v.name); setValue(v.value); setDate(v.date); setWeekly(v.weekly); setCompare(v.compare); setTimes(v.times); setEach(v.each); setDebt(v.debt) }, { item: goal?.id, title: (v) => v.name.trim() || 'uma meta' })
   const save = () => {
     if (isDebt && !goal) {
       if (!chosen) { setError('Escolha a dívida.'); return }
@@ -73,14 +76,14 @@ export function GoalForm({ goal, onClose, onDone }: { goal?: Goal; onClose: () =
     if (!date && weekly !== goal.valor_semanal) patch.valor_semanal = weekly ?? 0
     if (compare) Object.assign(patch, terms)
     else if (goal.compra) Object.assign(patch, { parcelas: 0, valor_parcela: 0 })
-    if (Object.keys(patch).length === 0) { onClose(); return }
+    if (Object.keys(patch).length === 0) { kept.done(); onClose(); return }
     send(`Meta ${name.trim()} mudada`, () => goalsApi.update(goal.id, patch))
   }
   useHotkeys([{ keys: 'mod+enter', global: true, handler: (e) => { e.preventDefault(); save() } }])
 
   return (
-    <Modal size="sm" title={goal ? 'Editar meta' : 'Nova meta'} onClose={onClose} dirty={!goal && (name !== '' || value !== null || debt !== '')}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" disabled={sending} onClick={save}>{sending ? 'Guardando…' : goal ? 'Guardar' : 'Criar meta'}</Button></>}>
+    <Modal size="sm" title={goal ? 'Editar meta' : 'Nova meta'} onClose={onClose} draft={kept}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" disabled={sending} onClick={save}>{sending ? 'Guardando…' : goal ? 'Guardar' : 'Criar meta'}</Button></>}>
       {!goal && <SegmentedControl label="Tipo da meta" value={kind} options={KINDS} onChange={(k) => { setKind(k); setError(null) }} />}
       {isDebt && !goal ? (
         debts.status === 'error' ? <ErrorState onRetry={debts.retry} />

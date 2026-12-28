@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { failed, saved } from '../pages/makima/undo'
+import { useHiddenAgents } from '../native/protection'
 import { searchApi, type Pin, type SearchHit } from './searchApi'
 import { useGlobalSearch } from './useGlobalSearch'
 
@@ -19,7 +20,7 @@ interface Search {
   close: () => void
   pins: PinsState
   reloadPins: () => void
-  pin: (hit: SearchHit) => void
+  pin: (hit: Pick<SearchHit, 'kind' | 'ref_id'>) => void
   unpin: (pin: Pin) => void
   /** Troca um atalho de lugar com o vizinho: -1 sobe, +1 desce. */
   movePin: (id: number, dir: -1 | 1) => void
@@ -56,6 +57,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
+  // Proteger ou liberar um agente muda o que pode aparecer fora dele.
+  const hidden = useHiddenAgents()
+  useEffect(() => { if (asked.current) reloadPins() }, [hidden, reloadPins])
+
   // Tocar duas vezes no mesmo alfinete não pode mandar dois pedidos.
   const busy = useRef(false)
   const once = useCallback(async (run: () => Promise<void>) => {
@@ -64,7 +69,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     try { await run() } catch (e) { failed(e) } finally { busy.current = false }
   }, [])
 
-  const pin = useCallback((hit: SearchHit) => void once(async () => {
+  const pin = useCallback((hit: Pick<SearchHit, 'kind' | 'ref_id'>) => void once(async () => {
     const made = await searchApi.pin(hit.kind, hit.ref_id)
     saved('Fixado no Hoje e em Apps', () => searchApi.unpin(made.id), reloadPins)
   }), [once, reloadPins])

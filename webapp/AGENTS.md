@@ -32,12 +32,22 @@ webapp/
 │   ├── hub_week.py     # agenda de 7 dias, tarefas do dia e "Quando quiser" do Hoje, sem itens privados — specs 087 e 097
 │   ├── hub_search.py   # busca global: uma fonte isolada por tipo, filtros e notas por significado; sem diário e saúde — spec 097
 │   ├── hub_pins.py     # itens fixados no Hoje e em Apps (tabela hub_pins), com retirar e restaurar — spec 097
+│   ├── hub_modes.py    # blocos dos modos Trabalho e Estudos do Hoje — spec 101
+│   ├── leisure_pick.py # até 3 sugestões de lazer do próprio catálogo — spec 101
+│   ├── inbox_store.py  # caixa de entrada: receber, encaminhar, arquivar e desfazer — spec 099
+│   ├── offline_catalog.py # lista FECHADA do que o app copia para usar sem internet, com a versão de cada endereço — spec 102
+│   ├── offline_edits.py # junta a edição feita sem internet ou devolve 409 com as duas versões — spec 102
+│   ├── resume.py       # onde a pessoa parou em nota ou conversa; nunca diário nem saúde — spec 103
+│   ├── handoff.py      # telas e conteúdo enviados de um aparelho para outro — specs 093 e 103
 │   ├── idempotency.py  # middleware do cabeçalho `Idempotency-Key`: reenvio da fila offline do app nunca grava duas vezes
 │   ├── schema_pg.sql   # mobile_devices, push_devices, idempotency_keys, quick_captures, hub_pins, app_chat_messages
 │   └── routers/
 │       ├── auth.py     # /auth/login → /auth/callback → cookie ; /auth/logout ; /auth/me ; /auth/mobile* (app Android)
 │       ├── devices.py  # /api/devices: aparelhos conectados (revogar) e tokens de push
 │       ├── push_actions.py # /api/push/*: botões da notificação (tarefa: Concluir, Adiar 1h, Amanhã; compra da Nami: Tá certo, Ignorar, Desfazer)
+│       ├── inbox.py    # /api/inbox/*: caixa de entrada (spec 099)
+│       ├── offline.py  # /api/offline/*: cópia para o app Android (spec 102)
+│       ├── idempotency.py # /api/idempotency/{key}: o que aconteceu com um envio (spec 102)
 │       ├── chat.py     # /api/chat/*: aba Conversar na home — proxy SSE para a API do Hermes + histórico
 │       ├── finances.py # /api/finances/* → wraps tools da Nami (PostgreSQL)
 │       ├── books.py    # /api/books/*   → wraps tools da Frieren (PostgreSQL)
@@ -198,10 +208,10 @@ Cada domínio com UI própria é um **Shell**: componente raiz com sidebar/naveg
 <Route path="/kaguya/*"  element={<KaguyaShell />} />    // src/pages/kaguya/ (Design System, spec 075)
 <Route path="/akane/*" element={<AkaneShell />} />     // src/pages/akane/ (Design System, spec 072)
 <Route path="/marin/*" element={<MarinShell />} />     // src/pages/marin/ (Design System, spec 074)
-<Route path="/mai/*" element={<MaiShell />} />       // src/pages/mai/
+<Route path="/mai/*" element={<MaiShell />} />       // src/pages/mai/ (Design System, spec 106)
 <Route path="/komi/*" element={<KomiShell />} />      // src/pages/komi/ (Design System, spec 077)
 <Route path="/kurisu/*"  element={<KurisuShell />} />    // src/pages/kurisu/ (lazy, spec 080)
-<Route path="/yato/*" element={<YatoShell />} />      // src/pages/yato/ (spec 066)
+<Route path="/yato/*" element={<YatoShell />} />      // src/pages/yato/ (Design System, spec 107)
 <Route path="/design"    element={<DesignShell />} />    // src/pages/design/ (lazy, referência do DS)
 <Route path="/avisos/*"  element={<AvisosShell />} />    // src/pages/avisos/ (spec 078)
 <Route path="/"          element={<MakimaShell />} />    // src/pages/makima/ — Hub "Hoje"
@@ -292,6 +302,8 @@ Telas, rotas por hash e componentes: [`docs/FRONTEND.md`](docs/FRONTEND.md#viole
 | 074 | **Marin no Design System** — `pages/marin/` reconstruída sobre o padrão (`conformant`, arte "Neon kawaii"): Início (hero "continue assistindo", vitrine de favoritos), linha rápida de logar episódio (`Frieren ep 12 ★4.5 ontem`), Catálogo, Quero assistir, Diário, Lançamentos, detalhe em `DetailPage`, Listas, Etiquetas e Estatísticas (`StatsPage`); rotas por hash (`#anime/<id>`). Nota: meia estrela = 1 ponto do MAL. Rotas novas `/favorites`, `/{id}/like`, `/{id}/restore`, `/logs/restore`; `GET /api/animes/stats` agora é o `StatsPayload` (une Stats e Rewind; `/rewind` removido). Spec: `specs/074-marin-ds/spec.md`. | ✅ (migração aplicada no VPS em 08/out) |
 | 078 | **Central de Avisos** — `pages/avisos/` (`/avisos`, arte "Papel de carta", `migrating`): lista por dia com retrato do agente, lida/não lida, arquivar com Desfazer, filtro por agente, leitura com fonte à escolha (`design/ui/reader.tsx`), newsletters na íntegra (imagens sob demanda, Ocultar/Descadastrar), Canais e Remetentes; sino com contador em toda página (`ShellExtrasProvider` em `App.tsx` + `Badge`). Router `/api/notifications/*`. Spec: `specs/078-central-avisos/` (a criar). | ✅ (migração `scripts/migrate_central_avisos.py` pendente no VPS) |
 | 080 | **Caderno da Kurisu** — `pages/kurisu/` (`/kurisu/*`, arte padrão, `migrating`): notas em Markdown no Postgres, pastas/tags na sidebar do shell, editor CodeMirror (`NoteEditor` no DS), `[[links]]`/backlinks/menções, `@`/`/`, modelos, nota do dia, pontes de escrita (Frieren/Akane/Marin/Mai/Komi), anexos (GCS), espelho Git com Obsidian, IA (perguntar às notas, resumir, links, tags, tarefas), Estatísticas e Grafo (carregado sob demanda). Router `/api/kurisu/*`. Spec: `specs/080-kurisu-caderno/`. | ✅ fatias 1–6 + estatísticas/grafo (anexos/Git dependem de env vars no VPS) |
+| 106 | **Mai no Design System** — `pages/mai/` reconstruída (`conformant`): "Vi T2 E4" com um toque, linha rápida (`Ruptura t2e5 ontem`), favoritas no servidor, Desfazer em tudo, `StatsPage`. Router com `previous` e `/undo`. Spec: `specs/106-mai-ds/`. | ✅ código (rodar `scripts/migrate_mai_ds.py` no VPS **antes** de publicar) |
+| 107 | **Yato no Design System** — `pages/yato/` reconstruída (`conformant`): em viagem, a próxima atividade com o mapa e o gasto em uma linha; lugares sem dia; encolher datas pergunta antes; lixeira e Desfazer em tudo; `StatsPage`. Fim do `LegacyMobileFrame`. Spec: `specs/107-yato-ds/`. | ✅ código (rodar `scripts/migrate_yato_ds.py` no VPS **antes** de publicar) |
 | 6 | **Chat com a Makima (aba Conversar)** — `pages/makima/screens/Chat.tsx` + `routers/chat.py`: streaming SSE via API do Hermes + histórico em `app_chat_messages`. | ✅ código (ligado via `HERMES_API_URL`) |
 
 ---

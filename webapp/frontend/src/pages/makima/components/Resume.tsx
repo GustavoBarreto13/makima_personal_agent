@@ -33,8 +33,9 @@ export function ResumeRow({ item, go, refresh, hide, onDismiss }: {
     setBusy(true)
     try {
       if (p.agent === 'mai') {
-        await maiApi.setEpisodeWatched(p.id, p.season!, p.episode, true)
-        saved('Episódio marcado', () => maiApi.setEpisodeWatched(p.id, p.season!, p.episode, false), refresh)
+        // Desfazer devolve a série ao que era: desmarcar o episódio não bastaria, porque marcar vale para os anteriores.
+        const change = await maiApi.setEpisode(p.id, p.season!, p.episode, true)
+        saved('Episódio marcado', () => maiApi.undo(p.id, change), refresh)
       } else {
         const { log_id } = await marinApi.logWatch(p.id, { ep_start: p.episode, ep_end: p.episode, watched_date: todayISO() })
         saved('Episódio marcado', () => marinApi.deleteLog(log_id!), refresh)

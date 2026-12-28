@@ -652,3 +652,19 @@ def test_formula_vinda_do_banco_sai_como_texto_no_csv(http):
     r = http.get(rota, params={"start_date": "2026-12-01", "end_date": "2026-12-31"})
     nomes = {linha[1] for linha in csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";")} - {"Descrição"}
     assert nomes == {"'=cmd|'/c calc'!A1", "'+55 Loja", "Loja-1"}
+
+
+def test_gasto_parecido_com_o_recibo_so_acha_o_mesmo_valor_em_dias_vizinhos(http):
+    """O recibo fotografado (spec 099) pergunta antes de lançar de novo o que já está lá."""
+    for nome, valor, dia in (("Loja Sem Nada a Ver", 42.90, "2026-12-20"), ("Padaria Sol", 42.90, "2026-12-19"), ("Padaria Sol", 42.90, "2026-10-01"), ("Mercado Bom", 80, "2026-12-20")):
+        assert tools.create_transaction(nome, valor, "Despesa", "Alimentação", data=dia, conta="Itau")["status"] == "ok"
+
+    def pergunta(nome, valor):
+        return http.post("/api/finances/transactions/similar", json={"name": nome, "valor": valor, "data": "2026-12-20"}).json()["similar"]
+
+    achado = pergunta("PADARIA SOL LTDA", 42.90)
+    assert (achado["name"], achado["valor"], achado["data"]) == ("Padaria Sol", 42.9, "2026-12-19")     # o nome parecido ganha do dia igual
+    assert pergunta("Farmácia", 42.90)["name"] == "Loja Sem Nada a Ver"                                 # sem nome parecido, o dia mais perto
+    assert pergunta("Padaria Sol", 42.91) is None
+    run_dml("UPDATE transactions SET deleted = TRUE")
+    assert pergunta("Padaria Sol", 42.90) is None                                                       # o que foi apagado não conta

@@ -39,7 +39,7 @@ import logging
 import os
 import re
 import time
-from html import unescape
+from html import escape, unescape
 
 import requests
 
@@ -155,6 +155,56 @@ def _to_plain_text(html: str) -> str:
     return unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
+def _firebase_app():
+    """Abrir (uma vez por processo) a conexão com o Firebase.
+
+    Raises:
+        RuntimeError: Se `FIREBASE_CREDENTIALS_JSON` não estiver configurada.
+    """
+    raw = os.environ.get("FIREBASE_CREDENTIALS_JSON")
+    if not raw:
+        raise RuntimeError("FIREBASE_CREDENTIALS_JSON não configurada")
+
+    # Import tardio: quem nunca usa push não precisa ter o firebase-admin carregado.
+    import firebase_admin
+    from firebase_admin import credentials
+
+    # initialize_app só pode rodar uma vez por processo; reaproveitamos o app se já existir.
+    try:
+        return firebase_admin.get_app()
+    except ValueError:
+        return firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+
+
+def push_silent(data: dict[str, str], collapse: str | None = "widgets", urgent: bool = False) -> int:
+    """Mandar aos celulares uma mensagem só de dados, que não aparece para a pessoa.
+
+    Prioridade normal: o Android entrega quando for bom para a bateria. `collapse_key` faz o celular que estava sem
+    internet receber só a última, e não uma fila delas.
+
+    Args:
+        data: Dados para o app. Sem nomes, valores nem títulos: a mensagem passa pelo Google.
+        collapse: Assunto que se substitui; vazio quando cada mensagem importa (retirar um aviso, por exemplo).
+        urgent: Entregar logo, porque muda algo que está na tela.
+
+    Returns:
+        Quantos aparelhos receberam. 0 quando o push não está configurado ou não há aparelho.
+    """
+    if not os.environ.get("FIREBASE_CREDENTIALS_JSON"):
+        return 0
+    from webapp.backend.push_store import list_push_tokens
+
+    tokens = [a["fcm_token"] for a in list_push_tokens()]
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    from firebase_admin import messaging
+
+    msg = messaging.MulticastMessage(
+        tokens=tokens, data=data, android=messaging.AndroidConfig(priority="high" if urgent else "normal", collapse_key=collapse, ttl=1800))
+    return messaging.send_each_for_multicast(msg, app=app).success_count
+
+
 def _fcm_multicast(
     tokens: list[str], title: str, body: str, data: dict[str, str], channel_id: str,
     data_only: bool = False,
@@ -177,19 +227,8 @@ def _fcm_multicast(
     Raises:
         RuntimeError: Se `FIREBASE_CREDENTIALS_JSON` não estiver configurada.
     """
-    raw = os.environ.get("FIREBASE_CREDENTIALS_JSON")
-    if not raw:
-        raise RuntimeError("FIREBASE_CREDENTIALS_JSON não configurada")
-
-    # Import tardio: quem nunca usa push não precisa ter o firebase-admin carregado.
-    import firebase_admin
-    from firebase_admin import credentials, messaging
-
-    # initialize_app só pode rodar uma vez por processo; reaproveitamos o app se já existir.
-    try:
-        app = firebase_admin.get_app()
-    except ValueError:
-        app = firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+    app = _firebase_app()
+    from firebase_admin import messaging
 
     if data_only:
         # O app monta a notificação: precisa receber tudo como dado.
@@ -224,6 +263,7 @@ def _fcm_multicast(
 def _send_push(
     message: str, title: str, link: str | None, agent: str | None,
     extra: dict[str, str] | None = None, data_only: bool = False, device_id: str | None = None,
+    kind: str | None = None,
 ) -> bool:
     """Entrega o aviso nos aparelhos Android cadastrados e limpa os tokens que morreram.
 
@@ -235,9 +275,11 @@ def _send_push(
         extra: Dados a mais para o app (ex.: id da tarefa e token dos botões).
         data_only: Mensagem só de dados, desenhada pelo app (necessário para botões).
         device_id: Só este aparelho recebe; vazio = todos.
+        kind: Tipo do aviso, para respeitar o que cada aparelho desligou ou silenciou (spec 100).
 
     Returns:
-        `True` se pelo menos um aparelho recebeu.
+        `True` se pelo menos um aparelho recebeu, ou se todos pediram para não receber: calar foi a escolha da pessoa, não uma
+        falha, e nenhum outro canal pode compensar.
     """
     if not os.environ.get("FIREBASE_CREDENTIALS_JSON"):
         log.warning("FIREBASE_CREDENTIALS_JSON não configurada — notificação NÃO enviada (push).")
@@ -254,6 +296,15 @@ def _send_push(
     if not aparelhos:
         log.info("Push: nenhum aparelho cadastrado.")
         return False
+    if kind:
+        from notifications.prefs import muted_devices
+
+        # O lembrete tem hora marcada: passa pelo silêncio, a não ser que a pessoa tenha pedido silêncio total.
+        mudos = muted_devices(kind, timed=kind == "reminder")
+        aparelhos = [a for a in aparelhos if a.get("device_id") not in mudos]
+        if not aparelhos:
+            log.info("Push: todos os aparelhos silenciaram este tipo (%s).", kind)
+            return True
 
     data = {"link": link} if link else {}
     data.update({k: str(v) for k, v in (extra or {}).items()})
@@ -279,18 +330,63 @@ def _send_push(
     return enviadas > 0
 
 
-def push_to_device(device_id: str, title: str, message: str) -> bool:
+def push_to_device(device_id: str, title: str, message: str, extra: dict[str, str] | None = None) -> bool:
     """Avisar um aparelho Android só, sem passar pela Central (spec 093, "Continuar aqui?").
 
     Args:
         device_id: Login do aparelho (`mobile_devices.id`).
         title: Título da notificação.
         message: Texto. Passa pelo Google: não pode dizer qual é a tela enviada.
+        extra: Dados para o app. Com eles, quem desenha o aviso é o app.
 
     Returns:
         `True` se o aparelho recebeu.
     """
-    return _send_push(message, title, None, "makima", device_id=device_id)
+    return _send_push(message, title, None, "makima", extra, bool(extra), device_id=device_id)
+
+
+def _hold_for_computer(notif_id: int | None, kind: str | None, message: str, link: str | None, data: dict[str, str] | None, data_only: bool) -> bool:
+    """Deixar o push do celular esperando, se a pessoa está no computador e ele vai mostrar este aviso (spec 103).
+
+    Na dúvida não segura: sem registro na Central, durante um foco (quando o computador cala) ou com qualquer erro.
+
+    Returns:
+        `True` se o aviso ficou esperando. Sem resposta, `send_postponed` o manda ao celular.
+    """
+    # Lembrete tem hora marcada: vai ao celular sempre.
+    if not notif_id or not kind or kind in ("reminder", "newsletter"):
+        return False
+    try:
+        from notifications import desktop, prefs, store
+
+        computers = prefs.in_use("windows")
+        if not computers or prefs.in_use("android") or not computers - prefs.muted_devices(kind) or desktop._focusing():
+            return False
+        kept = {k: v for k, v in (data or {}).items() if k != "token"}
+        return store.hold(notif_id, prefs.HOLD_MINUTES, {
+            "message": _to_plain_text(message)[:_PUSH_MAX_CHARS], "link": link, "data": kept, "data_only": data_only, "signed": bool(data and data.get("token"))})
+    except Exception as exc:  # noqa: BLE001 — avisar em todos é melhor do que perder o aviso
+        log.warning("Aviso não segurado (%s)", type(exc).__name__)
+        return False
+
+
+def _send_held() -> int:
+    """Mandar ao celular os avisos que ficaram sem resposta no computador"""
+    from notifications import store
+    from webapp.backend.push_actions import sign_action_token
+
+    sent = 0
+    for n in store.claim_held():
+        push, action = n["push"], n["action"]
+        data = dict(push["data"])
+        if push["signed"]:
+            data["token"] = sign_action_token(action["id"], action["kind"]) if action else sign_action_token(n["id"], "notice")
+        # O texto guardado já é puro: volta a ser HTML para um "<" escrito pela pessoa não sumir.
+        if _send_push(escape(push["message"], quote=False), n["title"], push["link"], n["agent"], data, push["data_only"], kind=n["kind"]):
+            sent += 1
+        elif n["waited"] < 60:
+            store.hold(n["id"], 1, push)  # o envio falhou: tenta de novo no próximo minuto
+    return sent
 
 
 def _post_with_retry(url: str, body: bytes, channel: str) -> bool:
@@ -403,10 +499,57 @@ def _action_of(push_data: dict[str, str] | None) -> dict | None:
     return {"kind": kind, "id": id, "actions": push_data.get("actions", "").split(",")}
 
 
+def subject_of(action: dict | None) -> str | None:
+    """Dizer de que item o aviso fala, a partir do que os botões fazem.
+
+    O vencimento entra no assunto de uma conta, porque pagar a de novembro não resolve a de dezembro. O valor não entra.
+
+    Example:
+        >>> subject_of({"kind": "task", "id": 42, "actions": ["complete"]})
+        'task:42'
+        >>> subject_of({"kind": "nami_due", "id": "conta|s1|2026-12-10|12000", "actions": []})
+        'nami_due:conta|s1|2026-12-10'
+    """
+    if not action:
+        return None
+    ident = str(action["id"])
+    return f"{action['kind']}:{'|'.join(ident.split('|')[:3])}"
+
+
+# O que os avisos sem botões próprios oferecem, por agente: (texto do botão de abrir, dá para lembrar depois).
+_NOTICE_BUTTONS = {
+    "nami": ("Abrir", True), "komi": ("Abrir", True), "kurisu": ("Abrir", True),
+}
+# O Android só aceita números inteiros até 2.147.483.647, e os das tarefas e os da Nami já usam os menores.
+_NOTICE_BASE = 2_000_000_000
+
+
+def notice_buttons(notif_id: int, agent: str | None, subject: str | None, *, again: bool = False) -> dict[str, str]:
+    """Montar os botões de um aviso comum: abrir e, em alguns agentes, "Depois".
+
+    Args:
+        notif_id: Aviso gravado na Central.
+        agent: Agente de origem.
+        subject: Item de que ele fala; sem item, o assunto é o próprio aviso.
+        again: É a repetição de um "Depois": não oferece adiar de novo.
+    """
+    from webapp.backend.push_actions import sign_action_token
+
+    label, later = _NOTICE_BUTTONS.get(agent or "", ("Abrir", False))
+    return {
+        "kind": "task_actions",
+        "task_id": str(_NOTICE_BASE + notif_id % 147_000_000),
+        "token": sign_action_token(notif_id, "notice"),
+        "actions": "open,snooze_notice" if later and not again else "open",
+        "open_label": label,
+        "subject": subject or f"notice:{notif_id}",
+    }
+
+
 def _record_in_center(
     message: str, title: str, link: str | None, agent: str | None, long: bool,
     kind: str | None, summary: str | None, dedup_key: str | None,
-    source_ref: str | None = None, push_data: dict[str, str] | None = None,
+    source_ref: str | None = None, push_data: dict[str, str] | None = None, subject: str | None = None,
 ) -> int | None:
     """Grava o aviso na Central de Avisos. Melhor esforço: falha só vai para o log, os canais seguem."""
     if not kind or not _inbox_enabled():
@@ -414,9 +557,10 @@ def _record_in_center(
     try:
         from notifications import store
 
+        action = _action_of(push_data)
         return store.record(
             kind, title, message, agent=agent, summary=summary, link=link, dedup_key=dedup_key,
-            source_ref=source_ref, action=_action_of(push_data),
+            source_ref=source_ref, action=action, subject=subject or subject_of(action),
         )
     except Exception as exc:  # noqa: BLE001 — a central nunca derruba o envio pelos canais
         # Só o tipo do erro: a mensagem do Postgres pode citar o aviso inteiro (valor e loja de uma compra, por exemplo).
@@ -439,6 +583,7 @@ def send_notification(
     dedup_key: str | None = None,
     skip_if_sent: bool = False,
     source_ref: str | None = None,
+    subject: str | None = None,
 ) -> bool:
     """Manda `message` (HTML no padrão Telegram já usado pelos jobs) para os canais
     pedidos, via as rotas de notificação do Hermes.
@@ -471,6 +616,7 @@ def send_notification(
         dedup_key: Chave que impede gravar duas vezes o mesmo aviso na central.
         source_ref: Origem do aviso (nome do cron/rota do Hermes que o escreveu); fica gravada na central e
             é por ela que o "Conversar sobre isso" acha a sessão do Hermes para continuar.
+        subject: Item de que o aviso fala (`task:42`), quando os botões não o dizem. Avisos do mesmo item andam juntos.
         skip_if_sent: Com `dedup_key`, não manda nada pelos canais se um aviso com essa chave já
             existe (devolve `True`: o aviso já foi entregue antes). Sem isso, o aviso deixa de ser
             regravado na central, mas os canais recebem de novo.
@@ -484,7 +630,7 @@ def send_notification(
         log.info("Aviso %s já enviado antes — nada a reenviar.", dedup_key)
         return True
 
-    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key, source_ref, push_data)
+    notif_id = _record_in_center(message, title, link, agent, long, kind, summary, dedup_key, source_ref, push_data, subject)
 
     if channels is None:
         if kind:
@@ -496,6 +642,17 @@ def send_notification(
     # Texto longo que vai ao push: o toque abre o aviso inteiro na central, não o agente.
     if notif_id and kind and _kind_is_long(kind):
         link = f"makima://avisos/{notif_id}"
+
+    if push_data is not None:
+        # O celular usa o assunto para trocar e retirar o aviso certo.
+        subject = subject or subject_of(_action_of(push_data))
+        push_data = {**push_data, **({"subject": subject} if subject else {})}
+    elif notif_id and "push" in channels:
+        # Aviso comum: ganha "Abrir" e, conforme o agente, "Depois". Quem desenha passa a ser o app.
+        try:
+            push_data, push_data_only = notice_buttons(notif_id, agent, subject), True
+        except Exception as exc:  # noqa: BLE001 — sem os botões o aviso sai como antes
+            log.warning("Aviso sem botões (%s)", type(exc).__name__)
 
     sent_any = False
     # Canais do Hermes que não receberam tudo (o push fica de fora: sem aparelho
@@ -509,7 +666,7 @@ def send_notification(
 
         # Push (app Android) vai direto ao FCM — não usa as rotas do Hermes.
         if channel == "push":
-            if _send_push(message, title, link, agent, push_data, push_data_only):
+            if _hold_for_computer(notif_id, kind, message, link, push_data, push_data_only) or _send_push(message, title, link, agent, push_data, push_data_only, kind=kind):
                 sent_any = True
             continue
 
@@ -554,3 +711,20 @@ def send_notification(
         return sent_any
     # notif_id vem vazio quando a dedup_key já estava gravada: o aviso continua lá, então conta.
     return notif_id is not None or bool(kind and dedup_key and _already_sent(dedup_key))
+
+
+def send_postponed() -> int:
+    """Mandar o que esperava: os avisos em que a pessoa tocou "Depois" (spec 100) e os sem resposta no computador (spec 103).
+
+    Roda a cada minuto com os lembretes.
+
+    Returns:
+        Quantos saíram.
+    """
+    from notifications import store
+
+    sent = _send_held()
+    for n in store.claim_reminders():
+        extra = notice_buttons(n["id"], n["agent"], n["subject"], again=True)
+        sent += _send_push(n["summary"], n["title"], n["link"] or f"makima://avisos/{n['id']}", n["agent"], extra, True, kind=n["kind"])
+    return sent

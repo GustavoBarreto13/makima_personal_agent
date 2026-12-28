@@ -15,7 +15,7 @@ import { NOTE_COLORS, NOTE_COLOR_LABEL, type ColorKind, type NoteColor } from '.
 import { colorClass } from './livePreview'
 import type { CompletionData } from './completions'
 import { replaceCardContent } from './blockCards'
-import { createNoteState, editableSlot, SELECTION_MENU_CLASS, type EditorActivity, type EditorSetup } from './editor'
+import { createNoteState, editableSlot, insertFiles, SELECTION_MENU_CLASS, type EditorActivity, type EditorSetup } from './editor'
 import { toast } from '../../headless/toast'
 import { fenceAt, fenceCode, fenceCodeSpec, findFence, type CodeEditorRequest } from './codeBlock'
 import { CodeEditorDialog } from './CodeEditor'
@@ -54,6 +54,10 @@ export interface NoteEditorHandle {
   replaceCard: (key: CardKey, content: string) => boolean
   /** Abre o 1º bloco de código da nota no editor em tela cheia (nota de código). `false` se a nota não tem bloco. */
   openCode: () => boolean
+  /** Anexa arquivos no ponto do cursor, pelo mesmo caminho de colar. */
+  attach: (files: File[]) => void
+  /** Escreve no ponto do cursor (ditado). Vira um passo só do Ctrl+Z. */
+  insert: (text: string) => void
 }
 
 export type { CardKey } from '../../core/noteBlocks'
@@ -342,6 +346,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     format: (cmd) => { const v = viewRef.current; if (v) COMMANDS[cmd](v) },
     setColor: (kind, color) => { const v = viewRef.current; if (v) setColor(v, kind, color) },
     replaceCard: (key, content) => { const v = viewRef.current; return v ? replaceCardContent(v, key, content) : false },
+    insert: (text) => {
+      const v = viewRef.current
+      if (!v) return
+      const { from } = v.state.selection.main
+      // Encosta na palavra de antes com um espaço; no começo da linha, não.
+      const gap = from > 0 && !/\s/.test(v.state.sliceDoc(from - 1, from)) && !/^[\n,;:.?!)]/.test(text) ? ' ' : ''
+      v.dispatch(v.state.replaceSelection(gap + text), { scrollIntoView: true, userEvent: 'input' })
+    },
+    attach: (files) => viewRef.current?.dispatch({ effects: insertFiles.of(files) }),
     openCode: () => {
       const v = viewRef.current
       if (!v) return false

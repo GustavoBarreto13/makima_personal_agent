@@ -958,6 +958,8 @@ export interface FocusSession {
   outcome: FocusOutcome
   cancel_reason: string | null
   note: string | null
+  /** Leitura, jogo ou estudo que dá nome ao foco (spec 100). `name` vazio = o item foi apagado. */
+  activity?: FocusActivity | null
   /** Hora em que foi pausada (null ou ausente = correndo). */
   paused_at?: string | null
   // Presentes só na sessão ATIVA (GET /focus/active):
@@ -1098,8 +1100,12 @@ export interface TaskFocusSummary {
 
 // Resposta de POST /focus/{id}/finish — ecoa se o hábito vinculado foi marcado
 // automaticamente (spec 062), pro frontend confirmar sem precisar de uma 2ª chamada.
+/** Registro que combina com o que foi feito no foco ("Registrar leitura"). Só uma oferta. */
+export interface FocusActivity { kind: 'book' | 'game' | 'deck'; ref: string; name: string | null }
+
 export interface FinishFocusResult {
   status: string
+  suggest?: { label: string; href: string }
   session: {
     id: number
     duration_focused_min: number

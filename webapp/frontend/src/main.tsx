@@ -11,10 +11,12 @@ import { watchOpenWork } from './pwa/openWork'       // Sabe se há texto não s
 import { initPwa } from './pwa/register'            // Registra o service worker (só em produção)
 import { initOfflineWrites } from './lib/offlineWrites' // Reenvia as escritas feitas sem internet quando a conexão volta
 import { initNativeAuth } from './native/nativeAuth' // Login/token do app Android (inerte no site)
+import { initOfflineVault } from './offline/boot'     // Cópia cifrada para usar sem internet (app Android)
 import { initHaptics } from './native/haptics'      // Vibração nos avisos de sucesso/erro (app Android)
 
 // App Android: registra quem fornece o token (bearer) antes de qualquer pedido. No site não faz nada.
 initNativeAuth()
+initOfflineVault()
 initHaptics()
 
 // Aplica o tema salvo (data-ds-theme no <html>) antes do primeiro render. O index.html já faz o mesmo

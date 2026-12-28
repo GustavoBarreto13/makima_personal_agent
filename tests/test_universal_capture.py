@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from webapp.backend.deps import require_user
 from webapp.backend.main import app
-from webapp.backend.universal_capture import match_account, parse_line
+from webapp.backend.universal_capture import match_account, parse_line, split_requests
 
 # O login falso vem do fixture autouse do conftest.py raiz: nada é gravado no app ao importar.
 client = TestClient(app, raise_server_exceptions=True)
@@ -129,6 +129,41 @@ def test_dois_pedidos_na_linha_viram_um_de_cada_vez():
     assert (r["fields"]["name"], r["rest"]) == ("Almoço", "comprar pão amanhã")
     assert parse_line("comprar pão e ligar pro João", HOJE)["rest"] == ""
     assert parse_line("nota: pão; leite", HOJE)["fields"]["body"] == "pão; leite"
+
+
+# Fala com vários pedidos (spec 099). Na dúvida, a frase fica inteira.
+@pytest.mark.parametrize("fala, pedidos", [
+    ("gastei 32 no almoço e comprar café amanhã", ["gastei 32 no almoço", "comprar café amanhã"]),
+    ("gastei 32 no almoço, ligar pro João amanhã e li até a página 50", ["gastei 32 no almoço", "ligar pro João amanhã", "li até a página 50"]),
+    ("comprar pão, ligar pro João", ["comprar pão", "ligar pro João"]),
+    ("comprar pão e também ligar pro João", ["comprar pão", "ligar pro João"]),
+    ("paguei 120 de luz. recebi 500 de freela. marcar dentista sexta", ["paguei 120 de luz", "recebi 500 de freela", "marcar dentista sexta"]),
+    ("paguei 20 no uber e paguei 30 no mercado", ["paguei 20 no uber", "paguei 30 no mercado"]),
+    ("ligar pro contador e gastei 15 no café", ["ligar pro contador", "gastei 15 no café"]),
+    ("comprar café depois paguei 10 na padaria", ["comprar café", "paguei 10 na padaria"]),
+    ("gastei 10 no café, almocei arroz e frango", ["gastei 10 no café", "almocei arroz e frango"]),
+    ("comprar pão; joguei duas horas de Persona", ["comprar pão", "joguei duas horas de Persona"]),
+    ("gastei 1 no a, gastei 2 no b, gastei 3 no c, gastei 4 no d, gastei 5 no e, gastei 6 no f",
+     ["gastei 1 no a", "gastei 2 no b", "gastei 3 no c", "gastei 4 no d", "gastei 5 no e, gastei 6 no f"]),
+    # ── um pedido só ──
+    ("comprar pão e ligar pro João", None),
+    ("comprar pão, leite e ovos", None),
+    ("gastei 32,50 no almoço", None),
+    ("gastei 32 no pão e queijo", None),
+    ("nota: comprar pão, ligar pro João", None),
+    ("hoje foi difícil, paguei 30 e fiquei mal", None),
+    ("estou triste, comprar pão", None),
+    ("reunião com Ana e Pedro amanhã", None),
+    ("quanto gastei hoje, e ontem?", None),
+])
+def test_fala_com_varios_pedidos(fala, pedidos):
+    assert split_requests(fala, HOJE) == (pedidos or [fala])
+
+
+def test_varios_pedidos_chegam_com_a_previa_de_cada_um():
+    body = client.post("/api/hub/capture/parse", json={"text": "gastei 32 no almoço, ligar pro contador amanhã"}).json()
+    assert [(i["kind"], i["text"]) for i in body["items"]] == [("expense", "gastei 32 no almoço"), ("task", "ligar pro contador amanhã")]
+    assert "items" not in client.post("/api/hub/capture/parse", json={"text": "comprar pão e leite"}).json()
 
 
 def test_contato_sem_arroba_so_pergunta():

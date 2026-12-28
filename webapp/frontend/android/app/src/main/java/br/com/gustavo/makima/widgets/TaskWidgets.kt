@@ -1,151 +1,100 @@
 package br.com.gustavo.makima.widgets
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.LocalSize
-import androidx.glance.action.actionParametersOf
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Column
-import androidx.glance.layout.ColumnScope
-import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.padding
-import androidx.glance.layout.width
-import androidx.glance.appwidget.provideContent
-import org.json.JSONObject
+import android.widget.RemoteViews
+import br.com.gustavo.makima.R
 
-/** Lista de tarefas da Kaguya: qualquer visão, lista, filtro salvo ou tag (configurável, ver [WidgetConfigActivity]). */
-class TasksWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
+// Widget Tarefas (spec 098, US2): Meu dia, ou uma lista com filtros. Concluir leva um toque, e a linha fica no lugar até
+// o Desfazer acabar. Nada aqui conta atraso (FR-023).
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val cfg = WidgetStore.config(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
-        val load = loadSource(context, SourceKey.of(SourceKey.KIND_TASKS, cfg), ::parseTasks)
-        provideContent { TasksContent(context, cfg, load) }
+/** O nome da classe não muda nunca: é por ele que o Android acha os widgets que já estão na tela de quem atualizou. */
+class TasksReceiver : ViewsReceiver()
+
+/** O que o widget precisa saber, venha de Meu dia ou de uma lista. */
+private class Board(val title: String, val rows: List<TaskRow>, val first: TaskItem?, val left: Int)
+
+private const val EMPTY = "Nada pedindo você agora."
+
+fun drawTasks(ctx: Context, id: Int, g: Grid): RemoteViews {
+    val cfg = WidgetStore.config(ctx, id)
+    val day = cfg.view == "day"
+    val (load, foot) = read(ctx, SourceKey.of(SourceKey.KIND_TASKS, cfg), setOf(ActionKind.TASK)) { json ->
+        if (day) parseDay(json).let { p -> Board("Meu dia", dayRows(p, cfg.open), p.priorities.firstOrNull(), p.priorities.count { !it.done }) }
+        else parseTasks(json).let { p -> Board(cfg.title ?: p.title, listRows(p.items, cfg.sort, cfg.open, dayKey()), p.items.firstOrNull(), p.total) }
     }
-}
+    val small = g.cols <= 2
+    val filtered = !day && cfg.filters.isNotEmpty()
+    // O registro novo nasce no contexto do widget: na lista filtrada, ou para hoje em Meu dia.
+    val add = Tool(R.drawable.wg_ic_add, "Adicionar tarefa", Taps.write("tarefa", cfg.filters["list_id"] ?: cfg.source.takeIf { !day && it.startsWith("project:") }?.substringAfter(":"), dayKey().takeIf { day }))
+    val tools = if (small) listOf(add) else listOf(add, Tool(R.drawable.wg_ic_filter, "Filtros", Taps.adjust()), Tool(R.drawable.wg_ic_more, "Opções", Taps.adjust()))
+    val board = (load as? Load.Data)?.value
+    val title = when { cfg.private -> "Tarefas"; board != null -> board.title; day -> "Meu dia"; else -> cfg.title ?: "Tarefas" }
 
-class TasksReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = TasksWidget()
-    override fun onEnabled(context: Context) = WidgetUpdater.schedule(context)
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) = appWidgetIds.forEach { WidgetStore.deleteConfig(context, it) }
-}
-
-/** O que vai à direita da linha: "Ontem" em vermelho (atrasada), a hora (hoje/agrupado) ou o dia + hora. */
-private fun metaOf(t: TaskItem, grouped: Boolean, today: String): Pair<String?, Boolean> = when {
-    t.late -> (dayLabel(t.due, today) ?: "Atrasada") to true
-    t.due == today || grouped -> t.time to false
-    else -> (listOfNotNull(dayLabel(t.due, today), t.time).joinToString(" ").ifBlank { null }) to false
-}
-
-@Composable
-private fun TasksContent(ctx: Context, cfg: JSONObject, load: Load<TasksPayload>) {
-    val c = WColors("kaguya")
-    val g = gridOf(LocalSize.current)
-    val narrow = g.cols <= 2
-    val discreet = cfg.optBoolean("discreet")
-    val groupByDay = cfg.optBoolean("groupByDay")
-    val today = dayKey()
-
-    WidgetCard(c) {
-        Column(modifier = GlanceModifier.fillMaxSize()) {
-            if (StateBody(c, ctx, load)) return@Column
-            val data = load as Load.Data<TasksPayload>
-            val p = data.value
-            if (narrow && g.rows <= 2) {
-                NextTask(c, ctx, p, discreet, today)
-            } else {
-                WidgetHeader(c, if (discreet) "Tarefas" else p.title, p.total, if (data.stale || discreet) null else openApp(ctx, "makima://kaguya/nova"), narrow)
-                when {
-                    discreet -> CountBlock(c, p)
-                    p.items.isEmpty() -> Message(c, "Tudo em dia")
-                    else -> TaskList(c, p.items, groupByDay, narrow, today)
-                }
-                if (g.rows >= 3 && !narrow && !data.stale) WText("atualizado às ${clockLabel(data.fetchedAt)}", c.ink3, 11, modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp))
-            }
-            StaleLine(c, load)
-            UndoLine(c, ctx, "task")
-        }
-    }
-}
-
-/** 2×2: a PRÓXIMA tarefa em destaque, com a caixinha de concluir (uma lista não cabe em 144×176 dp). */
-@Composable
-private fun ColumnScope.NextTask(c: WColors, ctx: Context, p: TasksPayload, discreet: Boolean, today: String) {
-    val next = p.items.firstOrNull()
-    if (discreet) return CountBlock(c, p)
-    if (next == null) return Message(c, "Tudo em dia")
-    val (meta, late) = metaOf(next, false, today)
-    Column(modifier = GlanceModifier.fillMaxSize().clickable(openApp(ctx, "makima://kaguya"))) {
-        WText(if (next.late) "Atrasada" else "Próxima", if (next.late) c.danger else c.accentText, 12, bold = true)
-        WText(next.title, c.ink1, 16, bold = true, maxLines = 4, modifier = GlanceModifier.defaultWeight())
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            WText((meta ?: "sem hora") + if (p.total > 1) " · +${p.total - 1}" else "", if (late) c.danger else c.ink3, 12, modifier = GlanceModifier.defaultWeight())
-            CheckBox(c, false, next.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to next.id, KEY_TITLE to next.title)))
-        }
-    }
-}
-
-/** Modo discreto: só a contagem ("6 tarefas · 2 atrasadas"), sem nenhum título. */
-@Composable
-private fun CountBlock(c: WColors, p: TasksPayload) {
-    Column(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-        WText("${p.total}", c.accentText, 40, bold = true)
-        WText(
-            (if (p.total == 1) "tarefa" else "tarefas") + if (p.late > 0) " · ${p.late} " + (if (p.late == 1) "atrasada" else "atrasadas") else "",
-            if (p.late > 0) c.danger else c.ink3, 13, maxLines = 2,
-        )
-    }
-}
-
-private sealed interface TaskRow {
-    data class Head(val label: String, val late: Boolean) : TaskRow
-    data class Item(val t: TaskItem) : TaskRow
-}
-
-@Composable
-private fun ColumnScope.TaskList(c: WColors, items: List<TaskItem>, groupByDay: Boolean, narrow: Boolean, today: String) {
-    var last = ""
-    val rows = buildList<TaskRow> {
-        for (t in items) {
-            if (groupByDay) {
-                val g = if (t.late) "Atrasadas" else dayLabel(t.due, today) ?: "Sem data"
-                if (g != last) { add(TaskRow.Head(g, g == "Atrasadas")); last = g }
-            }
-            add(TaskRow.Item(t))
-        }
-    }
-    LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-        items(rows.size) { i ->
-            when (val r = rows[i]) {
-                is TaskRow.Head -> WText(r.label, if (r.late) c.danger else c.ink3, 12, bold = true, modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp))
-                is TaskRow.Item -> {
-                    val (meta, late) = metaOf(r.t, groupByDay, today)
-                    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CheckBox(c, false, r.t.priority, actionRunCallback<CompleteTaskAction>(actionParametersOf(KEY_ID to r.t.id, KEY_TITLE to r.t.title)))
-                        Column(modifier = GlanceModifier.defaultWeight()) {
-                            WText(r.t.title, c.ink1, 14, maxLines = if (narrow) 2 else 1)
-                            if (narrow && meta != null) WText(meta, if (late) c.danger else c.ink3, 11)
-                        }
-                        if (!narrow && meta != null) {
-                            Spacer(GlanceModifier.width(8.dp))
-                            WText(meta, if (late) c.danger else c.ink3, 12)
-                        }
-                    }
-                }
+    return Pen(ctx, id, cfg, "kaguya").run {
+        val one = small && !cfg.private && board?.first != null
+        frame(if (one) null else title, "makima://kaguya", foot, footed = g.rows > 1, tools = if (load is Load.Data) tools else emptyList()).apply {
+            if (state(load)) return@apply
+            when {
+                // Privado: as caixinhas somem, para ninguém concluir sem saber o quê.
+                cfg.private -> message(if (day) "${board!!.left} para hoje" else "${board!!.left} na lista")
+                board!!.rows.isEmpty() -> if (filtered) message("Nada com esses filtros.", "Limpar filtros", Taps.clearFilters()) else message(EMPTY)
+                one -> body(first(board.first!!))
+                else -> list(board.rows.map { row(it, board, cfg) }, types = 3)
             }
         }
     }
+}
+
+/** O widget pequeno: só a primeira prioridade. */
+private fun Pen.first(t: TaskItem): RemoteViews = piece(R.layout.widget_first_task).apply {
+    checkInto(this, t)
+    setTextViewText(R.id.wg_row_title, t.title)
+    strike(R.id.wg_row_title, t.done)
+    ink(R.id.wg_row_title) { if (t.done) it.ink3 else it.ink1 }
+    line(R.id.wg_row_detail, t.time) { it.ink3 }
+    setOnClickPendingIntent(R.id.wg_check, tap(checkTap(t.id, t.title, t.done, t.payment)))
+    setOnClickPendingIntent(R.id.wg_row_title, tap(if (t.done) checkTap(t.id, t.title, true) else Taps.open("makima://kaguya/tarefa/${t.id}")))
+}
+
+private fun Pen.row(row: TaskRow, board: Board, cfg: WidgetConfig): Pair<Long, RemoteViews> = when (row) {
+    is TaskRow.Head -> rowId("head/" + row.key) to piece(R.layout.widget_row_head).apply {
+        setImageViewResource(R.id.wg_arrow, if (row.open) R.drawable.wg_ic_down else R.drawable.wg_ic_right)
+        tint(R.id.wg_arrow) { it.ink3 }
+        setTextViewText(R.id.wg_row_title, row.label)
+        ink(R.id.wg_row_title) { it.ink1 }
+        line(R.id.wg_row_detail, if (row.open) null else "${row.count}") { it.ink3 }
+        setContentDescription(R.id.wg_row, "${row.label}, ${row.count} ${if (row.count == 1) "tarefa" else "tarefas"}, ${if (row.open) "aberto" else "recolhido"}")
+        // O toque já leva a lista de grupos abertos como ela fica depois dele.
+        val open = board.rows.filterIsInstance<TaskRow.Head>().filter { it.open != (it.key == row.key) }.map { it.key }
+        setOnClickFillInIntent(R.id.wg_row, Taps.option("open", open.joinToString(",")))
+    }
+    is TaskRow.More -> rowId("more/" + row.key) to piece(R.layout.widget_row_more).apply {
+        setTextViewText(R.id.wg_row, "Mais ${row.n} na Kaguya")
+        ink(R.id.wg_row) { it.accentText }
+        setOnClickFillInIntent(R.id.wg_row, Taps.open(cfg.filters["list_id"]?.let { "makima://kaguya/lista/$it" } ?: "makima://kaguya"))
+    }
+    is TaskRow.Item -> row.t.id.toLong() to taskRow(row.t, first = board.rows.getOrNull(board.rows.indexOf(row) - 1) is TaskRow.Head)
+}
+
+/** A caixinha: 19 dp de desenho em 48 de toque, com a cor da prioridade. A prioridade também vai escrita no detalhe. */
+private fun Pen.checkInto(v: RemoteViews, t: TaskItem) = v.run {
+    setImageViewResource(R.id.wg_check, if (t.done) R.drawable.wg_check_on else R.drawable.wg_check_off)
+    tint(R.id.wg_check) { if (t.done) it.ink3 else when (t.priority) { 3 -> it.danger; 2 -> it.warn; 1 -> it.accent; else -> it.ink3 } }
+    setContentDescription(R.id.wg_check, if (t.payment && !t.done) "Abrir ${t.title}" else checkLabel(t.title, t.done))
+}
+
+/** @param first Logo abaixo do nome do grupo: não precisa do risco que separa da tarefa de cima. */
+fun Pen.taskRow(t: TaskItem, first: Boolean): RemoteViews = piece(R.layout.widget_row_task).apply {
+    checkInto(this, t)
+    setTextViewText(R.id.wg_row_title, t.title)
+    strike(R.id.wg_row_title, t.done)
+    ink(R.id.wg_row_title) { if (t.done) it.ink3 else it.ink1 }
+    line(R.id.wg_row_detail, if (t.private) null else detailOf(t, full = true)) { it.ink3 }
+    line(R.id.wg_row_time, t.time) { if (t.done) it.ink3 else it.ink1 }
+    tint(R.id.wg_rule) { if (first) it.card else soft(it) }
+    setInt(R.id.wg_rule, "setImageAlpha", if (first) 0 else 255)
+    val tap = checkTap(t.id, t.title, t.done, t.payment)
+    setOnClickFillInIntent(R.id.wg_check, tap)
+    // Concluída, a linha inteira desfaz: é o alvo que a pessoa procura quando tocou sem querer.
+    setOnClickFillInIntent(R.id.wg_row, if (t.done) tap else Taps.open("makima://kaguya/tarefa/${t.id}"))
 }

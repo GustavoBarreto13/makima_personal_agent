@@ -261,6 +261,13 @@ def post_meal(body: MealBody) -> dict[str, Any]:
         recipe_ids=body.recipe_ids, photo_id=body.photo_id, vision_json=body.vision_json))
 
 
+@router.post("/meals/photo")
+async def post_meal_photo(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Guardar a foto do prato sem ler: nada vai para uma IA (spec 099, FR-029)."""
+    data = await file.read(attachments.MAX_BYTES + 1)
+    return _unwrap(attachments.store(data))
+
+
 @router.post("/meals/analyze-photo")
 async def post_analyze_photo(
     file: UploadFile = File(...),

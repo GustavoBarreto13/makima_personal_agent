@@ -5,10 +5,12 @@
 //   - "N alterações aguardando internet", as que o servidor recusou e as notas com duas versões, com "Ver".
 // Fica fora dos shells (montado em main.tsx) para valer em qualquer tela, inclusive no login.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Icon } from '../design/ui/Icon'
 import { api } from '../lib/api'
 import { usePendingWrites } from '../lib/offlineWrites'
+import { servedFrom, watchServed } from '../offline/layer'
+import { copyFrom } from '../offline/text'
 import { showPending } from '../offline/PendingWrites'
 import { openWork, type OpenWork } from './openWork'
 import { applyUpdate, dismissPwaNotices, usePwaState } from './register'
@@ -17,8 +19,12 @@ import { isDesktop } from '../native/desktop'
 /** Quanto tempo o aviso "pronto para uso offline" fica na tela (ms). */
 const OFFLINE_READY_MS = 5000
 
+/** Depois de uma semana, a cópia é velha. */
+const OLD_MS = 7 * 86_400_000
+
 export function PwaPrompt() {
   const { needRefresh, offlineReady, offline } = usePwaState()
+  const from = useSyncExternalStore(watchServed, servedFrom)
   const { pending, checking, failed, conflicts } = usePendingWrites()
   // As janelas pequenas do programa não têm onde abrir a lista: lá o aviso só informa.
   const see = location.pathname.startsWith('/janela') ? null : <button type="button" onClick={showPending}>Ver</button>
@@ -46,7 +52,9 @@ export function PwaPrompt() {
     <div className="ds-toasts" data-app style={{ position: 'fixed' }} aria-live="polite">
       {offline && (
         <div className="ds-toast" role="status">
-          <span>Sem conexão — mostrando o que está salvo neste aparelho.</span>
+          {/* No app a cópia tem data. Velha demais, o aviso diz isso: número antigo não pode parecer de agora. */}
+          <span>{!from ? 'Sem conexão — mostrando o que está salvo neste aparelho.'
+            : Date.now() - from > OLD_MS ? `Sem conexão. Estes dados são ${copyFrom(from)} e podem ter mudado.` : `Sem conexão. Cópia ${copyFrom(from)}.`}</span>
         </div>
       )}
       {checking && (

@@ -23,6 +23,7 @@ from agents.mai.tools import (
     get_stats,
     sync_metadata,
     delete_series,
+    restore_series,
     get_episodes_for_season,
 )
 
@@ -44,5 +45,6 @@ TOOLS = [
     get_stats,
     sync_metadata,
     delete_series,
+    restore_series,
     get_episodes_for_season,
 ]

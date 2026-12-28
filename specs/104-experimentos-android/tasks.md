@@ -12,13 +12,13 @@ description: "Tarefas dos experimentos no Android"
 
 ## Phase 1: Foundational
 
-- [ ] T001 Criar `webapp/frontend/src/experiments/registry.ts` e `Experiments.tsx` em Preferências, com explicação, ligar, desligar e apagar (FR-001 a FR-003)
+- [X] T001 Criar `webapp/frontend/src/experiments/registry.ts` e `Experiments.tsx` em Preferências, com explicação, ligar, desligar e apagar (FR-001 a FR-003)
 
 ## Phase 2: User Story 1 - Rotinas (P1)
 
 **Independent Test**: linha "Rotinas" do roteiro.
 
-- [ ] T002 [US1] **Portão**: mostrar as três rotinas no Laboratório (`webapp/frontend/src/pages/design/`)
+- [ ] T002 [US1] **Portão**: mostrar as três rotinas no Laboratório (`webapp/frontend/src/pages/design/`). Desenho pronto em 27/12, à espera do "sim"
 - [ ] T003 [US1] Levar `webapp/frontend/src/routines/` ao Android, sem programa nem mini janela, e testar em `run.test.ts` parar, desfazer e foco ativo (FR-004, FR-005)
 - [ ] T004 [US1] Criar Sair de casa em `webapp/frontend/src/routines/presets.ts` e ajustar Estudo e Encerrar o dia, com redução de avisos só se a spec 100 estiver no ar
 - [ ] T005 [US1] Medir, conversar após 14 dias e registrar na Kaguya (FR-012, FR-013)

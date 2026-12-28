@@ -10,6 +10,7 @@ import { readJSON } from '../../../design/core/ports'
 import { filterCommands } from '../../../design/headless/commands'
 import { webStorage } from '../../../design/headless/web'
 import { useOpenAgent } from '../../../lib/NavMemoryObserver'
+import { openInbox } from '../../../incoming/store'
 import { directActions } from '../../../quick/catalog'
 import { useQuick } from '../../../quick/QuickProvider'
 import { Pins } from '../../../search/Pins'
@@ -113,6 +114,7 @@ export function Apps({ go, prefs, setPrefs }: Props) {
     </section>)}
     {!searching && <Button className="mk-agent-add" variant="ghost" icon="pin" onClick={() => search.open()}>Buscar algo para fixar</Button>}
     {!searching && <Button className="mk-agent-add" variant="ghost" icon="bell" onClick={() => go('/avisos')}>Central de Avisos</Button>}
+    {!searching && <Button className="mk-agent-add" variant="ghost" icon="inbox" onClick={() => openInbox()}>Guardados</Button>}
     {selected && <Modal title={selected.name} size="sm" onClose={() => select(undefined)}>
       <div className="mk-list">
         {quick && <Button onClick={() => go(quick.href)}>{quick.long}</Button>}

@@ -3,12 +3,14 @@
 // (dia, mês, ano opcional e lembrete) e, em "Mais detalhes", contatos, cidade, outras formas de chamar e,
 // no cadastro, datas importantes. Ctrl+Enter salva.
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import {
-  Avatar, Button, DatePicker, ErrorState, Field, IconButton, Input, LoadingState, Modal, NumberInput, SegmentedControl, Select, TagInput, Toggle,
+  Avatar, Button, CancelButton, DatePicker, ErrorState, Field, IconButton, Input, LoadingState, Modal, NumberInput, SegmentedControl, Select, TagInput, Toggle,
 } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { MONTHS_LONG } from '../../../design/core/format'
+import { PhotoButtons } from '../../../media/PhotoPicker'
 import { useKomi, type PersonFormOpen } from '../context'
 import { komiApi } from '../komiApi'
 import {
@@ -50,18 +52,18 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
   // "Mais detalhes" já abre se a pessoa tem algum contato, cidade ou apelido preenchido.
   const [more, setMore] = useState(() => !!(initial.phone || initial.email || initial.instagram || initial.telegram || initial.city || initial.aliases.length))
   // Referência ao <input type=file> escondido, aberto pelo botão "Adicionar foto".
-  const fileRef = useRef<HTMLInputElement>(null)
 
   // Atualiza o rascunho e limpa o erro anterior.
   const set = (patch: Partial<PersonDraft>) => { setD((cur) => ({ ...cur, ...patch })); setError(null) }
   // Mensagem de erro só do campo indicado.
   const err = (field: FormError['field']) => (error?.field === field ? error.message : null)
   // Houve alteração em relação ao rascunho inicial? (o Modal pergunta antes de descartar)
-  const dirty = JSON.stringify(d) !== JSON.stringify(initial)
   // Ano atual no fuso local (komi.today já é a data de São Paulo): é o limite máximo do ano de nascimento.
   const thisYear = Number(komi.today.slice(0, 4))
 
-  // Envia a foto escolhida e guarda a URL no rascunho; zera o input para permitir escolher o mesmo arquivo de novo.
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('pessoa', d, setD, { item: editingId, title: (v) => v.name.trim() || 'uma pessoa' })
+  // Envia a foto escolhida e guarda a URL no rascunho.
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return
     setUploading(true)
@@ -72,7 +74,6 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
       toast(e instanceof Error ? e.message : 'Não foi possível enviar a foto.', { tone: 'error' })
     }
     setUploading(false)
-    if (fileRef.current) fileRef.current.value = ''
   }
 
   // Valida e salva; na edição envia só o que mudou (`toPatch`) em vez do cadastro inteiro.
@@ -99,9 +100,11 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
       }
       komi.reload()
       toast(editingId ? `${d.name.trim()} atualizada` : `${d.name.trim()} cadastrada`, { tone: 'success' })
+      kept.done()
       onClose()
       if (!editingId) komi.goto({ view: 'people', personId: id })
     } catch (e) {
+      kept.failed(e)
       const message = e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.'
       // Conflito de nome ou apelido aparece no próprio campo; o resto fica no rodapé do formulário.
       setError(/já é o nome ou apelido/.test(message) ? { field: conflictField(message, d), message } : { field: 'form', message })
@@ -116,11 +119,11 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
     <Modal
       title={editingId ? 'Editar pessoa' : 'Nova pessoa'}
       size="lg"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving || uploading} onClick={() => void submit()}>{editingId ? 'Salvar' : 'Cadastrar'}</Button>
         </>
       }
@@ -129,8 +132,7 @@ function Form({ initial, editingId, aliasIds, onClose }: { initial: PersonDraft;
         <div className="km-photo">
           <Avatar name={d.name || 'Nova pessoa'} src={d.avatar_url || null} size={64} />
           <div className="ds-inline">
-            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Escolher foto" onChange={(e) => void pickPhoto(e.target.files?.[0])} />
-            <Button size="sm" icon="upload" disabled={uploading} onClick={() => fileRef.current?.click()}>{d.avatar_url ? 'Trocar foto' : 'Adicionar foto'}</Button>
+            <PhotoButtons size="sm" disabled={uploading} label={d.avatar_url ? 'Trocar foto' : 'Adicionar foto'} onFiles={(f) => void pickPhoto(f[0])} />
             {d.avatar_url && <Button size="sm" variant="ghost" onClick={() => set({ avatar_url: '' })}>Remover</Button>}
           </div>
         </div>

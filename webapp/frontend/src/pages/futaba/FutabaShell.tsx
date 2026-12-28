@@ -25,7 +25,7 @@ import { ScreenBoundary } from '../akane/components/ScreenBoundary'
 import { get, base, today, type Game, type Request, type Draft } from './games'
 import { AddGame, Session, Edit } from './Forms'
 import { Home } from './Home'
-import { Catalog, Diary, Releases, Stats, Lists, Connections } from './Views'
+import { Revision,  Catalog, Diary, Releases, Stats, Lists, Connections } from './Views'
 import { GameDetail } from './GameDetail'
 import './futaba.css'
 
@@ -162,7 +162,8 @@ export function FutabaShell() {
       }
     >
       <ScreenBoundary resetKey={sub} onHome={() => go('inicio')}>
-        <Page className="ft-page" key={sub + ':' + rev}>
+        <Revision.Provider value={rev}>
+        <Page className="ft-page" key={sub}>
           {part === 'jogo' && id ? (
             <GameDetail {...actions} id={id} />
           ) : view === 'diario' ? (
@@ -183,6 +184,7 @@ export function FutabaShell() {
             <Catalog {...actions} backlog={view === 'backlog'} />
           )}
         </Page>
+        </Revision.Provider>
       </ScreenBoundary>
       {dialog?.kind === 'add' && (
         <AddGame

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { carried, dropCarried } from '../../../incoming/carry'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, EmptyState, ErrorState, Field, Icon, IconButton, LoadingState, Page, Select, TagInput, Textarea, toast, useBreakpoint, useHotkeys, usePrefs } from '../../../design'
 import { ApiError } from '../../../lib/api'
@@ -141,11 +142,15 @@ function Editor({ decks, types: loaded, note: opened, ord, panel, close, reload,
         fields: Object.fromEntries(Object.entries(note.fields).map(([name, html]) => [name, fromHtml(html)])) }
       : { typeId: first.id, deckId: (decks.find(d => d.id === prefs.deckId) ?? decks[0]).id, fields: {}, tags: [] }
     const draft = readDraft(note?.id)
+    // Trecho vindo do "Compartilhar": entra no primeiro campo, sem passar por cima de um rascunho.
+    const came = !note && !draft ? carried('card') : null
+    if (came) return { saved, pending: none, form: { ...saved, fields: { [first.fields[0]?.name ?? '']: [came.text || came.title, came.url].filter(Boolean).join('\n') } } }
     if (!draft) return { saved, form: saved, pending: none }
     if (note) return { saved, form: merge(saved, draft), pending: draft.pending, clash: clashes(saved, draft) }
     const valid = loaded.some(t => t.id === draft.form.typeId) && decks.some(d => d.id === draft.form.deckId)
     return valid ? { saved: draft.base, form: draft.form, pending: draft.pending } : { saved, pending: none, form: { ...saved, fields: draft.form.fields, tags: draft.form.tags } }
   })
+  useEffect(() => dropCarried('card'), [])
   const [saved, setSaved] = useState<Form>(start.saved)
   const [form, setForm] = useState<Form>(start.form)
   const [pending, setPending] = useState<Pending>(start.pending)

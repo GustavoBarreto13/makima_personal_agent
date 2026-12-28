@@ -1,17 +1,25 @@
-// Privacidade das telas sensíveis: Diário (Violet) e Finanças (Nami).
+// Privacidade das telas sensíveis: Diário (Violet), Finanças (Nami), Alimentação (Maomao) e E-mail (Lucy).
 //
-// Nessas rotas o app bloqueia print/gravação de tela e esconde a prévia no seletor de "apps recentes".
-// Nas outras o print funciona normalmente.
+// Nessas rotas, nas de agentes que a pessoa protegeu e em toda tela de código, o app bloqueia print/gravação e esconde a
+// prévia no seletor de "apps recentes". Nas outras o print funciona normalmente.
 
-/** Primeiro segmento de rota considerado sensível (minúsculo). */
-const SENSITIVE_SEGMENTS = ['violet', 'journal', 'nami']
+import { PrivacyScreen } from '@capacitor-community/privacy-screen'
+import { AGENTS, type AgentId } from '../design/core/agents'
+
+/** Primeiro segmento de rota considerado sensível (minúsculo). `books`, `journal`… são endereços antigos. */
+const SENSITIVE_SEGMENTS = ['violet', 'journal', 'nami', 'maomao', 'lucy']
 
 /**
- * A rota é sensível (diário ou finanças)?
- *
- * O React Router casa rotas sem diferenciar maiúsculas e decodifica o caminho (/Violet e /%76iolet
- * abrem o diário), então a checagem faz o mesmo: decodifica o primeiro segmento (sem lançar erro) e
- * compara em minúsculas, mantendo a fronteira de prefixo.
+ * Primeiro pedaço do caminho, do jeito que o React Router o entende: ele casa rotas sem diferenciar maiúsculas e
+ * decodifica o caminho (/Violet e /%76iolet abrem o diário).
+ */
+function firstSegment(pathname: string): string {
+  const first = pathname.split('/')[1] ?? ''
+  try { return decodeURIComponent(first).toLowerCase() } catch { return first.toLowerCase() } // malformado: compara como veio
+}
+
+/**
+ * A rota é sensível?
  *
  * @param pathname - Caminho atual (ex.: '/violet', '/nami/contas').
  *
@@ -20,9 +28,24 @@ const SENSITIVE_SEGMENTS = ['violet', 'journal', 'nami']
  *   isSensitiveRoute('/Violet')   // true
  *   isSensitiveRoute('/violetx')  // false  (não confunde com prefixo parcial)
  */
-export function isSensitiveRoute(pathname: string): boolean {
-  const first = pathname.split('/')[1] ?? ''
-  let seg = first
-  try { seg = decodeURIComponent(first) } catch { /* segmento malformado: compara como veio */ }
-  return SENSITIVE_SEGMENTS.includes(seg.toLowerCase())
+export const isSensitiveRoute = (pathname: string): boolean => SENSITIVE_SEGMENTS.includes(firstSegment(pathname))
+
+/** Agente dono da rota, ou `null` (Central de Avisos, endereço antigo). O Hoje é da Makima. */
+export function routeAgent(pathname: string): AgentId | null {
+  const first = `/${firstSegment(pathname)}`
+  return AGENTS.find((a) => a.route.toLowerCase() === first)?.id ?? null
+}
+
+// Quem está pedindo tela sem print agora. Só quando ninguém mais pede ela volta ao normal.
+const holds = new Set<object>()
+
+/** Liga ou desliga o bloqueio no Android, conforme alguém ainda peça ou não. */
+export const applyPrivacy = (): void => void (holds.size ? PrivacyScreen.enable() : PrivacyScreen.disable()).catch(() => {})
+
+/** Bloqueia print e prévia até chamar a função devolvida. */
+export function holdPrivacy(): () => void {
+  const me = {}
+  holds.add(me)
+  applyPrivacy()
+  return () => { holds.delete(me); applyPrivacy() }
 }

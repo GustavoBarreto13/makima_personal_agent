@@ -35,6 +35,9 @@ const STORE_KEY = 'makima-session'
  */
 const GOOGLE_WEB_CLIENT_ID = String(import.meta.env?.VITE_GOOGLE_WEB_CLIENT_ID ?? '').trim()
 
+/** O servidor recusou este aparelho com o app aberto: a tela encerra a sessão e apaga o que estava guardado (App.tsx). */
+export const ACCESS_LOST = 'makima:access-lost'
+
 /** Erro de login com mensagem pronta para mostrar na tela. */
 export class LoginError extends Error {}
 
@@ -59,6 +62,7 @@ const session = new NativeSession({
       }
     },
   },
+  onRefused: () => window.dispatchEvent(new Event(ACCESS_LOST)),
   async refreshRequest(refreshToken): Promise<RefreshResult> {
     // `fetch` direto (e não `authFetch`): esta chamada é quem CRIA o token, não pode depender dele.
     const res = await fetch(apiUrl('/auth/mobile/refresh'), {
@@ -164,6 +168,13 @@ export async function signOut(): Promise<void> {
     await clearWidgetToken()
   } catch {
     /* build antigo sem o plugin: o servidor revoga o aparelho de qualquer forma */
+  }
+  // O código da Makima, a proteção e o aviso do foco são desta conta: não ficam para quem entrar depois.
+  try {
+    const [{ Protection }, { clearFocusNotice }] = await Promise.all([import('./protection'), import('./focusNotice')])
+    await Promise.all([Protection.clear(), clearFocusNotice()])
+  } catch {
+    /* build antigo sem o plugin: nada a apagar */
   }
   const s = await session.current()
   if (s) {

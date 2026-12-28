@@ -32,6 +32,9 @@ from webapp.backend.routers import movies as movies_router  # Akane — catálog
 from webapp.backend.routers import animes as animes_router  # Marin — catálogo de animes (spec 021)
 from webapp.backend.routers import series as series_router  # Mai — catálogo de séries de TV (spec 022)
 from webapp.backend.routers import pessoas as pessoas_router  # Komi — identidade de pessoas (spec 014)
+from webapp.backend.routers import inbox as inbox_router  # Caixa de entrada (spec 099)
+from webapp.backend.routers import offline as offline_router  # Modo sem internet (spec 102)
+from webapp.backend.routers import idempotency as idempotency_router  # Conferir um envio cuja resposta se perdeu (spec 102)
 from webapp.backend.routers import hub as hub_router  # Makima — hub agregador de stats (spec 023)
 from webapp.backend.routers import chat as chat_router  # Chat da home com o Hermes
 from webapp.backend.routers import travel as travel_router  # Yato — viagens (spec 066)
@@ -45,7 +48,9 @@ from webapp.backend.routers import kurisu_cards as kurisu_cards_router  # Kurisu
 from webapp.backend.routers import rag as rag_router  # RAG local (spec 085)
 from webapp.backend.routers import widgets as widgets_router  # Widgets da tela inicial do Android (spec 079)
 from webapp.backend.config import SESSION_SECRET
+from webapp.backend.offline_edits import OfflineEditsMiddleware  # Junta edições feitas sem internet
 from webapp.backend.idempotency import IdempotencyMiddleware  # Reenvio da fila offline sem duplicar
+from webapp.backend.widget_signal import WidgetSignalMiddleware  # Avisa os widgets do celular quando algo muda
 
 # Cria a instância principal da aplicação FastAPI.
 # Tudo (rotas, middleware, static files) é registrado neste objeto.
@@ -58,9 +63,15 @@ app = FastAPI(title="Makima Web Interface")
 # IMPORTANTE: este middleware deve ser adicionado ANTES do CORSMiddleware.
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET)
 
+# --- Edições feitas sem internet ---
+# Antes da idempotência nesta lista = por dentro dela: um envio repetido nem é comparado de novo.
+app.add_middleware(OfflineEditsMiddleware)
+
 # --- Idempotência das escritas offline ---
 # Reenvio com o mesmo `Idempotency-Key` devolve a resposta guardada em vez de gravar de novo.
 app.add_middleware(IdempotencyMiddleware)
+# Mudança feita no site chega aos widgets do Android em até um minuto (spec 098).
+app.add_middleware(WidgetSignalMiddleware)
 
 # --- Router de autenticação ---
 # Registra as rotas /auth/login, /auth/callback, /auth/logout e /auth/me
@@ -121,6 +132,11 @@ app.include_router(pessoas_router.router, prefix="/api/people", tags=["people"])
 # dos 8 domínios (Nami, Frieren, Komi, Violet, Kaguya, Mai, Marin, Akane) — spec 023.
 # Fica ANTES do catch-all SPA (@app.get("/{full_path:path}")) para não ser interceptado.
 app.include_router(hub_router.router, prefix="/api/hub", tags=["hub"])
+# Caixa de entrada: o que chegou de fora do app e espera uma decisão.
+app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
+# Índice e lote do modo sem internet (spec 102)
+app.include_router(offline_router.router, prefix="/api/offline", tags=["offline"])
+app.include_router(idempotency_router.router, prefix="/api/idempotency", tags=["offline"])
 
 # --- Chat da home com o Hermes (SSE) - /api/chat/* ---
 app.include_router(chat_router.router, prefix="/api/chat", tags=["chat"])

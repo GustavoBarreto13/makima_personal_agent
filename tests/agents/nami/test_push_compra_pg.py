@@ -151,7 +151,8 @@ def test_o_que_nao_e_compra_nao_avisa(api, pushes):
 # ─── Pergunta se responde na tela ────────────────────────────────────────────
 
 def sem_botao(p):
-    return "token" not in p["data"] and "actions" not in p["data"] and p["data_only"] is False and p["data"]["link"] == "makima://nami"
+    """Só abre o app ou lembra depois (spec 100): nada que lance ou ignore a compra."""
+    return p["data"].get("actions") in (None, "open,snooze_notice") and p["data"]["link"] == "makima://nami"
 
 
 def test_parece_repetido_so_abre_o_app(api, pushes):
@@ -289,7 +290,7 @@ def test_ta_certo_lanca_e_desfazer_volta(api, pushes):
     assert len(lancamentos()) == 1
     for _ in range(2):      # repetir o Desfazer (resposta perdida) não muda nada
         d = toca(api, r.json()["undo_token"], "nami_undo")
-        assert d.status_code == 200 and d.json() == {"status": "ok", "message": "Voltou para Pra conferir", "undo": False, "undo_token": None}
+        assert d.status_code == 200 and d.json() == {"status": "ok", "message": "Voltou para Pra conferir", "undo": False, "undo_token": None, "undo_action": None}
         assert lancamentos() == [] and situacao_no_banco() == "pending"
     assert toca(api, token, "nami_accept").status_code == 200 and len(lancamentos()) == 1       # e dá para confirmar de novo
 

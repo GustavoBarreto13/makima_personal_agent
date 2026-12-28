@@ -24,3 +24,11 @@
 **Fontes**: [seletor de fotos](https://developer.android.com/training/data-storage/shared/photo-picker), [salvar mídia](https://developer.android.com/training/data-storage/shared/media), [digitalizador](https://developers.google.com/ml-kit/vision/doc-scanner/android), [leitor de código](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner), [leitura de texto](https://developers.google.com/ml-kit/vision/text-recognition/v2/android), [SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer).
 
 **A conferir em T002**: quais dados de uso o ML Kit envia ao Google. O esperado é que sejam métricas do aparelho, sem a imagem nem o texto. Se for diferente, as histórias 3 a 5 param e voltam para decisão. Por causa dessas métricas, item de saúde nunca passa pelo ML Kit: usa a câmera comum do Android.
+
+## O que mudou ao construir (27/12/2026)
+
+- **T002, ML Kit**: imagem e texto são processados no aparelho e não são enviados. O ML Kit envia métricas de uso (dados do aparelho, versão do app, desempenho e configuração), criptografadas e sem repassar a terceiros. Os [termos](https://developers.google.com/ml-kit/terms) e a [página de dados](https://developers.google.com/ml-kit/android-data-disclosure) não têm item próprio para os leitores de código e de documento. Item de saúde continua fora do ML Kit.
+- **T002, Hermes**: aceita `image_url` com os dados da foto, mas o pedido inteiro tem limite de 10 MB. Por isso as fotos do Chat são diminuídas antes.
+- **D8 mudou**: embutir a leitura de texto levou o APK de teste de 19,9 MB para 62,9 MB. Ficou a versão sob demanda (`play-services-mlkit-text-recognition`), com 20,3 MB e um download na primeira leitura.
+- **Sugestão de destino** é feita no aparelho, sem `POST /api/inbox/suggest`: responde na hora e funciona sem internet.
+- **Documento ligado a uma viagem** entra como link nas notas da viagem.

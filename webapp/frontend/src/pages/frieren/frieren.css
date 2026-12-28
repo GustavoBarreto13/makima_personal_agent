@@ -31,7 +31,6 @@
 .fr-ccover { border-radius: var(--ds-r-sm); box-shadow: var(--ds-shadow-md); transition: transform var(--ds-dur-2) var(--ds-ease), box-shadow var(--ds-dur-2); }
 .fr-cover:hover .fr-ccover, .fr-cover:focus-visible .fr-ccover { transform: translateY(-4px); box-shadow: var(--ds-shadow-lg); }
 .fr-cover:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 3px; border-radius: var(--ds-r-sm); }
-.fr-cimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fr-cover-sm { width: 44px; flex: none; }
 .fr-cover-sm .fr-ccover { border-radius: var(--ds-r-xs); box-shadow: var(--ds-shadow-sm); }
 .fr-cover-on .fr-ccover { outline: 3px solid var(--ds-accent); outline-offset: 2px; }

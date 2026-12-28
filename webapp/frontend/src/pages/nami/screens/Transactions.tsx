@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Modal, Page } from '../../../design'
+import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Modal, Page } from '../../../design'
 import { TxRow } from '../components/TxRow'
 import { useNami } from '../context'
 import { WORDS } from '../lib/guide'
@@ -48,7 +48,6 @@ export function Transactions() {
   }, [bucket, debounced, nami.rev, tries, today])
 
   const open = (tx: Transaction) => (tx.tipo === 'Transferencia' ? setTransfer(tx) : nami.openEntry({ edit: tx }))
-  const csv = namiApi.exportTransactionsUrl(windowFor(bucket, today))
   const siblings = (tx: Transaction) => items.filter((x) => x.transfer_id && x.transfer_id === tx.transfer_id)
 
   return (
@@ -58,7 +57,6 @@ export function Transactions() {
         c={c}
         onOpenFilters={() => setFilters(true)}
         searchPlaceholder="Buscar lançamentos"
-        extra={<a className="ds-btn ds-sm" href={csv} download><Icon name="download" size={14} /><span className="ds-lbl">CSV</span></a>}
       />
       <CollectionMeta c={c} noun={['lançamento', 'lançamentos']} />
       {truncated && <p className="nm-note">Mostrando os {PAGE} mais recentes. Use a busca ou um período menor para ver o resto.</p>}

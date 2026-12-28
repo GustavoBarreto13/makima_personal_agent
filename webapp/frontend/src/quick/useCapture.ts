@@ -157,7 +157,12 @@ export function useCapture({ name, seed, onSaved }: { name: string; seed?: { tex
     else if (Date.now() - shownAt.current > SEEN_MS) void save()
   }
 
+  /** Troca só o rascunho guardado: o que já foi salvo não volta se o painel fechar no meio. */
+  const keep = useCallback((rest: string) => { if (rest) saveDraft(name, { text: rest, hand: {}, attempt: null } satisfies Stored); else clearDraft(name) }, [name])
+
   return {
+    // Vários pedidos na frase. Com o tipo escolhido à mão, vale o caminho de um pedido só.
+    items: !stale && !hand.kind && text.trim() ? preview?.items : undefined, keep,
     text, setText, draft, question, action, stale, understand, setError, rest: preview?.rest ?? '',
     contacts: draft?.kind === 'task' ? (preview?.contacts ?? []).filter((p) => !linked.includes(p.id)) : [],
     link: (id: string) => setLinked((l) => [...l, id]), offline: !!seen?.offline, options: preview?.options ?? { categories: [], accounts: [] },

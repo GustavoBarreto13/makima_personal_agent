@@ -342,24 +342,34 @@
       "mobile": true
     },
     "mai": {
-      "status": "legacy",
+      "status": "conformant",
       "dir": "src/pages/mai",
       "shell": "src/pages/mai/MaiShell.tsx",
-      "art": null,
-      "appShell": false,
-      "hero": false,
-      "theme": false,
-      "icons": false,
-      "collections": [],
-      "quickCapture": null,
+      "art": "default",
+      "appShell": true,
+      "hero": true,
+      "theme": true,
+      "icons": true,
+      "collections": [
+        "mai:series",
+        "mai:querover",
+        "mai:diario"
+      ],
+      "quickCapture": "episode-log",
       "stats": {
-        "page": false,
-        "metrics": []
+        "page": true,
+        "metrics": [
+          "series_finished",
+          "series_dropped",
+          "episodes",
+          "longest_binge",
+          "networks_by_episodes"
+        ]
       },
-      "detail": false,
-      "prefs": false,
-      "hotkeys": false,
-      "mobile": false
+      "detail": true,
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
     },
     "komi": {
       "status": "conformant",
@@ -410,24 +420,32 @@
       "mobile": true
     },
     "yato": {
-      "status": "legacy",
+      "status": "conformant",
       "dir": "src/pages/yato",
       "shell": "src/pages/yato/YatoShell.tsx",
-      "art": null,
-      "appShell": false,
-      "hero": false,
-      "theme": false,
-      "icons": false,
-      "collections": [],
-      "quickCapture": null,
+      "art": "default",
+      "appShell": true,
+      "hero": true,
+      "theme": true,
+      "icons": true,
+      "collections": [
+        "yato:viagens"
+      ],
+      "quickCapture": "trip-expense",
       "stats": {
-        "page": false,
-        "metrics": []
+        "page": true,
+        "metrics": [
+          "trips",
+          "days_travelled",
+          "countries_cities",
+          "spend_per_day_vs_budget",
+          "categories"
+        ]
       },
-      "detail": false,
-      "prefs": false,
-      "hotkeys": false,
-      "mobile": false
+      "detail": true,
+      "prefs": true,
+      "hotkeys": true,
+      "mobile": true
     },
     "kurisu": {
       "status": "migrating",

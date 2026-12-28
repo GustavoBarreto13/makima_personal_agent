@@ -11,4 +11,6 @@
 | D7 | Tamanho do bloco com dois valores | Arrastar borda é difícil com o polegar | Tamanho livre |
 | D8 | Fixar formulário usa `hub_pins` com `kind='action'` e o id do catálogo | Retirar e restaurar já funcionam lá. A tabela não limita tipos, mas `hub_pins.py` só mostra os que a busca conhece: o formulário ganha um caminho próprio nele | Outra lista de favoritos |
 
-**A conferir em T001**: como `hub_pins.py` monta nome e ícone de um fixado que não vem da busca.
+**T001, conferido**: `hub_pins.items()` só mostra tipos com leitura própria (`_KINDS`), então `kind='action'` ganhou o catálogo `ACTIONS` no mesmo arquivo, com nome, ícone, agente e endereço. Formulários do painel abrem por `/?registrar=1&tipo=<id>`; os outros, na tela do agente.
+
+**Pergunta original**: como `hub_pins.py` monta nome e ícone de um fixado que não vem da busca.

@@ -1,5 +1,5 @@
 apply plugin: 'com.android.application'
-// Kotlin + Compose só para os widgets da tela inicial (Jetpack Glance). O resto do app segue em Java.
+// Kotlin + Compose só para os widgets da tela inicial. O resto do app segue em Java.
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
@@ -97,13 +97,22 @@ dependencies {
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 
-    // Widgets da tela inicial (spec 079): Jetpack Glance + WorkManager (atualização periódica) + Compose (tela de configuração).
-    implementation 'androidx.glance:glance-appwidget:1.1.1'
+    // Widgets da tela inicial (specs 079 e 098): RemoteViews com listas (core-remoteviews) + WorkManager (atualização
+    // periódica) + Compose (tela de ajuste).
+    implementation 'androidx.core:core-remoteviews:1.1.0'
     implementation 'androidx.work:work-runtime-ktx:2.10.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation platform('androidx.compose:compose-bom:2025.10.01')
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.activity:activity-compose:1.11.0'
+    // Digital e rosto presos a uma chave do aparelho (spec 100). A mesma versão que o plugin de biometria já traz.
+    implementation 'androidx.biometric:biometric:1.1.0'
+
+    // Câmera que lê no aparelho (spec 099). Os três usam o Google Play, que baixa os leitores à parte e depois funciona
+    // sem internet. Dentro do app, só o de texto somaria 43 MB (medido em 27/12/2026).
+    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.2'
     testImplementation 'org.json:json:20250517'
 }
 

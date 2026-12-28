@@ -37,7 +37,12 @@ webapp/frontend/
     │   └── api.ts            # fetch tipado (api, ApiError, apiUrl, authFetch)
     ├── design/               # Design System Makima (core/ -> headless/ -> ui/ + art/ + tokens)
     ├── pwa/                  # service worker, checkSession offline, aviso de atualização
-    ├── native/               # ponte Capacitor (login nativo, biometria, deep links, push)
+    ├── native/               # ponte Capacitor (login nativo, trava com código próprio, deep links, push, arquivos, leitor)
+    ├── incoming/             # receber de fora, caixa de entrada e a sugestão de destino (spec 099)
+    ├── media/                # fotos, exportar e permissões (spec 099)
+    ├── offline/              # cofre com a cópia, fila, conflito e "Uso sem internet" (spec 102)
+    ├── handoff/              # continuar em outro aparelho e ponto de leitura (specs 093 e 103)
+    ├── experiments/          # experimentos de 14 dias; vazio até um ser aprovado (spec 104)
     ├── pages/
     │   ├── Login.tsx         # tela de login (botão Google)
     │   ├── nami/             # shell de finanças (Nami)
@@ -407,26 +412,27 @@ antigo uma vez) e os botões do MyAnimeList (sync delta e **completo**). Atalho 
 
 ---
 
-### MaiShell — Séries de TV (`src/pages/mai/`)
+### MaiShell — Séries de TV (`src/pages/mai/`) — no Design System (spec 106)
 
-**Roteamento:** estado interno `{view, param}` (tipo `MaiView` em `types.ts`).
+Rotas em `lib/routes.ts` (`/mai`, `/mai/catalogo[/<situação>]`, `/mai/diario`, `/mai/watchlist`, `/mai/proximos`,
+`/mai/estatisticas`, `/mai/serie/<id>`; `/mai/compartilhar/<busca>` abre o adicionar). Arte: padrão.
 
-**Telas (screens/):**
+| Tela | O que mostra |
+|---|---|
+| `Home` | Continue de onde parou, assistindo agora ("Vi T2 E4" com um toque), linha rápida, favoritas, próximos, acervo, fila |
+| `Catalog` | Catálogo e Quero assistir: a mesma coleção, com esquemas próprios (`lib/schemas.ts`) |
+| `Diary` | Sessões por mês, com corrigir e apagar |
+| `Upcoming` | Episódios com data marcada, dia a dia |
+| `SeriesPage` | Página da série: temporadas (`components/Seasons.tsx`), sessões, Caderno e ficha |
+| `Stats` | `StatsPage` com o payload do servidor |
 
-| View | Tela | O que mostra |
-|---|---|---|
-| `home` | HomeScreen | Blocos do início: assistindo agora, próximos episódios, favoritas |
-| `catalog` | CatalogScreen | Catálogo de séries com filtros e pôsteres |
-| `diary` | DiaryScreen | Diário de sessões |
-| `watchlist` | WatchlistScreen | Séries "quero assistir" |
-| `upcoming` | UpcomingScreen | Próximos episódios das séries em andamento |
-| `stats` | StatsScreen | Estatísticas anuais |
-| `detail` | DetailScreen | Detalhe da série: temporadas em acordeão (`SeasonAccordion`) com toggle de episódio/temporada |
-| `search` | — (AddSeriesModal) | Busca no TMDB para adicionar série |
-
-**Particularidades:** metadados via TMDB API **v3** (`api_key` na query, `TMDB_API_KEY`; ver `agents/mai/AGENTS.md`); re-sync de metadados por série
-(`POST /api/series/{id}/sync-metadata`); preferências em `localStorage` (`mai-tweaks`, com
-densidade `compact|medium|cozy`). API: `maiApi.ts` — todos os `/api/series/*`.
+- **Gravar:** toda ação da série passa por `change()` ou `saveLog()` do `MaiShell`, que avisam e oferecem Desfazer com o
+  `previous` devolvido pelo servidor. O "marcar episódio" do Hoje (`makima/components/Resume.tsx`) usa o mesmo caminho.
+- **Linha rápida** (`lib/log.ts`): `Ruptura t2e5 ★4.5 ontem`. Sem episódio, usa o próximo ainda não visto
+  (`next_season`/`next_episode`, que a lista já traz). Em dúvida sobre a série, abre o formulário preenchido.
+- **Do navegador antigo** (`lib/legacy.ts`): favoritas sobem uma vez para o servidor, sem passar por cima do que já existe
+  lá; o tamanho dos pôsteres é lembrado.
+- API: `maiApi.ts`. Testes: `MaiShell.test.tsx`, `lib/log.test.ts`, `lib/routes.test.ts`.
 
 ---
 
@@ -461,38 +467,27 @@ API: `komiApi.ts` — todos os `/api/people/*` (normaliza `null` em listas). CSS
 
 ---
 
-### YatoShell — Viagens (`src/pages/yato/`)
+### YatoShell — Viagens (`src/pages/yato/`) — no Design System (spec 107)
 
-**Roteamento:** estado interno `{view, param}` (tipo `NavState` em `types.ts`) — views `home`,
-`trips`, `trip` (param = `trip_id`), `mobility`, `budget`, `checklist`.
-
-**Telas (screens/):**
-
-| View | Tela | O que mostra |
+| Rota | Tela | O que mostra |
 |---|---|---|
-| `home` | HomeScreen | Hero da próxima viagem + prontidão do protocolo, 3 painéis (estratégia/orçamento/pendências), dia 1 do roteiro, outras viagens |
-| `trips` | TripsScreen | Grade ⇄ lista de viagens, filtro por status, ordenação (tweak) |
-| `trip` | TripDetailScreen | Cabeçalho com datas editáveis + 4 KPIs, board de dias (manhã/tarde/noite), `ComfortMatrix` do trecho |
-| `mobility` | MobilityScreen | `MobilityDossier` (⭐ componente-assinatura, 7 carimbos) + estratégia recomendada + apps sugeridos |
-| `budget` | BudgetScreen | 3 números grandes + `BudgetBar` por categoria + tabela de gastos (selo `→ Nami`) |
-| `checklist` | ChecklistScreen | Itens agrupados por categoria (dados reais — ver nota abaixo), "Regerar do dossiê" |
+| `/yato` | `Home` | Em viagem: a próxima atividade, "Abrir mapa", linha de gasto ("Almoço 45") e o dia de hoje. Fora dela: a próxima viagem e até 3 pendências |
+| `/yato/viagens` | `Trips` | Coleção `yato:viagens`: situação, estado, perfil e ida |
+| `/yato/viagem/<id>` | `TripPage` + `Plan` | Roteiro por dia (manhã, tarde, noite) e "Sem dia" |
+| `/yato/viagem/<id>/orcamento` | `Budget` | Estimado, gasto, meta na Nami e gastos |
+| `/yato/viagem/<id>/checklist` | `Checklist` | Grupos, com o que veio do dossiê primeiro |
+| `/yato/viagem/<id>/chegar` | `Dossier` + `Comfort` | Mobilidade da cidade e poltrona do trecho |
+| `/yato/mobilidade[/<UF>/<cidade>]` | `Mobility` | Dossiê de qualquer cidade |
+| `/yato/estatisticas` | `Stats` | `StatsPage`, sem comparar com o ano anterior |
 
-**Particularidades:**
-- `MobilityDossier`/`ProtocolWizard` conduzem o protocolo de 7 passos **um passo por vez** —
-  nunca formulário único; cores de veredito (`--verdict-ok/none/unknown/pending`) são fixas,
-  independentes do acento trocável (`data-accent`).
-- `yatoApi.ts` desembrulha o `{status, trip|item: {...}}` que as tools do backend sempre devolvem
-  (o router é fachada fina, não desembrulha) — ver `agents/yato/AGENTS.md`.
-- Datas de timestamp (`checked_at`, `last_checked_at`) usam `isoDateOnly()` (não `slice(0,10)`) para
-  não errar o dia perto da meia-noite UTC, mesma classe de bug do `todayLocalISO()`.
-- **Checklist** agrupa por categoria LIVRE dos dados (`app`/`contato`/`seguranca`/custom), não pelos
-  3 baldes temporais do design handoff — o schema real não tem essa taxonomia fixa.
-- Sem painel de "contatos locais" (do design handoff) — não existe tabela/tool para isso no schema
-  real da fatia 066.
-- Tweaks (`localStorage['yato-tweaks']`): tema, acento (4 variantes), densidade, textura de mapa,
-  ordenação da tela Viagens.
+- `/yato/roteiro`, `/orcamento` e `/checklist` (endereços antigos) abrem a aba na viagem da vez: em andamento, senão a próxima.
+- **Desfazer:** `act(run, texto, undo)` para exclusões e gastos; `change(tripId, run, texto)` para o que volta com `previous`.
+- **Encolher datas:** o `TripForm` pergunta o que fazer com os lugares de fora (último dia, sem dia, tirar). Um Desfazer repõe tudo.
+- **Ação principal:** "Adicionar lugar" com uma viagem aberta ou em andamento; "Nova viagem" nos outros casos (vale para `?registrar=1`).
+- **Protocolo de mobilidade:** um passo por vez, começando no primeiro que falta.
+- O recibo da meta da Nami vive na aba do navegador (`yato:desfazer-meta`) e só vale para a viagem dele.
 
-API: `yatoApi.ts` — todos os `/api/travel/*`.
+API: `yatoApi.ts` (`/api/travel/*`). CSS: `yato.css` (só complementos `.yt-*`). Testes: `YatoShell.test.tsx`, `screens/Budget.test.tsx`, `lib/*.test.ts`.
 
 ---
 
@@ -552,7 +547,7 @@ então o texto digitado não se perde quando o painel termina de carregar) e uma
 `BLOCKS` (`lib.ts`):
 - **Agora:** foco ativo ou o primeiro passo, com concluir, **Começar 15 min** (não muda a duração de costume), **Dividir**, **Trocar**
   e **Adiar** (`components/Tasks.tsx`).
-- **Depois:** o resto das prioridades (3 no total, 2 no **Dia leve**); as demais ficam atrás de "Mais N para outro momento".
+- **Depois:** o resto das prioridades (3 no total); as demais ficam atrás de "Mais N para outro momento".
 - **Compromissos:** um ponto por horário que ainda vem, "Ao longo do dia" para hábitos e o que não tem hora, e os próximos dias
   (`components/Agenda.tsx`). Hábito com meta pede a quantidade.
 - **Precisa de você:** contas, aniversários e revisão, sem contagem de atraso. Pagamento só abre a Nami.
@@ -562,8 +557,14 @@ então o texto digitado não se perde quando o painel termina de carregar) e uma
 - **Seus números:** nascem recolhidos.
 
 Toda gravação passa por `undo.ts` (`saved`/`failed`): aviso com Desfazer, que volta a ser oferecido se ele próprio falhar.
-**Organizar o Hoje** (rodapé ou Preferências, `components/WidgetRows.tsx`) ordena, recolhe, oculta e restaura blocos e números, em
-`usePrefs('makima').blocks`. `lightDay` guarda a data: no dia seguinte o "Dia leve" já está desligado. A falha de uma fonte
+**Modos** (spec 101, `modes.ts` = regras puras, `useModes.ts` = ligação com `ds:prefs:makima`): Meu dia, Trabalho, Estudos, Lazer,
+Viagem, Baixa energia e até 3 próprios. Um modo é uma combinação de blocos, tamanhos, atalhos do Registrar e um projeto ou caderno.
+Trocar só muda o que aparece. O nome no topo abre `components/ModePicker.tsx` (prévia, **Usar**, Desfazer); `ModeEditor.tsx`
+(rodapé ou Preferências) ordena, dá tamanho, recolhe, oculta, renomeia, restaura e apaga. A organização antiga (`blocks`) vira
+Meu dia na primeira abertura, e `lightDay`, a Baixa energia. Blocos próprios: `ProjectBlock`, `StudyBlock`, `LeisureBlock` e
+`TripBlock`, cada um com a sua carga e o seu erro. **Baixa energia** (`CalmDay.tsx`): uma coisa pequena, "Outra sugestão" e o
+próximo horário marcado; acaba sozinha na virada do dia. Só Meu dia mostra o que vem do diário (`showsJournal`).
+`/?registrar=1&tipo=<id do catálogo>` abre o Registrar já no formulário, que é como um formulário fixado funciona. A falha de uma fonte
 aparece só no bloco dela (`failuresByBlock`). Os dados se renovam **sozinhos** (`useAutoRefresh`, do DS, reexportado por
 `makima/hooks.ts`: ao voltar ao app/aba e a cada 60 s só com a tela visível); uma recarga que falha **não troca** o que está na tela por erro.
 
@@ -585,6 +586,9 @@ Enviar. A conversa reaberta aparece na hora (cache) e atualiza em silêncio.
   preferências, usadas em `DesktopProgram` e `DesktopLock`.
 - `native/HoldToTalk.tsx`: microfone do Chat, ligado só com o botão pressionado. O texto cai no campo e nunca é enviado sozinho.
 - `src/handoff/` (também no site e no Android): "Continuar em outro aparelho" e, em Preferências, `Devices` com os aparelhos conectados.
+- `src/widgets/` (só no Android, spec 098): galeria em Preferências, com adicionar, ajustar e "Feito pelos widgets" com Desfazer. O ajuste é uma
+  tela nativa. `catalog.ts` precisa ter os mesmos ids de `WidgetUpdater.kt` (há teste). "Mais opções" da janela de escrever abre o Registrar com o
+  texto (`takeWidgetDraft`). As prévias em `previas/` são fotos do próprio widget com dados inventados.
 - `src/routines/`: lista, editor, prévia e painel. `run.ts` guarda a execução fora do React, porque trocar de agente remonta a moldura.
 
 **Sem internet (spec 093, história 14).** `lib/offlineWrites.ts` tem uma fila por conta e só envia depois que o servidor confirma quem está conectado. `src/offline/PendingWrites.tsx` ("Envios guardados") lista, cancela e tenta de novo; `CompareNotes.tsx` mostra as duas versões de uma nota. Sair da conta tenta enviar antes e só apaga com confirmação.
@@ -612,7 +616,7 @@ todos os especialistas com o retrato do dia).
 - **Arte do dia** (`design/ui/AgentPortrait.tsx`): artes extras em `src/design/portraits/<agentId>/` (ver o
   `AGENTS.md` da pasta), sorteio por personagem + catálogo + data de São Paulo, troca à meia-noite e ao voltar do
   segundo plano, enquadramento opcional por `framing.json`, reserva no retrato original e depois na silhueta. Usado no
-  Hub, no `AppShell`/`Hero` do DS e nas páginas legadas da Mai e do Yato.
+  Hub e no `AppShell`/`Hero` do DS.
 
 API: `makimaApi.ts` (`today`, `summary`, `capture*`, `search`, `chat*`). Detalhes de rotas: `webapp/docs/API.md`.
 
@@ -804,13 +808,12 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - `components/CardDialog.tsx` — modal do DS com um `NoteEditor` do conteúdo interno do cartão (`@` e `/` funcionam) e uma dica por tipo; no cartão **gerado** (`interacoes`) avisa que o que se muda ali não volta para o perfil da Komi. Salvar regrava só o trecho do cartão.
 - **Nota completa** — `components/FullNoteField.tsx` (colapsável, `React.lazy`) + `FullNoteEditor.tsx`: a nota inteira do item, com os cartões ligados, na página do livro (`frieren/screens/BookDetail.tsx`), filme, anime, série e pessoa (aba Anotações da Komi). Carrega por `kurisuApi.openItemNote` + `kurisuApi.get` e grava por `kurisuApi.saveText` (o mesmo `NoteSaver` do Caderno, com `base_hash` e cópia de conflito). `ItemNoteField` ganhou o campo no fim. `lib/itemNoteSync.ts` avisa (`CustomEvent kurisu:item-note-changed`) para o `SectionEditor` e o `FullNoteEditor` da mesma página se manterem em dia — quem grava não se ouve.
 - `scripts/migrate_kurisu_blocks.py` converte as notas existentes para cartões (ver `agents/kurisu/notes/AGENTS.md`).
-- **Mai (shell legado):** o `LegacyMobileFrame` monta o `ToastHost`; `.mai-note-field` (em `mai.css`) remapeia `--ds-*` para as variáveis da Mai, porque o tema do DS segue o do sistema e o da Mai é próprio. "Abrir a série" na `EntityBar` cai em `/series` (sem rota por item).
 
 
 ## Painel Registrar (`src/quick/`, spec 097)
 
-Abre pelo **Registrar** da barra de baixo, no celular, e pelo botão ao lado do sino, no computador (Mai e Yato só têm no
-celular). Na nota aberta do
+Abre pelo **Registrar** da barra de baixo, no celular, e pelo botão ao lado do sino, no computador.
+Na nota aberta do
 Caderno, que esconde a barra do topo, fica no menu "⋯". No celular é uma barra
 que sobe do pé da tela; no computador, uma janela pequena. `App.tsx` monta o `QuickProvider` uma vez, e `src/MobileBar.tsx`
 entrega botão e painel ao `ShellExtrasProvider`.
@@ -818,7 +821,7 @@ entrega botão e painel ao `ShellExtrasProvider`.
 - **Escrever:** a prévia aparece sozinha ao parar de digitar; cada campo é uma etiqueta que se toca para corrigir, e o que a
   pessoa corrigiu não é trocado pela prévia seguinte (`model.ts::keepHand`). Se falta um dado, pergunta só ele. Enter salva.
 - **Atalhos:** a primeira opção é a ação principal do agente aberto (`useShellPrimary`); depois, até 6 fixados (`catalog.ts`).
-  Atalho para outro agente navega com `?registrar=1`, lido uma vez pelo `AppShell` (e pela Mai e pelo Yato).
+  Atalho para outro agente navega com `?registrar=1`, lido uma vez pelo `QuickProvider`.
 - **Recentes** (`Recents.tsx`): 30 dias, com Editar, Desfazer e Refazer. Item que mudou depois (409) mostra a revisão antes.
 - **Sem internet:** vai para a fila do aparelho (`lib/offlineWrites.ts`) e dá para cancelar antes do envio.
 - **Rascunho** (`lib/drafts.ts`): por conta, sobrevive a fechar e recarregar, some ao salvar e ao sair da conta.
@@ -828,8 +831,7 @@ entrega botão e painel ao `ShellExtrasProvider`.
 ## Busca e fixados (`src/search/`, spec 097)
 
 No celular, **Buscar** na barra abre a busca em tela cheia por cima da tela atual, com o campo embaixo, perto do teclado. No
-computador, `Ctrl+K` abre a paleta com os mesmos resultados, e "Ver tudo, filtrar e fixar" abre a busca completa (em Mai e Yato,
-`Ctrl+K` já abre a completa). `App.tsx` monta o `SearchProvider` uma vez.
+computador, `Ctrl+K` abre a paleta com os mesmos resultados, e "Ver tudo, filtrar e fixar" abre a busca completa. `App.tsx` monta o `SearchProvider` uma vez.
 
 - **`SearchSheet.tsx`**: resultados por agente; filtros de tipo, período e agente (tocar no nome dele) sem perder o texto. Fonte que
   não respondeu aparece com "Tentar de novo", e as outras continuam na tela.
@@ -846,8 +848,16 @@ computador, `Ctrl+K` abre a paleta com os mesmos resultados, e "Ver tudo, filtra
   `StartPage` (página inicial). Tocar no lugar em que já se está sobe até o começo.
 - **`src/lib/navMemory.ts` + `NavMemoryObserver.tsx`** — última tela e rolagem de cada agente, só na memória da sessão; some ao sair da
   conta. `useOpenAgent()` abre um agente onde a pessoa parou; `navigate(url, { state: RESUME })` repõe a rolagem.
-- **`src/LegacyMobileFrame.tsx`** — provisório: põe a barra, a busca e o painel Registrar por cima de Mai e Yato, abaixo de
-  640 px. Sai quando os dois migrarem para o `AppShell`. A navegação própria deles virou uma faixa no topo.
+
+## App Android: receber, avisar, travar e usar sem internet (specs 099 a 104)
+
+- **Receber (`src/incoming/`)** — o que vem do "Compartilhar" do Android ou do computador abre a tela de receber, com um destino sugerido no próprio aparelho. "Guardar" deixa em Guardados. Assunto de saúde perde o título e nunca passa pelo leitor do Google.
+- **Fotos e exportar (`src/media/`)** — `PhotoPicker` diminui a foto e tira o local antes de enviar. Toda tela que exporta usa `ExportMenu`, e a permissão só é pedida no uso (`Permissions`).
+- **Trava (`src/native/`)** — PIN, padrão ou senha da Makima, com digital opcional, para o app todo ou por agente (`AreaLock`). O código é conferido no código nativo e nunca vem ao servidor.
+- **Sem internet (`src/offline/`)** — `layer.ts` responde às leituras pelo cofre quando a rede falha; `rules.ts` diz o que cada gravação muda na tela; o conflito mostra as duas versões. Tela nova offline: endereço em `offline_catalog.py`, regra em `rules.ts` e rota em `idempotency.py`.
+- **Continuar (`src/handoff/`)** — `ResumeOffer` oferece o ponto em que a pessoa parou e nunca move a tela sozinho. `SendContent` manda link, texto ou arquivo, e o outro aparelho pergunta.
+- **Modos do Hoje** — ordem e blocos por modo, com até 3 próprios; ver MakimaShell.
+- **Experimentos (`src/experiments/`)** — um por vez, 14 dias. A lista `EXPERIMENTS` está vazia: cada um entra só depois do "sim" do dono.
 
 ## Cliente de API
 
@@ -909,18 +919,18 @@ Cada shell tem identidade visual própria baseada num personagem de anime:
 | KaguyaShell | Kaguya (Kaguya-sama: Love is War) | `kaguya.jpg` | `kaguya.css` + `legacy.css` (complementos `.kn-*` do DS) | `.ds-app` (Design System) |
 | AkaneShell | Akane Kurokawa (Oshi no Ko) | `akane.png` | `akane.css` (complementos `.ax-*` do DS) | `.ds-app` (Design System) |
 | MarinShell | Marin Kitagawa (Sono Bisque Doll) | `marin.png` | `marin.css` (complementos `.mr-*` do DS) | `.ds-app` (Design System) |
-| MaiShell | Mai Sakurajima (Seishun Buta Yarou) | `mai.png` | `mai.css` | `.mai-shell` (legacy) |
+| MaiShell | Mai Sakurajima (Seishun Buta Yarou) | `mai.png` | `mai.css` (complementos `.ma-*` do DS) | `.ds-app` (Design System) |
 | KomiShell | Komi Shouko (Komi-san) | `komi.png` | `komi.css` (complementos `.km-*` do DS) | `.ds-app` (Design System) |
 | KurisuShell | Kurisu Makise (Steins;Gate) | `kurisu.png` | `kurisu.css` (sobre DS) | `.ds-app` (Design System) |
-| YatoShell | Yato (Noragami) | `yato.png` | `yato.css` | `.yato-shell` (legacy) |
+| YatoShell | Yato (Noragami) | `yato.png` | `yato.css` | Design System (`.yt-*`) |
 | AvisosShell | — | retratos por agente | `avisos.css` (sobre DS) | `.ds-app` (Design System) |
 | MakimaShell | Makima (Chainsaw Man) | `makima.png` | `makima.css` (sobre DS) | `.ds-app` (Design System) |
 
 **Como o theming funciona:**
 1. Nos shells no Design System, a cor de identidade vem de `design/agents.json`, o tema claro/escuro/sistema é global e a voz tipográfica vem de `design/art/*.css` (preferências em `localStorage` via `usePrefs`).
-2. Nos shells legados (Mai e Yato), cada CSS define tokens próprios sob a classe raiz com `data-theme` e preferências em `localStorage` (`mai-tweaks`, `yato-tweaks`).
+2. Não há mais shell legado: o CSS de cada agente só complementa o Design System.
 
-**Tokens Tailwind:** `tailwind.config.js` mantém tokens legados de apoio; todos os shells modernos usam exclusivamente `--ds-*` (Design System) ou tokens OKLCH escopados (legados Mai/Yato).
+**Tokens Tailwind:** `tailwind.config.js` mantém tokens legados de apoio; todos os shells usam `--ds-*` (Design System).
 
 ## Build e desenvolvimento
 

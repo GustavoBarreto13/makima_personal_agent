@@ -52,7 +52,8 @@ def test_so_o_destino_responde_uma_vez_e_a_recusa_se_desfaz(pair):
     sent = ask(pc, "POST", json={"to_device": phone, "path": "/kurisu/nota/abc", "title": "Nota"}).json()["id"]
     warn.assert_called_once_with(phone)
     assert ask(pc, "GET").json()["incoming"] == []
-    assert ask(phone, "GET").json()["incoming"] == [{"id": sent, "from_name": "PC", "path": "/kurisu/nota/abc", "title": "Nota"}]
+    got = ask(phone, "GET").json()["incoming"]
+    assert [(g["id"], g["from_name"], g["path"], g["title"], g["kind"]) for g in got] == [(sent, "PC", "/kurisu/nota/abc", "Nota", "screen")]
 
     assert ask(pc, "POST", f"/{sent}/accept").status_code == 409  # quem enviou não aceita por quem recebe
     assert ask(phone, "POST", f"/{sent}/refuse").status_code == 200

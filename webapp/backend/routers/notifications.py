@@ -4,6 +4,8 @@ Rotas (todas exigem login via `require_user`):
     GET   /api/notifications                       — lista paginada (view, read, agent, kind, cursor)
     GET   /api/notifications/unread-count          — contador do sino (notificações) + newsletters não lidas
     POST  /api/notifications/desktop               — avisos novos para o Makima Desktop, uma vez por computador
+    GET   /api/notifications/device-prefs          — o que este aparelho mostra e até quando está em silêncio
+    PUT   /api/notifications/device-prefs          — liga ou desliga tipos e o silêncio, só neste aparelho
     GET   /api/notifications/prefs                 — tipos de aviso + canais extras de cada um
     PUT   /api/notifications/prefs/{kind}          — troca os canais extras de um tipo
     GET   /api/notifications/newsletters           — remetentes de newsletter
@@ -64,13 +66,16 @@ def list_notifications(
     agent: str | None = None,
     kind: str | None = None,
     read: bool | None = None,
+    subject: str | None = Query(None, max_length=200),
+    state: Literal["open", "decision", "archived"] | None = None,
+    group: Literal["subject"] | None = None,
     limit: int = Query(40, ge=1, le=100),
     cursor: int | None = None,
     user: dict = Depends(require_user),
 ) -> dict:
-    """Lista os avisos (sem o corpo), do mais novo para o mais antigo."""
+    """Lista os avisos (sem o corpo), do mais novo para o mais antigo. Com `group=subject`, um por assunto, com `more`."""
     # Só repassa os filtros: a regra de cada visão (lidas, arquivadas, newsletters) vive em notifications/store.py.
-    return store.list_(view, agent=agent, kind=kind, read=read, limit=limit, cursor=cursor)
+    return store.list_(view, agent=agent, kind=kind, read=read, subject=subject, state=state, group=group == "subject", limit=limit, cursor=cursor)
 
 
 @router.post("/desktop")
@@ -90,6 +95,40 @@ def unread_count(user: dict = Depends(require_user)) -> dict:
         return store.unread_count()
     except Exception:  # noqa: BLE001 — o sino aparece em todas as páginas
         return {"total": 0, "by_agent": {}, "newsletters": 0}
+
+
+class DevicePrefsBody(BaseModel):
+    """Corpo de `PUT /device-prefs`: só o que veio muda.
+
+    Attributes:
+        kinds: Tipos a ligar ou desligar neste aparelho. `quiet_all` diz se o silêncio cala também os lembretes com hora.
+        quiet_minutes: Silêncio a partir de agora, em minutos; 0 acaba com ele.
+    """
+
+    kinds: dict[str, bool] = Field(default_factory=dict, max_length=60)
+    quiet_minutes: int | None = Field(default=None, ge=0, le=24 * 60)
+
+
+def _this_device(user: dict) -> str:
+    """Achar o aparelho da sessão; o navegador comum não é um"""
+    if not user.get("did"):
+        raise HTTPException(status_code=400, detail="Isto vale só no app do celular ou no programa do computador.")
+    return user["did"]
+
+
+@router.get("/device-prefs")
+def get_device_prefs(user: dict = Depends(require_user)) -> dict:
+    """O que este aparelho mostra."""
+    return prefs.device_prefs(_this_device(user))
+
+
+@router.put("/device-prefs")
+def put_device_prefs(body: DevicePrefsBody, user: dict = Depends(require_user)) -> dict:
+    """Muda o que este aparelho mostra. Os outros aparelhos e canais continuam como estão."""
+    try:
+        return prefs.set_device_prefs(_this_device(user), body.kinds, body.quiet_minutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/prefs")

@@ -9,15 +9,25 @@ pelo app (WebView) para entregar/renovar o token ao código nativo.
 
 Rotas:
     POST /token                       — (sessão do app) emite o token do widget
-    GET  /tasks?source=...            — lista de tarefas de uma visão, lista, filtro salvo ou tag
+    GET  /day                         — Meu dia: até três prioridades, o que sobra e amanhã
+    GET  /tasks?source=...            — lista de tarefas de uma visão, lista, filtro salvo ou tag; com `when`, `list_id`, `tag`,
+                                        `saved`, `priority` ou `space`, os mesmos filtros do widget do desktop
     POST /tasks/{id}/complete         — concluir uma tarefa
-    POST /tasks/{id}/reopen           — desfazer (reabrir)
-    GET  /agenda?days=&sources=       — agenda dos próximos dias (tudo que o Calendário da Kaguya mostra; até 180 dias)
+    POST /tasks/{id}/reopen           — desfazer (reabrir), usado pelo app antigo
+    GET  /agenda?days=&sources=       — agenda dos próximos dias (tudo que o Calendário da Kaguya mostra; até 180 dias);
+                                        `month=AAAA-MM` devolve a grade daquele mês
     POST /calendars/{id}              — cor / visibilidade de um calendário (as mesmas prefs do Calendário da Kaguya; POST porque o
                                         HttpURLConnection do Android não envia PATCH)
     GET  /habits                      — hábitos com a semana (domingo → sábado)
-    POST /habits/{id}/checkin         — marcar hoje
-    DELETE /habits/{id}/checkin       — desmarcar hoje (desfazer)
+    POST /habits/{id}/checkin         — marcar no dia do toque (`{day, at}`; sem corpo, hoje)
+    DELETE /habits/{id}/checkin?day=  — desmarcar
+    GET  /care · POST /care/meal · /care/water — Maomao, só com o que pode ficar na tela inicial
+    GET  /now · GET /focus            — até três sugestões para começar; o foco em andamento
+    POST /focus/start · /focus/{id}/pause · /resume · /extend · /finish
+    GET  /quiet · POST /quiet         — bloco Silêncio do painel rápido: uma hora sem avisos neste aparelho
+    GET  /continue · POST /continue/{agent}/{ref}/advance — o que está em andamento; marcar o próximo episódio
+    POST /capture/parse · /capture    — prévia e gravação da janela de escrever
+    POST /undo                        — voltar qualquer gravação acima, com o `undo` que ela devolveu
     GET  /nami                        — o "livre" com o mesmo rótulo do Início e quantas compras há pra conferir
     POST /bank-notifications          — uma notificação do banco lida pelo próprio app (substitui o MacroDroid)
 
@@ -30,8 +40,8 @@ import math
 import re
 import time
 from collections import defaultdict, deque
-from datetime import date, timedelta
-from typing import Any, Optional
+from datetime import date, datetime, timedelta
+from typing import Any, Literal, Optional
 
 import psycopg2
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
@@ -46,17 +56,27 @@ from agents.kaguya.tools_tags import list_tasks_by_tag
 from agents.kaguya.tools_calendar import list_tasks_in_range
 from agents.kaguya.tools_tasks import list_tasks, list_my_day
 from agents.kaguya.tools_views import list_view_inbox, list_view_next7
-from agents.kaguya.tz import now_sp, today_sp
+from agents.kaguya.tz import SP_TZ, now_sp, today_sp
 from agents.nami.inbox_push import avisar_compra
 from agents.nami.tools_inbox import receive_notification
 from agents.nami.tools_plan import get_month_plan
 from agents.nami.tools_ritual import numero_do_inicio, pra_conferir
+from webapp.backend import widget_content
 from webapp.backend.deps import require_user
 from webapp.backend.widget_auth import WidgetAuthError, issue_widget_token, read_widget_token
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _run(fn: Any, *args: Any) -> dict:
+    """Rodar uma função de `widget_content` e traduzir a recusa para resposta HTTP"""
+    try:
+        return fn(*args)
+    except widget_content.WidgetError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+
 
 # Limites: o widget maior (4×4) mostra ~12 linhas; mandar mais só gasta dados e bateria.
 MAX_TASKS = 30
@@ -262,14 +282,34 @@ def _source_tasks(source: str, space: Optional[str]) -> tuple[str, list[dict]]:
 @router.get("/tasks")
 def widget_tasks(
     source: str = Query("view:myday", description="view:myday|today|next7|inbox · project:<id> · filter:<id> · builtin:<chave> · tag:<nome>"),
-    space: Optional[str] = Query(None, description="work | personal"),
+    space: Optional[Literal["work", "personal"]] = Query(None, description="work | personal"),
+    when: Optional[Literal["hoje", "amanha", "semana", "sem-data", "todas"]] = Query(None, description="período, como no widget do desktop"),
+    list_id: Optional[int] = Query(None, description="só desta lista"),
+    tag: Optional[str] = Query(None, description="só com esta etiqueta"),
+    saved: Optional[int] = Query(None, description="filtro salvo da Kaguya"),
+    priority: Optional[str] = Query(None, pattern=r"^[0-3](,[0-3])*$", description="prioridades, separadas por vírgula"),
     limit: int = Query(MAX_TASKS, ge=1, le=MAX_TASKS),
     _: dict = Depends(require_widget),
 ) -> dict:
-    """Tarefas abertas de uma fonte, ordenadas (atrasadas, depois por data/hora/prioridade), prontas para desenhar."""
-    title, tasks = _source_tasks(source, space)
+    """Tarefas abertas de uma fonte ou de um conjunto de filtros, ordenadas e prontas para desenhar.
+
+    `source` continua valendo para os widgets já instalados. Qualquer filtro do desktop troca a consulta: aí a fonte é
+    ignorada. `late` só existe para o app antigo; o widget novo não aponta atraso.
+    """
     today = today_sp().isoformat()
-    items = [_task_item(t, today) for t in tasks if t.get("id") is not None]
+    if when or list_id is not None or tag or saved or priority:
+        from webapp.backend.hub_widgets import find_tasks
+
+        wanted = {int(p) for p in priority.split(",")} if priority else None
+        found = find_tasks(when or "todas", list_id, tag, wanted, space, saved)
+        title = "Tarefas"
+        tasks = [{"id": int(i["id"].removeprefix("task-")), "title": i["title"], "due_date": i["day"], "due_time": i["time"],
+                  "priority": i["priority"], "description": "Valor esperado: R$" if i["payment"] else ""} for i in found["items"]]
+    else:
+        title, tasks = _source_tasks(source, space)
+    tasks = [t for t in tasks if t.get("id") is not None]
+    details = {r["id"]: r for r in widget_content.task_rows(tasks)}
+    items = [{**_task_item(t, today), **{k: v for k, v in details[t["id"]].items() if k != "day"}} for t in tasks]
     # Atrasadas primeiro; dentro de cada grupo, data → hora → prioridade mais alta. Sem data vai para o fim.
     items.sort(key=lambda i: (i["due"] is None, i["due"] or "", i["time"] or "99:99", -(i["priority"] or 0), i["id"]))
     return {
@@ -281,20 +321,62 @@ def widget_tasks(
     }
 
 
+@router.get("/day")
+def widget_day(_: dict = Depends(require_widget)) -> dict:
+    """Meu dia: até três prioridades, o que cabe se sobrar energia e as tarefas de amanhã."""
+    return widget_content.day()
+
+
+# ─── Hora do toque ────────────────────────────────────────────────────────────
+
+_MAX_TOUCH_AGE = timedelta(days=7)
+_CLOCK_SLACK = timedelta(minutes=5)  # relógio do celular um pouco adiantado não é erro
+
+
+class Touch(BaseModel):
+    """Quando a pessoa tocou no widget. Sem internet, o envio chega depois, e a hora do servidor cairia no dia errado.
+
+    Attributes:
+        day: Dia do toque, em São Paulo.
+        at: Instante do toque; sem fuso, vale São Paulo.
+    """
+
+    day: Optional[date] = None
+    at: Optional[datetime] = None
+
+
+def touch_moment(touch: Optional[Touch], now: Optional[datetime] = None) -> tuple[date, Optional[datetime]]:
+    """Conferir a hora do toque e dizer em que dia a ação vale.
+
+    Args:
+        touch: O que o widget mandou. Vazio no app antigo.
+        now: Instante de comparação (padrão: agora, em São Paulo).
+
+    Returns:
+        `(dia, instante)`. Sem `at`, o instante é `None` e o servidor usa a hora dele.
+
+    Raises:
+        HTTPException: 400 quando o toque está no futuro ou tem mais de 7 dias.
+    """
+    now = now or now_sp()
+    if touch is None:
+        return now.date(), None
+    at = touch.at
+    if at is not None:
+        at = at.replace(tzinfo=SP_TZ) if at.tzinfo is None else at.astimezone(SP_TZ)
+    day = touch.day or (at.date() if at else now.date())
+    future = day > (now + _CLOCK_SLACK).date() or (at is not None and at > now + _CLOCK_SLACK)
+    old = day < (now - _MAX_TOUCH_AGE).date() or (at is not None and at < now - _MAX_TOUCH_AGE)
+    if future or old:
+        raise HTTPException(status_code=400, detail="Esse registro é antigo demais. Abra o app para anotar." if old else "Confira a data e a hora do celular.")
+    return day, at
+
+
 @router.post("/tasks/{task_id}/complete")
-def widget_complete_task(task_id: int, _: dict = Depends(require_widget)) -> dict:
-    """Concluir uma tarefa (toque na caixinha). Tarefa com subtarefas abertas pede o app (409)."""
-    rows = run_select("SELECT completed_at IS NOT NULL AS done FROM tasks WHERE id = %(id)s AND deleted_at IS NULL", {"id": task_id})
-    if not rows:
-        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
-    if rows[0]["done"]:
-        return {"status": "ok"}  # toque repetido não gera outra ocorrência de recorrente
-    result = tools_tasks.complete_task(task_id, cascade=False)
-    if result.get("needs_cascade"):
-        raise HTTPException(status_code=409, detail="Tem subtarefas abertas — abra o app para concluir.")
-    if result.get("status") != "ok":
-        raise HTTPException(status_code=400, detail=result.get("message", "Não foi possível concluir."))
-    return {"status": "ok"}
+def widget_complete_task(task_id: int, body: Optional[Touch] = None, _: dict = Depends(require_widget)) -> dict:
+    """Concluir uma tarefa (toque na caixinha), na hora em que a pessoa tocou. Subtarefas abertas pedem o app (409)."""
+    _day, at = touch_moment(body)
+    return _run(widget_content.complete_task, task_id, at)
 
 
 @router.post("/tasks/{task_id}/reopen")
@@ -347,10 +429,12 @@ def gcal_hub_items(events: list[dict], start: date, days: int, colors: Optional[
         if len(st) == 10:  # dia inteiro
             d = date.fromisoformat(st)
             last = date.fromisoformat(en) if len(en) == 10 else d + timedelta(days=1)
-            while d < max(last, date.fromisoformat(st) + timedelta(days=1)):
-                if d.isoformat() in window:
-                    out.append({**base, "date": d.isoformat(), "all_day": True})
-                d += timedelta(days=1)
+            total = max(1, (last - d).days)
+            for n in range(total):
+                # Vários dias: cada um diz em que ponto está ("dia 2 de 3").
+                part = {"part": f"dia {n + 1} de {total}"} if total > 1 else {}
+                if (d + timedelta(days=n)).isoformat() in window:
+                    out.append({**base, "date": (d + timedelta(days=n)).isoformat(), "all_day": True, **part})
         elif st[:10] in window:
             out.append({**base, "date": st[:10], "start": st, "end": en or None, "all_day": False})
     return out
@@ -390,6 +474,7 @@ def build_agenda(start: date, days: int, kinds: set[str], tasks: list[dict], hub
             by_day[it["date"]].append({
                 "kind": kind, "title": it.get("title") or "", "time": _hm(it.get("start")) if timed else None,
                 "end": _hm(it.get("end")) if timed else None, "loc": it.get("loc"),
+                **({"part": it["part"]} if it.get("part") else {}),
                 "color": it.get("color") or palette.get(cal) or palette.get(head), "source": cal, "id": None,
             })
     out = []
@@ -440,11 +525,15 @@ def widget_agenda(
     sources: Optional[str] = Query(None, description="tasks, ids do hub (nami,komi,…) e gcal:<id> de cada calendário do Google. Vazio = o que o Calendário da Kaguya mostra."),
     kinds: Optional[str] = Query(None, description="obsoleto (APK antigo): ignorado — vale `sources`"),
     overdue: bool = Query(True, description="inclui as tarefas atrasadas (abertas, vencidas antes de hoje), como a Kaguya mostra em Hoje"),
+    month: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$", description="AAAA-MM: a grade desse mês, de domingo a sábado, no lugar de `days`"),
     _: dict = Depends(require_widget),
 ) -> dict:
-    """Agenda dos próximos `days` dias (a partir de hoje): tudo que o Calendário da Kaguya mostra, salvo o que foi desmarcado."""
+    """Agenda dos próximos `days` dias (a partir de hoje) ou de um mês: tudo que o Calendário da Kaguya mostra, salvo o que foi desmarcado."""
     wanted = {x.strip() for x in sources.split(",") if x.strip()} if sources else None
     start = today_sp()
+    if month:
+        start, days = _run(widget_content.month_window, month)
+        overdue = False
     end = start + timedelta(days=days - 1)
     errors: list[str] = []
 
@@ -503,8 +592,10 @@ def widget_agenda(
         except Exception:  # Google fora do ar ou sem credencial: o resto da agenda continua
             errors.append(_GCAL_SOURCE)
 
+    out = build_agenda(start, days, set(VALID_KINDS), tasks, hub, colors)
+    widget_content.hide_private(out, late)
     return {
-        "days": build_agenda(start, days, set(VALID_KINDS), tasks, hub, colors),
+        "days": out,
         "overdue": late,
         "errors": errors,
         "updated_at": now_sp().isoformat(timespec="minutes"),
@@ -565,7 +656,8 @@ def widget_habits(_: dict = Depends(require_widget)) -> dict:
         sched = {(s.get("weekday") or "").upper() for s in (h.get("schedules") or [])}
         items.append({
             "id": h["id"],
-            "name": h["name"],
+            # Hábito de saúde (remédio, terapia) não mostra o nome na tela inicial.
+            **({"name": widget_content.PRIVATE_TITLE, "private": True} if widget_content.is_private(h["name"]) else {"name": h["name"]}),
             "icon": h.get("icon"),
             "color": h.get("color"),
             "consistency": h.get("consistency", 0),
@@ -578,21 +670,183 @@ def widget_habits(_: dict = Depends(require_widget)) -> dict:
 
 
 @router.post("/habits/{habit_id}/checkin")
-def widget_checkin(habit_id: int, _: dict = Depends(require_widget)) -> dict:
-    """Marcar o hábito hoje (idempotente: marcar de novo só atualiza o dia)."""
-    result: dict[str, Any] = tools_habits.check_in(habit_id, today_sp().isoformat(), None)
-    if result.get("status") == "error":
-        raise HTTPException(status_code=400, detail=result.get("message", "Não foi possível marcar."))
-    return {"status": "ok"}
+def widget_checkin(habit_id: int, body: Optional[Touch] = None, _: dict = Depends(require_widget)) -> dict:
+    """Marcar o hábito no dia do toque (idempotente: marcar de novo só atualiza o dia)."""
+    day, _at = touch_moment(body)
+    return _run(widget_content.set_habit, habit_id, day, True)
 
 
 @router.delete("/habits/{habit_id}/checkin")
-def widget_uncheck(habit_id: int, _: dict = Depends(require_widget)) -> dict:
-    """Desmarcar o hábito hoje (Desfazer)."""
-    result: dict[str, Any] = tools_habits.remove_check_in(habit_id, today_sp().isoformat())
-    if result.get("status") == "error":
-        raise HTTPException(status_code=400, detail=result.get("message", "Não foi possível desmarcar."))
-    return {"status": "ok"}
+def widget_uncheck(habit_id: int, day: Optional[date] = Query(default=None), _: dict = Depends(require_widget)) -> dict:
+    """Desmarcar o hábito no dia do toque (Desfazer). O dia vem na URL porque o DELETE do Android não leva corpo."""
+    dia, _at = touch_moment(Touch(day=day))
+    return _run(widget_content.set_habit, habit_id, dia, False)
+
+
+# ─── Maomao ───────────────────────────────────────────────────────────────────
+
+class MealBody(Touch):
+    """Uma refeição anotada pelo widget; `portion` é ignorada quando havia uma planejada."""
+
+    block: Literal["cafe_manha", "almoco", "cafe_tarde", "janta", "pequena_dose"]
+    portion: Optional[Literal["tudo", "metade", "poucas_garfadas"]] = None
+
+
+class WaterBody(Touch):
+    """Uma garrafa inteira ou meia."""
+
+    bottle_id: int
+    quantity: Literal[1, 0.5] = 1
+
+
+@router.get("/care")
+def widget_care(_: dict = Depends(require_widget)) -> dict:
+    """Refeições anotadas e água de hoje. Nunca comida, sintoma, fase, suplemento, peso ou emoção."""
+    return widget_content.care()
+
+
+@router.post("/care/meal")
+def widget_meal(body: MealBody, _: dict = Depends(require_widget)) -> dict:
+    """Anotar uma refeição no dia e na hora do toque."""
+    day, at = touch_moment(body)
+    return _run(widget_content.note_meal, body.block, body.portion, day, at)
+
+
+@router.post("/care/water")
+def widget_water(body: WaterBody, _: dict = Depends(require_widget)) -> dict:
+    """Somar água no dia e na hora do toque."""
+    day, at = touch_moment(body)
+    return _run(widget_content.note_water, body.bottle_id, body.quantity, day, at)
+
+
+# ─── Agora e Continuar ────────────────────────────────────────────────────────
+
+class FocusBody(Touch):
+    """O foco que o widget começa: uma tarefa (ou nenhuma) por alguns minutos."""
+
+    task_id: Optional[int] = None
+    minutes: int = Field(default=15, ge=1, le=240)
+
+
+class AdvanceBody(Touch):
+    """O ponto em que o widget mostrava a obra (`from` da lista)."""
+
+    start: str = Field(alias="from", max_length=20)
+
+
+@router.get("/now")
+def widget_now(_: dict = Depends(require_widget)) -> dict:
+    """Até três sugestões para começar (o widget mostra uma por vez) e o foco em andamento."""
+    return widget_content.now()
+
+
+@router.get("/focus")
+def widget_focus(_: dict = Depends(require_widget)) -> dict:
+    """O foco em andamento, venha ele do celular ou do computador."""
+    return {"focus": widget_content.focus(), "updated_at": now_sp().isoformat(timespec="minutes")}
+
+
+@router.post("/focus/start")
+def widget_focus_start(body: FocusBody, _: dict = Depends(require_widget)) -> dict:
+    """Começar um foco curto. Não muda a duração padrão."""
+    _day, at = touch_moment(body)
+    return _run(widget_content.start_focus, body.task_id, body.minutes, at)
+
+
+@router.post("/focus/{session_id}/{step}")
+def widget_focus_step(session_id: int, step: Literal["pause", "resume", "extend", "finish"], _: dict = Depends(require_widget)) -> dict:
+    """Pausar, retomar ou encerrar o foco. `0` é o foco em andamento: o widget ainda não sabe o número do que acabou de começar."""
+    session_id = session_id or (widget_content.focus() or {"id": 0})["id"]
+    if step == "finish":
+        return _run(widget_content.finish_focus, session_id)
+    if step == "extend":
+        return _run(widget_content.extend_focus, session_id)
+    return _run(widget_content.pause_focus, session_id, step == "pause")
+
+
+class QuietBody(BaseModel):
+    """Por quantos minutos este aparelho fica sem avisos. Zero acaba com o silêncio."""
+
+    minutes: int = Field(ge=0, le=24 * 60)
+
+
+@router.get("/quiet")
+def widget_quiet(token: dict = Depends(require_widget)) -> dict:
+    """Até quando este aparelho está em silêncio."""
+    from notifications.prefs import device_prefs
+
+    return {"quiet_until": device_prefs(token["did"])["quiet_until"]}
+
+
+@router.post("/quiet")
+def widget_set_quiet(body: QuietBody, token: dict = Depends(require_widget)) -> dict:
+    """Silenciar este aparelho, ou acabar com o silêncio (`minutes` 0)."""
+    from notifications.prefs import set_device_prefs
+
+    return {"quiet_until": set_device_prefs(token["did"], quiet_minutes=body.minutes)["quiet_until"]}
+
+
+@router.get("/continue")
+def widget_continue(agents: str = Query("", max_length=100), pinned: Optional[str] = Query(None, max_length=100), _: dict = Depends(require_widget)) -> dict:
+    """Até quatro obras em andamento. `agents` filtra; `pinned` (`agente:id`) fica em primeiro."""
+    return widget_content.works({a.strip() for a in agents.split(",") if a.strip()}, pinned)
+
+
+@router.post("/continue/{agent}/{ref}/advance")
+def widget_advance(agent: str, ref: str, body: AdvanceBody, _: dict = Depends(require_widget)) -> dict:
+    """Marcar o próximo episódio. 409 se a obra já não está onde o widget mostrava."""
+    day, _at = touch_moment(body)
+    return _run(widget_content.advance, agent, ref, body.start, day)
+
+
+# ─── Captura e Desfazer ───────────────────────────────────────────────────────
+
+class ParseBody(BaseModel):
+    """Texto da janela de escrever, para a prévia."""
+
+    text: str = Field(default="", max_length=5000)
+    kind: Optional[Literal["task", "expense", "income", "note"]] = None
+
+
+class CaptureBody(Touch):
+    """O que gravar: campos já conferidos (`fields`) ou, sem internet, só o texto."""
+
+    kind: Optional[Literal["task", "expense", "income", "note"]] = None
+    fields: Optional[dict[str, Any]] = None
+    text: Optional[str] = Field(default=None, max_length=5000)
+
+
+class UndoBody(BaseModel):
+    """O `undo` que a gravação devolveu, sem mudança."""
+
+    kind: str = Field(max_length=30)
+    ref: int | str
+    before: Optional[dict[str, Any]] = None
+
+
+@router.post("/capture/parse")
+def widget_capture_parse(body: ParseBody, _: dict = Depends(require_widget)) -> dict:
+    """O que a Makima entendeu do texto, sem gravar. Com `kind`, o tipo já está decidido."""
+    from webapp.backend.routers.hub import capture_preview
+
+    if not body.text.strip():
+        return {"kind": body.kind or "note", "fields": {}, "missing": [], "people": [], "warnings": [], "choices": []}
+    return capture_preview(widget_content._FORCE.get(body.kind or "", "") + body.text, today_sp())
+
+
+@router.post("/capture")
+def widget_capture(body: CaptureBody, quem: dict = Depends(require_widget), key: Optional[str] = Header(None, alias="Idempotency-Key", max_length=100)) -> dict:
+    """Gravar o que foi escrito, uma única vez por chave."""
+    from uuid import uuid4
+
+    day, _at = touch_moment(body)
+    return _run(widget_content.capture, quem["email"], key or str(uuid4()), body.kind, body.fields, body.text, day)
+
+
+@router.post("/undo")
+def widget_undo(body: UndoBody, quem: dict = Depends(require_widget)) -> dict:
+    """Voltar uma ação ao estado de antes. 409 quando o item mudou depois em outro lugar."""
+    return _run(widget_content.undo, quem["email"], body.kind, body.ref, body.before)
 
 
 # ─── Nami: livre da semana e leitor do banco (spec 092) ───────────────────────

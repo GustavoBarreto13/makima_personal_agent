@@ -1,6 +1,10 @@
 // Formulários da Maomao (spec 084): sempre curtos, tudo opcional, sem culpa. Todos usam só componentes do design/.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, confirm, Field, Img, Input, Modal, NumberInput, SegmentedControl, Textarea } from '../../design'
+import { Button, CancelButton, Chip, confirm, Field, Img, Input, Modal, NumberInput, SegmentedControl, Textarea, toast } from '../../design'
+import { carried, dropCarried } from '../../incoming/carry'
+import { askOnce } from '../../media/consent'
+import { PhotoButtons } from '../../media/PhotoPicker'
+import { useFormDraft } from '../../lib/useFormDraft'
 import type { Actions } from './MaomaoShell'
 import { api } from '../../lib/api'
 import {
@@ -16,6 +20,7 @@ import {
   mainBlocks,
   portionLabels,
   portionsByRecipe,
+  keepPhoto,
   sendPhoto,
   shortDay,
   today,
@@ -46,8 +51,8 @@ type FormProps = { run: Run; close: () => void; busy: boolean; day: string }
 /** Uma porção do freezer que dá para escolher no montador (já somada por receita). */
 type Pick = { recipeId: number; name: string; portions: number; category: string }
 
-/** Leitura da foto feita pela IA, mostrada para conferir e corrigir antes de salvar. */
-type PhotoDraft = { photoId: string; preview: string | null; vision: Vision | null; failed: boolean }
+/** Foto já guardada e, só se a pessoa pediu, a leitura da IA para conferir antes de salvar. */
+type PhotoDraft = { photoId: string; file: File; preview: string | null; vision: Vision | null; failed: boolean }
 
 /** Resumo editável da leitura da IA (alimentos, textura e grupos). Nada aqui julga o prato. */
 function VisionReading({ draft }: { draft: PhotoDraft }) {
@@ -56,7 +61,7 @@ function VisionReading({ draft }: { draft: PhotoDraft }) {
     <div className="mm-photo-preview">
       {draft.preview ? <Img src={draft.preview} alt="Foto do prato" className="mm-photo-big" /> : null}
       <div className="mm-row-body">
-        {draft.failed || !v ? (
+        {!draft.failed && !v ? <span className="mm-soft">Foto guardada. Ninguém leu.</span> : draft.failed || !v ? (
           <span className="mm-soft">A IA não conseguiu ler esta foto. Descreva o prato do seu jeito e salve normalmente.</span>
         ) : (
           <>
@@ -98,9 +103,11 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
   const [mode, setMode] = useState<'comi' | 'plan'>(future || planning || meal?.status === 'planejado' ? 'plan' : 'comi')
   const [block, setBlock] = useState<Block>(start)
   const [portion, setPortion] = useState<Portion>(meal?.portion_eaten ?? 'tudo')
-  const [title, setTitle] = useState(meal?.title ?? '')
+  // Foto ou texto que veio do "Compartilhar" ou do Registrar.
+  const [came] = useState(() => (meal ? null : carried('meal')))
+  const [title, setTitle] = useState(meal?.title ?? came?.text.slice(0, 200) ?? '')
   const [chips, setChips] = useState<string[]>(meal?.emotion_chips ?? [])
-  // Foto em 2 passos: 1) a IA lê sem salvar; 2) a pessoa confere/edita o prato e só então salva.
+  // A foto só é guardada. Quem quiser que a IA leia toca em "Ler a foto", e confere o prato antes de salvar.
   const [photo, setPhoto] = useState<PhotoDraft | null>(null)
   const [reading, setReading] = useState(false)
   const [photoError, setPhotoError] = useState('')
@@ -114,7 +121,6 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
   // Divulgação progressiva: freezer e "como estava" ficam recolhidos, a não ser que já haja algo escolhido.
   const [freezerOpen, setFreezerOpen] = useState(openFreezer)
   const [momentOpen, setMomentOpen] = useState((meal?.emotion_chips.length ?? 0) > 0)
-  const file = useRef<HTMLInputElement>(null)
   const toggle = (c: string) => setChips((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))
   const planningNow = mode === 'plan'
 
@@ -144,6 +150,11 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
     }
   }, [day, tries, editing])
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('refeicao', { mode, block, portion, title, chips }, (v) => {
+    setMode(v.mode); setBlock(v.block); setPortion(v.portion); setTitle(v.title); setChips(v.chips); setMomentOpen(v.chips.length > 0)
+  }, { item: meal?.id, title: () => (meal ? 'mudanças nesta refeição' : 'um registro') })
+
   const visible = options.filter((o) => showAll || !allowed || allowed.has(o.recipeId))
   const togglePick = (o: Pick) => {
     const next = picked.some((p) => p.recipeId === o.recipeId) ? picked.filter((p) => p.recipeId !== o.recipeId) : picked.length < 2 ? [...picked, o] : picked
@@ -154,18 +165,39 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
   const carb = visible.find((o) => o.category === 'carboidrato')
   const combos = carb ? visible.filter((o) => o.category === 'proteina' || o.category === 'legume_complemento').slice(0, 2).map((o) => [carb, o]) : []
 
-  // Lê a foto com a IA sem salvar; se falhar, o formulário continua utilizável (edição manual).
-  const readPhoto = async (f: File) => {
+  // Guarda a foto, sem mandar para nenhuma IA.
+  const store = async (f: File) => {
     setReading(true)
     setPhotoError('')
     const preview = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : null
     try {
+      setPhoto({ photoId: await keepPhoto(f), file: f, preview, vision: null, failed: false })
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : 'Não consegui guardar a foto agora.')
+    } finally {
+      setReading(false)
+    }
+  }
+  const first = useRef(true)
+  useEffect(() => {
+    if (!first.current) return
+    first.current = false
+    dropCarried('meal')
+    if (came?.files?.[0]) void store(came.files[0])
+  })
+
+  // Lê a foto com a IA sem salvar; se falhar, o formulário continua utilizável (edição manual).
+  const readPhoto = async ({ file: f, preview }: PhotoDraft) => {
+    const ok = await askOnce('meal-photo', { title: 'A foto vai para uma IA de fora', body: 'O Gemini, do Google, lê a foto do prato e sugere o que há nele. Vou perguntar só desta vez.', confirmLabel: 'Pode ler' })
+    if (!ok) return
+    setReading(true)
+    setPhotoError('')
+    try {
       const res = await sendPhoto(f, { day, block, portion }, false)
-      setPhoto({ photoId: res.photo_id, preview, vision: res.vision ?? null, failed: Boolean(res.vision_failed) })
+      setPhoto({ photoId: res.photo_id, file: f, preview, vision: res.vision ?? null, failed: Boolean(res.vision_failed) })
       const guess = res.vision?.summary || res.vision?.foods?.join(', ') || ''
       if (!title.trim() && guess) setTitle(guess)
     } catch (e) {
-      setPhoto(null)
       setPhotoError(e instanceof Error ? e.message : 'Não consegui ler a foto agora.')
     } finally {
       setReading(false)
@@ -175,7 +207,7 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
   const save = (only?: Pick[]) => {
     if (meal) {
       run(
-        () => api.patch(`${base}/meals/${meal.id}`, { title, ...(!planningNow ? { portion_eaten: portion, emotion_chips: chips } : {}), ...(mode === 'comi' && meal.status === 'planejado' ? { status: 'consumido' } : {}) }),
+        kept.saving(() => api.patch(`${base}/meals/${meal.id}`, { title, ...(!planningNow ? { portion_eaten: portion, emotion_chips: chips } : {}), ...(mode === 'comi' && meal.status === 'planejado' ? { status: 'consumido' } : {}) })),
         'Refeição atualizada',
       )
       return
@@ -183,7 +215,7 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
     const chosen = only ?? picked
     const ids = chosen.map((p) => p.recipeId)
     run(
-      () =>
+      kept.saving(() =>
         api.post(`${base}/meals`, {
           day,
           block,
@@ -192,7 +224,7 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
           ...(planningNow ? { status: 'planejado' } : { portion_eaten: portion }),
           ...(ids.length ? { recipe_ids: ids } : {}),
           ...(!planningNow && photo ? { photo_id: photo.photoId, ...(photo.vision && !photo.failed ? { vision_json: photo.vision } : {}) } : {}),
-        }),
+        })),
       planningNow ? 'Bloco planejado. Confirme com 1 toque quando comer.' : 'Anotado. Cada pedacinho conta.',
       close,
       undoCreated('meals'),
@@ -203,9 +235,11 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
     <Modal
       title={editing ? 'Editar refeição' : planningNow ? 'Planejar bloco' : 'Registrar refeição'}
       onClose={close}
+      draft={kept}
       footer={
         <>
           {meal && <RemoveMeal meal={meal} run={run} editing busy={busy} />}
+          <CancelButton draft={kept} onClose={close} disabled={busy} />
           <Button variant="primary" disabled={busy || reading} onClick={() => save()}>
             {planningNow ? 'Planejar' : 'Salvar'}
           </Button>
@@ -242,47 +276,24 @@ export function MealForm({ run, close, busy, day, block: start, planning = false
 
         {!editing && !planningNow && (
           <>
-            <input
-              ref={file}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              aria-label="Escolher foto do prato"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) void readPhoto(f)
-                e.target.value = ''
-              }}
-            />
             {photo ? (
               <>
                 <VisionReading draft={photo} />
                 <div className="mm-chips">
-                  <Button size="sm" variant="ghost" icon="refresh" disabled={reading} onClick={() => file.current?.click()}>
-                    Trocar foto
-                  </Button>
-                  <Button size="sm" variant="ghost" icon="close" onClick={() => setPhoto(null)}>
+                  {!photo.vision && <Button size="sm" icon="scan" disabled={reading} onClick={() => void readPhoto(photo)}>{reading ? 'Lendo a foto…' : 'Ler a foto'}</Button>}
+                  <PhotoButtons size="sm" label="Trocar foto" disabled={reading} onFiles={([f]) => void store(f)} />
+                  <Button size="sm" variant="ghost" icon="close" onClick={() => { const old = photo; setPhoto(null); toast('Foto retirada', { undo: () => setPhoto(old) }) }}>
                     Tirar foto
                   </Button>
                 </div>
               </>
             ) : (
               <div className="mm-chips">
-                <Button icon="camera" disabled={reading} onClick={() => file.current?.click()}>
-                  {reading ? 'Lendo a foto…' : 'Foto com IA'}
-                </Button>
-                <span className="mm-soft">A IA lê a foto e preenche o prato; você confere antes de salvar.</span>
+                <PhotoButtons label={reading ? 'Guardando…' : 'Foto'} disabled={reading} onFiles={([f]) => void store(f)} />
+                <span className="mm-soft">Opcional. A foto fica só na Makima.</span>
               </div>
             )}
-            {photoError && (
-              <div className="mm-note mm-restock" role="alert">
-                <span>{photoError} Dá para seguir com o registro manual.</span>
-                <Button size="sm" icon="refresh" onClick={() => file.current?.click()}>
-                  Tentar de novo
-                </Button>
-              </div>
-            )}
+            {photoError && <div className="mm-note" role="alert">{photoError} Dá para seguir com o registro manual.</div>}
           </>
         )}
 
@@ -402,6 +413,8 @@ export function SymptomForm({ run, close, busy, day }: FormProps) {
   const [freq, setFreq] = useState<number | null>(null)
   const [cons, setCons] = useState<string>('')
   const [notes, setNotes] = useState('')
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('sintoma', { v, freq, cons, notes }, (old) => { setV(old.v); setFreq(old.freq); setCons(old.cons); setNotes(old.notes) }, { title: () => 'um registro' })
   const empty = !Object.keys(v).length && freq === null && !cons && !notes
   const level = (key: 'gases' | 'distensao' | 'dor', label: string) => (
     <Group label={label}>
@@ -417,14 +430,16 @@ export function SymptomForm({ run, close, busy, day }: FormProps) {
     <Modal
       title="Registrar sintoma"
       onClose={close}
-      dirty={!empty}
+      draft={kept}
       footer={
+        <>
+        <CancelButton draft={kept} onClose={close} disabled={busy} />
         <Button
           variant="primary"
           disabled={busy || empty}
           onClick={() =>
             run(
-              () => api.post(`${base}/symptoms`, { day, ...v, frequencia: freq, consistencia: cons || null, notes }),
+              kept.saving(() => api.post(`${base}/symptoms`, { day, ...v, frequencia: freq, consistencia: cons || null, notes })),
               'Anotado. Isso entra no quadro do dia, sem culpar nenhuma comida.',
               close,
               undoCreated('symptoms'),
@@ -433,6 +448,7 @@ export function SymptomForm({ run, close, busy, day }: FormProps) {
         >
           Salvar
         </Button>
+        </>
       }
     >
       <div className="mm-stack">
@@ -468,10 +484,13 @@ export function SupplementForm({ run, close, busy, supplement }: Omit<FormProps,
   const [name, setName] = useState(supplement?.name ?? '')
   const [dose, setDose] = useState(supplement?.dose_note ?? '')
   const [time, setTime] = useState(supplement?.reminder_time ?? '')
+  // Rascunho: o que ainda não foi salvo fica no aparelho. O nome na faixa é genérico, para nada de saúde aparecer.
+  const kept = useFormDraft('suplemento', { name, dose, time }, (v) => { setName(v.name); setDose(v.dose); setTime(v.time) }, { item: supplement?.id, title: () => 'um cadastro' })
   return (
     <Modal
       title={supplement ? 'Editar suplemento' : 'Novo suplemento'}
       onClose={close}
+      draft={kept}
       footer={
         <>
           {supplement && (
@@ -484,12 +503,13 @@ export function SupplementForm({ run, close, busy, supplement }: Omit<FormProps,
               Arquivar
             </Button>
           )}
+          <CancelButton draft={kept} onClose={close} disabled={busy} />
           <Button
             variant="primary"
             disabled={busy || !name.trim()}
             onClick={() =>
               run(
-                () => (supplement ? api.patch(`${base}/supplements/${supplement.id}`, { name, dose_note: dose, reminder_time: time }) : api.post(`${base}/supplements`, { name, dose_note: dose, reminder_time: time })),
+                kept.saving(() => (supplement ? api.patch(`${base}/supplements/${supplement.id}`, { name, dose_note: dose, reminder_time: time }) : api.post(`${base}/supplements`, { name, dose_note: dose, reminder_time: time }))),
                 supplement ? 'Suplemento atualizado' : 'Suplemento cadastrado',
               )
             }

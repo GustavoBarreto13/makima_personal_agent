@@ -206,7 +206,7 @@ def record_mobility_check(
         evidence: Texto livre — o que foi observado/relatado.
 
     Returns:
-        dict com status='ok', 'check' (o passo atualizado) e 'dossier_id'.
+        dict com status='ok', 'check' (o passo atualizado), 'dossier_id' e 'previous' (para `restore_mobility_check`).
     """
     if check_key not in CHECK_KEYS:
         return _err(f"Passo inválido: '{check_key}'. Use um de: {', '.join(CHECK_KEYS)}")
@@ -219,6 +219,8 @@ def record_mobility_check(
     if created.get("status") != "ok":
         return created
     dossier_id = created["dossier"]["id"]
+    old = next(c for c in created["checks"] if c["check_key"] == check_key)
+    previous = {**old, "last_checked_at": created["dossier"]["last_checked_at"]}
 
     # Atualiza só ESTE passo e carimba o dossiê como revisado agora
     # (isso zera o aviso de "desatualizado" de 180 dias)
@@ -237,7 +239,43 @@ def record_mobility_check(
 
     checks = _list_checks(dossier_id)
     updated_check = next(c for c in checks if c["check_key"] == check_key)
-    return _ok(check=updated_check, dossier_id=dossier_id)
+    return _ok(check=updated_check, dossier_id=dossier_id, previous=previous)
+
+
+def restore_mobility_check(city: str, state_uf: str, check_key: str, previous: dict, expected_checked_at: str) -> dict:
+    """Desfaz `record_mobility_check`: o passo volta ao que era, mesmo que fosse "pendente".
+
+    Args:
+        city: Cidade do dossiê.
+        state_uf: UF do dossiê.
+        check_key: Passo registrado.
+        previous: O que `record_mobility_check` devolveu em `previous`.
+        expected_checked_at: `check.checked_at` devolvido na gravação; se o passo mudou depois, nada é desfeito.
+
+    Returns:
+        dict com status='ok', ou status='error' (`conflict: True` se o passo mudou depois).
+    """
+    if check_key not in CHECK_KEYS or previous.get("verdict") not in {*_VALID_VERDICTS, "pendente"}:
+        return _err("Passo ou veredito inválido.")
+    changed = run_dml(
+        """
+        WITH d AS (
+            UPDATE mobility_dossiers SET last_checked_at = %(last)s::timestamptz, updated_at = NOW()
+            WHERE city = %(city)s AND state_uf = %(uf)s AND EXISTS (
+                SELECT 1 FROM mobility_checks c WHERE c.dossier_id = mobility_dossiers.id AND c.check_key = %(key)s
+                AND c.checked_at = %(expected)s::timestamptz)
+            RETURNING id
+        )
+        UPDATE mobility_checks c SET verdict = %(verdict)s, source = %(source)s, evidence = %(evidence)s, checked_at = %(at)s::timestamptz
+        FROM d WHERE c.dossier_id = d.id AND c.check_key = %(key)s
+        """,
+        {"city": city.strip(), "uf": state_uf.strip().upper(), "key": check_key, "expected": expected_checked_at,
+         "last": previous.get("last_checked_at"), "verdict": previous["verdict"], "source": previous.get("source"),
+         "evidence": previous.get("evidence"), "at": previous.get("checked_at")},
+    )
+    if not changed:
+        return {"status": "error", "conflict": True, "message": "Esse passo mudou depois. Nada foi desfeito."}
+    return _ok(check_key=check_key)
 
 
 def get_mobility_strategy(city: str, state_uf: str) -> dict:

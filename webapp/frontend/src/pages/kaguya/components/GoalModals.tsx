@@ -3,7 +3,8 @@
 // cadência, início/fim, a meta a que pertence e, ao criar, a tarefa do check-in (cada ocorrência = um período). Excluir pede confirmação e diz o que acontece com o que está vinculado.
 
 import { useEffect, useState } from 'react'
-import { Button, Chip, DatePicker, Field, Input, Modal, NumberInput, Select, TimePicker, Toggle, confirm, toast } from '../../../design'
+import { Button, CancelButton, Chip, DatePicker, Field, Input, Modal, MoreFields, NumberInput, Select, TimePicker, Toggle, confirm, toast } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { addDaysISO, fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
@@ -35,6 +36,8 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
   const [saving, setSaving] = useState(false) // salvando (trava o botão)
   const [error, setError] = useState('') // mensagem de erro do formulário
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('meta', { title, why, area, hasMetric, target, unit, deadline, anti, account }, (v) => { setTitle(v.title); setWhy(v.why); setArea(v.area); setHasMetric(v.hasMetric); setTarget(v.target); setUnit(v.unit); setDeadline(v.deadline); setAnti(v.anti); setAccount(v.account) }, { item: goal?.id, title: (v) => v.title.trim() || 'uma meta' })
   // Valida antes de enviar (título, prazo, métrica > 0); campos opcionais vazios viram null para limpar no servidor.
   const save = async () => {
     if (!title.trim()) { setError('Dê um título à meta.'); return }
@@ -51,8 +54,9 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
       else await kaguyaApi.goals.create(body)
       toast(goal ? 'Meta atualizada.' : 'Meta criada.', { tone: 'success' })
       onSaved()
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar a meta.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar a meta.')) } finally { setSaving(false) }
   }
 
   // Excluir pede confirmação, mas os itens vinculados só são desvinculados, nunca apagados.
@@ -60,7 +64,7 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
     if (!goal) return
     const ok = await confirm({ title: `Excluir a meta “${goal.title}”?`, body: 'Os itens vinculados são desvinculados, nunca apagados.', confirmLabel: 'Excluir meta', danger: true })
     if (!ok) return
-    try { await kaguyaApi.goals.del(goal.id); toast('Meta excluída.', { tone: 'success' }); onSaved(); onDeleted?.(); onClose() }
+    try { await kaguyaApi.goals.del(goal.id); toast('Meta excluída.', { tone: 'success' }); onSaved(); onDeleted?.(); kept.done(); onClose() }
     catch (e) { toast(reason(e, 'Não foi possível excluir a meta.'), { tone: 'error' }) }
   }
 
@@ -68,12 +72,12 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
     <Modal
       title={goal ? 'Editar meta' : 'Nova meta'}
       size="md"
-      dirty
+      draft={kept}
       onClose={onClose}
       footer={(
         <>
           {goal && <Button variant="danger" icon="delete" onClick={() => void remove()}>Excluir meta</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       )}
@@ -91,8 +95,10 @@ export function GoalModal({ goal, onClose, onSaved, onDeleted }: { goal?: Goal; 
           <Field label="Unidade">{(c) => <Input {...c} value={unit} placeholder="livros, kg…" onChange={(e) => setUnit(e.target.value)} />}</Field>
         </div>
       )}
-      <Field label="Anti-metas (opcional)">{(c) => <Input {...c} value={anti} placeholder="O que evitar no caminho" onChange={(e) => setAnti(e.target.value)} />}</Field>
-      <Field label="Accountability (opcional)">{(c) => <Input {...c} value={account} placeholder="Com quem/como se responsabilizar" onChange={(e) => setAccount(e.target.value)} />}</Field>
+      <MoreFields filled={!!(anti || account)}>
+        <Field label="Anti-metas (opcional)">{(c) => <Input {...c} value={anti} placeholder="O que evitar no caminho" onChange={(e) => setAnti(e.target.value)} />}</Field>
+        <Field label="Accountability (opcional)">{(c) => <Input {...c} value={account} placeholder="Com quem/como se responsabilizar" onChange={(e) => setAccount(e.target.value)} />}</Field>
+      </MoreFields>
     </Modal>
   )
 }
@@ -129,6 +135,8 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
   // Carrega as metas ativas para o seletor de vínculo (falha = lista vazia).
   useEffect(() => { kaguyaApi.goals.list(false).then(setGoals).catch(() => setGoals([])) }, [])
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('experimento', { title, why, hypothesis, cadence, start, end, goal, withTask, dueTime }, (v) => { setTitle(v.title); setWhy(v.why); setHypothesis(v.hypothesis); setCadence(v.cadence); setStart(v.start); setEnd(v.end); setGoal(v.goal); setWithTask(v.withTask); setDueTime(v.dueTime) }, { item: experiment?.id, title: (v) => v.title.trim() || 'um experimento' })
   // Cria/edita e depois acerta o vínculo com a meta; falha só no vínculo avisa mas não desfaz o experimento já salvo.
   const save = async () => {
     if (!title.trim()) { setError('Escreva a fórmula do experimento.'); return }
@@ -155,8 +163,9 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
       }
       toast(experiment ? 'Experimento atualizado.' : withTask ? 'Experimento criado, com a tarefa do check-in.' : 'Experimento criado.', { tone: 'success' })
       onSaved()
+      kept.done()
       onClose()
-    } catch (e) { setError(reason(e, 'Não foi possível salvar o experimento.')) } finally { setSaving(false) }
+    } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar o experimento.')) } finally { setSaving(false) }
   }
 
   // Exclui o experimento; os check-ins vão junto e não há desfazer (a confirmação avisa).
@@ -164,7 +173,7 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
     if (!experiment) return
     const ok = await confirm({ title: `Excluir “${experiment.title}”?`, body: 'Os check-ins são apagados junto e não dá para desfazer.', confirmLabel: 'Excluir experimento', danger: true })
     if (!ok) return
-    try { await kaguyaApi.experiments.del(experiment.id); toast('Experimento excluído.', { tone: 'success' }); onSaved(); onDeleted?.(); onClose() }
+    try { await kaguyaApi.experiments.del(experiment.id); toast('Experimento excluído.', { tone: 'success' }); onSaved(); onDeleted?.(); kept.done(); onClose() }
     catch (e) { toast(reason(e, 'Não foi possível excluir o experimento.'), { tone: 'error' }) }
   }
 
@@ -172,19 +181,21 @@ export function ExperimentModal({ experiment, goalId, onClose, onSaved, onDelete
     <Modal
       title={experiment ? 'Editar experimento' : 'Novo experimento'}
       size="md"
-      dirty
+      draft={kept}
       onClose={onClose}
       footer={(
         <>
           {experiment && <Button variant="danger" icon="delete" onClick={() => void remove()}>Excluir experimento</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar'}</Button>
         </>
       )}
     >
       <Field label="Fórmula" error={error || undefined}>{(c) => <Input {...c} autoFocus value={title} placeholder="Ex.: Vou meditar 5 min por dia" onChange={(e) => { setTitle(e.target.value); setError('') }} />}</Field>
       <Field label="Por quê? (opcional)">{(c) => <Input {...c} value={why} placeholder="Ex.: ter mais foco" onChange={(e) => setWhy(e.target.value)} />}</Field>
-      <Field label="Hipótese (opcional)">{(c) => <Input {...c} value={hypothesis} placeholder="Ex.: talvez se eu meditar de manhã, então rendo mais" onChange={(e) => setHypothesis(e.target.value)} />}</Field>
+      <MoreFields filled={!!hypothesis}>
+        <Field label="Hipótese (opcional)">{(c) => <Input {...c} value={hypothesis} placeholder="Ex.: talvez se eu meditar de manhã, então rendo mais" onChange={(e) => setHypothesis(e.target.value)} />}</Field>
+      </MoreFields>
       <Field label="Cadência do check-in">{() => (
         <div className="kn-chips" role="group" aria-label="Cadência do check-in">
           {CADENCES.map((c) => <Chip key={c.value} on={cadence === c.value} aria-pressed={cadence === c.value} onClick={() => setCadence(c.value)}>{c.label}</Chip>)}

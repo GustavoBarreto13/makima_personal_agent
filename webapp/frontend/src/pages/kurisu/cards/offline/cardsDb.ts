@@ -55,8 +55,32 @@ export interface CardsDb {
   write(ops: Op[]): Promise<void>
 }
 
+/** Como cifrar e abrir cada registro. Só o app Android usa (offline/cardFiles.ts); a chave do registro continua legível. */
+export interface Seal { wrap: (row: object) => Promise<object>; unwrap: (sealed: object) => Promise<unknown> }
+
 /** Abre (e cria, na primeira vez) o banco. `factory` existe para os testes. */
-export function openCardsDb(factory: IDBFactory = indexedDB): Promise<CardsDb> {
+export async function openCardsDb(factory: IDBFactory = indexedDB, seal?: Seal): Promise<CardsDb> {
+  const db = await openPlain(factory)
+  return seal ? sealed(db, seal) : db
+}
+
+/** O mesmo banco, com os registros cifrados. O que já estava legível é cifrado na primeira abertura, sem perder resposta. */
+async function sealed(db: CardsDb, { wrap, unwrap }: Seal): Promise<CardsDb> {
+  type Kept = { sealed?: object }
+  const close = async (store: StoreName, row: object) => ({ [KEYS[store]]: (row as Record<string, unknown>)[KEYS[store]], sealed: await wrap(row) })
+  const open = async <T,>(row: T): Promise<T> => { const s = (row as Kept | undefined)?.sealed; return s ? (await unwrap(s)) as T : row }
+  for (const store of Object.keys(KEYS) as StoreName[]) {
+    const plain = (await db.getAll(store)).filter((r) => !(r as Kept).sealed)
+    if (plain.length) await db.write(await Promise.all(plain.map(async (r) => ({ store, put: await close(store, r) }))))
+  }
+  return {
+    get: async (store, key) => open(await db.get(store, key)),
+    getAll: async (store) => Promise.all((await db.getAll(store)).map(open)),
+    write: async (ops) => db.write(await Promise.all(ops.map(async (op) => (op.put ? { ...op, put: await close(op.store, op.put) } : op)))),
+  }
+}
+
+function openPlain(factory: IDBFactory): Promise<CardsDb> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, 1)
     request.onupgradeneeded = () => {

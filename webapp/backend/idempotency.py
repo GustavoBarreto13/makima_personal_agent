@@ -10,12 +10,13 @@ manda o id único do item no cabeçalho `Idempotency-Key`; este middleware:
     4. guarda a resposta quando a rota termina com sucesso (2xx); em erro, solta a chave para o
        reenvio poder tentar de novo.
 
-Só vale para POSTs de uma lista fechada de rotas; sem o cabeçalho, nada muda (o site segue igual).
+Só vale para uma lista fechada de rotas de escrita; sem o cabeçalho, nada muda (o site segue igual).
 
 Usage:
     app.add_middleware(IdempotencyMiddleware)
 """
 
+import json
 import logging
 import re
 
@@ -27,14 +28,23 @@ from agents.db import get_conn
 
 log = logging.getLogger("webapp.idempotency")
 
-# Escritas que o app enfileira offline (ver webapp/frontend/src/lib/offlineWrites.ts).
-_ROUTES = re.compile(
-    r"^/api/(tasks|tasks/bulk|tasks/\d+/complete|tasks/habits/\d+/checkin"
-    r"|finances/transactions|journal/bullets|journal/unsaid|hub/capture/commit|kurisu/notes|games/logs)$"
+# Áreas em que o app pode guardar uma escrita sem internet (spec 102; as regras de cada tela ficam em
+# webapp/frontend/src/offline/rules.ts). A proteção só entra quando o pedido traz a chave, então abrir a área toda não
+# muda nada para o site. Ficam de fora as rotas que devolvem credencial, as de conversa (a resposta chega aos poucos) e
+# as que fazem o servidor pensar ou buscar fora: repetir uma delas não grava nada em dobro.
+_AREAS = re.compile(
+    r"^/api/(tasks|finances|journal|maomao|kurisu|books|movies|animes|series|games|people|travel|notifications|inbox"
+    r"|hub/capture)(/[\w./:%@,+-]*)?$"
 )
-# Notas do Caderno (spec 080): o PATCH com `base_hash` também precisa ser idempotente — reenviar um
-# salvamento que já foi gravado geraria uma falsa "cópia de conflito" (o hash base já andou).
-_PATCH_ROUTES = re.compile(r"^/api/kurisu/notes/[\w-]+$")
+_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+# Widgets do Android (spec 098): cada toque sai de uma fila com chave própria, inclusive o Desfazer. Sem isto, um
+# "concluir" repetido depois de um "desfazer" fecharia a tarefa de novo. Só entram as rotas que a fila usa:
+# `/token` devolve uma credencial, que não pode ficar guardada, e `/bank-notifications` já tem proteção própria.
+_WIDGET_ROUTES = re.compile(
+    r"^/api/widgets/(tasks/\d+/(complete|reopen)|habits/\d+/checkin|care/(meal|water)|capture|undo"
+    r"|focus/(start|\d+/(pause|resume|finish))|continue/(mai|marin)/[\w-]+/advance)$"
+)
+_WIDGET_DELETE_ROUTES = re.compile(r"^/api/widgets/habits/\d+/checkin$")
 HEADER = "Idempotency-Key"
 _MAX_KEY_LEN = 100
 # Uma requisição "em andamento" há mais que isso morreu no meio (deploy, queda): a chave pode ser retomada.
@@ -50,7 +60,7 @@ def is_eligible(method: str, path: str) -> bool:
         path: Caminho da URL (sem query).
 
     Returns:
-        `True` só para POSTs das rotas de escrita offline e para o PATCH das notas do Caderno.
+        `True` para escritas nas áreas dos agentes e para as ações dos widgets.
 
     Example:
         >>> is_eligible("POST", "/api/tasks")
@@ -58,32 +68,41 @@ def is_eligible(method: str, path: str) -> bool:
         >>> is_eligible("GET", "/api/tasks")
         False
     """
-    if method == "PATCH":
-        return bool(_PATCH_ROUTES.match(path))
-    return method == "POST" and bool(_ROUTES.match(path))
+    if method == "DELETE" and _WIDGET_DELETE_ROUTES.match(path):  # desmarcar um hábito pelo widget
+        return True
+    return (method in _METHODS and bool(_AREAS.match(path))) or (method == "POST" and bool(_WIDGET_ROUTES.match(path)))
 
 
-def begin(key: str, route: str) -> tuple:
+# A coluna `email` (spec 102) é criada no primeiro uso: o deploy não depende do setup de schemas.
+_email_ready = False
+
+
+def begin(key: str, route: str, email: str | None = None) -> tuple:
     """Reserva a chave ou descobre o que aconteceu com ela.
 
     Args:
         key: Valor do `Idempotency-Key`.
         route: Caminho da rota (para depuração).
+        email: Conta que fez o pedido, para só ela poder perguntar depois o que aconteceu.
 
     Returns:
         `("run",)` se esta requisição deve rodar a rota; `("replay", status, corpo)` se a chave já
         terminou antes; `("busy",)` se outra requisição com a mesma chave ainda está em andamento.
     """
+    global _email_ready
     with get_conn() as conn:
         with conn.cursor() as cur:
+            if not _email_ready:
+                cur.execute("ALTER TABLE idempotency_keys ADD COLUMN IF NOT EXISTS email TEXT")
+                _email_ready = True
             # Limpeza barata (índice em created_at): mantém a tabela pequena sem precisar de job.
             cur.execute(
                 "DELETE FROM idempotency_keys WHERE created_at < NOW() - make_interval(days => %s)",
                 (_RETENTION_DAYS,),
             )
             cur.execute(
-                "INSERT INTO idempotency_keys (key, route) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
-                (key, route),
+                "INSERT INTO idempotency_keys (key, route, email) VALUES (%s, %s, %s) ON CONFLICT (key) DO NOTHING",
+                (key, route, email),
             )
             if cur.rowcount == 1:
                 return ("run",)
@@ -101,6 +120,42 @@ def begin(key: str, route: str) -> tuple:
                 (key, _STALE_PENDING_SECONDS),
             )
             return ("run",) if cur.rowcount == 1 else ("busy",)
+
+
+def look(key: str, email: str) -> dict:
+    """Diz o que aconteceu com um envio cuja resposta se perdeu, sem repetir nada.
+
+    Args:
+        key: Valor do `Idempotency-Key`.
+        email: Conta que pergunta. A chave de outra conta aparece como desconhecida.
+
+    Returns:
+        `{"state": "done", "response"}` se gravou, `{"state": "running"}` se ainda está em andamento, ou
+        `{"state": "unknown"}` se nunca chegou (ou falhou): aí o app pode enviar de novo com a mesma chave.
+    """
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT status, response, created_at < NOW() - make_interval(secs => %s) FROM idempotency_keys "
+                        "WHERE key = %s AND lower(email) = lower(%s)", (_STALE_PENDING_SECONDS, key, email))
+            row = cur.fetchone()
+    if row is None or (row[0] is None and row[2]):  # parada há minutos: morreu no meio
+        return {"state": "unknown"}
+    if row[0] is None:
+        return {"state": "running"}
+    try:
+        return {"state": "done", "response": json.loads(row[1] or "null")}
+    except ValueError:
+        return {"state": "done"}
+
+
+def _email(request) -> str | None:
+    """E-mail de quem fez o pedido, ou `None` (login vencido ou token de widget): a rota decide se recusa."""
+    from webapp.backend.deps import require_user  # noqa: PLC0415 — evita importar o login ao carregar o módulo
+
+    try:
+        return require_user(request, request.cookies.get("makima_session")).get("email")
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def finish(key: str, status: int, body: str) -> None:
@@ -150,7 +205,7 @@ class IdempotencyMiddleware(BaseHTTPMiddleware):
 
         # As funções de banco são síncronas: rodam numa thread para não travar o servidor.
         try:
-            estado = await run_in_threadpool(begin, key, request.url.path)
+            estado = await run_in_threadpool(lambda: begin(key, request.url.path, _email(request)))
         except Exception:  # noqa: BLE001 — ex.: tabela ainda não criada (deploy antes do setup_schemas)
             # Sem a tabela a escrita continua funcionando, só sem a proteção contra repetição.
             log.exception("Idempotência indisponível; seguindo sem ela.")

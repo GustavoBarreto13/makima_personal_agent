@@ -550,17 +550,19 @@ def update_status(series_id: str, status: str) -> dict:
     if not rows:
         return _err(f"Série '{series_id}' não encontrada")
 
-    # Registra data_finished automaticamente ao concluir (no fuso de São Paulo, UTC-3)
-    if status == "concluida":
-        run_dml(
-            "UPDATE series SET status = %s, date_finished = (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE, updated_at = NOW() WHERE id = %s",
-            (status, series_id),
-        )
-    else:
-        run_dml(
-            "UPDATE series SET status = %s, updated_at = NOW() WHERE id = %s",
-            (status, series_id),
-        )
+    # O dia em que foi concluída ou largada vale para as estatísticas do ano (no fuso de São Paulo, UTC-3).
+    # Voltar a uma série largada limpa a data; largar de novo não muda o primeiro dia.
+    run_dml(
+        """
+        UPDATE series
+        SET status = %(st)s,
+            date_finished  = CASE WHEN %(st)s = 'concluida' THEN (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE ELSE date_finished END,
+            date_abandoned = CASE WHEN %(st)s = 'abandonada' THEN COALESCE(date_abandoned, (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE) END,
+            updated_at = NOW()
+        WHERE id = %(id)s
+        """,
+        {"st": status, "id": series_id},
+    )
 
     _touch_calendar()
     return _ok(series_id=series_id, new_status=status)
@@ -664,8 +666,20 @@ def list_series(
                series_status, network, seasons_count, episodes_count, episodes_watched,
                status, rating, poster_url, genres, tags, notes, date_started,
                date_finished, is_rewatching, rewatch_count, current_cycle, rewatch_dates,
-               updated_at
-        FROM series
+               created_at, updated_at, next_season, next_episode, next_title
+        FROM series s
+        -- Próximo episódio já lançado e não visto na rodada atual (especiais, temporada 0, ficam de fora).
+        LEFT JOIN LATERAL (
+            SELECT e.season_number AS next_season, e.episode_number AS next_episode, e.title AS next_title
+            FROM series_episodes e
+            WHERE e.series_id = s.id AND e.season_number > 0 AND e.airing_status IS DISTINCT FROM 'agendado'
+              AND CASE WHEN s.is_rewatching
+                       THEN NOT EXISTS (SELECT 1 FROM series_episode_watches w
+                                        WHERE w.series_id = s.id AND w.cycle = s.current_cycle
+                                          AND w.season_number = e.season_number AND w.episode_number = e.episode_number)
+                       ELSE NOT e.watched END
+            ORDER BY e.season_number, e.episode_number LIMIT 1
+        ) n ON TRUE
         WHERE {where}
         ORDER BY updated_at DESC
         LIMIT %s
@@ -696,7 +710,7 @@ def get_series_detail(series_id: str) -> dict:
     series = dict(rows[0])
 
     # Converte tipos não-serializáveis para str
-    for field in ("first_air_date", "last_air_date", "date_started", "date_finished"):
+    for field in ("first_air_date", "last_air_date", "date_started", "date_finished", "date_abandoned"):
         if series.get(field):
             series[field] = str(series[field])
     if isinstance(series.get("rewatch_dates"), list):
@@ -915,7 +929,7 @@ def get_diary(limit: int = 50) -> dict:
     Returns:
         dict com status='ok' e lista 'logs' de watch_logs com metadados da série.
     """
-    limit = min(max(1, limit), 200)  # Garante range razoável
+    limit = min(max(1, limit), 1000)  # Garante range razoável
 
     rows = run_select(
         """
@@ -1195,6 +1209,204 @@ def delete_series(series_id: str) -> dict:
     return _ok(series_id=series_id, title=title)
 
 
+def restore_series(series_id: str) -> dict:
+    """Desfazer a exclusão de uma série; o diário e os episódios nunca saíram do banco.
+
+    Args:
+        series_id: UUID da série excluída.
+
+    Returns:
+        dict com status='ok' e o título, ou erro se ela não estava excluída.
+    """
+    rows = run_select("SELECT title FROM series WHERE id = %s AND deleted = TRUE", (series_id,))
+    if not rows:
+        return _err("Série não encontrada entre as excluídas")
+    run_dml("UPDATE series SET deleted = FALSE, updated_at = NOW() WHERE id = %s", (series_id,))
+    _touch_calendar()
+    return _ok(series_id=series_id, title=rows[0]["title"])
+
+
+# ─── Favoritos (spec 106) ───────────────────────────────────────────────────
+
+def get_favorites() -> dict:
+    """Listar as séries favoritas do Início, na ordem escolhida.
+
+    Returns:
+        dict com 'favorites': id, title, poster_url, backdrop_url, status, rating, network e progresso.
+    """
+    return _ok(favorites=run_select(
+        """
+        SELECT s.id, s.title, s.poster_url, s.backdrop_url, s.status, s.rating, s.network,
+               s.episodes_count, s.episodes_watched
+        FROM series_favorites f JOIN series s ON s.id = f.series_id
+        WHERE s.deleted = FALSE ORDER BY f.position
+        """
+    ))
+
+
+def set_favorites(ids: list[str]) -> dict:
+    """Trocar as séries favoritas (até 4), tudo ou nada.
+
+    Args:
+        ids: UUIDs na ordem desejada. Lista vazia tira todas.
+
+    Returns:
+        O mesmo de `get_favorites`, mais 'previous' com os ids de antes, para desfazer.
+    """
+    if len(ids) > 4:
+        return _err("Escolha até 4 séries favoritas")
+    if len(set(ids)) != len(ids):
+        return _err("A mesma série não pode aparecer duas vezes")
+    if ids and len(run_select("SELECT id FROM series WHERE id = ANY(%s) AND deleted = FALSE", (ids,))) != len(ids):
+        return _err("Alguma dessas séries não está mais no catálogo")
+    before = [r["id"] for r in get_favorites()["favorites"]]
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM series_favorites")
+            for position, series_id in enumerate(ids):
+                cur.execute("INSERT INTO series_favorites (series_id, position) VALUES (%s, %s)", (series_id, position))
+    return {**get_favorites(), "previous": before}
+
+
+# ─── Sessões do diário (spec 106) ───────────────────────────────────────────
+
+def _mark_session(cur, log: dict, on: bool) -> None:
+    """Marcar ou desmarcar os episódios cobertos por uma sessão, na rodada dela.
+
+    Ao desmarcar, ficam os episódios que outra sessão da mesma rodada também cobre e os marcados em outro dia (foram
+    vistos por outro caminho, como a caixinha da temporada).
+
+    Args:
+        cur: Cursor da transação.
+        log: Linha de `series_watch_logs`.
+        on: True marca; False desmarca (chamar depois de tirar a sessão do diário).
+    """
+    if log["season_number"] is None or log["ep_start"] is None:
+        return
+    args = {"id": log["series_id"], "c": log["cycle"], "s": log["season_number"], "a": log["ep_start"],
+            "b": log["ep_end"] if log["ep_end"] is not None else log["ep_start"], "d": log["watched_date"]}
+    again = log["cycle"] > 1
+    if on:
+        cur.execute(
+            """
+            INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
+            SELECT %(id)s, %(c)s, %(s)s, generate_series(%(a)s, %(b)s), %(d)s
+            ON CONFLICT (series_id, cycle, season_number, episode_number) DO UPDATE SET watched_date = EXCLUDED.watched_date
+            """ if again else """
+            UPDATE series_episodes SET watched = TRUE, watched_date = %(d)s
+            WHERE series_id = %(id)s AND season_number = %(s)s AND episode_number BETWEEN %(a)s AND %(b)s
+            """, args)
+        return
+    other = """
+        AND e.watched_date IS NOT DISTINCT FROM %(d)s
+        AND NOT EXISTS (SELECT 1 FROM series_watch_logs l WHERE l.series_id = e.series_id AND l.cycle = %(c)s
+                        AND l.season_number = e.season_number
+                        AND e.episode_number BETWEEN l.ep_start AND COALESCE(l.ep_end, l.ep_start))
+    """
+    where = "e.series_id = %(id)s AND e.season_number = %(s)s AND e.episode_number BETWEEN %(a)s AND %(b)s"
+    if again:
+        cur.execute(f"DELETE FROM series_episode_watches e WHERE {where} AND e.cycle = %(c)s {other}", args)
+    else:
+        cur.execute(f"UPDATE series_episodes e SET watched = FALSE, watched_date = NULL WHERE {where} {other}", args)
+
+
+def _settle_progress(cur, log: dict, old_date) -> None:
+    """Recalcular progresso e início da série depois de mudar o diário.
+
+    Só mexe no progresso da rodada em andamento: corrigir uma sessão da primeira vez não muda a reassistida de agora.
+
+    Args:
+        cur: Cursor da transação.
+        log: Sessão mudada.
+        old_date: Data que ela tinha antes.
+    """
+    args = {"id": log["series_id"], "c": log["cycle"], "d": old_date}
+    cur.execute(
+        """
+        UPDATE series SET
+            -- Os episódios marcados valem mais; a soma do diário cobre sessões sem número de episódio.
+            episodes_watched = CASE WHEN current_cycle <> %(c)s OR (%(c)s > 1 AND NOT is_rewatching) THEN episodes_watched ELSE GREATEST(
+                CASE WHEN %(c)s > 1
+                     THEN (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %(id)s AND cycle = %(c)s)
+                     ELSE (SELECT COUNT(*) FROM series_episodes WHERE series_id = %(id)s AND watched) END,
+                (SELECT COALESCE(SUM(episodes_count), 0) FROM series_watch_logs WHERE series_id = %(id)s AND cycle = %(c)s)) END,
+            date_started = CASE WHEN %(c)s = 1 AND (date_started IS NULL OR date_started = %(d)s)
+                THEN (SELECT MIN(watched_date) FROM series_watch_logs WHERE series_id = %(id)s AND cycle = 1) ELSE date_started END,
+            updated_at = clock_timestamp()
+        WHERE id = %(id)s
+        """, args)
+
+
+def _log_row(log_id: str) -> Optional[dict]:
+    """Ler uma sessão do diário de uma série que ainda está no catálogo."""
+    rows = run_select(
+        "SELECT l.* FROM series_watch_logs l JOIN series s ON s.id = l.series_id WHERE l.id = %s AND s.deleted = FALSE", (log_id,))
+    return dict(rows[0]) if rows else None
+
+
+def update_log(log_id: str, changes: dict) -> dict:
+    """Corrigir uma sessão do diário e recalcular o progresso da série.
+
+    Args:
+        log_id: UUID da sessão.
+        changes: Só o que muda, entre watched_date, season_number, ep_start, ep_end, episodes_count, rating e review.
+
+    Returns:
+        dict com status='ok', 'log_id' e 'series_id'.
+    """
+    old = _log_row(log_id)
+    if not old:
+        return _err("Essa sessão não está mais no diário")
+    allowed = ("watched_date", "season_number", "ep_start", "ep_end", "episodes_count", "rating", "review")
+    new = {**old, **{k: v for k, v in changes.items() if k in allowed}}
+    try:
+        new["watched_date"] = date.fromisoformat(str(new["watched_date"]))
+    except ValueError:
+        return _err("Data inválida. Use AAAA-MM-DD")
+    if new["rating"] is not None and (problem := _validate_rating(new["rating"])):
+        return _err(problem)
+    if new["ep_start"] is not None:
+        last = new["ep_end"] if new["ep_end"] is not None else new["ep_start"]
+        if new["ep_start"] < 1 or last < new["ep_start"]:
+            return _err("O último episódio vem antes do primeiro")
+        # O intervalo manda na quantidade, a não ser que a pessoa também a tenha escrito.
+        if "episodes_count" not in changes:
+            new["episodes_count"] = last - new["ep_start"] + 1
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE series_watch_logs SET " + ", ".join(f"{k} = %({k})s" for k in allowed) + " WHERE id = %(id)s",
+                {k: new[k] for k in (*allowed, "id")})
+            _mark_session(cur, old, on=False)
+            _mark_session(cur, new, on=True)
+            _settle_progress(cur, new, old["watched_date"])
+    _push_note(old["series_id"])
+    _touch_calendar()
+    return _ok(log_id=log_id, series_id=old["series_id"])
+
+
+def delete_log(log_id: str) -> dict:
+    """Tirar uma sessão do diário e recalcular o progresso da série.
+
+    Args:
+        log_id: UUID da sessão.
+
+    Returns:
+        dict com status='ok', 'log_id' e 'series_id'.
+    """
+    old = _log_row(log_id)
+    if not old:
+        return _err("Essa sessão não está mais no diário")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM series_watch_logs WHERE id = %s", (log_id,))
+            _mark_session(cur, old, on=False)
+            _settle_progress(cur, old, old["watched_date"])
+    _push_note(old["series_id"])
+    _touch_calendar()
+    return _ok(log_id=log_id, series_id=old["series_id"])
+
+
 def sync_metadata(series_id: str) -> dict:
     """Sincronizar metadados TMDB de uma série (temporadas + episódios).
 
@@ -1364,6 +1576,7 @@ def set_episode_watched(
     season_number: int,
     episode_number: int,
     watched: bool,
+    watched_date: str | None = None,
 ) -> dict:
     """Marcar ou desmarcar um episódio individual como assistido, com marcação cumulativa.
 
@@ -1381,6 +1594,7 @@ def set_episode_watched(
         season_number: Número da temporada (>= 1).
         episode_number: Número do episódio dentro da temporada.
         watched: True para marcar (cumulativo ≤ N), False para desmarcar (cumulativo ≥ N).
+        watched_date: Dia em que assistiu (AAAA-MM-DD; vazio = hoje). O widget sem internet envia depois.
 
     Returns:
         dict com status='ok', watched, episodes_watched (novo valor do contador via COUNT)
@@ -1403,7 +1617,7 @@ def set_episode_watched(
     is_rw = bool(series_data.get("is_rewatching") or False)
     cycle = int(series_data.get("current_cycle") or 1)
     # "Hoje" em São Paulo (UTC-3): date.today() no container seria UTC e viraria o dia às 21h.
-    hoje_sp = _today_sp().isoformat()
+    hoje_sp = watched_date or _today_sp().isoformat()
 
     # Valida que o episódio clicado existe no cache local (garante que o sync já foi feito)
     ep_rows = run_select(

@@ -76,14 +76,13 @@ describe('detalhes que o contrato genérico não pega', () => {
     expect(http.get).toHaveBeenCalledWith('/api/series/search?q=a%20b%26c')
   })
 
-  it('maiApi.list só põe na URL os filtros informados', async () => {
-    await maiApi.list()
-    await maiApi.list('assistindo', 'Drama')
-    expect((http.get.mock.calls as unknown[][]).map(c => c[0])).toEqual(['/api/series', '/api/series?status=assistindo&genre=Drama'])
+  it('maiApi.undo devolve ao servidor o que a gravação guardou', async () => {
+    await maiApi.undo('s1', { previous: { fields: {} }, updated_at: '2026-12-27T10:00:00Z' })
+    expect(http.post).toHaveBeenCalledWith('/api/series/s1/undo', { previous: { fields: {} }, expected_updated_at: '2026-12-27T10:00:00Z' })
   })
 
-  it('maiApi.setEpisodeWatched manda { watched } no corpo', async () => {
-    await maiApi.setEpisodeWatched('s1', 2, 5, true)
+  it('maiApi.setEpisode manda { watched } no corpo', async () => {
+    await maiApi.setEpisode('s1', 2, 5, true)
     expect(http.patch).toHaveBeenCalledWith('/api/series/s1/episodes/2/5', { watched: true })
   })
 

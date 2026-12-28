@@ -8,6 +8,8 @@ import {
 } from '../../../design'
 import { fmtDateLong, pluralize } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
+import { openExport, textFormats } from '../../../media/exportStore'
+import { plainText } from '../lib/markup'
 import { LetterCard } from '../components/LetterCard'
 import { LetterComposer } from '../components/LetterComposer'
 import { RichText } from '../components/RichText'
@@ -86,6 +88,8 @@ function LetterReader({ id }: { id: number }) {
   if (state.status === 'error') return <Page><ErrorState title="Não encontrei essa carta" onRetry={retry} /></Page>
   const l = state.data.letter
 
+  const title = l.title || `Para ${l.recipient}`
+
   // Apagar: pede confirmação com o texto "Rasgar" (combina com o tema de carta), volta para a lista e oferece Desfazer.
   async function remove() {
     const ok = await confirm({ title: 'Rasgar a carta?', body: 'Ela sai do diário. Dá para desfazer logo em seguida.', confirmLabel: 'Rasgar', danger: true })
@@ -140,6 +144,8 @@ function LetterReader({ id }: { id: number }) {
             {l.status === 'draft' && <Button variant="primary" icon="edit" onClick={() => setEditing(true)}>Continuar</Button>}
             {canUnseal && <Button icon="undo" onClick={() => void unseal()}>Desfazer lacre</Button>}
             {l.date && <Button icon="journal" onClick={() => v.goto({ view: 'write', date: l.date })}>Ver o dia</Button>}
+            {/* Carta escondida não tem texto para exportar. */}
+            {!l.hidden && <Button icon="download" onClick={() => openExport({ title, sensitive: 'diário', formats: textFormats(title, () => `# ${title}\n\nPara ${l.recipient},\n\n${plainText(l.body)}\n`) })}>Exportar</Button>}
             <Button variant="ghost" icon="delete" onClick={() => void remove()}>Rasgar</Button>
           </>
         }

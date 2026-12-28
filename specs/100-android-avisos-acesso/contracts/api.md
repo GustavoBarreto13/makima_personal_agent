@@ -28,7 +28,7 @@ O código da Makima nunca aparece em nenhuma rota.
 |---|---|
 | Kaguya | Concluir, Focar, Adiar 1h |
 | Kurisu | Revisar 5, Depois |
-| Nami | Ver conta, Depois (os botões de compra e conta paga continuam) |
+| Nami | Abrir, Depois (os botões de compra e conta paga continuam) |
 | Komi | Abrir, Depois |
 | Outros | Abrir |
 

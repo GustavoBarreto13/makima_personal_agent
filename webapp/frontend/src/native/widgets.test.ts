@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // vi.mock é içado para o topo do arquivo: o que ele usa precisa nascer junto (vi.hoisted).
@@ -12,6 +13,7 @@ vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({ setAuth, clear }) }
 vi.mock('../lib/api', () => ({ api: { post: (...a: unknown[]) => post(...a) }, apiUrl: (p: string) => `https://makima.test${p}` }))
 vi.mock('./nativeAuth', () => ({ isNativeApp: () => state.native }))
 
+import { WIDGETS } from '../widgets/catalog'
 import { clearWidgetToken, serverBase, syncWidgetToken } from './widgets'
 
 beforeEach(() => {
@@ -52,4 +54,9 @@ describe('widgets · ponte com o código nativo', () => {
   it('o endereço do servidor vai sem a barra final', () => {
     expect(serverBase()).toBe('https://makima.test')
   })
+})
+
+it('a galeria do site e o código nativo falam dos mesmos widgets', () => {
+  const kotlin = readFileSync('android/app/src/main/java/br/com/gustavo/makima/widgets/WidgetUpdater.kt', 'utf8')
+  expect([...kotlin.matchAll(/Provider\("(\w+)"/g)].map((m) => m[1])).toEqual(WIDGETS.map((w) => w.id))
 })

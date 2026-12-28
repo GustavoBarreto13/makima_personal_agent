@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { toast } from '../../../design/headless/toast'
 import { useHotkeys } from '../../../design/headless/useHotkeys'
-import { Button, Field, Input, Modal, MoneyInput, NumberInput, Select } from '../../../design'
+import { Button, CancelButton, Field, Input, Modal, MoneyInput, NumberInput, Select } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { useNami } from '../context'
 import { namiApi } from '../namiApi'
 import type { Card } from '../types'
@@ -31,11 +32,11 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({})
   const [saving, setSaving] = useState(false)
-  // `dirty` faz o Modal pedir confirmação antes de descartar alterações.
-  const [dirty, setDirty] = useState(false)
   // Qualquer edição marca o formulário como alterado e limpa os erros antigos.
-  const set = (patch: Partial<Draft>) => { setD((c) => ({ ...c, ...patch })); setDirty(true); setErrors({}) }
+  const set = (patch: Partial<Draft>) => { setD((c) => ({ ...c, ...patch })); setErrors({}) }
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('cartao', d, setD, { item: card?.id, title: (v) => v.name.trim() || 'um cartão' })
   const save = async () => {
     // Valida tudo antes de chamar a API; a conta só é exigida na criação (na edição ela não muda).
     const e: Partial<Record<keyof Draft, string>> = {}
@@ -59,11 +60,13 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
         nami.noUndo()
         toast(`Cartão ${d.name.trim()} cadastrado`, { tone: 'success' })
       }
-      setDirty(false) // já salvo: fechar não deve perguntar nada
+      // já salvo: fechar não deve perguntar nada
       nami.reload() // recarrega os dados da Nami para o cartão aparecer na tela
       onSaved?.()
+      kept.done()
       onClose()
     } catch (err) {
+      kept.failed(err)
       setErrors({ name: err instanceof Error ? err.message : 'Não foi possível salvar. Tente de novo.' })
     } finally {
       setSaving(false)
@@ -77,8 +80,8 @@ export function CardForm({ card, onClose, onSaved }: { card: Card | null; onClos
       size="sm"
       title={card ? 'Editar cartão' : 'Novo cartão'}
       onClose={onClose}
-      dirty={dirty}
-      footer={<><Button onClick={onClose}>Cancelar</Button><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}
+      draft={kept}
+      footer={<><CancelButton draft={kept} onClose={onClose} /><Button variant="primary" onClick={() => void save()} disabled={saving}>{saving ? 'Salvando…' : 'Salvar'}</Button></>}
     >
       <Field label="Nome" error={errors.name}>{(a) => <Input {...a} data-autofocus="" value={d.name} placeholder="Ex.: Nubank" autoComplete="off" onChange={(e) => set({ name: e.target.value })} />}</Field>
       {!card && (

@@ -1,101 +1,56 @@
 package br.com.gustavo.makima.widgets
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
-import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.LocalSize
-import androidx.glance.action.clickable
-import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.provideContent
-import androidx.glance.background
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.layout.width
+import android.util.TypedValue
+import android.widget.RemoteViews
+import br.com.gustavo.makima.R
 import org.json.JSONObject
 
-/**
- * Widget da Nami (spec 092, FR-041): o "livre" da semana, quantas compras há pra conferir e o botão de lançar.
- *
- * O número e o rótulo chegam prontos do servidor, os mesmos do Início: aqui nada é calculado.
- */
-class NamiWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
+// Widget da Nami: o "livre" da semana e o botão de lançar. O número e o rótulo chegam prontos do servidor, os mesmos do
+// Início dela: aqui nada é calculado.
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val cfg = WidgetStore.config(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
-        val load = loadSource(context, SourceKey.of(SourceKey.KIND_NAMI, cfg), ::parseNami)
-        provideContent { NamiContent(context, cfg, load) }
-    }
-}
-
-class NamiReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = NamiWidget()
-    override fun onEnabled(context: Context) = WidgetUpdater.schedule(context)
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) = appWidgetIds.forEach { WidgetStore.deleteConfig(context, it) }
+/** O nome da classe não muda nunca: é por ele que o Android acha os widgets que já estão na tela de quem atualizou. */
+class NamiReceiver : ViewsReceiver() {
     /** Tirou o último widget da Nami: o valor guardado para ele sai do aparelho. */
-    override fun onDisabled(context: Context) = WidgetStore.pruneCache(context, WidgetStore.cacheKeys(context).filterNot { it.startsWith("nami") }.toSet())
+    override fun onDisabled(ctx: Context) = WidgetStore.pruneCache(ctx, WidgetStore.cacheKeys(ctx).filterNot { it.startsWith("nami") }.toSet())
 }
 
-@Composable
-private fun NamiContent(ctx: Context, cfg: JSONObject, load: Load<NamiPayload>) {
-    val c = WColors("nami")
-    val g = gridOf(LocalSize.current)
-    val home = openApp(ctx, "makima://nami")
-    WidgetCard(c) {
-        if (load !is Load.Data<NamiPayload>) {
-            // Sem dado ainda (sem rede, carregando): a mensagem não pode levar embora o botão, que funciona sem internet.
-            if (g.rows <= 1) Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = GlanceModifier.defaultWeight()) { StateBody(c, ctx, load) }
-                if (canAddExpense(load)) AddExpense(c, ctx, GlanceModifier.width(48.dp), short = true)
-            } else Column(modifier = GlanceModifier.fillMaxSize()) {
-                Box(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) { StateBody(c, ctx, load) }
-                if (canAddExpense(load)) AddExpense(c, ctx, GlanceModifier.fillMaxWidth(), short = false)
+/**
+ * Widget novo nasce com o valor escondido. Quem já mostrava o valor antes desta versão continua mostrando (FR-025): esse
+ * é o caso de um widget sem ajuste nenhum, mas com o valor já guardado no aparelho.
+ */
+private fun firstTime(ctx: Context, id: Int) {
+    if (WidgetStore.rawConfig(ctx, id).length() > 0) return
+    WidgetStore.saveConfig(ctx, id, JSONObject().put("private", WidgetStore.cached(ctx, SourceKey.KIND_NAMI) == null))
+}
+
+fun drawNami(ctx: Context, id: Int, g: Grid): RemoteViews {
+    firstTime(ctx, id)
+    val cfg = WidgetStore.config(ctx, id)
+    val (load, foot) = read(ctx, SourceKey.of(SourceKey.KIND_NAMI, cfg), emptySet(), ::parseNami)
+    return Pen(ctx, id, cfg, "nami").run {
+        val hidden = cfg.private && !cfg.reveal
+        // A janela de escrever funciona sem internet: guarda aqui e envia depois.
+        fun add(layout: Int, short: Boolean) = button(layout, if (short) "+" else "Registrar gasto", Taps.write("gasto"), main = true, say = "Registrar gasto")
+        frame(null, "makima://nami", foot, footed = g.rows > 1 && (foot as? Foot.Updated)?.old == true).apply {
+            if (load !is Load.Data) {
+                state(load)
+                if (canAddExpense(load)) { show(R.id.wg_body, true); addView(R.id.wg_body, add(R.layout.widget_button_full, false)) }
+                return@apply
             }
-            return@WidgetCard
-        }
-        val p = discreetNami(load.value, cfg.optBoolean("discreet"))
-        val value = p.value ?: HIDDEN_VALUE
-        if (g.rows <= 1) {
-            // Baixo e largo (4×1): tudo numa linha, com o botão à direita.
-            Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = GlanceModifier.defaultWeight().clickable(home)) {
-                    WText(value, c.ink1, 18, bold = true)
-                    WText(if (load.stale) "Sem conexão · ${clockLabel(load.fetchedAt)}" else inboxLabel(p.inbox) ?: p.label ?: "Dinheiro da semana", if (load.stale) c.danger else c.ink3, 12)
-                }
-                Spacer(GlanceModifier.width(8.dp))
-                AddExpense(c, ctx, GlanceModifier.width(if (g.cols >= 3) 104.dp else 48.dp), short = g.cols < 3)
+            val p = discreetNami(load.value, hidden)
+            val home = tap(Taps.open("makima://nami"))
+            // Só existe olho quando o valor é escondido por escolha. Mostrar vale apenas neste widget.
+            val eye = if (cfg.private) tool(if (hidden) R.drawable.wg_ic_eye else R.drawable.wg_ic_eye_off, if (hidden) "Mostrar o valor" else "Esconder o valor", Taps.option("reveal", "$hidden")) { it.ink2 } else null
+            val words = piece(R.layout.widget_two_lines).apply {
+                setTextViewText(R.id.wg_row_title, p.value ?: if (hidden) HIDDEN_VALUE else "…"); setTextViewTextSize(R.id.wg_row_title, TypedValue.COMPLEX_UNIT_SP, if (g.rows > 1 && g.cols > 2) 24f else 18f); ink(R.id.wg_row_title) { it.ink1 }
+                line(R.id.wg_row_detail, p.label ?: inboxLabel(p.inbox) ?: "Livre") { it.ink3 }
+                setContentDescription(R.id.wg_row, if (hidden) "Valor escondido" else "${p.value}, ${p.label.orEmpty()}")
+                setOnClickPendingIntent(R.id.wg_row, home)
             }
-        } else {
-            Column(modifier = GlanceModifier.fillMaxSize()) {
-                Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(home), verticalAlignment = Alignment.CenterVertically) {
-                    WText(p.label ?: "Dinheiro da semana", c.ink3, 12)
-                    WText(value, c.ink1, if (g.cols >= 3) 26 else 20, bold = true)
-                    inboxLabel(p.inbox)?.let { WText(it, c.accentText, 13, bold = true) }
-                }
-                AddExpense(c, ctx, GlanceModifier.fillMaxWidth(), short = false)
-                StaleLine(c, load)
-            }
+            val top = listOfNotNull(words, eye)
+            if (g.rows <= 1) body(line(R.layout.widget_line_fill, *(if (g.cols < 3) listOf(words) else top).toTypedArray(), add(R.layout.widget_button_wrap, g.cols < 4)))
+            else body(line(R.layout.widget_line_fill, *top.toTypedArray()), add(R.layout.widget_button_full, false))
         }
     }
-}
-
-/** Abre o app direto no lançamento rápido (o mesmo atalho do ícone). Funciona também sem internet: o app guarda e envia depois. */
-@Composable
-private fun AddExpense(c: WColors, ctx: Context, modifier: GlanceModifier, short: Boolean) {
-    Box(
-        modifier = modifier.height(48.dp).background(c.accent).cornerRadius(16.dp).clickable(openApp(ctx, "makima://nami/novo-gasto")),
-        contentAlignment = Alignment.Center,
-    ) { WText(if (short) "+" else "Lançar gasto", c.onAccent, if (short) 20 else 13, bold = true) }
 }

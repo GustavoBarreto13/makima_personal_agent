@@ -11,6 +11,23 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ## [Unreleased]
 
+### Added
+- **Widgets de todos os agentes (spec 098):** escreva, conclua e veja o dia direto na tela inicial. Captura rápida, tarefas, agenda e Maomao são os principais; cada widget guarda os próprios filtros e nunca mostra diário ou saúde.
+- **Receber de outros apps (spec 099):** compartilhe um link, texto, foto ou PDF com a Makima e escolha para onde vai, com um destino sugerido. O que ficar para depois espera em Guardados.
+- **Câmera e galeria:** leia recibo, código de livro e documento, e mande fotos da galeria para o diário, as notas, o Chat e a Maomao. Saúde nunca passa pelo leitor do Google.
+- **Exportar:** salve na galeria, em arquivo ou PDF, ou compartilhe.
+- **Código próprio da Makima (spec 100):** PIN, padrão ou senha diferente do celular, com digital se quiser, para o app todo ou só para alguns agentes. Esqueceu? Outro aparelho conectado libera um novo.
+- **Avisos que se resolvem sozinhos:** concluir num aparelho tira o aviso dos outros. Cada aparelho escolhe o que recebe e pode ficar em silêncio por um tempo. Foco começa pelo próprio aviso, com cronômetro.
+- **Modos do Hoje (spec 101):** Meu dia, Trabalho, Estudos, Lazer, Viagem e Baixa energia, e até três seus. Lazer sugere no máximo três opções, pelo tempo que você tem.
+- **Tudo sem internet no app (spec 102):** leia, busque e registre em todos os agentes, inclusive diário e Maomao, com a cópia criptografada no celular. Se algo mudou em dois aparelhos, você escolhe qual fica.
+- **Continuar de onde parou (spec 103):** a nota ou a conversa oferece voltar ao ponto do outro aparelho, sem mover a tela sozinha. Dá para mandar link, texto ou arquivo, e escolher avisar só no aparelho em uso.
+- **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
+
+### Changed
+- **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
+- **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
+- **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
+
 ## [0.85.0] - 2026-12-26
 
 ### Added

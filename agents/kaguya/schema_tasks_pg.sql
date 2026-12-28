@@ -708,6 +708,9 @@ ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS outcome TEXT;
 ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
 -- Hora da pausa em andamento (spec 093); NULL = correndo. Ao retomar, `started_at` anda pelo tempo parado.
 ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
+-- Foco com o nome de uma leitura, estudo ou jogo (spec 100): `book`, `game` ou `deck` e o id. Vazias = foco comum.
+ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS activity_kind TEXT;
+ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS activity_ref TEXT;
 
 DO $$
 BEGIN

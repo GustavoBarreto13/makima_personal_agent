@@ -3,9 +3,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
-  Button, Chip, DatePicker, Field, Icon, Img, Input, Modal, PersonPicker, RateInput, TagInput,
-  type PersonOption,
+  Button, CancelButton, Chip, DatePicker, Field, Icon, Img, Input, Modal, MoreFields, PersonPicker, RateInput, TagInput, type PersonOption,
 } from '../../../design'
+import { useFormDraft } from '../../../lib/useFormDraft'
 import { komiApi } from '../../komi/komiApi'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { akaneApi } from '../akaneApi'
@@ -51,10 +51,11 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
   }, [query])
 
   // Mudou algo em relação ao inicial? Usado para confirmar antes de descartar.
-  const dirty = JSON.stringify(d) !== JSON.stringify(initial)
   // Mensagem de erro só do campo indicado.
   const err = (field: string) => (error?.field === field ? error.message : null)
 
+  // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
+  const kept = useFormDraft('sessao-filme', d, setD, { title: (v) => v.film?.title ?? (v.title.trim() || 'uma sessão') })
   // Valida (data não pode ser futura etc.) e salva; em erro mantém o formulário aberto.
   const submit = async () => {
     const draft = d
@@ -63,8 +64,10 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
     setSaving(true)
     try {
       await akane.save(draft)
+      kept.done()
       onClose()
     } catch (e) {
+      kept.failed(e)
       setError({ field: 'form', message: e instanceof Error ? e.message : 'Não foi possível salvar. Tente de novo.' })
       setSaving(false)
     }
@@ -77,11 +80,11 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
     <Modal
       title="Logar filme"
       size="lg"
-      dirty={dirty}
+      draft={kept}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancelar</Button>
+          <CancelButton draft={kept} onClose={onClose} />
           <Button variant="primary" icon="check" kbd="Ctrl+↵" disabled={saving} onClick={() => void submit()}>Salvar</Button>
         </>
       }
@@ -104,7 +107,7 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
           <div className="ds-list" aria-label="Resultados da busca" aria-busy={searching}>
             {results.map((r) => (
               <button key={r.tmdb_id} type="button" className="ds-lrow ax-hit" onClick={() => choose(r)}>
-                <Img src={r.poster_url} ratio="poster" className="ax-mini" fallback={<Icon name="movie" size={16} />} />
+                <Img src={r.poster_url} ratio="poster" size="mini" className="ax-mini" fallback={<Icon name="movie" size={16} />} />
                 <span className="ds-t"><b>{r.title}</b><span>{[r.year, r.director[0]].filter(Boolean).join(' · ')}{r.in_catalog ? ' · no catálogo' : ''}</span></span>
               </button>
             ))}
@@ -125,29 +128,31 @@ export function LogForm({ initial, initialResults, issues, onClose }: {
           </Field>
         </div>
 
-        <Field label="Onde assisti" hint={issues?.place && !d.place ? `Não achei o local “@${issues.place}”. Cadastre como cinema ou streaming.` : undefined}>
-          {(a) => (
-            <PlacePicker
-              id={a.id}
-              value={d.place && 'id' in d.place ? d.place.id : null}
-              onChange={(id) => set({ place: id ? { id } : null })}
-              initialQuery={issues?.place && !initial.place ? issues.place : ''}
-            />
-          )}
-        </Field>
+        <MoreFields filled={!!d.place || d.people.length > 0 || d.tags.length > 0 || !!issues?.place || !!issues?.people.length}>
+          <Field label="Onde assisti" hint={issues?.place && !d.place ? `Não achei o local “@${issues.place}”. Cadastre como cinema ou streaming.` : undefined}>
+            {(a) => (
+              <PlacePicker
+                id={a.id}
+                value={d.place && 'id' in d.place ? d.place.id : null}
+                onChange={(id) => set({ place: id ? { id } : null })}
+                initialQuery={issues?.place && !initial.place ? issues.place : ''}
+              />
+            )}
+          </Field>
 
-        <Field label="Com quem" hint={issues?.people.length && d.people.length === 0 ? `Você escreveu ${issues.people.map((p) => `+${p}`).join(', ')}: escolha a pessoa para vincular.` : 'Opcional. Vem do cadastro da Komi.'}>
-          {(a) => (
-            <PersonPicker
-              id={a.id}
-              value={d.people as PersonOption[]}
-              onChange={(people) => set({ people: people.map((p) => ({ id: p.id, name: p.name })) })}
-              search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
-              onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
-            />
-          )}
-        </Field>
-        <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={d.tags} onChange={(tags) => set({ tags })} />}</Field>
+          <Field label="Com quem" hint={issues?.people.length && d.people.length === 0 ? `Você escreveu ${issues.people.map((p) => `+${p}`).join(', ')}: escolha a pessoa para vincular.` : 'Opcional. Vem do cadastro da Komi.'}>
+            {(a) => (
+              <PersonPicker
+                id={a.id}
+                value={d.people as PersonOption[]}
+                onChange={(people) => set({ people: people.map((p) => ({ id: p.id, name: p.name })) })}
+                search={async (q) => (await komiApi.search(q)).matches.map((m) => ({ id: m.id, name: m.name, hint: m.relationship }))}
+                onCreate={async (name) => ({ id: (await komiApi.create({ name })).id, name })}
+              />
+            )}
+          </Field>
+          <Field label="Etiquetas">{(a) => <TagInput id={a.id} value={d.tags} onChange={(tags) => set({ tags })} />}</Field>
+        </MoreFields>
         <Field label="Resenha">{() => <SessionTextField size="roomy" label="Resenha" onSubmit={() => void submit()} value={d.review} placeholder="O que ficou na cabeça?" onChange={(review) => set({ review })} />}</Field>
 
         {error?.field === 'form' && <p className="ds-errmsg" role="alert">{error.message}</p>}

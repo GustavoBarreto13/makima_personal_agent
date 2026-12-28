@@ -183,7 +183,7 @@ def test_e_esse_pela_api(api):
     id = chega(api, "Você enviou R$ 1.000,00 para Imobiliária", "Pix enviado")
     r = api.post(f"{F}/inbox/accept", json={"ids": [id]}).json()
     rec = r["needs_confirmation"][0]["maybe_recurrence"]
-    assert set(rec) == {"id", "name", "valor", "due"} and rec["name"] == "Aluguel"
+    assert set(rec) == {"id", "name", "categoria", "valor", "due"} and rec["name"] == "Aluguel"
     feito = api.post(f"{F}/inbox/accept", json={"ids": [id], "recurrence_ids": {id: rec["id"]}}).json()
     assert feito["accepted"] and api.post(f"{F}/inbox/restore", json={"ids": feito["undo_ids"]}).json()["restored"]
     assert api.post(f"{F}/inbox/accept", json={"recurrence_ids": {str(i): "x" for i in range(51)}}).status_code in (400, 422)

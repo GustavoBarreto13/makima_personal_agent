@@ -328,7 +328,7 @@ def test_api_lista_repassa_filtros(client):
     with patch(f"{R}.store.list_", return_value={"items": [], "next_cursor": None}) as lista:
         r = client.get("/api/notifications?view=all&agent=lucy&limit=10&cursor=50")
     assert r.status_code == 200
-    lista.assert_called_once_with("all", agent="lucy", kind=None, read=None, limit=10, cursor=50)
+    lista.assert_called_once_with("all", agent="lucy", kind=None, read=None, subject=None, state=None, group=False, limit=10, cursor=50)
 
 
 def test_api_lista_padrao_e_notificacoes_e_repassa_o_filtro_de_leitura(client):

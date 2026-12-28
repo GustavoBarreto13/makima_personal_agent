@@ -2,7 +2,7 @@
 // precisam bater com o backend (agents/yato/tools_mobility.py → CHECK_KEYS).
 
 import { describe, expect, it } from 'vitest'
-import { SOURCES, STEPS, STEP_BY_KEY, STRATEGY_LABEL } from './steps'
+import { SOURCES, STEPS, STEP_BY_KEY, STRATEGY } from './steps'
 
 describe('STEPS', () => {
   it('são exatamente 7, numerados de 1 a 7 na ordem do protocolo', () => {
@@ -36,10 +36,8 @@ describe('fontes e estratégias', () => {
     expect(SOURCES.every(([, rotulo]) => rotulo.length > 0)).toBe(true)
   })
 
-  it('STRATEGY_LABEL traz texto e emoji para cada estratégia', () => {
-    for (const estrategia of Object.values(STRATEGY_LABEL)) {
-      expect(estrategia.txt.length).toBeGreaterThan(0)
-      expect(estrategia.emoji.length).toBeGreaterThan(0)
-    }
+  it('toda estratégia do backend tem rótulo e ícone', () => {
+    expect(Object.keys(STRATEGY).sort()).toEqual(['app_corrida', 'caminhavel', 'carro_alugado', 'taxi_mototaxi', 'transfer_hospedagem', 'transporte_publico'])
+    for (const s of Object.values(STRATEGY)) expect(s.label.length && s.icon.length).toBeGreaterThan(0)
   })
 })

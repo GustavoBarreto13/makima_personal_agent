@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
-import { Button, DraftNotice, Modal, toast } from '../../../design'
+import { Button, CancelButton, Modal, toast } from '../../../design'
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { useKaguya, type NewTaskDefaults } from '../context'
 import { creationPlan, draft, draftError, draftValues, reviveDrafts, type Draft } from '../lib/taskForm'
@@ -18,7 +18,6 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const [independent, setIndependent] = useState<Draft[]>([])
   const [saving, setSaving] = useState(false)
   const [partial, setPartial] = useState(false)
-  const [dirty, mark] = useState(false)
   const busy = useRef(false)
   const plans = useRef<ReturnType<typeof creationPlan>[]>([])
   const created = useRef<number | undefined>(undefined)
@@ -27,18 +26,15 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
   const current = trail[trail.length - 1],
     parent = trail[trail.length - 2]
   const value = draftValues(current, k.projects, k.inboxId)
-  // Há algo escrito? Depois que a tarefa foi criada em parte, o rascunho sai: reabri-lo criaria outra igual.
-  const written = !partial && (dirty || !!defaults?.title?.trim())
-  const kept = useFormDraft<Stored>('tarefa', written ? { tree, independent } : null, (d) => {
+  // Depois que a tarefa foi criada em parte, o rascunho sai: reabri-lo criaria outra igual.
+  const kept = useFormDraft<Stored>('tarefa', partial ? null : { tree, independent }, (d) => {
     reviveDrafts([d.tree, ...d.independent])
     setTree(d.tree)
     setIndependent(d.independent)
     go([])
-    mark(true)
-  })
+  }, { title: (d) => d.tree.fields.title?.trim() || 'uma tarefa sem título', seeded: !!defaults?.title?.trim() })
   const back = () => go((p) => p.slice(0, -1))
   function modify(id: number, update: (d: Draft) => Draft) {
-    mark(true)
     function visit(t: Draft): Draft {
       return t.id === id ? update(t) : { ...t, children: t.children.map(visit) }
     }
@@ -108,7 +104,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
     <Modal
       title={parent ? 'Editar subtarefa' : 'Nova tarefa'}
       size="xl"
-      dirty={!parent && dirty && !partial && !kept.stored}
+      draft={parent || saving ? undefined : kept}
       onClose={saving ? () => {} : parent ? back : onClose}
       footer={
         <>
@@ -118,9 +114,7 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
               Promover a tarefa
             </Button>
           ) : (
-            <Button variant="ghost" disabled={saving} onClick={() => { if (written) kept.discard(); onClose() }}>
-              {partial ? 'Fechar' : written ? 'Descartar' : 'Cancelar'}
-            </Button>
+            partial ? <Button variant="ghost" disabled={saving} onClick={onClose}>Fechar</Button> : <CancelButton draft={kept} onClose={onClose} disabled={saving} />
           )}
           <Button
             variant="primary"
@@ -133,9 +127,6 @@ export function NewTaskModal({ defaults, onClose }: { defaults?: NewTaskDefaults
         </>
       }
     >
-      {kept.offer && !parent && !partial && !saving && (
-        <DraftNotice title={kept.offer.tree.fields.title?.trim() || 'uma tarefa sem título'} onResume={kept.resume} onDiscard={kept.discardOffer} />
-      )}
       {partial ? (
         <p role="alert">A tarefa foi criada. Continue para salvar os detalhes pendentes sem duplicar a tarefa.</p>
       ) : (

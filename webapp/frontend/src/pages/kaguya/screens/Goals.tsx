@@ -4,7 +4,7 @@
 
 import { useCallback, useState } from 'react'
 import {
-  Button, Chip, DetailPage, EmptyState, ErrorState, Icon, IconButton, Input, LoadingState, NumberInput, Page, ProgressBar, SectionHeader, Select, Textarea, toast,
+  Button, Chip, DetailPage, EmptyState, ErrorState, Icon, IconButton, Img, Input, LoadingState, NumberInput, Page, ProgressBar, SectionHeader, Select, Textarea, toast,
 } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { fmtDate } from '../../../design/core/format'
@@ -246,7 +246,7 @@ export function GoalDetail({ id }: { id: number }) {
           <SectionHeader title={group.provider_name} mono={group.unavailable ? 'indisponível agora' : undefined} />
           <ul className="kn-sublist">{group.items.map((item) => (
             <li key={item.id}>
-              {item.cover_url && <img src={item.cover_url} alt="" className="kn-cover" />}
+              {item.cover_url && <Img src={item.cover_url} size="mini" className="kn-cover" />}
               <span className="kn-title">{item.label}{item.sublabel ? ` — ${item.sublabel}` : ''}</span>
               <span className="ds-mono">{item.done ? 'concluído' : 'em andamento'}</span>
               {!closed && <IconButton icon="close" label={`Desvincular ${item.label}`} size={14} onClick={() => void run(() => kaguyaApi.goals.unlinkExternal(id, pid, item.id), 'Não foi possível desvincular.', 'Item desvinculado.')} />}

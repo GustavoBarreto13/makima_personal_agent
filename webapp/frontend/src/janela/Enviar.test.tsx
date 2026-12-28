@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({ create: vi.fn(), uploadAttachment: vi.fn(), remo
 vi.mock('../pages/kurisu/kurisuApi', () => ({ kurisuApi: api }))
 
 import { Enviar } from './Enviar'
-import { looksHealth, prepare } from './incoming'
+import { looksHealth, prepare } from '../incoming/incoming'
 
 const network = vi.fn(() => Promise.reject(new Error('rede')))
 beforeEach(() => {

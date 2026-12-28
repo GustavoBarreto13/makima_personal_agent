@@ -61,8 +61,9 @@ A entrega 1 é grande. Ela pode ir ao celular em quatro APKs de teste, um por wi
 
 | Risco | Cuidado |
 |---|---|
-| O Glance demorar para redesenhar | T001 mede antes de tudo. Se passar de 0,5 s, a linha tocada é atualizada direto por `RemoteViews` |
-| O app demorar para abrir na Captura | T001 mede. Se passar de 1 s, a Captura usa uma janela nativa leve (D13) |
+| O Glance demorar para redesenhar | Aconteceu: 620 a 660 ms no primeiro toque (T001). Tarefas, Agenda e Maomao usam `RemoteViews` direto (D23) |
+| O primeiro toque com o app fechado ainda não foi medido em `RemoteViews` | Medir no primeiro APK com o widget Tarefas, antes de fazer Agenda e Maomao |
+| O app demorar para abrir na Captura | A Captura usa uma janela nativa leve (D13), e T001 confere se ela fica em até 1 s |
 | Mostrar como feito algo que o servidor recusa | O item volta com explicação, e a fila nunca envia duas vezes |
 | Dado de saúde visível na tela inicial | O servidor só manda nome da refeição, se foi anotada e o total de água. O teste compara os campos da resposta |
 | Atualização apagar widgets instalados | Classes mantidas (D1) e teste sobre uma instalação antiga |

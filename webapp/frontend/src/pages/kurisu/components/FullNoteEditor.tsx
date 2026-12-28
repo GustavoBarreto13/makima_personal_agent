@@ -137,7 +137,7 @@ export function FullNoteEditor({ agent, type, id, only }: { agent: string; type:
       </div>
       <span className="kr-sec-status" role="status">{LABEL[status]}</span>
       {card && (
-        <CardDialog cardKey={card.key} inner={card.inner} data={data} preview={preview} font="sans" onClose={() => setCard(null)}
+        <CardDialog noteId={note.id} cardKey={card.key} inner={card.inner} data={data} preview={preview} font="sans" onClose={() => setCard(null)}
           onSave={(content) => { if (!editorRef.current?.replaceCard(card.key, content)) toast('Esse cartão não está mais na nota.', { tone: 'error' }) }} />
       )}
     </div>

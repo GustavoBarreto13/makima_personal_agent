@@ -2,6 +2,7 @@
 // MediaCard serve livro, filme, anime, série, treino…: capa com proporção fixa e, sem imagem,
 // capa tipográfica (gradiente + ícone do domínio).
 
+import { useImageSource } from '../headless/imageSource'
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { useIndicator } from '../headless/motion'
 import { Icon } from './Icon'
@@ -9,7 +10,42 @@ import type { IconName } from './icons'
 import { Stars } from './rating'
 import { cx, StatusChip, type Status } from './primitives'
 
-// ── Img ──────────────────────────────────────────────────────────────────────
+// ── Capas ────────────────────────────────────────────────────────────────────
+
+/** Tamanho em que a capa aparece: `mini` (linha), `card` (grade) ou `full` (página do item). */
+export type CoverSize = 'mini' | 'card' | 'full'
+
+/**
+ * Troca o endereço da capa pela versão do tamanho certo, nos serviços que oferecem várias (TMDB, IGDB e MyAnimeList).
+ * Os outros endereços voltam iguais.
+ *
+ * @example coverUrl('https://image.tmdb.org/t/p/w500/a.jpg', 'card') // '…/w342/a.jpg'
+ */
+export function coverUrl(src: string, size: CoverSize): string {
+  if (size === 'full') return src
+  const mini = size === 'mini'
+  if (src.includes('image.tmdb.org/')) return src.replace(/\/t\/p\/w(?:342|500|780)\//, mini ? '/t/p/w154/' : '/t/p/w342/')
+  if (mini && src.includes('images.igdb.com/')) return src.replace('/t_cover_big/', '/t_cover_small_2x/')
+  if (src.includes('cdn.myanimelist.net/')) return src.replace(/(\d)l(\.(?:jpg|webp))$/, '$1$2')
+  return src
+}
+
+/**
+ * Imagem de capa que ocupa um espaço já reservado: carrega só quando chega perto da tela, no tamanho certo, e mostra o
+ * `fallback` (desenho neutro com o título) quando não há imagem ou ela falha.
+ */
+export function Cover({ src, size = 'card', alt = '', className, fallback }: { src?: string | null; size?: CoverSize; alt?: string; className?: string; fallback?: ReactNode }) {
+  // Quantas tentativas falharam para este endereço: 1 = tenta o original; 2 = desiste.
+  const [failed, setFailed] = useState({ src, times: 0 })
+  const times = failed.src === src ? failed.times : 0
+  const small = src ? coverUrl(src, size) : ''
+  const url = times ? src : small
+  const broken = times > (small === src ? 0 : 1)
+  // Falhou pela internet: o app Android ainda pode ter a imagem guardada.
+  const shown = useImageSource(url, broken)
+  if (!src || !shown) return <>{fallback}</>
+  return <img src={shown} alt={alt} className={cx('ds-cimg', className)} loading={size === 'full' ? undefined : 'lazy'} decoding="async" onError={() => setFailed({ src, times: times + 1 })} />
+}
 
 // Propriedades da imagem com carregamento preguiçoso e plano B.
 export interface ImgProps {
@@ -17,33 +53,17 @@ export interface ImgProps {
   alt?: string
   /** Proporção reservada (sem pulo de layout). */
   ratio?: 'poster' | 'still' | 'square'
+  /** Tamanho em que aparece, para baixar só o necessário. */
+  size?: CoverSize
   /** Mostrado sem imagem ou se ela falhar. */
   fallback?: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/** Imagem que mostra o `fallback` quando não há endereço ou o carregamento falha. */
-export function Img({ src, alt = '', ratio, fallback, className, style }: ImgProps) {
-  // Estado do carregamento: a imagem só aparece (fade) depois de `ok`.
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
-  // Sem endereço ou com erro: usa o plano B.
-  const showFallback = !src || state === 'error'
-  return (
-    <div className={cx('ds-img', ratio && `ds-ratio-${ratio}`, className)} style={style}>
-      {showFallback ? fallback : (
-        <img
-          src={src ?? undefined}
-          alt={alt}
-          loading="lazy"
-          decoding="async"
-          data-loaded={state === 'ok'}
-          onLoad={() => setState('ok')}
-          onError={() => setState('error')}
-        />
-      )}
-    </div>
-  )
+/** Caixa com proporção fixa e uma imagem dentro; mostra o `fallback` quando não há endereço ou o carregamento falha. */
+export function Img({ src, alt = '', ratio, size = 'card', fallback, className, style }: ImgProps) {
+  return <div className={cx('ds-img', ratio && `ds-ratio-${ratio}`, className)} style={style}><Cover src={src} alt={alt} size={size} fallback={fallback} /></div>
 }
 
 // ── MediaCard ────────────────────────────────────────────────────────────────
@@ -87,7 +107,7 @@ export function MediaCard({ title, subtitle, image, icon, hue, rating, status, c
       onKeyDown={onKey}
     >
       <div className={cx('ds-cover', cover === 'poster' && 'ds-cover-poster')}>
-        {image ? <img src={image} alt="" loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <Icon name={icon} size={38} strokeWidth={1.5} />}
+        <Cover src={image} fallback={<Icon name={icon} size={38} strokeWidth={1.5} />} />
         {status && <span className="ds-cv-l"><StatusChip status={status} /></span>}
         {badge && <span className="ds-cv-r">{badge}</span>}
       </div>
@@ -246,7 +266,7 @@ export function DetailPage({ backLabel, onBack, title, subtitle, chips, rating, 
         <button type="button" className="ds-back-l" onClick={onBack}><Icon name="left" size={16} /> {backLabel}</button>
       </div>
       <section className="ds-glass ds-dhead" style={{ '--ds-ch': hue } as CSSProperties}>
-        <div className="ds-dcover">{image ? <img src={image} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <Icon name={icon} size={44} strokeWidth={1.4} />}</div>
+        <div className="ds-dcover"><Cover src={image} size="full" fallback={<Icon name={icon} size={44} strokeWidth={1.4} />} /></div>
         <div className="ds-dh-b">
           {chips && <div className="ds-inline">{chips}</div>}
           <h2>{title}</h2>

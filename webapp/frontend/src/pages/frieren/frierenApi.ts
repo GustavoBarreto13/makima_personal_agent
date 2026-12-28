@@ -8,6 +8,9 @@ import type {
   StatsResponse,
 } from './types'
 
+/** Livro achado pelo código de barras: já na biblioteca, ou só fora dela. */
+export interface IsbnHit { owned: { id: number; title: string; status: string } | null; found: { title: string; author: string; cover_url?: string | null } | null }
+
 /** Resposta de sucesso das rotas de escrita (a mensagem é HTML da tool da Frieren — não exibir crua). */
 interface Ok { status: 'ok'; message?: string }
 
@@ -70,6 +73,7 @@ export interface AddBookBody {
 }
 
 export const frierenApi = {
+  byIsbn: (isbn: string) => api.get<IsbnHit>(`/api/books/by-isbn/${encodeURIComponent(isbn)}`),
   // ── catálogo ──
   list: () => api.get<{ status: 'ok'; books: ApiBook[] }>('/api/books').then((r) => (r.books ?? []).map(normalizeBook)),
   detail: (id: string) => api.get<{ status: 'ok'; book: ApiBookDetail }>(`/api/books/${id}`).then((r) => r.book),

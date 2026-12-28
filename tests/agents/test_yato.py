@@ -286,7 +286,7 @@ def test_checklist_progress_persists(db):
     assert items[0]["id"] == item_id
 
 
-def test_delete_checklist_item_hard_deletes(db):
+def test_delete_checklist_item_some_e_pode_voltar(db):
     trip_id = _create_trip()["trip"]["id"]
     item_id = Y.add_checklist_item(trip_id, "Baixar mapa offline")["item"]["id"]
 
@@ -294,8 +294,8 @@ def test_delete_checklist_item_hard_deletes(db):
     assert r["status"] == "ok"
     assert r["item_id"] == item_id
     assert Y.list_checklist(trip_id)["items"] == []
-    # hard delete — nem soft-deletado, some da tabela de verdade
-    assert run_select("SELECT id FROM trip_checklist_items WHERE id = %s", (item_id,)) == []
+    assert Y.restore_checklist_item(item_id)["item"]["label"] == "Baixar mapa offline"
+    assert len(Y.list_checklist(trip_id)["items"]) == 1
 
 
 def test_delete_checklist_item_not_found_returns_error(db):

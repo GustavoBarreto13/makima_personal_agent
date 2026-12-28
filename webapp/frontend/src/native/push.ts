@@ -22,6 +22,9 @@ const PUSH_ID_KEY = 'makima-push-id'
 /** Definido no build: o Firebase está configurado no projeto Android? */
 declare const __PUSH_ENABLED__: boolean
 
+/** Chegou algo de outro aparelho com o app aberto (spec 103): quem escuta confere na hora. */
+export const HANDOFF_PUSH = 'makima:handoff'
+
 let started = false
 
 /**
@@ -58,6 +61,9 @@ export async function initPush(onLink: (link: string) => void): Promise<void> {
     })
     await PushNotifications.addListener('registrationError', (e) => {
       console.warn('Push indisponível neste build (falta o google-services.json?):', e.error)
+    })
+    await PushNotifications.addListener('pushNotificationReceived', (n) => {
+      if (n.data?.kind === 'handoff') window.dispatchEvent(new Event(HANDOFF_PUSH))
     })
     await PushNotifications.addListener('pushNotificationActionPerformed', (a) => {
       const link = a.notification.data?.link

@@ -33,13 +33,6 @@
 .jn-send > .ds-btn { align-self: flex-start; }
 .jn-send .qk-go { flex: none; }
 .jn-send p { margin: 0; overflow-wrap: anywhere; }
-.jn-send-actions { justify-content: flex-start; }
-.jn-preview { margin: 0; display: flex; flex-direction: column; gap: var(--ds-space-1); }
-.jn-preview img { max-width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--ds-r-sm); }
-.jn-preview iframe { width: 100%; height: 240px; border: 0; border-radius: var(--ds-r-sm); }
-.jn-preview pre { margin: 0; padding: var(--ds-space-3); max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--ds-text-sm); background: var(--ds-card-2); border-radius: var(--ds-r-sm); }
-.jn-preview figcaption { font-size: var(--ds-text-xs); color: var(--ds-ink-2); overflow-wrap: anywhere; }
-.jn-error { color: var(--ds-danger); }
 
 /* Anel do foco: o tempo mora no meio. */
 .jn-ring { position: relative; width: min(100%, 188px); aspect-ratio: 1; margin: var(--ds-space-2) 0; }

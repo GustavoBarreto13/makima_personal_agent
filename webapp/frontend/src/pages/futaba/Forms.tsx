@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button, Field, Input, DatePicker, Modal, PersonPicker, RateInput, Select, Textarea, toast, type PersonOption } from '../../design'
+import { Button, CancelButton, Field, Img, Input, DatePicker, Modal, PersonPicker, RateInput, Select, Textarea, toast, type PersonOption } from '../../design'
+import { useFormDraft } from '../../lib/useFormDraft'
 import { createPerson, resolveNames, searchPeople, type Resolution } from './people'
 import {
   get,
@@ -108,6 +109,10 @@ export function PeopleField({
     </div>
   )
 }
+/** O que está escrito nos campos do formulário (texto por nome do campo; caixa marcada = 'on'). */
+type Written = Record<string, string>
+const writtenIn = (form: HTMLFormElement): Written => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)]))
+
 export type FormProps = { run: Request; close: () => void; busy: boolean }
 export function AddGame({
   run,
@@ -161,7 +166,6 @@ export function AddGame({
     <Modal
       title="Adicionar jogo"
       onClose={close}
-      dirty={q.trim() !== title.trim()}
       footer={
         <>
           <Button variant="ghost" onClick={close}>
@@ -215,7 +219,7 @@ export function AddGame({
         {results?.length === 0 && <p className="ft-muted">Nenhum resultado na IGDB. Você pode adicionar só pelo título abaixo.</p>}
         {results?.map((item) => (
           <div key={item.igdb_id} className="ft-row">
-            {item.cover_url && <img className="ft-thumb" loading="lazy" src={item.cover_url} alt="" />}
+            <Img src={item.cover_url} size="mini" className="ft-thumb" />
             <span className="ft-grow">
               <strong>{item.title}</strong>
               {item.release_year ? <small>{item.release_year}</small> : null}
@@ -246,19 +250,22 @@ export function Session({
   const [status, setStatus] = useState(draft.status ?? '')
   const [people, setPeople] = useState<PersonOption[]>(draft.known ?? [])
   const [blocking, setBlocking] = useState(0)
-  const [dirty, setDirty] = useState(false)
   const [dayError, setDayError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  // Os campos de texto ficam no próprio formulário; aqui vai uma cópia deles, para o rascunho.
+  const [written, setWritten] = useState<Written>({ min: String(draft.duration_minutes ?? ''), mark: draft.milestone ?? '', notes: draft.notes ?? '' })
+  const [round, setRound] = useState(0) // sobe ao retomar um rascunho: monta o formulário de novo, já preenchido
+  const kept = useFormDraft('jogo-sessao', { written, day, id, rating, platform, status, people }, (v) => {
+    setWritten(v.written); setDay(v.day); setId(v.id); rate(v.rating); setPlatform(v.platform); setStatus(v.status); setPeople(v.people); setRound((n) => n + 1)
+  }, { item: draft.id, title: (v) => games.find((g) => g.id === v.id)?.title ?? 'uma sessão', seeded: false })
   return (
     <Modal
       title={draft.id ? 'Editar sessão' : 'Registrar sessão'}
       onClose={close}
-      dirty={dirty}
+      draft={kept}
       footer={
         <>
-          <Button variant="ghost" onClick={close}>
-            Cancelar
-          </Button>
+          <CancelButton draft={kept} onClose={close} disabled={busy} />
           <Button type="submit" form="ft-session-form" variant="primary" disabled={!id || busy || blocking > 0}>
             Salvar sessão
           </Button>
@@ -266,10 +273,11 @@ export function Session({
       }
     >
       <form
+        key={round}
         id="ft-session-form"
         className="ft-stack"
-        onChange={() => {
-          setDirty(true)
+        onChange={(e) => {
+          setWritten(writtenIn(e.currentTarget))
           if (formError) setFormError(null)
         }}
         onSubmit={(e) => {
@@ -302,11 +310,11 @@ export function Session({
           }
           setFormError(null)
           run(
-            async () => {
+            kept.saving(async () => {
               if (change.status || change.tags || draft.price != null) await patch('/' + id, change)
               if (draft.id) await patch('/logs/' + draft.id, body)
               else if (log) await post('/logs', { ...body, game_id: id })
-            },
+            }),
             log ? 'Sessão salva' : 'Jogo atualizado',
           )
         }}
@@ -322,7 +330,6 @@ export function Session({
                   onChange={(e) => {
                     setId(e.target.value)
                     setPlatform(games.find((g) => g.id === e.target.value)?.platform_played ?? 'pc')
-                    setDirty(true)
                   }}
                 >
                   <option value="">Escolher jogo</option>
@@ -345,7 +352,7 @@ export function Session({
         {draft.id && <strong>{draft.game_title}</strong>}
         <div className="ft-pair">
           <Field label="Minutos">
-            {(ctrl) => <Input {...ctrl} name="min" type="number" min={0} defaultValue={draft.duration_minutes} placeholder="30" />}
+            {(ctrl) => <Input {...ctrl} name="min" type="number" min={0} defaultValue={written.min} placeholder="30" />}
           </Field>
           <Field label="Dia" error={dayError}>
             {() => (
@@ -354,7 +361,6 @@ export function Session({
                 onChange={(v) => {
                   setDay(v)
                   setDayError(null)
-                  setDirty(true)
                 }}
               />
             )}
@@ -366,7 +372,6 @@ export function Session({
                 value={platform}
                 onChange={(e) => {
                   setPlatform(e.target.value as Game['platform_played'])
-                  setDirty(true)
                 }}
               >
                 {choices(platforms)}
@@ -375,7 +380,7 @@ export function Session({
           </Field>
           <Field label="Marco">
             {(ctrl) => (
-              <Select {...ctrl} name="mark" defaultValue={draft.milestone ?? ''}>
+              <Select {...ctrl} name="mark" defaultValue={written.mark}>
                 <option value="">Sem marco</option>
                 {choices(milestones)}
               </Select>
@@ -390,7 +395,6 @@ export function Session({
                 value={status}
                 onChange={(e) => {
                   setStatus(e.target.value)
-                  setDirty(true)
                 }}
               >
                 {choices(statuses)}
@@ -406,7 +410,6 @@ export function Session({
               value={rating}
               onChange={(v) => {
                 rate(v)
-                setDirty(true)
                 if (formError) setFormError(null)
               }}
             />
@@ -419,7 +422,6 @@ export function Session({
               value={people}
               onChange={(p) => {
                 setPeople(p)
-                setDirty(true)
               }}
               onBlocking={setBlocking}
             />
@@ -431,7 +433,7 @@ export function Session({
               {...ctrl}
               name="notes"
               placeholder="Onde você parou?"
-              defaultValue={draft.notes ?? ''}
+              defaultValue={written.notes}
             />
           )}
         </Field>
@@ -451,7 +453,18 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
   const [started, setStarted] = useState(g.date_started ?? '')
   const [finished, setFinished] = useState(g.date_finished ?? '')
   const [rating, rate] = useState(g.rating ?? 0)
-  const [dirty, setDirty] = useState(false)
+  // Os campos de texto ficam no próprio formulário; aqui vai uma cópia deles, para o rascunho.
+  const [written, setWritten] = useState<Written>(() => ({
+    title: g.title, status: g.status, platform_played: g.platform_played, price: String(g.price_paid ?? ''), minutes: String(g.manual_minutes ?? 0),
+    ...(g.liked ? { liked: 'on' } : {}), ...(g.completed_100 ? { completed_100: 'on' } : {}), ...(g.via_gamepass ? { via_gamepass: 'on' } : {}),
+    tags: (g.tags ?? []).join(', '), review: g.review ?? '', notes: g.notes ?? '', abandon_reason: g.abandon_reason ?? '',
+    release_date: g.release_date ?? '', cover_url: g.cover_url ?? '', genres: (g.genres ?? []).join(', '), developers: (g.developers ?? []).join(', '), overview: g.overview ?? '',
+  }))
+  const [round, setRound] = useState(0) // sobe ao retomar um rascunho: monta o formulário de novo, já preenchido
+  // Quem indicou fica fora: a lista chega depois de abrir, e o rascunho não pode confundir "carregando" com "ninguém".
+  const kept = useFormDraft('jogo', { written, release, started, finished, rating }, (v) => {
+    setWritten(v.written); setRelease(v.release); setStarted(v.started); setFinished(v.finished); rate(v.rating); setRound((n) => n + 1)
+  }, { item: g.id, title: () => 'mudanças neste jogo' })
   // Quem indicou o jogo (Komi): carregado da ficha; `null` = ainda carregando (não enviar nada).
   const [original, setOriginal] = useState<PersonOption[] | null>(null)
   const [recommenders, setRecommenders] = useState<PersonOption[]>([])
@@ -473,12 +486,10 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
     <Modal
       title="Editar jogo"
       onClose={close}
-      dirty={dirty}
+      draft={kept}
       footer={
         <>
-          <Button variant="ghost" onClick={close}>
-            Cancelar
-          </Button>
+          <CancelButton draft={kept} onClose={close} disabled={busy} />
           <Button type="submit" form="ft-edit-form" variant="primary" disabled={busy}>
             Salvar alterações
           </Button>
@@ -486,9 +497,14 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
       }
     >
       <form
+        key={round}
         id="ft-edit-form"
         className="ft-stack"
-        onChange={() => setDirty(true)}
+        onChange={(e) => {
+          const now = writtenIn(e.currentTarget)
+          for (const box of ['liked', 'completed_100', 'via_gamepass']) if (!(box in now)) now[box] = ''
+          setWritten((old) => ({ ...old, ...now }))
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           const data = new FormData(e.currentTarget)
@@ -526,32 +542,26 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
           if (original && recommenders.map((p) => p.id).sort().join() !== original.map((p) => p.id).sort().join())
             changes.recommender_person_ids = recommenders.map((p) => p.id)
           if (Number(read('minutes')) !== g.manual_minutes) changes.manual_minutes = Number(read('minutes'))
-          run(() => patch('/' + g.id, changes), 'Jogo atualizado')
+          run(kept.saving(() => patch('/' + g.id, changes)), 'Jogo atualizado')
         }}
       >
         <Field label="Título">
-          {(ctrl) => <Input {...ctrl} name="title" required defaultValue={g.title} />}
+          {(ctrl) => <Input {...ctrl} name="title" required defaultValue={written.title} />}
         </Field>
         <div className="ft-pair">
           <Field label="Status">
             {(ctrl) => (
-              <Select {...ctrl} name="status" defaultValue={g.status}>
+              <Select {...ctrl} name="status" defaultValue={written.status}>
                 {choices(statuses)}
               </Select>
             )}
           </Field>
           <Field label="Plataforma">
             {(ctrl) => (
-              <Select {...ctrl} name="platform_played" defaultValue={g.platform_played}>
+              <Select {...ctrl} name="platform_played" defaultValue={written.platform_played}>
                 {choices(platforms)}
               </Select>
             )}
-          </Field>
-          <Field label="Preço (R$)">
-            {(ctrl) => <Input {...ctrl} name="price" type="number" min="0" step="0.01" defaultValue={g.price_paid} />}
-          </Field>
-          <Field label="Minutos manuais">
-            {(ctrl) => <Input {...ctrl} type="number" required name="minutes" min="0" defaultValue={g.manual_minutes ?? 0} />}
           </Field>
         </div>
         <Field label="Nota">
@@ -560,66 +570,75 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
               value={rating}
               onChange={(v) => {
                 rate(v)
-                setDirty(true)
               }}
             />
           )}
         </Field>
-        <div className="ft-pair">
-          <Field label="Comecei em">
-            {() => (
-              <DatePicker
-                value={started}
-                onChange={(v) => {
-                  setStarted(v)
-                  setDirty(true)
-                }}
-              />
-            )}
-          </Field>
-          <Field label="Terminei em">
-            {() => (
-              <DatePicker
-                value={finished}
-                onChange={(v) => {
-                  setFinished(v)
-                  setDirty(true)
-                }}
-              />
-            )}
-          </Field>
-        </div>
         <div className="ft-actions">
           {(['liked', 'completed_100', 'via_gamepass'] as const).map((key, i) => (
             <label key={key}>
-              <input name={key} type="checkbox" defaultChecked={g[key]} />
+              <input name={key} type="checkbox" defaultChecked={!!written[key]} />
               {['Curtir', '100%', 'Game Pass'][i]}
             </label>
           ))}
         </div>
-        <Field label="Indicado por">
-          {() => (
-            <PeopleField
-              value={recommenders}
-              onChange={(p) => {
-                setRecommenders(p)
-                setDirty(true)
-              }}
-            />
-          )}
-        </Field>
         <Field label="Tags">
-          {(ctrl) => <Input {...ctrl} name="tags" placeholder="Separe por vírgulas" defaultValue={g.tags?.join(', ')} />}
+          {(ctrl) => <Input {...ctrl} name="tags" placeholder="Separe por vírgulas" defaultValue={written.tags} />}
         </Field>
         <Field label="Resenha">
-          {(ctrl) => <Textarea {...ctrl} name="review" defaultValue={g.review ?? ''} />}
+          {(ctrl) => <Textarea {...ctrl} name="review" defaultValue={written.review} />}
         </Field>
         <Field label="Anotações">
-          {(ctrl) => <Textarea {...ctrl} name="notes" defaultValue={g.notes ?? ''} />}
+          {(ctrl) => <Textarea {...ctrl} name="notes" defaultValue={written.notes} />}
         </Field>
-        <Field label="Motivo de abandono (opcional)">
-          {(ctrl) => <Input {...ctrl} name="abandon_reason" defaultValue={g.abandon_reason ?? ''} />}
-        </Field>
+        <details>
+          <summary>Mais detalhes</summary>
+          <div className="ft-stack">
+            <div className="ft-pair">
+              <Field label="Preço (R$)">
+                {(ctrl) => <Input {...ctrl} name="price" type="number" min="0" step="0.01" defaultValue={written.price} />}
+              </Field>
+              <Field label="Minutos manuais">
+                {(ctrl) => <Input {...ctrl} type="number" required name="minutes" min="0" defaultValue={written.minutes} />}
+              </Field>
+            </div>
+            <div className="ft-pair">
+              <Field label="Comecei em">
+                {() => (
+                  <DatePicker
+                    value={started}
+                    onChange={(v) => {
+                      setStarted(v)
+                    }}
+                  />
+                )}
+              </Field>
+              <Field label="Terminei em">
+                {() => (
+                  <DatePicker
+                    value={finished}
+                    onChange={(v) => {
+                      setFinished(v)
+                    }}
+                  />
+                )}
+              </Field>
+            </div>
+            <Field label="Indicado por">
+              {() => (
+                <PeopleField
+                  value={recommenders}
+                  onChange={(p) => {
+                    setRecommenders(p)
+                  }}
+                />
+              )}
+            </Field>
+            <Field label="Motivo de abandono (opcional)">
+              {(ctrl) => <Input {...ctrl} name="abandon_reason" defaultValue={written.abandon_reason} />}
+            </Field>
+          </div>
+        </details>
         <details>
           <summary>Dados do catálogo</summary>
           <div className="ft-stack">
@@ -630,7 +649,6 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
                     value={release}
                     onChange={(v) => {
                       setRelease(v)
-                      setDirty(true)
                     }}
                   />
                   <input type="hidden" name="release_date" value={release} />
@@ -638,16 +656,16 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
               )}
             </Field>
             <Field label="Capa">
-              {(ctrl) => <Input {...ctrl} name="cover_url" type="url" defaultValue={g.cover_url ?? ''} />}
+              {(ctrl) => <Input {...ctrl} name="cover_url" type="url" defaultValue={written.cover_url} />}
             </Field>
             <Field label="Gêneros">
-              {(ctrl) => <Input {...ctrl} name="genres" defaultValue={g.genres?.join(', ')} />}
+              {(ctrl) => <Input {...ctrl} name="genres" defaultValue={written.genres} />}
             </Field>
             <Field label="Estúdios">
-              {(ctrl) => <Input {...ctrl} name="developers" defaultValue={g.developers?.join(', ')} />}
+              {(ctrl) => <Input {...ctrl} name="developers" defaultValue={written.developers} />}
             </Field>
             <Field label="Sinopse">
-              {(ctrl) => <Textarea {...ctrl} name="overview" defaultValue={g.overview ?? ''} />}
+              {(ctrl) => <Textarea {...ctrl} name="overview" defaultValue={written.overview} />}
             </Field>
           </div>
         </details>

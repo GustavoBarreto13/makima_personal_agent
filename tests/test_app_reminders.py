@@ -64,7 +64,7 @@ def test_envia_so_por_push_com_titulo_corpo_link_e_canal(ambiente):
     # Lembrete de tarefa leva os botões: push só de dados + token assinado daquela tarefa.
     extra = enviados[0].pop("push_data")
     assert extra["kind"] == "task_actions" and extra["task_id"] == "7"
-    assert extra["actions"] == "complete,snooze_1h,tomorrow" and extra["token"]
+    assert extra["actions"] == "complete,focus,snooze_1h,tomorrow" and extra["token"]
     assert enviados == [{
         # Canais vêm do catálogo da Central de Avisos (tipo "reminder" = push), não mais fixos no script.
         "message": "14:00 · em 10 min · Saúde", "channels": None, "title": "Dentista",

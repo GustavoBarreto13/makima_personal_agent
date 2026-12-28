@@ -186,11 +186,16 @@ def _find(attachment_id: str | None = None, path: str | None = None) -> dict | N
         return cur.fetchone()
 
 
-def read(attachment_id: str | None = None, path: str | None = None) -> dict:
-    """Ler um anexo (por id ou por caminho ``anexos/x.png``): ``{"status": "ok", "attachment": {…}, "data": bytes}``."""
+def read(attachment_id: str | None = None, path: str | None = None, *, shareable: bool = False) -> dict:
+    """Ler um anexo (por id ou por caminho ``anexos/x.png``): ``{"status": "ok", "attachment": {…}, "data": bytes}``.
+
+    ``shareable`` = o conteúdo vai sair da Makima: anexo privado é recusado.
+    """
     row = _find(attachment_id, path)
     if not row:
         return T._err("Anexo não encontrado.")  # noqa: SLF001
+    if shareable and row["private"]:
+        return T._err("Este anexo é protegido e não sai da Makima.")  # noqa: SLF001
     try:
         data = _bucket().blob(row["gcs_key"]).download_as_bytes()
     except RuntimeError as exc:

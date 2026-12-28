@@ -12,7 +12,7 @@ import { __resetToasts } from '../../design/headless/toast'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), unreadCount: vi.fn(), get: vi.fn(), setState: vi.fn(), bulk: vi.fn(), prefs: vi.fn(), setChannels: vi.fn(),
-  senders: vi.fn(), hideSender: vi.fn(), unhideSender: vi.fn(), unsubscribe: vi.fn(),
+  senders: vi.fn(), hideSender: vi.fn(), unhideSender: vi.fn(), unsubscribe: vi.fn(), devicePrefs: vi.fn(), setDevicePrefs: vi.fn(),
 }))
 vi.mock('./notificationsApi', () => ({ avisosApi: api, AVISOS_CHANGED: 'avisos:changed', notifyChanged: vi.fn() }))
 
@@ -35,7 +35,9 @@ const FULL_NEWS = { ...NEWS, body: '<p>Texto da newsletter</p><img data-src="htt
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset())
-  api.list.mockResolvedValue({ items: [DIGEST, NEWS], next_cursor: null })
+  // Os que esperam resposta vêm de um pedido à parte (spec 100): aqui, nenhum.
+  api.list.mockImplementation(async (_view: string, opts?: { state?: string }) => ({ items: opts?.state ? [] : [DIGEST, NEWS], next_cursor: null }))
+  api.devicePrefs.mockRejectedValue(new Error('site'))
   api.unreadCount.mockResolvedValue({ total: 2, by_agent: { kaguya: 1, lucy: 1 }, newsletters: 4 })
   api.get.mockImplementation(async (id: number) => (id === 2 ? FULL_NEWS : FULL_DIGEST))
   api.setState.mockResolvedValue({})
@@ -64,7 +66,7 @@ describe('lista', () => {
     expect(screen.getByText('3 vencidas e 2 para hoje')).toBeTruthy()
     expect(screen.getByText('Hoje')).toBeTruthy()
     expect(screen.getAllByRole('img', { name: 'Não lida' })).toHaveLength(2)
-    expect(api.list).toHaveBeenCalledWith('notifications', { read: false })
+    expect(api.list).toHaveBeenCalledWith('notifications', { group: true, read: false })
   })
 
   it('lista vazia mostra o estado "Tudo lido"', async () => {
@@ -74,10 +76,25 @@ describe('lista', () => {
   })
 
   it('erro de rede mostra "tentar de novo" e recarrega', async () => {
-    api.list.mockRejectedValueOnce(new Error('x'))
+    api.list.mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('x'))
     const user = open()
     await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByText('Kaguya · Seu dia')).toBeTruthy()
+  })
+
+  it('junta avisos do mesmo assunto e destaca o que espera resposta (spec 100)', async () => {
+    const older = { ...DIGEST, id: 3, title: 'Tarefa · 10h', subject: 'task:7' }
+    const newest = { ...older, id: 9, title: 'Tarefa · 11h', more: 1 }
+    const waiting = { ...DIGEST, id: 5, title: 'Compra para conferir', decision: true }
+    api.list.mockImplementation(async (_view: string, o: { state?: string; subject?: string }) => ({
+      items: o.state ? [waiting] : o.subject ? [newest, older] : [newest, waiting], next_cursor: null,
+    }))
+    const user = open()
+    expect(await screen.findByText('Esperando você')).toBeTruthy()
+    expect(screen.getAllByText('Compra para conferir')).toHaveLength(1)
+    expect(screen.queryByText('Tarefa · 10h')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Mais 1 sobre isto' }))
+    expect(await screen.findByText('Tarefa · 10h')).toBeTruthy()
   })
 
   it('filtra por agente', async () => {
@@ -100,7 +117,7 @@ describe('separação Notificações × Newsletters', () => {
     const user = open()
     await screen.findByText('Kaguya · Seu dia')
     await user.click(screen.getByRole('button', { name: 'Lidas' }))
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { read: true }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { group: true, read: true }))
     expect(window.location.hash).toBe('#notificacoes/lidas')
   })
 
@@ -123,7 +140,7 @@ describe('separação Notificações × Newsletters', () => {
 
   it('links antigos #nao-lidas e #todas abrem Notificações', async () => {
     open('#todas')
-    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { read: false }))
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('notifications', { group: true, read: false }))
   })
 })
 

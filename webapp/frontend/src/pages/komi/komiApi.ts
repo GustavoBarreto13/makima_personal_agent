@@ -2,6 +2,7 @@
 // Componentes NUNCA chamam fetch direto. `create` e `search` mantêm a assinatura antiga porque
 // outras telas (Violet) cadastram pessoas por eles.
 
+import { cleanImage } from '../../media/prepareImage'
 import { api, authFetch } from '../../lib/api'
 import type {
   AiSummary, Briefing, Category, DuplicatePair, Group, GeneratedSummary, Interaction, InteractionKind, Memory, MergePreview,
@@ -173,7 +174,7 @@ export const komiApi = {
   /** Envia a foto (multipart: o `api.post` só fala JSON, então usa o `authFetch` (base da API + bearer)). */
   uploadAvatar: async (file: File): Promise<{ url: string }> => {
     const form = new FormData()
-    form.append('file', file)
+    form.append('file', await cleanImage(file))
     const res = await authFetch(`${BASE}/uploads/avatar`, { method: 'POST', body: form })
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }))

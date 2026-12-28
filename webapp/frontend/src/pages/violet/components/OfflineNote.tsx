@@ -1,6 +1,6 @@
 // Escrever sem internet: quando o dia não carrega por falta de rede, dá para guardar um momento novo.
 // O texto fica neste aparelho (fila de escritas offline, lib/offlineWrites.ts) e vai para o diário — no fim
-// da página deste dia — quando a conexão voltar. Só momentos novos: o diário não fica salvo para leitura offline.
+// da página deste dia — quando a conexão voltar. Só momentos novos: o site não guarda o diário; no app Android ele abre da cópia cifrada (spec 102).
 
 import { useEffect, useState } from 'react'
 import { Button, EmptyState, Textarea, toast } from '../../../design'
@@ -43,7 +43,7 @@ export function OfflineNote({ date, onSent }: Props) {
       <EmptyState
         icon="warning"
         title="Sem internet"
-        hint="O diário só abre com conexão. Se quiser, escreva um momento agora: ele fica neste aparelho e entra no dia quando a internet voltar."
+        hint="Este dia não está guardado neste aparelho. Se quiser, escreva um momento agora: ele fica neste aparelho e entra no dia quando a internet voltar."
       />
       <Textarea
         aria-label="Momento para guardar no aparelho"

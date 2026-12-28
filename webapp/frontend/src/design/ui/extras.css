@@ -175,17 +175,9 @@
   overflow: hidden;
   background: var(--ds-card-2);
 }
-.ds-img img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transition: opacity var(--ds-dur-3) var(--ds-ease);
-}
-.ds-img img[data-loaded="true"] {
-  opacity: 1;
-}
+/* a capa entra no espaço que já estava reservado: nada muda de lugar quando ela chega */
+.ds-cimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: ds-cimg var(--ds-dur-3) var(--ds-ease); }
+@keyframes ds-cimg { from { opacity: 0; } }
 .ds-ratio-poster { aspect-ratio: 2 / 3; }
 .ds-ratio-still { aspect-ratio: 16 / 9; }
 .ds-ratio-square { aspect-ratio: 1 / 1; }
