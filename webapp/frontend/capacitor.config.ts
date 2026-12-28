@@ -15,6 +15,9 @@ const config: CapacitorConfig = {
   appName: 'Makima',
   // Pasta que o `cap sync` copia para dentro do projeto Android.
   webDir: 'dist',
+  // O log do Capacitor escreve a resposta dos plugins, inclusive a chave de acesso lida do cofre, no logcat do
+  // APK de depuração. Para investigar um erro no celular, troque por 'debug' só no seu PC e não commite.
+  loggingBehavior: 'none',
 }
 
 export default config
