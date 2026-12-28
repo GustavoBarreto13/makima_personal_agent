@@ -39,7 +39,7 @@ description: "Tarefas do Yato no Design System"
 O código está pronto. Os "parar e mostrar" abertos acima também esperam o Gustavo.
 
 - [ ] T015 Escolher a arte: A, B, C ou o padrão. Depois, criar `design/art/<estilo>.css` e atualizar `agents.json` e `conformance.json` (vem da T002)
-- [ ] T016 Rodar `scripts/migrate_yato_ds.py --apply` em produção, com autorização. O ensaio de 27/12 só acrescenta colunas e deixa duas aceitarem vazio
+- [X] T016 Rodar `scripts/migrate_yato_ds.py --apply` em produção, com autorização. Feito em 28/12: só acrescentou colunas e deixou duas aceitarem vazio
 - [ ] T017 Atualizar o manual no Obsidian, depois da `master` (a Kaguya já foi atualizada em 27/12) (vem da T014)
 
 ## Dependencies

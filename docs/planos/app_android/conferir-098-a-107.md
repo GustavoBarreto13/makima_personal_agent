@@ -5,7 +5,7 @@ Feito em 27/12/2026. O código está pronto; aqui está só o que depende do Gus
 ## 1. Publicar (precisa do seu ok)
 
 1. Guardar o trabalho no Git e enviar para a `master`.
-2. Preparar o banco **antes** de publicar: `scripts/migrate_mai_ds.py` e `scripts/migrate_yato_ds.py`. O ensaio dos dois rodou em 27/12 sem gravar nada: a Mai não tem série para preencher, e o Yato só ganha colunas. O código novo deles não funciona sem isso. As outras tabelas se criam sozinhas.
+2. Preparar o banco **antes** de publicar: feito em 28/12, com `scripts/migrate_mai_ds.py` e `scripts/migrate_yato_ds.py`. Nenhuma linha foi alterada.
 3. Publicar o site e instalar o app novo no celular.
 
 ## 2. Escolher (só olhar e responder)
