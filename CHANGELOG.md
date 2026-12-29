@@ -28,6 +28,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
+### Fixed
+- **Busca da Kurisu acha a entrada certa:** um trecho que só repetia as palavras, ou que era apenas mais novo, passava na frente do mais parecido. Agora todos são comparados pela mesma medida, e a data só desempata resultados quase iguais.
+
 ## [0.85.0] - 2026-12-26
 
 ### Added

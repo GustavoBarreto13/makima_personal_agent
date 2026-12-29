@@ -3,7 +3,7 @@
 O que sai daqui tem EXATAMENTE o formato que ``buscar_na_base``/``buscar_na_wiki`` devolviam antes (no motor antigo) — é o
 contrato de que dependem Hermes, Conselho da Violet, Digest da Kaguya e o "Perguntar à Kurisu" (plan.md §5.1):
 
-- ``score``: cosseno do pedaço em [0,1] (o RRF só ORDENA; ``aplicar_recencia`` agrupa scores em faixas de 0,02 e
+- ``score``: cosseno do pedaço em [0,1] (o RRF só ORDENA; ``aplicar_recencia`` agrupa scores em faixas de 0,005 e
   um score RRF cru, ~0,016, deixaria todos na mesma faixa). Os brutos vão em ``scores``;
 - piso de relevância: ``KURISU_RELEVANCE_THRESHOLD`` sobre o cosseno; nada acima dele → ``status="vazio"``;
 - ``domain``: ``None`` no corpus ``biblioteca`` (a pasta vai em ``subdomain``) — é o que ``garantir_slot_wiki`` reconhece;
@@ -122,14 +122,17 @@ def _consulta_hibrida(filtros_vec: str, filtros_fts: str, com_vetor: bool) -> st
 
     ``filtros_vec`` vale para ``rag_chunks`` sem alias; ``filtros_fts`` para ``rag_chunks c``.
     """
-    # Ramo vetorial: ordena pela distância de cosseno (<=>); `1 - distância` = similaridade.
+    # Ramo vetorial: ordena pela distância de cosseno (<=>), da menor (mais parecido) para a maior.
     # Sem vetor (serviço de embeddings fora), o ramo existe vazio para o resto da consulta não mudar.
     if com_vetor:
-        ramo_vec = f"""vec AS (SELECT id, 1 - (embedding <=> %(q)s::vector) AS cos,
-                       row_number() OVER (ORDER BY embedding <=> %(q)s::vector) AS r
+        ramo_vec = f"""vec AS (SELECT id, row_number() OVER (ORDER BY embedding <=> %(q)s::vector) AS r
                 FROM rag_chunks WHERE {filtros_vec} ORDER BY embedding <=> %(q)s::vector LIMIT %(cand)s)"""
+        # Similaridade (`1 - distância`) de TODO trecho do resultado, inclusive o que só casou pelas palavras. Sem ela, esse
+        # trecho ganhava uma nota de outra escala (a do texto) e passava na frente de um trecho mais parecido.
+        cos = "1 - (c.embedding <=> %(q)s::vector)"
     else:
-        ramo_vec = "vec AS (SELECT NULL::bigint AS id, NULL::float8 AS cos, NULL::bigint AS r WHERE FALSE)"
+        ramo_vec = "vec AS (SELECT NULL::bigint AS id, NULL::bigint AS r WHERE FALSE)"
+        cos = "NULL::float8"
     # Prefixa as colunas com "c." para não haver ambiguidade nos JOINs.
     colunas = ", ".join("c." + col.strip() for col in _COLUNAS.split(","))
     return f"""
@@ -143,7 +146,7 @@ def _consulta_hibrida(filtros_vec: str, filtros_fts: str, com_vetor: bool) -> st
                 FROM rag_chunks c, tsq
                 WHERE tsq.q IS NOT NULL AND c.search_vec @@ tsq.q AND {filtros_fts}
                 ORDER BY bm DESC LIMIT %(cand)s)
-        SELECT {colunas}, v.cos, f.bm,
+        SELECT {colunas}, {cos} AS cos, v.id IS NOT NULL AS veio_do_vetor, f.bm,
                -- RRF: cada ramo contribui 1/(k+posição); quem aparece bem nos dois sobe. Ramo ausente soma 0.
                COALESCE(1.0 / (%(k)s + v.r), 0) + COALESCE(1.0 / (%(k)s + f.r), 0) AS rrf
         FROM rag_chunks c
@@ -208,12 +211,13 @@ def buscar(query: str, *, corpora: tuple[str, ...] = config.CORPORA, domain: str
                 "motor": motor, "embed_ms": embed_ms, "db_ms": int((time.monotonic() - t1) * 1000)}
     db_ms = int((time.monotonic() - t1) * 1000)
 
-    # Converte as linhas do banco no contrato de trecho que os consumidores esperam.
-    trechos = [montar_trecho(l, l.get("cos"), l.get("bm"), l["rrf"], motor) for l in linhas]
     piso = config.relevance_threshold()
-    # Piso de relevância só vale com cosseno (no modo só texto não há como medir semelhança).
-    if aplicar_piso and vetor is not None and piso > 0:
-        trechos = [t for t in trechos if t["scores"]["cosseno"] is None or t["scores"]["cosseno"] >= piso]
+    # O piso corta só o que veio pela semelhança. Quem casou apenas pelas palavras (um nome próprio, um título exato)
+    # continua na lista, com o cosseno real dele: fica atrás dos mais parecidos, mas não some.
+    if aplicar_piso and piso > 0:
+        linhas = [l for l in linhas if not l["veio_do_vetor"] or l["cos"] >= piso]
+    # Converte as linhas do banco no contrato de trecho que os consumidores esperam.
+    trechos = [montar_trecho(l, l["cos"], l["bm"], l["rrf"], motor) for l in linhas]
     if not trechos:
         return {"status": "vazio", "trechos": [], "mensagem": "Nenhum trecho com relevância suficiente encontrado na base.",
                 "motor": motor, "embed_ms": embed_ms, "db_ms": db_ms}
