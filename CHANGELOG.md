@@ -29,6 +29,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
+- **Hermes volta a responder:** o modelo principal agora é o da OpenAI (`gpt-6.1-terra`), pela assinatura do ChatGPT. Os resumos automáticos também passam a usar ele.
 - **Busca da Kurisu acha a entrada certa:** um trecho que só repetia as palavras, ou que era apenas mais novo, passava na frente do mais parecido. Agora todos são comparados pela mesma medida, e a data só desempata resultados quase iguais.
 
 ## [0.85.0] - 2026-12-26
