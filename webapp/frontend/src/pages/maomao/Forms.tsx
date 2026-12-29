@@ -59,7 +59,8 @@ function VisionReading({ draft }: { draft: PhotoDraft }) {
   const v = draft.vision
   return (
     <div className="mm-photo-preview">
-      {draft.preview ? <Img src={draft.preview} alt="Foto do prato" className="mm-photo-big" /> : null}
+      {/* `ratio` reserva a altura: sem ele a caixa fica com altura zero e a foto some. */}
+      {draft.preview ? <Img src={draft.preview} alt="Foto do prato" ratio="square" className="mm-photo-big" /> : null}
       <div className="mm-row-body">
         {!draft.failed && !v ? <span className="mm-soft">Foto guardada. Ninguém leu.</span> : draft.failed || !v ? (
           <span className="mm-soft">A IA não conseguiu ler esta foto. Descreva o prato do seu jeito e salve normalmente.</span>

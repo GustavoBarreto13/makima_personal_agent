@@ -22,3 +22,14 @@ it('se não der para redesenhar, recusa em vez de mandar a original', async () =
   vi.stubGlobal('createImageBitmap', async () => { throw new Error('formato') })
   await expect(cleanImage(photo())).rejects.toThrow('Não consegui preparar')
 })
+
+it('foto da galeria do app sem formato no endereço ainda conta como foto, e passa pela limpeza', async () => {
+  vi.resetModules()
+  vi.doMock('@capacitor/core', () => ({
+    Capacitor: { convertFileSrc: (u: string) => u, isNativePlatform: () => true },
+    registerPlugin: () => ({ pickImages: async () => ({ uris: ['a', 'b'], types: ['image/webp', ''] }) }),
+  }))
+  vi.stubGlobal('fetch', async () => ({ blob: async () => new Blob(['x']) }))
+  const { pickFromGallery } = await import('../native/files')
+  expect((await pickFromGallery(2)).map((f) => f.type)).toEqual(['image/webp', 'image/jpeg'])
+})

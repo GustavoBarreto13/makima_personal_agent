@@ -6,7 +6,7 @@ import { isNativeApp } from './nativeAuth'
 
 interface FilesPlugin {
   /** Seletor de fotos do Android: o app só enxerga as escolhidas. */
-  pickImages(o: { max: number }): Promise<{ uris: string[] }>
+  pickImages(o: { max: number }): Promise<{ uris: string[]; /** Formato de cada uma. Falta nos apps antigos. */ types?: string[] }>
   /** Escreve um conteúdo (base64) na pasta temporária. */
   prepare(o: { name: string; data: string }): Promise<{ id: string }>
   save(o: { id: string }): Promise<{ saved?: string; cancelled?: boolean }>
@@ -18,10 +18,11 @@ const Files = registerPlugin<FilesPlugin>('Files')
 
 /** Fotos escolhidas na galeria do Android. Vazio quando a pessoa desiste. */
 export async function pickFromGallery(max: number): Promise<File[]> {
-  const { uris } = await Files.pickImages({ max })
+  const { uris, types } = await Files.pickImages({ max })
   return Promise.all(uris.map(async (uri, i) => {
     const blob = await (await fetch(Capacitor.convertFileSrc(uri))).blob()
-    return new File([blob], `Foto ${i + 1}`, { type: blob.type })
+    // O endereço da galeria nem sempre diz o formato. Sem ele, a foto passaria por "outro arquivo" e sairia com o local gravado.
+    return new File([blob], `Foto ${i + 1}`, { type: blob.type || types?.[i] || 'image/jpeg' })
   }))
 }
 

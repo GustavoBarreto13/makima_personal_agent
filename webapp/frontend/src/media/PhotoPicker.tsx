@@ -25,7 +25,8 @@ export function PhotoButtons({ max = 1, onFiles, disabled, label = 'Galeria', si
     try { take(await pickFromGallery(max)) } catch { gallery.current?.click() /* app antigo, sem o seletor novo */ }
   }
   const input = (ref: typeof gallery, name: string, capture?: 'environment') => (
-    <input ref={ref} type="file" accept={TYPES} multiple={!capture && max > 1} capture={capture} hidden aria-label={name}
+    // Na câmera tem de ser `image/*`: com a lista de formatos, o app Android abre o seletor de arquivos no lugar dela.
+    <input ref={ref} type="file" accept={capture ? 'image/*' : TYPES} multiple={!capture && max > 1} capture={capture} hidden aria-label={name}
       onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = '' }} />
   )
   return (
