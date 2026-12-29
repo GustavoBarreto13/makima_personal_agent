@@ -17,6 +17,8 @@ from typing import Callable
 
 from agents.db import run_select
 from agents.kaguya import reminder_engine as eng
+from agents.kaguya.habit_source_providers import get_activity
+from agents.kaguya.habit_strength import met_target
 from agents.kaguya.task_state import chargeable_sql
 from agents.kaguya.tz import SP_TZ
 
@@ -68,12 +70,16 @@ def collect_tasks(now: datetime) -> list[eng.Reminder]:
 
 
 def collect_habits(now: datetime) -> list[eng.Reminder]:
-    """Alertas dos hábitos agendados para o dia da semana de hoje e ainda sem check-in hoje."""
+    """Alertas dos hábitos agendados para o dia da semana de hoje e ainda não cumpridos hoje.
+
+    "Cumprido" vale para os dois jeitos: o check-in feito à mão e a fonte automática do hábito
+    (ex.: diário escrito, dia fechado na Maomao). Sem isso, o celular avisaria algo já feito.
+    """
     # Filtra apenas hábitos agendados para o dia da semana atual e já traz se houve check-in hoje.
     hoje = now.astimezone(SP_TZ).date()
     rows = run_select(
         """
-        SELECT h.id, h.name, hs.time_of_day, h.reminder_lead_min,
+        SELECT h.id, h.name, hs.time_of_day, h.reminder_lead_min, h.source_provider_id, h.target_value,
                EXISTS (SELECT 1 FROM habit_checkins k WHERE k.habit_id = h.id AND k.date = %(hoje)s) AS checked_today
         FROM habits h
         JOIN habit_schedules hs ON hs.habit_id = h.id
@@ -83,6 +89,13 @@ def collect_habits(now: datetime) -> list[eng.Reminder]:
         """,
         {"hoje": hoje, "dia": _ICAL_WEEKDAY[hoje.weekday()]},
     )
+    dia = hoje.isoformat()
+    for row in rows:
+        # Só consulta a fonte se ainda não houve check-in à mão. Fonte fora do ar devolve vazio,
+        # e aí o lembrete sai normalmente: melhor avisar a mais do que esquecer.
+        if not row["checked_today"] and row["source_provider_id"]:
+            valor = get_activity(row["source_provider_id"], dia, dia).get(dia)
+            row["checked_today"] = valor is not None and met_target(valor, row["target_value"])
     return [r for r in (eng.habit_reminder(row, hoje) for row in rows) if r is not None]
 
 

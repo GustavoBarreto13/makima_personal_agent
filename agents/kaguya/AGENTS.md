@@ -481,6 +481,10 @@ importação dinâmica com fallback gracioso do `calendar_hub.py`:
   por dia civil de São Paulo, sem as desfeitas e sem ajustes manuais; dia sem estudo fica ausente). O dia
   do hábito vira à meia-noite, enquanto a fila de estudo dos cards vira às 04:00 — uma resposta de
   madrugada conta no hábito do dia novo. A ligação é escolher a fonte "Flashcards (Kurisu)" no hábito.
+  `maomao_day` → `agents/maomao/habit_provider.py` (1.0 no dia com refeição registrada, "não comi" incluso,
+  **e** estresse ou cansaço respondido; só o sono não fecha o dia).
+  O lembrete por push (`reminder_sources.collect_habits`) também consulta a fonte: hábito já cumprido
+  sozinho não avisa.
 
 Ambos os registries **degradam sozinhos** (best-effort, FR-008): provedor não registrado ou que
 lança exceção devolve `None`/`{}` (nunca propaga a exceção) — o chamador decide como exibir a

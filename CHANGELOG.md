@@ -25,6 +25,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ### Changed
 - **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
+- **Hábito "Fechar o dia na Maomao" se marca sozinho:** conta quando há uma refeição registrada ("não comi" também vale) e você respondeu estresse ou cansaço. O lembrete de qualquer hábito automático não toca mais se ele já foi cumprido.
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 

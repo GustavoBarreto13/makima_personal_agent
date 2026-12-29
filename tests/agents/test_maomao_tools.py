@@ -982,3 +982,20 @@ def test_top_safe_foods_do_stats_exclui_desconforto_leve():
     m = T.log_meal("janta", "Prato Teste Desconforto", day=hoje)["meal"]
     T.set_meal_digestive_feedback(m["id"], "desconforto_leve")
     assert "Prato Teste Desconforto" not in [f["title"] for f in T.get_stats(days=7)["top_safe_foods"]]
+
+
+def test_habito_de_fechar_o_dia_pede_refeicao_e_resposta_de_fim_de_dia():
+    from agents.maomao.habit_provider import get_activity
+
+    # Dia fechado: tem refeição e respondeu o cansaço. "Não comi" conta como registro.
+    T.log_meal("janta", "", portion_eaten="", status="pulado", day="2026-11-02")
+    T.set_daily_state("crise", fatigue_level=3, day="2026-11-02")
+    # Continuam abertos: só sono (manhã), só plano, só refeição apagada e só as respostas.
+    T.log_meal("cafe_manha", "Pão", day="2026-11-03")
+    T.set_daily_state("estavel", sleep_quality=3, day="2026-11-03")
+    T.log_meal("almoco", "Caldo", status="planejado", day="2026-11-04")
+    T.set_daily_state("estavel", stress_level=1, day="2026-11-04")
+    T.delete_meal(T.log_meal("almoco", "Arroz", day="2026-11-05")["meal"]["id"])
+    T.set_daily_state("estavel", stress_level=1, day="2026-11-05")
+    T.set_daily_state("estavel", stress_level=1, day="2026-11-06")
+    assert get_activity("2026-11-01", "2026-11-30") == {"2026-11-02": 1.0}

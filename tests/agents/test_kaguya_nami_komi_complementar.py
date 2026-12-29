@@ -11,7 +11,7 @@ Como rodar:
 """
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from unittest.mock import patch
 
 import pytest
@@ -59,6 +59,21 @@ def test_habitos_consultam_o_dia_da_semana_local():
     with patch.object(fontes, "run_select", return_value=[]) as consulta:
         fontes.collect_habits(AGORA)          # 30/11/2026 é segunda-feira
     assert consulta.call_args.args[1]["dia"] == "MO"
+
+
+def test_habito_cumprido_pela_fonte_automatica_nao_avisa():
+    def linha(meta):
+        return [{"id": 6, "name": "Fechar o dia", "time_of_day": time(22, 15), "reminder_lead_min": 0,
+                 "source_provider_id": "maomao_day", "target_value": meta, "checked_today": False}]
+
+    def avisos(atividade, meta=None):
+        with patch.object(fontes, "run_select", return_value=linha(meta)), \
+                patch.object(fontes, "get_activity", return_value=atividade):
+            return len(fontes.collect_habits(AGORA))
+
+    assert avisos({"2026-11-30": 1.0}) == 0           # já cumprido: silêncio
+    assert avisos({}) == 1                            # ainda aberto (ou fonte fora do ar): avisa
+    assert avisos({"2026-11-30": 5.0}, meta=15) == 1  # leu 5 de 15 páginas: a meta ainda não foi batida
 
 
 def test_fonte_do_google_pede_hoje_e_amanha_sem_os_calendarios_espelho():
