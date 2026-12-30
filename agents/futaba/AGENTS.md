@@ -24,7 +24,7 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 - `add_game`/`update_play_log` aceitam `*_person_names`; `list_games(limit, offset)` devolve `total`/`offset`; `reorder_list(list_id, game_ids)` é atômico.
 - `build_stats_payload` segue o `StatsPayload` do DS (sem streaks nem "relíquias" por acessibilidade cognitiva); ano em andamento compara com o mesmo trecho do ano anterior.
 - `calendar_provider` usa tetos por categoria (300 sessões, 100 lançamentos, 100 marcos).
-- Jobs `futaba_steam_sync`/`futaba_xbox_sync`: a cada 6 h, independentes. Formato real da API Xbox **não verificado** (sem credenciais): conferido só por documentação e respostas simuladas.
+- Jobs `futaba_steam_sync`/`futaba_xbox_sync`: a cada 6 h, independentes. O dia da sessão vem da loja (`models_pure.session_day`), nunca do dia em que o job rodou: a Xbox informa o começo da partida (`lastTimePlayed`) e a Steam o fim (`rtime_last_played`, só em `GetOwnedGames`), conferido com dados reais em 30/12/2026. Formato real da API Xbox **não verificado** (sem credenciais): conferido só por documentação e respostas simuladas.
 
 ## Pontes Cross-Agent
 

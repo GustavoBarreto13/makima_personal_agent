@@ -15,7 +15,7 @@ from __future__ import annotations
 import random
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -73,17 +73,17 @@ def today_local() -> date:
 RECENT_WINDOW_DAYS = 14
 
 
-def last_played_date(value: int | float | str | datetime | None) -> date | None:
-    """Converte a "última vez jogado" de uma loja em data local.
+def _momento_local(value: int | float | str | datetime | None) -> datetime | None:
+    """Converte o horário informado por uma loja em data e hora de São Paulo.
 
     A Steam informa um número (segundos desde 1970, ``rtime_last_played``) e a Xbox um texto ISO
     (``lastTimePlayed``). Valores vazios, zero ou inválidos viram ``None`` (= "não sei").
 
-    Example:
-        >>> last_played_date(0) is None
-        True
-        >>> last_played_date("2026-11-15T23:30:00Z")
-        datetime.date(2026, 11, 15)
+    Args:
+        value: Número da Steam, texto da Xbox, ``datetime`` ou vazio.
+
+    Returns:
+        O momento no fuso ``America/Sao_Paulo``, ou ``None``.
     """
     if value in (None, "", 0):
         return None
@@ -99,7 +99,55 @@ def last_played_date(value: int | float | str | datetime | None) -> date | None:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=ZoneInfo("UTC"))
     # Converte para o fuso local antes de pegar o dia (jogou às 23h? ainda é o mesmo dia local).
-    return moment.astimezone(TZ_LOCAL).date()
+    return moment.astimezone(TZ_LOCAL)
+
+
+def last_played_date(value: int | float | str | datetime | None) -> date | None:
+    """Converte a "última vez jogado" de uma loja em data local.
+
+    Example:
+        >>> last_played_date(0) is None
+        True
+        >>> last_played_date("2026-11-15T23:30:00Z")
+        datetime.date(2026, 11, 15)
+    """
+    moment = _momento_local(value)
+    return moment.date() if moment else None
+
+
+def session_day(
+    value: int | float | str | datetime | None,
+    today: date,
+    *,
+    minutes_before: int = 0,
+) -> date:
+    """Diz em que dia uma sessão sincronizada foi jogada.
+
+    A sincronização roda de 6 em 6 horas, muitas vezes de madrugada. Por isso o dia vem do horário
+    informado pela loja, e não do dia em que a sincronização rodou. A sessão pertence ao dia em que
+    COMEÇOU: jogar das 23h à 1h conta como o primeiro dia.
+
+    Args:
+        value: Horário informado pela loja (ver ``last_played_date``).
+        today: Data local de hoje, usada se a loja não informou nada.
+        minutes_before: Minutos a voltar para achar o começo. A Xbox já informa o começo (use 0);
+            a Steam informa o fim (use a duração da sessão).
+
+    Returns:
+        O dia local da sessão, nunca no futuro.
+
+    Example:
+        >>> session_day("2026-12-29T22:47:36Z", date(2026, 12, 30))
+        datetime.date(2026, 12, 29)
+        >>> session_day("2026-11-10T03:20:00Z", date(2026, 11, 10), minutes_before=60)
+        datetime.date(2026, 11, 9)
+        >>> session_day(None, date(2026, 12, 30))
+        datetime.date(2026, 12, 30)
+    """
+    moment = _momento_local(value)
+    if moment is None:
+        return today
+    return min((moment - timedelta(minutes=minutes_before)).date(), today)
 
 
 def initial_import_status(

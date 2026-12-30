@@ -17,7 +17,7 @@ import requests
 
 from agents.db import run_dml, run_select
 from agents.futaba.metadata import enrich_game_metadata
-from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, today_local
+from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, session_day, today_local
 from agents.futaba.schema import ensure_schema
 from agents.futaba.tools import _resolve_game_identity
 from agents.futaba.xbox_auth import XboxAuth
@@ -149,6 +149,11 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
 
         plat, via_gp = _detect_xbox_platform(item)
 
+        # A Xbox informa o COMEÇO da última partida: esse é o dia da sessão, mesmo que a
+        # sincronização só rode de madrugada, já no dia seguinte.
+        last_played_raw = (item.get("titleHistory") or {}).get("lastTimePlayed")
+        dia_sessao = session_day(last_played_raw, hoje)
+
         existing = _resolve_game_identity(
             title=name,
             xbox_title_id=title_id,
@@ -180,7 +185,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
                 new_plat = "ambos"
 
             completed_100 = bool(existing.get("completed_100")) or reached_100
-            date_100 = existing.get("date_completed_100") or (hoje if reached_100 else None)
+            date_100 = existing.get("date_completed_100") or (dia_sessao if reached_100 else None)
 
             run_dml(
                 """
@@ -196,6 +201,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
                     gamerscore_total = GREATEST(gamerscore_total, %s),
                     completed_100 = %s,
                     date_completed_100 = %s,
+                    last_played_date = GREATEST(last_played_date, %s::date),
                     updated_at = NOW()
                 WHERE id = %s
                 """,
@@ -211,6 +217,8 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
                     gs_total,
                     completed_100,
                     date_100,
+                    # Sem sessão nova vai vazio, e o banco mantém a data que já existe.
+                    dia_sessao if delta >= MIN_DELTA_MINUTES else None,
                     gid,
                 ),
             )
@@ -222,7 +230,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
             # (ou fora de 14 dias) o jogo entra em "biblioteca", para não encher a tela "Jogando".
             status_inicial = initial_import_status(
                 xbox_min > 0 or ach_unlocked > 0,
-                last_played_date((item.get("titleHistory") or {}).get("lastTimePlayed")),
+                last_played_date(last_played_raw),
                 hoje,
             )
             run_dml(
@@ -273,7 +281,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
                     gs_unlocked,
                     gs_total,
                     hoje if xbox_min > 0 else None,
-                    hoje if xbox_min > 0 else None,
+                    dia_sessao if xbox_min > 0 else None,
                 ),
             )
             created += 1
@@ -289,7 +297,7 @@ def sync_xbox(full: bool = False) -> dict[str, Any]:
                 WHERE source IN ('steam_sync', 'xbox_sync') AND deleted = FALSE
                 DO UPDATE SET duration_minutes = play_logs.duration_minutes + EXCLUDED.duration_minutes
                 """,
-                (str(uuid.uuid4()), gid, name, hoje, delta, plat),
+                (str(uuid.uuid4()), gid, name, dia_sessao, delta, plat),
             )
             logs_recorded += 1
 

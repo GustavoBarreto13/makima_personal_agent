@@ -64,7 +64,7 @@ def test_steam_primeira_sincronizacao_e_delta_idempotente(db, monkeypatch):
     monkeypatch.setenv('STEAM_API_KEY', 'fake')
     monkeypatch.setenv('STEAM_ID64', 'fake')
     sample = {'appid': 1234, 'name': 'Hades', 'playtime_forever': 600}
-    with patch.object(steam_sync, '_fetch_recent_games', return_value=[sample]), patch.object(steam_sync, '_fetch_achievements', return_value=(0, 0)), patch.object(steam_sync, 'enrich_game_metadata', return_value={}):
+    with patch.object(steam_sync, '_fetch_recent_games', return_value=[sample]), patch.object(steam_sync, '_fetch_owned_games', return_value=[sample]), patch.object(steam_sync, '_fetch_achievements', return_value=(0, 0)), patch.object(steam_sync, 'enrich_game_metadata', return_value={}):
         assert steam_sync.sync_steam()['status'] == 'ok'
         assert run_select('SELECT id FROM play_logs') == []
         sample['playtime_forever'] = 630

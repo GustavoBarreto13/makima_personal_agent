@@ -20,7 +20,7 @@ import requests
 
 from agents.db import run_dml, run_select
 from agents.futaba.metadata import enrich_game_metadata
-from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, today_local
+from agents.futaba.models_pure import _norm, initial_import_status, last_played_date, session_day, today_local
 from agents.futaba.schema import ensure_schema
 from agents.futaba.tools import _resolve_game_identity
 
@@ -140,7 +140,12 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
     new_snapshot: dict[str, int] = dict(prev_snapshot)
 
     try:
-        games_raw = _fetch_owned_games(api_key, steam_id64) if full else _fetch_recent_games(api_key, steam_id64)
+        # A biblioteca completa é a única consulta que diz QUANDO cada jogo foi jogado pela última vez.
+        owned = _fetch_owned_games(api_key, steam_id64)
+        games_raw = owned if full else _fetch_recent_games(api_key, steam_id64)
+        # Guarda o horário por jogo, para a sessão cair no dia certo também na consulta de "recentes".
+        # Se esta busca falhar, nada é gravado e as horas entram na próxima sincronização.
+        last_played_by_app = {int(g["appid"]): g.get("rtime_last_played") for g in owned if g.get("appid")}
     except Exception as exc:  # noqa: BLE001
         err_msg = f"Falha ao consultar Steam Web API: {exc}"
         logger.warning("Futaba Steam: %s", err_msg)
@@ -169,6 +174,9 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
         previous = prev_snapshot.get(str(appid_int))
         delta = playtime - int(previous) if previous is not None else 0
         new_snapshot[str(appid_int)] = playtime
+        # A Steam informa o FIM da última partida: volta a duração para achar o dia em que ela começou.
+        last_played_raw = last_played_by_app.get(appid_int)
+        dia_sessao = session_day(last_played_raw, hoje, minutes_before=delta)
 
         existing = _resolve_game_identity(
             title=name,
@@ -199,7 +207,7 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
             if new_plat in ("xbox", "pc_gamepass"):
                 new_plat = "ambos"
             completed_100 = bool(existing.get("completed_100")) or reached_100
-            date_100 = existing.get("date_completed_100") or (hoje if reached_100 else None)
+            date_100 = existing.get("date_completed_100") or (dia_sessao if reached_100 else None)
 
             run_dml(
                 """
@@ -225,8 +233,8 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
                     date_100,
                     delta,
                     MIN_DELTA_MINUTES,
-                    hoje,
-                    hoje,
+                    dia_sessao,
+                    dia_sessao,
                     gid,
                 ),
             )
@@ -237,7 +245,7 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
             # (``not full``) só devolve jogos recentes, então ali a data pode faltar e ainda vale.
             status_inicial = initial_import_status(
                 playtime > 0,
-                last_played_date(item.get("rtime_last_played")),
+                last_played_date(last_played_raw),
                 hoje,
                 assume_recent=not full,
             )
@@ -282,7 +290,7 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
                     ach_unlocked,
                     ach_total,
                     hoje if playtime > 0 else None,
-                    hoje if playtime > 0 else None,
+                    dia_sessao if playtime > 0 else None,
                 ),
             )
             created += 1
@@ -298,7 +306,7 @@ def sync_steam(full: bool = False, include_unplayed: bool = True) -> dict[str, A
                 WHERE source IN ('steam_sync', 'xbox_sync') AND deleted = FALSE
                 DO UPDATE SET duration_minutes = play_logs.duration_minutes + EXCLUDED.duration_minutes
                 """,
-                (str(uuid.uuid4()), gid, name, hoje, delta),
+                (str(uuid.uuid4()), gid, name, dia_sessao, delta),
             )
             logs_recorded += 1
 

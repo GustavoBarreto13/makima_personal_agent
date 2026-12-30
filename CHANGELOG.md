@@ -39,6 +39,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Lembrete da Kaguya:** "Amanhã" e "Adiar 1h" agora mudam também a data da tarefa, quando ela era do mesmo dia do horário.
 - **Hermes volta a responder:** o modelo principal agora é o da OpenAI (`gpt-6.1-terra`), pela assinatura do ChatGPT. Os resumos automáticos também passam a usar ele.
 - **Busca da Kurisu acha a entrada certa:** um trecho que só repetia as palavras, ou que era apenas mais novo, passava na frente do mais parecido. Agora todos são comparados pela mesma medida, e a data só desempata resultados quase iguais.
+- **Futaba marca o dia certo:** o que você jogou à noite aparecia no dia seguinte, quando a sincronização rodava. Agora vale o dia em que a partida começou, na Steam e na Xbox.
+- **Uma revisão da semana só:** a Violet manda apenas a nova, escrita pelo Hermes. A antiga parou de sair.
 
 ## [0.85.0] - 2026-12-26
 

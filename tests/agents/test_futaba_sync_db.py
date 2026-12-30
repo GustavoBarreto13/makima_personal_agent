@@ -59,7 +59,11 @@ class SteamApi:
             if achs is None:
                 return _resp({}, 400)
             return _resp({"playerstats": {"achievements": [{"achieved": a} for a in achs]}})
-        return _resp({"response": {"game_count": len(self.games), "games": self.games}})
+        games = self.games
+        if "GetRecentlyPlayedGames" in url:
+            # Igual à Steam real: a consulta de "jogados recentemente" não diz QUANDO foi a última partida.
+            games = [{k: v for k, v in g.items() if k != "rtime_last_played"} for g in games]
+        return _resp({"response": {"game_count": len(games), "games": games}})
 
 
 @pytest.fixture
@@ -114,6 +118,20 @@ def test_steam_delta_acumula_no_dia_e_ignora_menos_de_5_min(steam):
     assert len(logs) == 1 and logs[0]["source"] == "steam_sync" and logs[0]["duration_minutes"] == 67
     mod.sync_steam()                                    # repetir sem mudança é idempotente
     assert run_select("SELECT duration_minutes FROM play_logs")[0]["duration_minutes"] == 67
+
+
+def test_steam_sessao_fica_no_dia_em_que_comecou(steam):
+    """Jogou das 23h20 às 0h20 e a sincronização só rodou depois: a sessão é do dia em que começou."""
+    from agents.db import run_select
+
+    api, mod = steam
+    api.games = [{"appid": 1, "name": "Hades", "playtime_forever": 600}]
+    mod.sync_steam()
+    # A Steam informa o FIM da partida: 0h20 de 10/11 em São Paulo (03h20 em UTC).
+    fim = datetime(2026, 11, 10, 3, 20, tzinfo=timezone.utc)
+    api.games[0].update(playtime_forever=660, rtime_last_played=int(fim.timestamp()))
+    mod.sync_steam()
+    assert str(run_select("SELECT played_date FROM play_logs")[0]["played_date"]) == "2026-11-09"
 
 
 def test_steam_conquistas_100_por_cento(steam):
@@ -242,6 +260,22 @@ def test_xbox_delta_gera_sessao_apenas_na_segunda_passada(xbox):
     assert run_select("SELECT duration_minutes, source FROM play_logs")[0]["duration_minutes"] == 45
     mod.sync_xbox()                                      # sem mudança: nada novo
     assert run_select("SELECT duration_minutes FROM play_logs")[0]["duration_minutes"] == 45
+
+
+def test_xbox_sessao_fica_no_dia_jogado_e_nao_no_da_sincronizacao(xbox):
+    """Bug de 30/12/2026: o que foi jogado ontem à noite aparecia no dia em que a sincronização rodou."""
+    from agents.db import run_select
+
+    api, mod = xbox
+    mod.sync_xbox()
+    assert str(_game("Halo Infinite")["last_played_date"]) == "2026-01-10"   # antes: o dia da importação
+    # A Xbox informa o COMEÇO da partida: 23h30 de 11/01 em São Paulo já é dia 12 em UTC.
+    halo = {**TITLES["titles"][0], "titleHistory": {"lastTimePlayed": "2026-01-12T02:30:00.1234567Z"}}
+    api.titles = {"titles": [halo]}
+    api.minutes["scid-halo"] = 345
+    mod.sync_xbox()
+    assert str(run_select("SELECT played_date FROM play_logs")[0]["played_date"]) == "2026-01-11"
+    assert str(_game("Halo Infinite")["last_played_date"]) == "2026-01-11"
 
 
 def test_xbox_funde_com_jogo_da_steam_e_soma_horas_hibridas(xbox):
