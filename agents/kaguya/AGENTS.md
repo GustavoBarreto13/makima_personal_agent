@@ -781,7 +781,7 @@ Resumo do que mudou na camada de lógica (detalhes de colunas em `docs/referenci
   "Concluído" ≡ tarefa concluída (soltar nela conclui; concluir move o card).
 - **Edição em massa** (`bulk_update_tasks(task_ids, action, value)`) numa transação, devolvendo `undo` (snapshot, com `pairs` para recorrentes);
   `undo_bulk_update(undo)` desfaz (reabre só as subtarefas fechadas junto e devolve a coluna). `postpone` leva para outro dia sem mexer no
-  prazo final; `complete` com `value="ask"` devolve `needs_cascade` sem gravar quando há subtarefas abertas (spec 097). **Histórico** em `task_activity` (mesma transação; `_log_activity` usa SAVEPOINT).
+  prazo final; `move_to_day` (`value={"day", "from"}`, spec 109) muda o dia e leva o bloco de horário junto; **toda mudança de `due_date` leva o bloco** (`update_task`, `set_due_date`, `postpone`, experimentos), sempre pelo trecho único `tools_tasks.block_to_day_sql`; `complete` com `value="ask"` devolve `needs_cascade` sem gravar quando há subtarefas abertas (spec 097). **Histórico** em `task_activity` (mesma transação; `_log_activity` usa SAVEPOINT).
 - **Excluir lista ≠ arquivar** (`deleted_at`); `list_deleted_projects`/`restore_deleted_project`; `list_projects_due_review` (cadência).
 - **Estatísticas** (`tools_stats.get_stats_payload`, `get_planning_insights`): `StatsPayload` + achados com ação sugerida
   ("você conclui só 30% do que coloca no Meu Dia"). O motor puro (`planning_stats.py`) é testado sem banco.

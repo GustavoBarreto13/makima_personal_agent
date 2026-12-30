@@ -4,6 +4,8 @@
 
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { fmtDate } from '../../../design/core/format'
+import { ApiError } from '../../../lib/api'
 import { writeOrQueue } from '../../../lib/offlineWrites'
 import { kaguyaApi, type MovedColumn } from '../api'
 import type { BulkAction, BulkUndo, Task } from '../types'
@@ -66,6 +68,9 @@ export async function runBulk(
     return true
   } catch (e) {
     toast(reason(e), { tone: 'error' })
+    // O servidor recusou a mudança de dia (a tarefa mudou em outro lugar, ou passaria do prazo): a tela busca o dado atual.
+    // Sem resposta do servidor não adianta buscar de novo, e a tela boa viraria uma tela de erro.
+    if (action === 'move_to_day' && e instanceof ApiError) deps.reload()
     return false
   }
 }
@@ -111,6 +116,13 @@ export const setPriority = (deps: ActionDeps, ids: number[], priority: number) =
 // Define ou remove a data de vencimento das tarefas informadas.
 export const setDueDate = (deps: ActionDeps, ids: number[], due: string | null) =>
   runBulk(deps, ids, 'set_due_date', due, due ? 'Data alterada.' : 'Data removida.')
+
+/**
+ * Muda uma tarefa de dia, levando junto o horário e a duração do bloco (spec 109).
+ * `from` é o dia em que a tela via a tarefa: se ela já não estiver nele, o servidor recusa. `undefined` = não conferir.
+ */
+export const moveToDay = (deps: ActionDeps, task: { id: number; title?: string }, day: string, from?: string | null) =>
+  runBulk(deps, [task.id], 'move_to_day', from === undefined ? { day } : { day, from }, `${task.title ? `“${task.title}”` : 'A tarefa'} foi para ${fmtDate(day)}`)
 
 // Move as tarefas informadas para outro projeto/lista.
 export const moveToProject = (deps: ActionDeps, ids: number[], projectId: number, projectName: string) =>

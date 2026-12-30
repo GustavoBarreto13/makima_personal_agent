@@ -99,7 +99,8 @@ Toda alteração de UI segue o fluxo `impeccable` sobre o Design System (`webapp
 2. Usar o comando adequado (`shape`/`craft` para novo; `polish`/`layout`/`adapt`/`harden`… para ajuste; `critique`/`audit` para revisão).
 3. **Em conflito, o Design System vence** — só as Regras duras da `makima-design-system` são fixas.
 4. **Nunca editar `DESIGN.md` ou `.impeccable/design.json` à mão** — alterar `tokens.json`/`DESIGN.body.md` e rodar `npm run tokens`.
-5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro e mobile (`< 640px`) e atualizar `src/design/conformance.json`. O Vitest completo não roda sozinho (CI desligado).
+5. Durante a implementação, rodar `./scripts/makima-check affected` com Node 22. Antes de entregar, rodar `impeccable detect --json <arquivos>` e `npm run audit:design`, verificar em claro/escuro, no celular (`< 640px`) e no monitor 2.5K (item 6) e atualizar `src/design/conformance.json`. O Vitest completo não roda sozinho (CI desligado).
+6. **Toda tela é testada também em 2.560 × 1.440, o monitor do Gustavo** (regra do usuário, 2026-12-29): conferir se ela usa a largura **e** a altura da janela, sem faixa vazia sobrando, e se o texto continua legível.
 
 ---
 
@@ -137,5 +138,5 @@ Ao lançar release (sempre a partir da `master` limpa):
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/097-mobile-rework/plan.md
+at specs/109-kaguya-calendario-cartoes/plan.md
 <!-- SPECKIT END -->

@@ -3,7 +3,7 @@
 // Evento do Google (calendário com escrita): título, duração, cor própria, duplicar e excluir. Itens dos outros agentes
 // são só leitura, com o atalho para abrir na origem. Excluir sempre confirma.
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Button, Icon, Menu, Select, confirm, toast, type MenuItem } from '../../../design'
 import { fmtDate } from '../../../design/core/format'
 import { gcalCalendarId, kaguyaApi } from '../api'
@@ -160,7 +160,8 @@ export function EventPopover({ ev, cals, pos, onClose, onRefresh }: Common & { p
 
 /** Menu do clique direito: as ações mais usadas sem abrir o detalhe. */
 // Menu de contexto rápido exibido ao clicar com o botão direito em um evento.
-export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen }: Common & { pos: { x: number; y: number }; onOpen: () => void }) {
+// `extra` acrescenta ações (a visão Cartões põe ali o "Mudar dia"). Sem ele, o menu das outras visões fica exatamente igual.
+export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen, extra }: Common & { pos: { x: number; y: number }; onOpen: () => void; extra?: MenuItem[] }) {
   const k = useKaguya()
   const editable = isEditable(ev, cals)
   const cal = cals.find((c) => c.id === ev.cal)
@@ -173,14 +174,34 @@ export function EventMenu({ ev, cals, pos, onClose, onRefresh, onOpen }: Common 
   } else if (ev.virtual && ev.seriesTaskId) {
     items.push({ id: 'series', label: 'Abrir série', onSelect: () => k.openTask(ev.seriesTaskId!) })
   }
+  if (extra) items.push(...extra)
   if (editable) {
     items.push({ id: 'dup', label: 'Duplicar', onSelect: guard(() => duplicate(ev, k), 'Não foi possível duplicar.') })
     items.push({ id: 'del', label: 'Excluir', onSelect: guard(() => remove(ev), 'Não foi possível excluir.') })
   } else if (ev.deepLink) items.push({ id: 'link', label: `Abrir em ${cal?.name ?? ev.cal}`, onSelect: () => { window.location.href = ev.deepLink! } })
+  // Com `extra`, o menu também é usado só pelo teclado: o foco entra nele, as setas andam e, ao fechar, o foco volta.
+  const box = useRef<HTMLDivElement>(null)
+  const byKeyboard = !!extra
+  useEffect(() => {
+    if (!byKeyboard) return
+    const back = document.activeElement as HTMLElement | null
+    box.current?.querySelector<HTMLElement>('.ds-mi')?.focus()
+    // Só devolve o foco se ninguém o pegou: "Abrir tarefa", por exemplo, leva o foco para o painel.
+    return () => { if (back?.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus() }
+  }, [byKeyboard])
+  // Setas ↑/↓ andam pelos itens e dão a volta no fim da lista.
+  const onArrows = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const all = [...(box.current?.querySelectorAll<HTMLElement>('.ds-mi') ?? [])]
+    all[(all.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+  }
+  // Altura reservada para o menu caber na janela: a de sempre ou, com itens a mais, uma folga maior.
+  const room = extra ? items.length * 40 + 24 : 200
   return (
     <>
       <div className="cal-pop-scrim" onClick={onClose} aria-hidden="true" />
-      <div className="cal-ctx" style={{ left: clamp(pos.x, 8, window.innerWidth - 220), top: clamp(pos.y, 8, window.innerHeight - 200) }}>
+      <div ref={box} onKeyDown={byKeyboard ? onArrows : undefined} className={`cal-ctx${extra ? ' kc-menu' : ''}`} style={{ left: clamp(pos.x, 8, window.innerWidth - 220), top: clamp(pos.y, 8, window.innerHeight - room) }}>
         <Menu items={items} onClose={onClose} label={`Ações de ${ev.title}`} className="kn-ctx-menu" />
       </div>
     </>

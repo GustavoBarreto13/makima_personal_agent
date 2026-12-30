@@ -135,12 +135,17 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
     if (!patch) { toast('A tarefa já estava neste quadrante.'); return }
     const snapshot = tasks
     const original = { priority: task.priority, due_date: task.due_date }
+    // Mudar a data leva o horário reservado junto (regra do servidor). Desfazer devolve também o horário exato de antes.
+    const undo = async () => {
+      await kaguyaApi.updateTask(task.id, undoPatch(original, patch))
+      if (patch.due_date !== undefined && task.start_at) await kaguyaApi.setTimeBlock(task.id, { start_at: task.start_at, end_at: task.end_at ?? undefined })
+    }
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...patch } : t)))
     try {
       await kaguyaApi.updateTask(task.id, patch)
       toast(`“${task.title}” foi para “${quad.label}”.`, {
         tone: 'success',
-        undo: () => { void kaguyaApi.updateTask(task.id, undoPatch(original, patch)).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) },
+        undo: () => { void undo().then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) },
       })
       k.reload()
     } catch (err) {

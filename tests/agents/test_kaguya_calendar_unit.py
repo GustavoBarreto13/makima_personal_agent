@@ -99,6 +99,9 @@ def test_list_tasks_in_range_desloca_bloco_das_ocorrencias_virtuais(monkeypatch)
     monkeypatch.setattr(C, "run_select", fake_run_select)
     import agents.kaguya.tools_tags as TT
     monkeypatch.setattr(TT, "_attach_tags", lambda items: items)
+    # Responsáveis (spec 109): sem banco, põe a mesma pessoa em todas as tarefas vivas.
+    import agents.kaguya.tools_tasks as T
+    monkeypatch.setattr(T, "_attach_assignees", lambda items: [{**t, "assignees": [{"id": "p-ana", "name": "Ana"}]} for t in items])
 
     itens = C.list_tasks_in_range("2026-12-06", "2026-12-12")
     assert calls["n"] == 2
@@ -114,3 +117,5 @@ def test_list_tasks_in_range_desloca_bloco_das_ocorrencias_virtuais(monkeypatch)
         ("2026-12-11", "2026-12-11T09:00:00-03:00", "2026-12-11T09:30:00-03:00"),
     ]
     assert all(v["id"] is None and v["series_task_id"] == 77 and v["context"] == "personal" and v["skipped"] is False for v in virtuais)
+    # A ocorrência prevista herda os responsáveis da série.
+    assert all(v["assignees"][0]["name"] == "Ana" for v in virtuais)

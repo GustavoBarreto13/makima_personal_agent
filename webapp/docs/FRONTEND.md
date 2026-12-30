@@ -334,10 +334,16 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
 - **Kanban e quadro de grupo**: estrutura e pele do shell antigo (título, linha de View, filtro com ordenação à direita, colunas "Vidro" com
   blur, cards de vidro, dnd, rodapé), em **tela inteira** (`Page full`).
 - **Colunas do quadro de uma lista**: alça no cabeçalho para arrastar e reordenar (`colsort:<id>` no mesmo `DndContext` dos cards; colisão filtrada por tipo de arraste) e o botão **Colunas** → `ColumnsManagerModal` (nome, tipo da coluna, concluídas, excluir, criar, subir/descer; salva em ordem segura e manda a ordem final em `PUT …/columns/order`). Tipos em `lib/columnKinds.ts`, compartilhados com o `ColumnModal`.
-- **Calendário** (Dia/Semana/Mês) com a estrutura do antigo (barra fixa, grade com rolagem própria, lateral de calendários com borda;
+- **Calendário** (Dia/Semana/Mês/Cartões) com a estrutura do antigo (barra fixa, grade com rolagem própria, lateral de calendários com borda;
   `Page full fill`): tarefas + Google + outros agentes, faixa de expediente/almoço, mover/redimensionar/criar por arraste (com
   Desfazer), bandejas "Sem horário" e "Sem data", popover e menu de contexto, três estilos de evento.
   Nota: `Page fill` dentro de `.kn-main-col` precisa de `width:100%; margin:0` (regra em `kaguya.css`): o `margin: 0 auto` do `.ds-page` encolhe a página num pai flex em coluna e o calendário vira uma coluna estreita no meio.
+  - **Cartões** (spec 109, `components/cards/`): o mês em cartões com letra maior, sobre os mesmos dados, Filtros e calendários ligados das
+    outras visões. Abas **Calendário**, **Sem data** (8 por vez; Hoje, Amanhã ou Escolher dia) e **Todas** (o mês em lista). Regras puras em
+    `lib/cards.ts`; tudo que grava (mover, concluir, criar), com Desfazer, em `useCardActions.ts`. Mover usa a ação `move_to_day`, a mesma de arrastar no Mês.
+  - **Propriedades** (`CardsProps`): campos do cartão, concluídas, fins de semana, cartões por dia e cor, em `ds:prefs:kaguya-cartoes`
+    (`readCardPrefs` corrige valor estranho). O que um ajuste esconde é avisado na tela.
+  - Abaixo de 640px, `CardsPhone`: o mês com pontinhos e a lista do dia tocado. De 1.800px para cima, Propriedades abre ao lado do mês, sem cobrir.
 - **Organizar** (`#organizar`): listas, grupos, smart-lists (construtor de regras com todos os campos), locais (Onde @), revisão
   semanal e processamento do Inbox (wizard com teclas 1–6).
 - **Estatísticas**: `StatsPage` + aba **Planejamento** (onde o plano falha). **Foco**, **Hábitos** (com arquivados), **Metas**,

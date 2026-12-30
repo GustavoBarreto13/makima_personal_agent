@@ -838,7 +838,12 @@ def update_experiment(
                         ref = due
                     nxt = _first_occurrence_on_or_after(final_cad, sd, ed, ref)
                     if nxt and nxt != due:
-                        cur.execute("UPDATE tasks SET due_date = %s, updated_at = now() WHERE id = %s", (nxt, task_id))
+                        # O horário reservado da ocorrência acompanha a data nova. Import aqui dentro: os dois módulos se usam.
+                        from agents.kaguya.tools_tasks import block_to_day_sql  # noqa: PLC0415
+                        cur.execute(
+                            f"UPDATE tasks SET due_date = %(day)s, {block_to_day_sql()}, updated_at = now() WHERE id = %(id)s",
+                            {"day": nxt, "id": task_id},
+                        )
                     _write_series_rule(cur, task_id, _rrule_for(final_cad, sd, ed), sd)
                     touched.append(task_id)
     _push_tasks(touched)

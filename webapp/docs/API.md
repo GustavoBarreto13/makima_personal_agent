@@ -86,7 +86,7 @@ O token carrega `{kind, id}` e só age no próprio tipo; ação de outro tipo re
 
 | `kind` do token | Ações | Sucesso (`200`) |
 |---|---|---|
-| `task` | `complete` · `focus` · `snooze_1h` · `tomorrow` | `{status, message, undo, undo_token, undo_action}`. Concluir de novo devolve ok, sem repetir. Adiar move o bloco de tempo (`start_at`) ou `due_date`/`due_time` |
+| `task` | `complete` · `focus` · `snooze_1h` · `tomorrow` | `{status, message, undo, undo_token, undo_action}`. Concluir de novo devolve ok, sem repetir. Adiar move o bloco de tempo (`start_at`), e a data junto se era o mesmo dia; sem bloco, move `due_date`/`due_time` |
 | `nami_inbox` (spec 092) | `nami_accept` · `nami_ignore` | `{status, message, undo: true, undo_token}` |
 | `task_undo` (o `undo_token` da tarefa, spec 093) | `task_undo` | `{status, message}`. `409` se a tarefa mudou depois ou se já foi desfeita |
 | `focus_undo` (spec 100) | `focus_undo` | Encerra o foco começado pelo aviso |
@@ -801,7 +801,7 @@ estão nos contratos das specs: `specs/011-tasks-mvp/contracts/`,
 | `GET` | `/api/tasks/trash` | Lista a lixeira (soft delete), opcionalmente por lista. |
 | `GET` | `/api/tasks/{task_id}` | Busca uma tarefa pelo id (com subtarefas, recorrência, tags e responsáveis). |
 | `POST` | `/api/tasks` | Cria uma tarefa ou subtarefa (o webapp permite título vazio para edição inline). Campos da spec 088: `effort` (1 rápida · 2 média · 3 alta energia; `null` = sem), `executor` (`me`/`ai`/`ai_me`) e `deadline_time` (hora do prazo, informativa); o `PATCH /api/tasks/{id}` aceita os mesmos. |
-| `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). Aceita `deadline` (prazo/data fim; `null` limpa; 400 se antes de `due_date`). |
+| `PATCH` | `/api/tasks/{task_id}` | Edita uma tarefa (mover de lista aplica a regra da coluna). Aceita `deadline` (prazo/data fim; `null` limpa; 400 se antes de `due_date`). Mudar `due_date` leva o bloco de horário para o dia novo; `null` tira o bloco (spec 109). |
 | `GET` | `/api/tasks/{task_id}/experiment` | `{experiment, available}`: o experimento de que a tarefa é o check-in, ou os experimentos sem tarefa para anexar; alimenta a seção "Experimento" do painel. |
 | `POST` | `/api/tasks/{task_id}/complete` | Completa a tarefa; `needs_cascade` volta como 200 pedindo confirmação (repetir com `cascade=true`). |
 | `POST` | `/api/tasks/{task_id}/reopen` | Reabre uma tarefa concluída (bloqueado se o pai está concluído). |
@@ -887,7 +887,7 @@ Campo dedicado (não tag) — no máximo um contexto por tarefa.
 
 | Método | Rota | O que faz |
 |---|---|---|
-| `GET` | `/api/tasks/calendar` | Tarefas datadas + ocorrências virtuais das recorrentes na janela (`?start=&end=&project_id=`). |
+| `GET` | `/api/tasks/calendar` | Tarefas datadas + ocorrências virtuais das recorrentes na janela (`?start=&end=&project_id=`). Cada uma traz `tags` e `assignees` (as virtuais herdam os da série). |
 | `GET` | `/api/tasks/calendar/sources` | Fontes de calendário do hub (kaguya, nami, frieren, violet, akane, marin, mai, komi + calendários Google), com prefs. Os 7 calendários-espelho da spec 069 (`Nami — Finanças` … `Komi — Pessoas`) são **omitidos** — a fonte do hub já os representa; ver o parágrafo abaixo. |
 | `GET` | `/api/tasks/calendar/aggregate` | Agrega eventos de todos os provedores num feed único (`?start=&end=&sources=`). |
 | `GET` | `/api/tasks/calendar/prefs` | Preferências de exibição (cor/visibilidade) de todos os calendários. |
@@ -998,7 +998,7 @@ Para vários avisos por tarefa, envie `reminder_leads_min` no POST ou PATCH, por
 | `PUT` / `DELETE` | `/api/tasks/schedule/overrides/{day}` | Cria/atualiza ou remove a exceção de um dia (`AAAA-MM-DD`). |
 | `GET` / `POST` | `/api/tasks/{id}/dependencies` | Lista (`blocked_by`, `blocking`, `is_blocked`) ou adiciona "depende de" (ciclo → 400). |
 | `DELETE` | `/api/tasks/{id}/dependencies/{blocked_by_id}` | Remove a dependência. |
-| `POST` | `/api/tasks/bulk` | Ação em massa em uma transação (`complete`, `reopen`, `delete`, `set_project`, `set_priority`, `set_due_date`, `set_start_date`, `add_tag`, `remove_tag`, `add_to_my_day`, `remove_from_my_day`, `postpone`). `postpone` leva a tarefa para o dia de `value`: o início muda, o vencimento só se for antes, e o prazo final nunca. `complete` com `value: "ask"` devolve `needs_cascade` sem gravar quando há subtarefas abertas. Devolve `undo` (snapshot). |
+| `POST` | `/api/tasks/bulk` | Ação em massa em uma transação (`complete`, `reopen`, `delete`, `set_project`, `set_priority`, `set_due_date`, `set_start_date`, `add_tag`, `remove_tag`, `add_to_my_day`, `remove_from_my_day`, `postpone`, `move_to_day`). `move_to_day` recebe `value: {day, from}`, muda o dia e leva junto o bloco de horário, com a mesma hora; se a tarefa já não está em `from`, recusa (spec 109). `set_due_date` também leva o bloco, e sem data tira o bloco; `postpone` leva o bloco que estava antes do dia escolhido. `postpone` leva a tarefa para o dia de `value`: o início muda, o vencimento só se for antes, e o prazo final nunca. `complete` com `value: "ask"` devolve `needs_cascade` sem gravar quando há subtarefas abertas. Devolve `undo` (snapshot). |
 | `POST` | `/api/tasks/bulk/undo` | Desfaz uma ação em massa a partir do `undo` devolvido. |
 | `GET` | `/api/tasks/completed` | Logbook: concluídas por dia local (`?start=&end=&space=&project_id=&q=&limit=&offset=`), com a contagem por dia. |
 | `GET` | `/api/tasks/{id}/activity` | Histórico de eventos da tarefa (`task_activity`). |

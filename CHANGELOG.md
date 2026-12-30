@@ -21,12 +21,17 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Modos do Hoje (spec 101):** Meu dia, Trabalho, Estudos, Lazer, Viagem e Baixa energia, e até três seus. Lazer sugere no máximo três opções, pelo tempo que você tem.
 - **Tudo sem internet no app (spec 102):** leia, busque e registre em todos os agentes, inclusive diário e Maomao, com a cópia criptografada no celular. Se algo mudou em dois aparelhos, você escolhe qual fica.
 - **Continuar de onde parou (spec 103):** a nota ou a conversa oferece voltar ao ponto do outro aparelho, sem mover a tela sozinha. Dá para mandar link, texto ou arquivo, e escolher avisar só no aparelho em uso.
+- **Calendário em cartões (spec 109):** uma visão nova na Kaguya, ao lado de Dia, Semana e Mês, com letra maior e o título inteiro. Arraste para mudar de dia, crie e conclua ali mesmo, com Desfazer. Tem abas Sem data e Todas, um menu Propriedades e, no celular, o mês com a lista do dia.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
 
 ### Changed
 - **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
+
+### Fixed
+- **Mudar a data leva o horário reservado junto** (Kaguya): no Mês do Calendário, nos atalhos das listas, no Eisenhower, em "Adiar", pelos bots e nos experimentos. Hora e duração ficam iguais. Antes só a data mudava e a tarefa ficava no dia antigo do calendário. Tirar a data também tira o horário, com Desfazer.
+- **Lembrete da Kaguya:** "Amanhã" e "Adiar 1h" agora mudam também a data da tarefa, quando ela era do mesmo dia do horário.
 
 ## [0.85.0] - 2026-12-26
 

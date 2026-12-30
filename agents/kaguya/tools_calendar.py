@@ -65,12 +65,12 @@ def list_tasks_in_range(
         space: ``work`` | ``personal`` restringe ao espaço da lista (spec 075); ``None`` = todos.
 
     Returns:
-        Lista de tarefas serializadas (cada uma com ``context`` herdado da lista).
+        Lista de tarefas serializadas (cada uma com ``context`` herdado da lista, ``tags`` e ``assignees``).
         Reais com ``is_virtual=False``; virtuais com
         ``is_virtual=True``, ``series_task_id`` e ``id=None``. **Listagem**.
     """
     # Import lazy: ``tools_tasks`` importa indiretamente deste domínio; evitamos ciclo.
-    from agents.kaguya.tools_tasks import _qualified, _serialize_task
+    from agents.kaguya.tools_tasks import _attach_assignees, _qualified, _serialize_task
     from agents.kaguya.tools_tags import _attach_tags
 
     # Filtro opcional por lista, sempre parametrizado.
@@ -105,6 +105,8 @@ def list_tasks_in_range(
         item["is_virtual"] = False  # linha real
         reais.append(item)
     reais = _attach_tags(reais)
+    # Responsáveis (Komi): a visão Cartões pode mostrar a pessoa no cartão (spec 109). Uma consulta só para todas as tarefas.
+    reais = _attach_assignees(reais)
 
     # ── 2) Ocorrências virtuais das recorrentes ativas ──
     # Lemos a regra (rrule/mode/anchor) junto com a tarefa viva da série. As datas cruas
@@ -127,15 +129,16 @@ def list_tasks_in_range(
         params,
     )
 
-    # Anexa as tags às tarefas vivas (as virtuais herdam as mesmas etiquetas da série).
+    # Anexa as tags e os responsáveis às tarefas vivas (as virtuais herdam os mesmos da série).
     live_serialized = []
     for r in rec_rows:
         live = _serialize_task(r)
         live["project_name"] = r["project_name"]
         live["context"] = r.get("context") or "personal"
         live_serialized.append(live)
-    live_serialized = _attach_tags(live_serialized)
+    live_serialized = _attach_assignees(_attach_tags(live_serialized))
     tags_por_id = {t["id"]: t.get("tags", []) for t in live_serialized}
+    pessoas_por_id = {t["id"]: t.get("assignees", []) for t in live_serialized}
 
     virtuais = []
     janela_ini = date.fromisoformat(start_date)
@@ -166,6 +169,7 @@ def list_tasks_in_range(
             ocorrencia["project_name"] = r["project_name"]
             ocorrencia["context"] = r.get("context") or "personal"
             ocorrencia["tags"] = tags_por_id.get(r["id"], [])
+            ocorrencia["assignees"] = pessoas_por_id.get(r["id"], [])
             virtuais.append(ocorrencia)
 
     # Reais + virtuais, ordenadas por data (string ISO ordena cronologicamente).

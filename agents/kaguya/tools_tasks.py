@@ -1481,6 +1481,26 @@ def create_task(
 # ─────────────────────────────────────────────────────────────────────────────
 # Edição / mover
 # ─────────────────────────────────────────────────────────────────────────────
+def block_to_day_sql(hour: str = "(start_at AT TIME ZONE 'America/Sao_Paulo')::time") -> str:
+    """Montar o trecho de UPDATE que leva o bloco de horário para o dia ``%(day)s``
+
+    É a regra única de "mudou a data, o horário reservado vai junto" (spec 109): listas, calendário, Eisenhower,
+    adiar e bots usam este mesmo trecho. A hora (de São Paulo) e a duração ficam iguais.
+    Tarefa sem bloco continua sem bloco. Com ``day`` vazio (tarefa sem data), o bloco também sai.
+
+    Args:
+        hour: Expressão SQL da hora de início no dia novo. O padrão é a hora que o bloco já tem.
+
+    Returns:
+        ``"start_at = ..., end_at = ..."``, para usar num ``UPDATE tasks SET`` que receba o parâmetro ``day``.
+    """
+    # Início novo = dia novo + hora. No SQL, qualquer conta com dia vazio dá vazio: é assim que "sem data" tira o bloco.
+    start = f"((%(day)s::date + {hour}) AT TIME ZONE 'America/Sao_Paulo')"
+    # O UPDATE lê sempre os valores antigos: `end_at - start_at` é a duração de antes da mudança.
+    return (f"start_at = CASE WHEN start_at IS NOT NULL THEN {start} END, "
+            f"end_at = CASE WHEN start_at IS NOT NULL THEN {start} + (end_at - start_at) END")
+
+
 def update_task(
     task_id: int,
     title: Optional[str] = None,
@@ -1524,8 +1544,9 @@ def update_task(
         description: Notas. Omitido (``_UNSET``) = não mexe; ``None`` = limpa
             (grava NULL); string = grava — mesma semântica de ``due_date``.
         due_date: Data de vencimento (``YYYY-MM-DD``). Omitido = não mexe;
-            ``None`` = limpa a data (grava NULL — e arrasta due_time junto);
-            string = grava a data.
+            ``None`` = limpa a data (grava NULL — e arrasta due_time e o bloco de horário junto);
+            string = grava a data. Se a data mudou, o bloco de horário vai para o dia novo, com a mesma
+            hora e duração (ou na hora de ``due_time``, se ela veio junto).
         due_time: Hora de vencimento (``HH:MM``). Omitido = não mexe;
             ``None`` = limpa só a hora; string = grava a hora (exige data já existente
             ou due_date enviado junto). Ignorado se due_date=None (hora cai junto).
@@ -1640,6 +1661,13 @@ def update_task(
                         return {"status": "error", "message": "Hora de vencimento exige uma data."}
                 sets.append("due_time = %(due_time)s")
                 params["due_time"] = due_time   # None → limpa só a hora; string → grava
+
+            # A data mudou: o horário reservado vai junto, senão a tarefa continuaria no dia antigo do calendário.
+            # Reenviar a mesma data não mexe em nada (o Meu Dia pode reservar um horário em outro dia).
+            if due_date is not _UNSET and str(due_date) != str(existing[0]):
+                params["day"] = due_date
+                # Data e hora novas no mesmo pedido: o bloco começa na hora nova.
+                sets.append(block_to_day_sql("%(due_time)s::time") if params.get("due_time") else block_to_day_sql())
 
             # due_date/due_time mudaram de verdade → rearma o alarme do lembrete pontual
             # (kaguya_due_reminders, scheduler/): reagendar deve poder notificar de novo.
@@ -2042,7 +2070,7 @@ def _reschedule_task(task_id: int, delta: Optional[timedelta], tomorrow: bool) -
     """Move o horário de uma tarefa (base de ``snooze_task`` e ``postpone_to_tomorrow``).
 
     Com bloco de tempo (``start_at``), o bloco inteiro anda junto, porque é ele que manda no
-    lembrete. Sem bloco, muda ``due_date``/``due_time``. A chave de "já avisei" do lembrete
+    lembrete, e a data acompanha se era o mesmo dia (sem passar do prazo). Sem bloco, muda ``due_date``/``due_time``. A chave de "já avisei" do lembrete
     inclui o horário, então o aviso se rearma sozinho.
 
     Args:
@@ -2074,9 +2102,12 @@ def _reschedule_task(task_id: int, delta: Optional[timedelta], tomorrow: bool) -
 
             if start_at is not None:
                 duracao = (end_at - start_at) if end_at is not None else timedelta(minutes=30)
+                # A data só acompanha se estava no dia do bloco. Bloco reservado hoje para algo que vence sexta não muda a sexta.
                 cur.execute(
-                    "UPDATE tasks SET start_at = %s, end_at = %s, updated_at = now() WHERE id = %s",
-                    (novo, novo + duracao, task_id),
+                    "UPDATE tasks SET due_date = CASE WHEN due_date = (start_at AT TIME ZONE 'America/Sao_Paulo')::date "
+                    "AND (deadline IS NULL OR deadline >= %(day)s) THEN %(day)s ELSE due_date END, "
+                    "start_at = %(start)s, end_at = %(end)s, updated_at = now() WHERE id = %(id)s",
+                    {"day": novo.date(), "start": novo, "end": novo + duracao, "id": task_id},
                 )
             else:
                 cur.execute(

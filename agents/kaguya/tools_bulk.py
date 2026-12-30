@@ -6,11 +6,12 @@ anterior que ``undo_bulk_update`` sabe reverter. Tudo-ou-nada: se qualquer id fa
 Ações: ``complete`` · ``reopen`` · ``delete`` · ``set_project`` · ``set_priority`` · ``set_due_date`` ·
 ``set_start_date`` · ``add_tag`` · ``remove_tag`` · ``add_to_my_day`` · ``remove_from_my_day`` ·
 ``set_effort`` · ``set_executor`` · ``set_gtd_status`` · ``set_context`` (spec 088: classificar em lote) ·
-``postpone`` (spec 097: o "Adiar" do Hoje).
+``postpone`` (spec 097: o "Adiar" do Hoje) · ``move_to_day`` (spec 109: mudar de dia levando o bloco de horário junto).
 """
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Optional
 
 from agents.db import get_conn
@@ -21,13 +22,15 @@ _RESTORABLE = {
     "project_id", "column_id", "priority", "due_date", "due_time", "start_date", "my_day_date",
     # spec 088: campos do GTD que o Hermes preenche em lote (e que o "Desfazer" precisa devolver).
     "effort", "executor", "gtd_status", "context_id",
+    # spec 109: mudar de dia leva o bloco de horário junto. O aviso já enviado também volta, para não tocar duas vezes.
+    "start_at", "end_at", "due_reminder_sent_at",
 }
 
 # Ações aceitas; qualquer outra é recusada antes de tocar no banco.
 ACTIONS = (
     "complete", "reopen", "delete", "set_project", "set_priority", "set_due_date",
     "set_start_date", "postpone", "add_tag", "remove_tag", "add_to_my_day", "remove_from_my_day",
-    "set_effort", "set_executor", "set_gtd_status", "set_context",
+    "set_effort", "set_executor", "set_gtd_status", "set_context", "move_to_day",
 )
 
 
@@ -66,6 +69,52 @@ def _move_next_actions_to_todo(cur, ids: list[int]) -> None:
             cur.execute("UPDATE tasks SET column_id = %s WHERE id = %s", (todo["id"], task_id))
 
 
+def _move_to_day(cur, ids: list[int], value: Any) -> dict:
+    """Mudar tarefas de dia, levando o bloco de horário junto
+
+    A data e o bloco mudam no mesmo comando: ou vai tudo, ou não vai nada. A hora (de São Paulo) e a duração ficam iguais.
+
+    Args:
+        cur: Cursor da transação em andamento.
+        ids: Tarefas que vão mudar de dia.
+        value: ``{"day": destino, "from": dia em que a tela via a tarefa}``; ``from`` é opcional.
+
+    Returns:
+        ``{"status": "ok", "undo": {...}}`` ou ``{"status": "error", "message": ...}`` sem gravar nada.
+    """
+    # O valor vem do navegador: só aceita um dia que exista de verdade no calendário.
+    try:
+        day = date.fromisoformat(value["day"]).isoformat()
+    except (TypeError, KeyError, ValueError):
+        return {"status": "error", "message": "Informe o dia."}
+    # "Dia atual" é o do bloco de horário (em São Paulo) ou, sem bloco, a data da tarefa: o mesmo dia que o calendário mostra.
+    # FOR UPDATE segura a tarefa até o fim da transação, para ninguém mudá-la entre a conferência e a gravação.
+    cur.execute(
+        "SELECT COALESCE((start_at AT TIME ZONE 'America/Sao_Paulo')::date, due_date), deadline "
+        "FROM tasks WHERE id = ANY(%s) FOR UPDATE",
+        (ids,),
+    )
+    for current, deadline in cur.fetchall():
+        if "from" in value and _iso(current) != value["from"]:
+            return {"status": "error", "message": "Essa tarefa mudou em outro lugar. Confira o dia dela."}
+        if deadline is not None and deadline.isoformat() < day:
+            return {"status": "error", "message": "O prazo não pode ser antes da data."}
+    # Foto do estado anterior, para o Desfazer devolver tudo igual.
+    snap = _snapshot(cur, ids, ("due_date", "start_at", "end_at", "gtd_status", "due_reminder_sent_at"))
+    cur.execute(
+        f"UPDATE tasks SET due_date = %(day)s::date, {T.block_to_day_sql()}, "
+        # "Algum dia" quer dizer "sem data": ao ganhar um dia, a tarefa sai de lá.
+        "gtd_status = CASE WHEN gtd_status = 'someday' THEN NULL ELSE gtd_status END, "
+        # Dia novo: o aviso pode tocar de novo.
+        "due_reminder_sent_at = NULL, updated_at = now() WHERE id = ANY(%(ids)s)",
+        {"day": day, "ids": ids},
+    )
+    for row in snap:
+        if row["due_date"] != day:
+            T._log_activity(cur, row["id"], "rescheduled", from_value=row["due_date"], to_value=day)
+    return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+
 def bulk_update_tasks(task_ids: list[int], action: str, value: Any = None) -> dict:
     """Aplica ``action`` a todas as ``task_ids`` numa única transação.
 
@@ -75,7 +124,9 @@ def bulk_update_tasks(task_ids: list[int], action: str, value: Any = None) -> di
         value: Parâmetro da ação — ``set_project``: id da lista; ``set_priority``: 0–3;
             ``set_due_date``/``set_start_date``/``add_to_my_day``: ``YYYY-MM-DD`` (ou ``None``:
             limpa a data / usa hoje no Meu Dia); ``complete``: ``"ask"`` devolve ``needs_cascade`` sem gravar quando há
-            subtarefas abertas, para a tela perguntar antes; ``postpone``: ``YYYY-MM-DD``; ``add_tag``/``remove_tag``: nome da tag.
+            subtarefas abertas, para a tela perguntar antes; ``postpone``: ``YYYY-MM-DD``; ``add_tag``/``remove_tag``: nome da tag;
+            ``move_to_day``: ``{"day": "YYYY-MM-DD", "from": "YYYY-MM-DD" ou None}``. ``from`` é o dia em que a tela via
+            a tarefa; se ela já não estiver nele, nada é gravado. Sem a chave ``from``, não há essa conferência.
 
     Returns:
         ``{"status": "ok", "affected": n, "undo": {...}}`` — passe ``undo`` a
@@ -198,17 +249,20 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
         return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
 
     if action == "set_due_date":
-        snap = _snapshot(cur, ids, ("due_date", "due_time"))
-        # Sem data, a hora cai junto (CHECK: due_time exige due_date).
+        snap = _snapshot(cur, ids, ("due_date", "due_time", "start_at", "end_at"))
+        # Sem data, a hora cai junto (CHECK: due_time exige due_date). O bloco de horário acompanha a data nos dois casos.
         cur.execute(
-            "UPDATE tasks SET due_date = %s, due_time = CASE WHEN %s::date IS NULL THEN NULL ELSE due_time END, "
-            "due_reminder_sent_at = NULL, updated_at = now() WHERE id = ANY(%s)",
-            (value, value, ids),
+            "UPDATE tasks SET due_date = %(day)s, due_time = CASE WHEN %(day)s::date IS NULL THEN NULL ELSE due_time END, "
+            f"{T.block_to_day_sql()}, due_reminder_sent_at = NULL, updated_at = now() WHERE id = ANY(%(ids)s)",
+            {"day": value, "ids": ids},
         )
         for s in snap:
             if s["due_date"] != value:
                 T._log_activity(cur, s["id"], "rescheduled", from_value=s["due_date"], to_value=value)
         return {"status": "ok", "undo": {"kind": "restore_fields", "rows": snap}}
+
+    if action == "move_to_day":
+        return _move_to_day(cur, ids, value)
 
     if action == "set_start_date":
         snap = _snapshot(cur, ids, ("start_date",))
@@ -230,7 +284,13 @@ def _apply(cur, ids: list[int], action: str, value: Any) -> dict:
         # (ou não vence) só fica escondida até lá. O prazo final (`deadline`) nunca muda.
         if not value:
             return {"status": "error", "message": "Informe até quando adiar."}
-        snap = _snapshot(cur, ids, ("due_date", "start_date", "my_day_date"))
+        snap = _snapshot(cur, ids, ("due_date", "start_date", "my_day_date", "start_at", "end_at"))
+        # Horário reservado antes da data escolhida vai para ela. Tem de vir primeiro: olha o bloco como estava.
+        cur.execute(
+            f"UPDATE tasks SET {T.block_to_day_sql()} WHERE id = ANY(%(ids)s) "
+            "AND (start_at AT TIME ZONE 'America/Sao_Paulo')::date < %(day)s::date",
+            {"day": value, "ids": ids},
+        )
         cur.execute(
             "UPDATE tasks SET due_date = CASE WHEN due_date < %(v)s::date THEN %(v)s::date ELSE due_date END, "
             "start_date = %(v)s::date, due_reminder_sent_at = NULL, updated_at = now(), "

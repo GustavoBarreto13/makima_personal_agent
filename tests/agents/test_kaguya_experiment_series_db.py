@@ -203,6 +203,14 @@ def test_mudar_o_fim_reescreve_o_until():
     assert rrule.endswith(f"UNTIL={_dia(9).strftime('%Y%m%d')}")
 
 
+def test_mudar_o_inicio_leva_o_horario_reservado():
+    exp_id, tid = _criar(0, 6)
+    T.set_time_block(tid, f"{_dia(0).isoformat()}T19:00:00-03:00", f"{_dia(0).isoformat()}T19:45:00-03:00")
+    assert E.update_experiment(exp_id, start_date=_dia(2).isoformat())["status"] == "ok"
+    (due, ini, fim), = _q("SELECT due_date, start_at AT TIME ZONE 'America/Sao_Paulo', end_at AT TIME ZONE 'America/Sao_Paulo' FROM tasks WHERE id = %s", (tid,))
+    assert due == ini.date() == _dia(2) and (ini.hour, fim - ini) == (19, timedelta(minutes=45))
+
+
 def test_concluir_o_experimento_encerra_a_serie():
     exp_id, tid = _criar(0, 4)
     assert E.review_experiment(exp_id, "persist", "funcionou")["status"] == "ok"

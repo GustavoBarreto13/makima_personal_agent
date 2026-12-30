@@ -14,7 +14,7 @@ import { title } from './Calendar'
 
 const api = vi.hoisted(() => ({
   sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), calendar: vi.fn(), calendarAggregate: vi.fn(), calendarEvents: vi.fn(), calendarSources: vi.fn(),
-  gcalStatus: vi.fn(), taskFilterIds: vi.fn(), setCalendarPref: vi.fn(), updateTask: vi.fn(), setTimeBlock: vi.fn(), clearTimeBlock: vi.fn(), getTask: vi.fn(), bulk: vi.fn(), remove: vi.fn(),
+  gcalStatus: vi.fn(), taskFilterIds: vi.fn(), setCalendarPref: vi.fn(), updateTask: vi.fn(), setTimeBlock: vi.fn(), clearTimeBlock: vi.fn(), getTask: vi.fn(), bulk: vi.fn(), bulkUndo: vi.fn(), createTask: vi.fn(), remove: vi.fn(),
   createCalendarEvent: vi.fn(), deleteCalendarEvent: vi.fn(), updateCalendarEvent: vi.fn(), duplicateTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
   focus: { active: vi.fn() },
   schedule: { get: vi.fn(), overrides: vi.fn() },
@@ -26,6 +26,7 @@ vi.mock('../../../lib/offlineWrites', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/offlineWrites')>()),
   writeOrQueue: async (_method: string, path: string, body: Record<string, unknown>) => {
     if (path === '/api/tasks/bulk') return { queued: false, data: await api.bulk(body.task_ids, body.action, body.value) }
+    if (path === '/api/tasks') return { queued: false, data: await api.createTask(body) }
     throw new Error(`escrita não simulada: ${path}`)
   },
 }))
@@ -63,6 +64,7 @@ beforeEach(() => {
   api.setCalendarPref.mockResolvedValue({ status: 'ok' })
   for (const f of ['updateTask', 'setTimeBlock', 'clearTimeBlock', 'remove', 'createCalendarEvent', 'deleteCalendarEvent', 'updateCalendarEvent']) api[f as 'remove'].mockResolvedValue({ status: 'ok', id: 99 })
   api.duplicateTask.mockResolvedValue({ status: 'ok', id: 99 })
+  api.bulkUndo.mockResolvedValue({ status: 'ok' })
   api.bulk.mockResolvedValue({ status: 'ok', undo_token: null, changed: 1 })
   api.getTask.mockImplementation(async (id: number) => task({ id, title: id === 10 ? 'Reunião' : 'Tarefa' }))
   api.activity.mockResolvedValue([])
@@ -223,16 +225,19 @@ describe('Calendário — fontes, bandejas e soltar', () => {
     expect(api.updateTask).toHaveBeenCalledWith(11, { due_date: TODAY })
   })
 
-  it('no mês, soltar uma tarefa noutro dia muda só o vencimento', async () => {
+  it('no mês, soltar uma tarefa com horário reservado noutro dia leva o horário junto, com Desfazer', async () => {
+    api.bulk.mockResolvedValue({ status: 'ok', undo: { kind: 'restore_fields', rows: [] }, changed: 1 })
     const user = await open()
     await user.click(await screen.findByRole('button', { name: 'Mês' }))
     const target = addDaysISO(TODAY, 2)
     // O nome do mês entra na busca: a grade também mostra dias do mês vizinho, com o mesmo número.
     const label = new RegExp(`^${Number(target.slice(8))} de ${MONTHS_SHORT[Number(target.slice(5, 7)) - 1]}`, 'i')
     const cell = (await screen.findAllByRole('gridcell')).find((c) => label.test(c.getAttribute('aria-label') ?? ''))!
-    fireEvent.drop(cell, { dataTransfer: { getData: () => '11', types: ['text/task-id'] } })
-    await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith(11, { due_date: target }))
-    expect(api.setTimeBlock).not.toHaveBeenCalled()
+    // A tarefa 10 tem bloco das 10h às 11h. Antes só a data mudava, e o bloco ficava no dia antigo.
+    fireEvent.drop(cell, { dataTransfer: { getData: () => '10', types: ['text/task-id'] } })
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith([10], 'move_to_day', { day: target, from: TODAY }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.bulkUndo).toHaveBeenCalled())
   })
 
   it('o espaço Trabalho esconde os itens pessoais (Google pessoal e outros agentes)', async () => {
@@ -416,5 +421,44 @@ describe('Calendário — ocorrências virtuais de série/experimento', () => {
     expect(within(pop).getByText(/prevista/)).toBeTruthy()
     await user.click(within(pop).getByRole('button', { name: 'Abrir série' }))
     expect(window.location.hash).toContain('/t/50')
+  })
+})
+
+describe('Calendário — Cartões', () => {
+  // Abre direto nesta visão e devolve a célula de um dia (hoje é a que tem `aria-current`).
+  const openCards = async () => {
+    localStorage.setItem('kaguya-next:calendar-view', 'cards')
+    const user = await open()
+    await screen.findByRole('table', { name: 'Mês em cartões' })
+    await screen.findByRole('button', { name: /^Pagar luz/ })
+    return { user, today: document.querySelector<HTMLElement>('.kc-day.today')! }
+  }
+
+  it('soltar noutro dia grava com Desfazer; no mesmo dia não grava nada', async () => {
+    api.bulk.mockResolvedValue({ status: 'ok', undo: { kind: 'restore_fields', rows: [] }, changed: 1 })
+    const { user, today } = await openCards()
+    const data = { getData: () => '11', types: ['text/task-id'], dropEffect: 'move' }
+    fireEvent.drop(today, { dataTransfer: data })
+    expect(api.bulk).not.toHaveBeenCalled()
+    // Qualquer outro dia da grade serve. O segundo dia da primeira semana só é hoje se hoje for ele: aí vale o terceiro.
+    const days = [...document.querySelectorAll<HTMLElement>('.kc-day')]
+    const target = days[1] === today ? days[2] : days[1]
+    fireEvent.drop(target, { dataTransfer: data })
+    // O cartão já está no dia novo antes de qualquer dado voltar do servidor.
+    expect(within(target).getByRole('button', { name: /^Pagar luz/ })).toBeTruthy()
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith([11], 'move_to_day', { day: expect.not.stringMatching(TODAY), from: TODAY }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.bulkUndo).toHaveBeenCalled())
+  })
+
+  it('criar pelo + do dia grava naquele dia e o Desfazer manda para a lixeira', async () => {
+    api.createTask.mockResolvedValue({ status: 'ok', id: 77 })
+    api.getTask.mockResolvedValue(task({ id: 77, title: 'Comprar pão', due_date: TODAY }))
+    const { user, today } = await openCards()
+    await user.click(within(today).getByRole('button', { name: /^Criar tarefa em/ }))
+    await user.type(within(today).getByRole('textbox', { name: /^Nova tarefa em/ }), 'Comprar pão{Enter}')
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Comprar pão', due_date: TODAY })))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.bulk).toHaveBeenCalledWith([77], 'delete'))
   })
 })

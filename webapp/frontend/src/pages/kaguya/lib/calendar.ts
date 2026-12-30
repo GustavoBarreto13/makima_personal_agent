@@ -6,8 +6,8 @@ import { addDaysISO, isoDate, parseISODate } from '../../../design/core/format'
 import type { CalEvent, CalendarItem, Calendar, SchedulePrefs, ScheduleOverride, Task, WorkContext } from '../types'
 import type { Space } from '../api'
 
-// Modos de visualização do calendário.
-export type CalView = 'day' | 'week' | 'month'
+// Modos de visualização do calendário. `cards` (Cartões, spec 109) usa a mesma janela de 42 dias e a mesma navegação do mês.
+export type CalView = 'day' | 'week' | 'month' | 'cards'
 
 // Verifica se o identificador pertence a um calendário do Google Calendar.
 export const isGcalId = (cal: string): boolean => cal.startsWith('gcal')

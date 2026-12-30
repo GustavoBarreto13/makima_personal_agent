@@ -1,0 +1,185 @@
+/* Visão Cartões do Calendário (spec 109). Só classes `kc-*` e tokens do Design System, para nada vazar para Dia, Semana e Mês.
+   Letra grande de propósito: título com 15px e o resto com 14px ou mais. */
+
+/* A visão vai de borda a borda, como a visão Mês, e rola inteira. O cabeçalho dos dias da semana fica preso no topo. */
+.kc-view { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+/* O mês ocupa pelo menos a altura toda da janela. Se os cartões precisarem de mais, ele cresce e a visão rola: nunca espreme. */
+.kc-month { display: flex; flex-direction: column; flex: 1 0 auto; }
+
+/* Frase curta quando não há nada para mostrar. */
+.kc-empty { display: flex; align-items: center; gap: var(--ds-space-3); margin: 0; padding: var(--ds-space-3) var(--ds-space-4) 0; font-size: 15px; color: var(--ds-ink-2); }
+
+/* Sete colunas iguais. O `0` do minmax impede um título comprido de alargar a coluna dele. */
+.kc-week { display: grid; grid-template-columns: repeat(var(--kc-cols, 7), minmax(0, 1fr)); }
+/* A altura que sobra na janela é dividida por igual entre as semanas. */
+.kc-week:not(.kc-dow) { flex: 1 0 auto; }
+.kc-dow { position: sticky; top: 0; z-index: calc(var(--ds-z-base) + 1); background: var(--ds-paper); border-bottom: 1px solid var(--ds-line); font-size: 14px; color: var(--ds-ink-2); }
+.kc-dow > div { padding: var(--ds-space-2); text-align: right; text-transform: capitalize; }
+
+/* O dia cresce com os cartões: nada é cortado por falta de altura. */
+.kc-day { display: flex; flex-direction: column; gap: 5px; min-width: 0; min-height: 124px; padding: 6px; background: var(--ds-card); border-right: 1px solid var(--ds-line); border-bottom: 1px solid var(--ds-line); }
+/* Sábado encosta na borda da tela: não precisa de linha à direita. */
+.kc-day:last-child { border-right: 0; }
+.kc-day.weekend { background: color-mix(in oklab, var(--ds-card) 55%, var(--ds-paper)); }
+/* Dia embaixo do cartão arrastado: mostra onde ele vai cair. */
+.kc-day.over { background: color-mix(in oklab, var(--ds-accent) 10%, var(--ds-card)); box-shadow: inset 0 0 0 2px var(--ds-accent); }
+/* Mês vizinho: fundo e número mais apagados. */
+.kc-day.out { background: var(--ds-paper); }
+/* Topo do dia: o "+" à esquerda e o número à direita. */
+.kc-head { display: flex; align-items: center; justify-content: space-between; }
+.kc-plus, .kc-dots { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--ds-r-xs); background: transparent; color: var(--ds-ink-2); cursor: pointer; }
+.kc-plus:hover, .kc-dots:hover { background: color-mix(in oklab, var(--ds-ink-1) 10%, transparent); color: var(--ds-ink-1); }
+/* Com mouse, "+" e "…" só aparecem ao passar por cima ou com o teclado, para o mês ficar limpo. No toque, ficam sempre visíveis. */
+@media (hover: hover) {
+  .kc-plus, .kc-dots { opacity: 0; transition: opacity var(--ds-dur-quick); }
+  .kc-day:hover .kc-plus, .kc-card:hover .kc-dots, .kc-plus:focus-visible, .kc-dots:focus-visible { opacity: 1; }
+}
+.kc-new { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border: 1px solid var(--ds-accent); border-radius: var(--ds-r-xs); background: var(--ds-card); color: var(--ds-ink-1); font-size: 15px; }
+.kc-new::placeholder { color: var(--ds-ink-3); }
+.kc-num { margin-left: auto; min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--ds-r-pill); font-size: 15px; line-height: 28px; text-align: center; color: var(--ds-ink-1); }
+.kc-day.out .kc-num { color: var(--ds-ink-3); }
+/* Hoje: número dentro de um círculo cheio. `--ds-on-accent` é a cor de texto que se lê sobre o acento. */
+.kc-day.today .kc-num { background: var(--ds-accent); color: var(--ds-on-accent); font-weight: 700; }
+
+/* O cartão. Sem `--kc-tone` (concluída ou "sem cor"), a cor de reserva deixa tudo neutro. O nome é próprio desta visão porque a
+   tela do Calendário já define `--cc` em volta, e o cartão neutro herdaria aquela cor. */
+.kc-card { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; padding: 6px 8px; text-align: left; cursor: pointer; border-radius: var(--ds-r-xs); border: 1px solid color-mix(in oklab, var(--kc-tone, var(--ds-ink-4)) 30%, var(--ds-card)); background: color-mix(in oklab, var(--kc-tone, var(--ds-card)) 12%, var(--ds-card)); color: var(--ds-ink-1); transition: background var(--ds-dur-quick); }
+.kc-card:hover { background: color-mix(in oklab, var(--kc-tone, var(--ds-ink-4)) 20%, var(--ds-card)); }
+/* O mouse passa direto pelo botão do título e pega o cartão: sem isso, o Firefox não deixa arrastar. O teclado usa o botão. */
+.kc-open { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; pointer-events: none; }
+.kc-open:focus-visible { outline: none; }
+.kc-card:has(.kc-open:focus-visible), .kc-more:focus-visible, .kc-plus:focus-visible, .kc-dots:focus-visible, .kc-check:focus-visible, .kc-new:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+/* Título: até 3 linhas. Palavra comprida ganha hífen em vez de sair do cartão. */
+.kc-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.28; hyphens: auto; overflow-wrap: anywhere; }
+.kc-line { display: flex; flex-wrap: wrap; gap: 0 7px; min-width: 0; font-size: 14px; line-height: 1.3; color: var(--ds-ink-2); }
+.kc-line > span, .kc-first > span { min-width: 0; hyphens: auto; overflow-wrap: anywhere; }
+.kc-first { display: flex; align-items: flex-start; gap: 5px; }
+.kc-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* O ícone acompanha a primeira linha do texto e usa a cor da origem, escurecida para dar contraste. */
+.kc-line svg { flex: none; margin-top: 2px; color: color-mix(in oklab, var(--kc-tone, var(--ds-ink-3)) 75%, var(--ds-ink-1)); }
+/* Bolinha de concluir: desenho pequeno, área de clique de 26px. As margens negativas evitam que ela aumente a linha. */
+.kc-check { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -5px -4px -5px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.kc-check:disabled { opacity: .5; cursor: default; }
+.kc-line .kc-check svg { margin: 0; }
+.kc-dot { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid color-mix(in oklab, var(--kc-tone, var(--ds-ink-3)) 75%, var(--ds-ink-1)); }
+/* O ✓ aparece ao passar por cima, para mostrar o que o clique faz. */
+.kc-line .kc-dot svg { opacity: 0; }
+.kc-check:hover .kc-dot svg { opacity: 1; }
+/* "…" no canto de baixo, por cima da cor do cartão, para não tirar largura do título. */
+.kc-dots { position: absolute; right: 2px; bottom: 2px; width: 26px; height: 26px; background: color-mix(in oklab, var(--kc-tone, var(--ds-card)) 12%, var(--ds-card)); }
+/* Menu de ações: contorno do foco por dentro do item, senão o item vizinho cobre parte dele. */
+.kc-menu .ds-mi:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+/* Escolher outro dia: números maiores que os do calendário pequeno padrão. */
+.kc-pick-name { margin: 0 0 var(--ds-space-3); font-size: 15px; color: var(--ds-ink-2); overflow-wrap: anywhere; }
+.kc-pick .ds-dp-g button { font-size: 15px; }
+.kc-pick .ds-dp-g span { font-size: 14px; color: var(--ds-ink-2); }
+/* Concluída: sem cor e com o título mais leve, nunca riscada. Quem diz "feita" é o ícone. */
+.kc-card.done .kc-title { font-weight: 500; color: var(--ds-ink-2); }
+/* Prevista: borda tracejada e quase sem cor, porque ainda não é uma tarefa de verdade. */
+.kc-card.virtual { border-style: dashed; background: color-mix(in oklab, var(--kc-tone, var(--ds-card)) 4%, var(--ds-card)); }
+.kc-card.virtual .kc-title { font-weight: 500; }
+
+.kc-more { align-self: flex-start; min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--ds-r-xs); background: transparent; font-size: 14px; font-weight: 600; color: var(--ds-ink-2); cursor: pointer; }
+.kc-more:hover { background: var(--ds-card-2); color: var(--ds-ink-1); }
+
+/* Janela mais estreita (perto de 1.000px): menos folga em volta, para sobrar largura para o texto. */
+@container ds-frame (max-width: 1199px) {
+  .kc-day { padding: 4px 3px; }
+  .kc-card { padding: 5px 6px; }
+}
+
+/* Barra de cima, só em Cartões (que tem um botão a mais): quando não couber, os botões descem para a linha de baixo em vez de
+   passar por cima do nome do mês. */
+.kn-legacy .cal-bar.kc-bar { flex-wrap: wrap; row-gap: var(--ds-space-2); }
+.kn-legacy .kc-bar .cal-title { flex-shrink: 0; }
+/* Seletor em janela média, em todas as visões: a quarta opção cabe no espaço que as três ocupavam, e o resto não sai do lugar. */
+@container ds-frame (min-width: 640px) and (max-width: 1099px) {
+  .kn-legacy .cal-seg.kc-seg button { padding-inline: 5px; }
+}
+
+/* Seletor Dia · Semana · Mês · Cartões no celular: com quatro opções, se não couber ao lado dos Filtros, desce para uma linha
+   própria em vez de vazar da moldura. */
+@container ds-frame (max-width: 639px) {
+  .kn-legacy .cal-seg.kc-seg { min-width: max-content; }
+}
+
+/* ── Abas e botão Propriedades ─────────────────────────────────────────────── */
+.kc-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); padding: 0 18px 0 8px; border-bottom: 1px solid var(--ds-line); background: var(--ds-paper); }
+.kc-top .ds-tabs { min-width: 0; box-shadow: none; }
+.kc-top .ds-tabs button { font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kc-top .kc-props-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--ds-r-xs); background: transparent; color: var(--ds-ink-2); font-size: 14px; font-weight: 600; cursor: pointer; }
+.kc-props-btn:hover, .kc-props-btn[aria-expanded="true"] { background: var(--ds-card-2); color: var(--ds-ink-1); }
+
+/* Painel Propriedades: letra do mesmo tamanho da visão. */
+.kc-props { display: flex; flex-direction: column; gap: var(--ds-space-2); font-size: 15px; }
+.kc-props-f { display: flex; flex-direction: column; gap: var(--ds-space-2); padding-bottom: var(--ds-space-2); }
+.kc-props .ds-chip, .kc-props .ds-seg button { font-size: 14px; }
+.kc-props .ds-setrow-t p { font-size: 14px; }
+
+/* ── Listas: Sem data e Todas ──────────────────────────────────────────────── */
+.kc-day-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--ds-ink-1); outline: none; }
+.kc-day-title::first-letter { text-transform: uppercase; }
+.kc-day-title small { margin-left: 8px; padding: 1px 9px; border-radius: var(--ds-r-pill); background: var(--ds-accent); color: var(--ds-on-accent); font-size: 14px; font-weight: 600; }
+.kc-loose { outline: none; padding-bottom: var(--ds-space-4); }
+/* Quantas colunas couberem: uma no celular, seis ou mais numa tela de 2.560px. Assim a lista usa a largura toda. */
+.kc-loose-g { list-style: none; margin: 0; padding: var(--ds-space-4); display: grid; gap: var(--ds-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.kc-loose-i { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); background: var(--ds-card); }
+/* O pai no seletor vence a regra geral de botão, que tiraria o negrito. */
+.kc-loose .kc-loose-t { padding: 0; border: 0; background: none; color: var(--ds-ink-1); font-size: 16px; font-weight: 600; line-height: 1.3; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.kc-loose-t:hover { text-decoration: underline; }
+.kc-loose-t:focus-visible, .kc-props-btn:focus-visible, .kc-pip:focus-visible, .kc-day-title:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.kc-loose-l { font-size: 14px; color: var(--ds-ink-2); }
+/* Os botões ficam sempre no pé do cartão, alinhados entre vizinhos. */
+.kc-loose-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.kc-loose-b .ds-btn { font-size: 14px; }
+.kc-loose-more { margin: 0 var(--ds-space-4); font-size: 14px; }
+
+/* Todas: o dia à esquerda e os cartões dele à direita, em quantas colunas couberem. */
+.kc-all-d { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: var(--ds-space-3); padding: 14px 18px; border-bottom: 1px solid var(--ds-line); background: var(--ds-card); }
+.kc-all-g { display: grid; gap: 8px; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+
+/* Tela larga (2.560px): com Propriedades aberto, o conteúdo abre espaço para o painel de 400px. Assim o mês inteiro continua à
+   vista enquanto se mexe nos ajustes. Em tela menor o painel fica por cima, senão os dias ficariam estreitos demais. */
+@container ds-frame (min-width: 1800px) {
+  .kc-top[data-props] { padding-right: 418px; }
+  .kc-top[data-props] ~ .kc-view { margin-right: 400px; }
+}
+
+/* ── Celular ───────────────────────────────────────────────────────────────── */
+.kc-mini { display: grid; gap: 2px 0; padding: 6px 8px 10px; border-bottom: 1px solid var(--ds-line); background: var(--ds-card); }
+.kc-mini-dow { padding: 4px 0; font-size: 14px; text-align: center; color: var(--ds-ink-2); }
+.kc-pip { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; min-height: 46px; padding: 2px 0 0; border: 0; border-radius: var(--ds-r-xs); background: none; color: var(--ds-ink-1); cursor: pointer; }
+.kc-pip-n { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-size: 16px; font-variant-numeric: tabular-nums; }
+.kc-pip.out .kc-pip-n { color: var(--ds-ink-3); }
+.kc-pip.today .kc-pip-n { font-weight: 800; color: var(--ds-accent-deep); box-shadow: inset 0 0 0 1.5px var(--ds-accent); }
+.kc-pip.on .kc-pip-n { font-weight: 700; background: var(--ds-accent); color: var(--ds-on-accent); }
+.kc-dots3 { display: flex; gap: 3px; height: 7px; }
+/* Sem cor (concluída), o pontinho fica cinza. */
+.kc-dots3 i { width: 7px; height: 7px; border-radius: 50%; background: var(--ds-ink-4); }
+.kc-agenda { display: flex; flex-direction: column; gap: 8px; padding: 14px 14px 24px; }
+.kc-agenda-h { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+.kc-agenda-h .ds-btn { flex: none; font-size: 15px; }
+.kc-none { margin: 4px 0; font-size: 15px; color: var(--ds-ink-2); }
+
+@container ds-frame (max-width: 639px) {
+  /* Três abas e o botão cabem numa linha só em 360px. */
+  .kc-top { gap: 4px; padding: 0 6px 0 2px; }
+  .kc-top .ds-tabs button { padding: 10px 9px; }
+  .kc-top .kc-props-btn { justify-content: center; width: 44px; height: 44px; padding: 0; }
+  .kc-props-btn span { display: none; }
+  /* Cartão com letra maior e folga para o polegar. O "…" ocupa a lateral inteira, sem cobrir o texto. */
+  .kc-card { padding: 11px 12px; }
+  .kc-card:has(.kc-dots) { padding-right: 50px; }
+  .kc-title { font-size: 16px; }
+  .kc-line { font-size: 15px; margin-top: 3px; }
+  .kc-dots { top: 0; right: 0; bottom: 0; width: 46px; height: auto; background: none; }
+  /* A bolinha continua pequena, mas aceita o toque em volta dela: 44px. */
+  .kc-check { position: relative; }
+  .kc-check::after { content: ''; position: absolute; inset: -9px; }
+  /* 16px evita que o iPhone aproxime a tela ao abrir o teclado. */
+  .kc-new { height: 46px; font-size: 16px; }
+  .kc-more { min-height: 44px; }
+  .kc-loose-g { padding: 12px; }
+  .kc-loose-more { margin: 0 12px; }
+  .kc-all-d { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; }
+}
