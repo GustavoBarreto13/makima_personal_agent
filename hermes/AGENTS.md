@@ -182,10 +182,10 @@ CANCELADO (o aviso de e-mail é um só, o digest da Lucy).
 - **Digest da Kaguya e revisão da Violet (Fase 5, resto)**: mesma premissa da Lucy — um aviso só, escrito pelo Hermes, reaproveitando o código
   existente. Crons `digest-dia` (7h15) e `revisao-violet` (dom 20h45). Tools: `preparar_digest_dia`/`salvar_digest_dia` (domínio `kaguya`,
   `agents/kaguya/digest_hermes.py`) e `preparar_revisao_semanal`/`salvar_revisao_semanal` (domínio `journal`, `agents/kurisu/revisao_hermes.py`).
-  Chave `MOTOR_VIOLET_WEEKLY_REVIEW` (o digest da Kaguya é fixo em Hermes desde a spec 088) (`shadow` por padrão no compose). Em `shadow` NADA é gravado (senão haveria dois
+  Chave `MOTOR_VIOLET_WEEKLY_REVIEW` (o digest da Kaguya é fixo em Hermes desde a spec 088) (`hermes` por padrão no compose desde 30/12/2026: sai uma revisão só). Em `shadow` NADA é gravado (senão haveria dois
   digests pendentes / duas revisões); em `hermes` as tools gravam (`persist_digest`, `gravar_revisao`, antes do aviso) e os scripts antigos não fazem nada.
   `gravar_revisao`/`_metricas` foram extraídas de `gerar_revisao_semanal` e são o único caminho de escrita em `journal_weekly_reviews`.
-  **Limites:** a revisão do Hermes não numera citações da base (`sources` vazio); só testado com banco falso (o caminho com Postgres real ficou de fora).
+  **Limites:** a revisão do Hermes não numera citações da base (`sources` vazio).
 
 ## Webhooks agênticos (spec 082, Fase 6)
 

@@ -197,5 +197,5 @@ A checagem é feita **dentro do próprio script** (`motor("<job>")`), não no wr
 
 ## Chaves de motor (spec 082)
 Jobs migrando para o Hermes têm `MOTOR_<JOB>` = `python` | `shadow` | `hermes` (`agents/motor.py`; definidas no `docker-compose.yml`, em `mcp` e `scheduler`):
-`MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT`, `MOTOR_VIOLET_WEEKLY_REVIEW` (padrão `shadow`) e
+`MOTOR_BUDGET_ALERT`, `MOTOR_MONTHLY_REPORT` (padrão `shadow`), `MOTOR_VIOLET_WEEKLY_REVIEW` (padrão `hermes`) e
 `MOTOR_WEEKLY_REVIEW_REMINDER` (padrão `python`). Em `hermes` o script em `scripts/send_*.py` não envia (ou nem roda a IA); o cron do Hermes assume. Ver `hermes/AGENTS.md`.
