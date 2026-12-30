@@ -112,6 +112,28 @@ def test_due_date_overdue(inbox_id):
     assert titulos == {"atrasada"}
 
 
+def test_overdue_e_meu_dia_num_grupo_ou(inbox_id):
+    """Regressões da spec 110: "atrasada" vale inteira dentro de um OU, e Meu Dia é só o de hoje."""
+    T.create_task("atrasada", due_date=_date(-1))
+    T.create_task("evento de ontem", due_date=_date(-1), type="event")
+    T.create_task("futura", due_date=_date(5))
+    hoje = T.create_task("no meu dia hoje", due_date=_date(9))["id"]
+    antiga = T.create_task("no meu dia de ontem", due_date=_date(9))["id"]
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tasks SET my_day_date = %s WHERE id = %s", (_date(0), hoje))
+            cur.execute("UPDATE tasks SET my_day_date = %s WHERE id = %s", (_date(-1), antiga))
+
+    def titulos(combinator, *conds):
+        """Roda a regra e devolve só os títulos que casam."""
+        rules = {"combinator": combinator, "conditions": [{"field": f, "op": o, "value": v} for f, o, v in conds]}
+        return {t["title"] for t in F._run_filter_rules(rules)["tasks"]}
+
+    # Antes, o OU aceitava qualquer tarefa que "pode atrasar", mesmo com data futura.
+    assert titulos("or", ("due_date", "overdue", None), ("my_day", "eq", True)) == {"atrasada", "no meu dia hoje"}
+    assert "no meu dia de ontem" in titulos("and", ("my_day", "eq", False))
+
+
 def test_state_completed_overrides_default_open(inbox_id):
     """``state eq completed`` retorna concluídas (o default 'só abertas' é desligado)."""
     done = T.create_task("feita")["id"]

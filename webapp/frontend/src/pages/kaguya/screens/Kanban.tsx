@@ -12,20 +12,21 @@ import {
 import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Button, EmptyState, ErrorState, Icon, LoadingState, Page, Select, confirm, toast } from '../../../design'
+import { Button, EmptyState, ErrorState, FilterSplit, Icon, LoadingState, Page, Select, confirm, toast, useFilterPanel } from '../../../design'
 import { kaguyaApi } from '../api'
 import { ColumnModal } from '../components/ColumnModal'
 import { ColumnsManagerModal } from '../components/ColumnsManagerModal'
 import { KanbanCard, KanbanSortableCard } from '../components/KanbanCard'
 import { KanbanSummary, DEFAULT_SLOTS } from '../components/KanbanSummary'
-import { KanbanToolbar } from '../components/KanbanToolbar'
+import { SortMenu, ViewMenu } from '../components/KanbanToolbar'
 import { ViewSwitch } from '../components/ViewSwitch'
-import { useTaskFilter } from '../lib/useTaskFilter'
+import { NOUN, TaskFilterBar, taskFilterGroups, useTaskFilter } from '../lib/useTaskFilter'
+import { pluralize } from '../../../design/core/format'
 import { DEFAULT_DISPLAY, KanbanViewModal } from '../components/KanbanViewModal'
 import { ProjectOptions } from '../components/ProjectOptions'
 import { useKaguya } from '../context'
 import { midPosition, useDndSensors } from '../lib/dnd'
-import { applyKanbanFilters, KANBAN_DEFAULTS, type KanbanFilters } from '../lib/kanbanFilter'
+import { sortCards, type KanbanSort } from '../lib/kanbanSort'
 import { fmtMinutes } from '../lib/taskView'
 import type { Column, GroupBoard, GroupBoardColumn, KanbanView, Task } from '../types'
 
@@ -159,8 +160,8 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const [columnModal, setColumnModal] = useState<{ column?: Column } | null>(null) // modal de criar/editar coluna
   // Controla a abertura do gerenciador de colunas.
   const [managerOpen, setManagerOpen] = useState(false) // gerenciador de colunas aberto?
-  // Filtros rápidos de exibição do quadro.
-  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição do quadro
+  // Ordem dos cartões dentro das colunas.
+  const [sort, setSort] = useState<KanbanSort>('manual')
   // Id do cartão atualmente em arrasto.
   const [activeId, setActiveId] = useState<number | null>(null)
   // `activeId` = cartão sendo arrastado; `overCol` = coluna sob ele (destaca onde vai cair).
@@ -173,9 +174,6 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const sensors = useDndSensors()
   const activeView = views.find((v) => v.id === activeViewId) ?? null
   const display = activeView?.display ?? DEFAULT_DISPLAY
-  // As concluídas entram no quadro: a coluna de concluídas mostra o que já foi feito (o backend a trata como “concluída”).
-  const fetchTasks = useCallback((v: KanbanView | null) => (v?.filter ? kaguyaApi.kanbanViewBoard(v.id, projectId) : kaguyaApi.listTasks(projectId, true)), [projectId])
-
   // As views são opcionais: sem elas o quadro usa “tudo ligado”. A ativa é lembrada por lista.
   const loadViews = useCallback(async () => {
     try {
@@ -188,36 +186,31 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
     } catch { setViews([]); setActiveViewId(null); setViewsError(true) }
   }, [projectId])
 
-  // Carrega colunas + tarefas. `silent` não mostra “Carregando…” (recarga em segundo plano).
-  const load = useCallback(async (silent: boolean, view: KanbanView | null) => {
+  // O que a última carga usou: evita buscar de novo sem nada ter mudado.
+  const loadedRev = useRef(-1)
+  const revRef = useRef(k.rev)
+  revRef.current = k.rev
+  // Carrega colunas + tarefas. `silent` não mostra “Carregando…” (recarga em segundo plano). As concluídas entram: a
+  // coluna de concluídas mostra o que já foi feito. A view não muda os dados, só a aparência.
+  const load = useCallback(async (silent: boolean) => {
     if (!silent) setStatus('loading')
-    loadedKey.current = keyRef.current(view)
+    loadedRev.current = revRef.current
     try {
-      const [cols, ts] = await Promise.all([kaguyaApi.listColumns(projectId), fetchTasks(view)])
+      const [cols, ts] = await Promise.all([kaguyaApi.listColumns(projectId), kaguyaApi.listTasks(projectId, true)])
       setColumns(sortCols(cols))
       setTasks(ts)
       setStatus('ok')
     } catch { if (!silent) setStatus('error') }
-  }, [projectId, fetchTasks])
+  }, [projectId])
 
-  useEffect(() => { setFilters(KANBAN_DEFAULTS); void loadViews() }, [loadViews])
-  // Referência sempre atualizada para a view ativa.
-  const viewRef = useRef<KanbanView | null>(null)
-  viewRef.current = activeView
-  // O que a última carga usou (view + filtro + revisão): evita recarregar à toa e pega a view que chegou depois dos dados.
-  const loadedKey = useRef('')
-  // Chave que resume “o que foi carregado”: view + filtro da view + revisão global (k.rev).
-  const keyFor = (v: KanbanView | null) => `${v?.id ?? ''}|${JSON.stringify(v?.filter ?? null)}|${k.rev}`
-  // Referência estável para a função de chave de carga.
-  const keyRef = useRef(keyFor)
-  keyRef.current = keyFor
-  // Troca de lista: carga com “Carregando…”. Troca de view ou gravação (rev): silenciosa.
-  useEffect(() => { void load(false, viewRef.current) }, [projectId]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Só depois da primeira carga, e só se a view/filtro/revisão mudou desde a última (não duplica a consulta nem esconde o erro).
-  useEffect(() => { if (status === 'ok' && loadedKey.current !== keyFor(activeView)) void load(true, activeView) }, [status, activeViewId, views, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Troca de lista: carga com “Carregando…” e ordem de volta à manual. Gravação (rev): recarga silenciosa.
+  useEffect(() => { setSort('manual'); void loadViews(); void load(false) }, [loadViews, load])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev])
 
-  // O mesmo modal de Filtros da Lista, da Matriz e do Calendário (num quadro de uma lista não há filtro de Lista nem de Grupo).
-  const f = useTaskFilter({ scope: `kanban:list:${projectId}`, tasks, onViewSaved: () => { void loadViews() } })
+  // O mesmo painel de filtros da Lista, da Matriz e do Calendário (num quadro de uma lista não há filtro de Lista nem de Grupo).
+  const f = useTaskFilter({ scope: `kanban:list:${projectId}`, tasks })
+  const panel = useFilterPanel(f.schema.scope)
   // Ids dos cartões que passam pelos filtros; os demais ficam escondidos.
   const shownIds = useMemo(() => new Set(f.c.result.items.map((t) => t.id)), [f.c.result.items])
 
@@ -316,7 +309,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   }
 
   if (status === 'loading') return <Page full><LoadingState variant="card" count={3} /></Page>
-  if (status === 'error') return <Page full><ErrorState onRetry={() => void load(false, activeView)} /></Page>
+  if (status === 'error') return <Page full><ErrorState onRetry={() => void load(false)} /></Page>
 
   // Listas que têm quadro e podem servir de modelo de colunas.
   const copyable = k.projects.filter((p) => p.has_board && p.id !== projectId)
@@ -324,7 +317,6 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
   const modals = (
     <>
       {viewModal && <KanbanViewModal view={viewModal.view} onClose={() => setViewModal(null)} onSaved={() => { void loadViews() }} />}
-      {f.modal}
       {columnModal && <ColumnModal column={columnModal.column} projectId={projectId} onClose={() => setColumnModal(null)} onSaved={() => { k.reload() }} />}
       {managerOpen && <ColumnsManagerModal columns={columns} projectId={projectId} onClose={() => setManagerOpen(false)} onSaved={() => { k.reload() }} />}
     </>
@@ -366,30 +358,26 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
 
   return (
     <Page full className="kn-page kn-legacy">
-      <div className="kn-viewbar"><ViewSwitch side="board" kind="list" id={projectId} hasBoard /></div>
-      <h1 className="kg-page-title"><Icon name="kanban" size={22} /> {projectName}</h1>
-      <p className="kg-page-sub">Arraste entre colunas · soltar em concluídas conclui a tarefa.</p>
-      <div className="kn-kviews" role="group" aria-label="Views do quadro">
-        <label className="kg-field-label" htmlFor="kn-view-sel">View</label>
-        {views.length > 0 && (
-          <select id="kn-view-sel" className="kg-select" value={activeViewId ?? ''} onChange={(e) => selectView(Number(e.target.value))}>
-            {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        )}
+      <div className="kn-viewbar">
+        <ViewSwitch side="board" kind="list" id={projectId} hasBoard />
+        <SortMenu sort={sort} onSort={setSort} />
+        <ViewMenu
+          views={views} active={activeView} onPick={selectView}
+          onEdit={(view) => setViewModal({ view })} onNew={() => setViewModal({})} onColumns={() => setManagerOpen(true)}
+        />
         {viewsError && (
           <span className="kn-kviews-err" role="status">
             Views indisponíveis agora.
             <button type="button" className="kn-klink" onClick={() => void loadViews()}>Tentar de novo</button>
           </span>
         )}
-        <button type="button" className="kg-btn kg-btn-ghost" title="Editar, criar e reordenar as colunas desta lista" onClick={() => setManagerOpen(true)}><Icon name="prefs" size={14} />Colunas</button>
-        <button type="button" className="kg-btn kg-btn-ghost" disabled={!activeView} title="Editar view" onClick={() => activeView && setViewModal({ view: activeView })}><Icon name="prefs" size={14} />Editar</button>
-        <button type="button" className="kg-btn kg-btn-ghost" onClick={() => setViewModal({})}><Icon name="add" size={14} />View</button>
-        <button type="button" className="kg-btn kg-btn-ghost" aria-pressed={f.activeCount > 0} onClick={f.open}><Icon name="filter" size={14} />{f.activeCount > 0 ? `Filtros · ${f.activeCount}` : 'Filtros'}</button>
-        {f.activeCount > 0 && <button type="button" className="kg-btn kg-btn-ghost" aria-label="Limpar os filtros do quadro" onClick={f.clearAll}><Icon name="close" size={14} /></button>}
       </div>
-      <KanbanToolbar filters={filters} onChange={setFilters} />
+      <h1 className="kg-page-title"><Icon name="kanban" size={22} /> {projectName}</h1>
+      <p className="kg-page-sub">Arraste entre colunas · soltar em concluídas conclui a tarefa.</p>
+      <TaskFilterBar f={f} panel={panel} />
 
+      <FilterSplit panel={panel} action={`Ver ${pluralize(f.c.result.count, ...NOUN)}`} filters={taskFilterGroups(f, panel)}>
+      {f.chips.length > 0 && f.c.result.count === 0 ? <FilteredOut onClear={f.clearAll} /> : (
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={(e: DragStartEvent) => setActiveId(typeof e.active.id === 'number' ? e.active.id : null)} onDragOver={onDragOver} onDragEnd={(e) => void onDragEnd(e)}>
         <div className="kg-board">
           <SortableContext items={columns.map((c) => `${COL_SORT}${c.id}`)} strategy={horizontalListSortingStrategy}>
@@ -398,7 +386,7 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
               // A primeira coluna acolhe as órfãs (sem coluna, ou com uma coluna que não existe mais aqui): nada some do quadro.
               // Concluída só aparece na coluna de concluídas: as contagens das outras são de abertas, como no quadro antigo.
               const raw = tasks.filter((t) => (col.is_done_column || t.completed_at == null) && (t.column_id === col.id || (col.id === firstId && (t.column_id == null || !colIds.has(t.column_id)))))
-              const cards = applyKanbanFilters(raw, filters).filter((t) => shownIds.has(t.id))
+              const cards = sortCards(raw.filter((t) => shownIds.has(t.id)), sort)
               const est = cards.reduce((s, t) => s + (t.duration_min ?? 0), 0)
               return (
                 <SortableKanbanColumn
@@ -427,10 +415,17 @@ export function KanbanScreen({ projectId }: { projectId: number }) {
         </div>
         <Overlay task={activeTask} projectName={projectName} />
       </DndContext>
+      )}
+      </FilterSplit>
       {modals}
     </Page>
   )
 }
+
+// Nenhum cartão passou nos filtros: um aviso no lugar das colunas vazias, com a saída à mão.
+const FilteredOut = ({ onClear }: { onClear: () => void }) => (
+  <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver o quadro de novo." action={<Button onClick={onClear}>Limpar filtros</Button>} />
+)
 
 // Lista vazia estável (evita recalcular memos enquanto o quadro carrega).
 const NO_TASKS: Task[] = []
@@ -444,8 +439,8 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
   const [board, setBoard] = useState<GroupBoard | null>(null) // colunas unificadas + tarefas do grupo
   // Estado da carga do quadro do grupo.
   const [status, setStatus] = useState<'loading' | 'error' | 'ok'>('loading') // estado da carga
-  // Filtros de exibição aplicados ao quadro do grupo.
-  const [filters, setFilters] = useState<KanbanFilters>(KANBAN_DEFAULTS) // filtros de exibição
+  // Ordem dos cartões dentro das colunas.
+  const [sort, setSort] = useState<KanbanSort>('manual')
   // Id do cartão atualmente em arrasto.
   const [activeId, setActiveId] = useState<number | null>(null) // cartão em arrasto
   // Chave da coluna unificada sob o cursor durante o arrasto.
@@ -464,12 +459,17 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
     loadedRev.current = revRef.current
     try { setBoard(await kaguyaApi.groupBoard(groupId)); setStatus('ok') } catch { if (!silent) setStatus('error') }
   }, [groupId])
-  useEffect(() => { setFilters(KANBAN_DEFAULTS); void load(false) }, [groupId]) // eslint-disable-line react-hooks/exhaustive-deps
-  // O mesmo modal de Filtros dos demais quadros e telas; num quadro de grupo há o filtro de Lista, e não o de Grupo.
-  const f = useTaskFilter({ scope: `kanban:group:${groupId}`, tasks: board?.tasks ?? NO_TASKS, showProject: true })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setSort('manual'); void load(false) }, [groupId])
+  // O quadro mostra só as tarefas principais; as subtarefas ficam dentro do cartão e não entram nas contagens.
+  const parents = useMemo(() => board?.tasks.filter((t) => t.parent_id == null) ?? NO_TASKS, [board])
+  // O mesmo painel de filtros das outras telas; num quadro de grupo há o filtro de Lista, e não o de Grupo.
+  const f = useTaskFilter({ scope: `kanban:group:${groupId}`, tasks: parents, showProject: true })
+  const panel = useFilterPanel(f.schema.scope)
   // Ids dos cartões que passam pelos filtros.
   const shownIds = useMemo(() => new Set(f.c.result.items.map((t) => t.id)), [f.c.result.items])
-  useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (status === 'ok' && loadedRev.current !== k.rev) void load(true) }, [status, k.rev])
 
   // Nome da lista (projeto) de um id, para chips e mensagens.
   const listName = useCallback((pid: number) => board?.lists.find((l) => l.id === pid)?.name ?? '', [board])
@@ -512,7 +512,7 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
   const known = new Set(board.columns.flatMap((c) => c.members.map((m) => m.column_id)))
   // O cartão passa pelos filtros?
   const shown = (t: Task) => shownIds.has(t.id)
-  const without = applyKanbanFilters(board.tasks.filter((t) => shown(t) && t.parent_id == null && (t.column_id == null || !known.has(t.column_id))), filters)
+  const without = sortCards(parents.filter((t) => shown(t) && (t.column_id == null || !known.has(t.column_id))), sort)
   // Título e cartão em arrasto.
   const groupTitle = k.groups.find((g) => g.id === groupId)?.name ?? 'Grupo'
   const activeTask = board.tasks.find((t) => t.id === activeId)
@@ -523,14 +523,12 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
 
   return (
     <Page full className="kn-page kn-legacy">
-      <div className="kn-viewbar"><ViewSwitch side="board" kind="group" id={groupId} /></div>
+      <div className="kn-viewbar"><ViewSwitch side="board" kind="group" id={groupId} /><SortMenu sort={sort} onSort={setSort} /></div>
       <h1 className="kg-page-title"><Icon name="kanban" size={22} /> {groupTitle}</h1>
       <p className="kg-page-sub">{board.lists.map((l) => l.name).join(' · ')}</p>
-      <div className="kn-kviews" role="group" aria-label="Filtro do quadro do grupo">
-        <button type="button" className="kg-btn kg-btn-ghost" aria-pressed={f.activeCount > 0} onClick={f.open}><Icon name="filter" size={14} />{f.activeCount > 0 ? `Filtros · ${f.activeCount}` : 'Filtros'}</button>
-        {f.activeCount > 0 && <button type="button" className="kg-btn kg-btn-ghost" aria-label="Limpar os filtros do quadro" onClick={f.clearAll}><Icon name="close" size={14} /></button>}
-      </div>
-      <KanbanToolbar filters={filters} onChange={setFilters} />
+      <TaskFilterBar f={f} panel={panel} />
+      <FilterSplit panel={panel} action={`Ver ${pluralize(f.c.result.count, ...NOUN)}`} filters={taskFilterGroups(f, panel)}>
+      {f.chips.length > 0 && f.c.result.count === 0 ? <FilteredOut onClear={f.clearAll} /> : (
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -542,7 +540,7 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
           <div className="kcols">
             {board.columns.map((col) => {
               const ids = new Set(col.members.map((m) => m.column_id))
-              const cards = applyKanbanFilters(board.tasks.filter((t) => shown(t) && t.parent_id == null && t.column_id != null && ids.has(t.column_id)), filters)
+              const cards = sortCards(parents.filter((t) => shown(t) && t.column_id != null && ids.has(t.column_id)), sort)
               return (
                 <KanbanColumn
                   key={col.key}
@@ -577,7 +575,8 @@ export function GroupBoardScreen({ groupId }: { groupId: number }) {
         </div>
         <Overlay task={activeTask} projectName={activeTask ? listName(activeTask.project_id) : undefined} />
       </DndContext>
-      {f.modal}
+      )}
+      </FilterSplit>
     </Page>
   )
 }

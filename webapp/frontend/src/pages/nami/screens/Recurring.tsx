@@ -4,7 +4,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, CountUp, EmptyState, FilterSheet, Icon, IconButton, Page, SectionHeader, StatusChip, type Status } from '../../../design'
+import { Button, CollectionBody, CollectionLayout, CountUp, EmptyState, Icon, IconButton, Page, SectionHeader, StatusChip, type Status } from '../../../design'
 import { cx } from '../../../design/ui/primitives'
 import { RecurringForm } from '../components/RecurringForm'
 import { useNami } from '../context'
@@ -26,7 +26,6 @@ export function Recurring() {
   const items = state.status === 'ok' ? state.data.items : []
   // Busca, filtros e ordenação ficam no hook genérico de coleções do DS.
   const c = useCollection(schema, items, { today })
-  const [filters, setFilters] = useState(false)
   const [form, setForm] = useState<{ item: RecurringStatusItem | null } | null>(null)
   // Totais dos quatro cartões do topo.
   const sum = useMemo(() => summarize(items), [items])
@@ -62,27 +61,26 @@ export function Recurring() {
         <div className="ds-kpi ds-card"><span className="ds-mono">Ainda vai entrar</span><span className="ds-v nm-amt">{nami.money(sum.rendaPendente)}</span></div>
       </div>
       <SectionHeader title="Todos os recorrentes" action={<Button variant="primary" icon="add" onClick={() => setForm({ item: null })}>Novo recorrente</Button>} />
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar recorrentes" />
-      <CollectionMeta c={c} noun={['recorrente', 'recorrentes']} />
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderRow={row}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nenhum recorrente com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="recurring"
-            title="Nada recorrente ainda"
-            hint="Cadastre o salário, as contas fixas (luz, aluguel) e as assinaturas. O plano do mês passa a saber o que ainda vai sair."
-            action={<Button variant="primary" icon="add" onClick={() => setForm({ item: null })}>Cadastrar o primeiro</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={items} onClose={() => setFilters(false)} noun={['recorrente', 'recorrentes']} />}
+      <CollectionLayout schema={schema} c={c} items={items} noun={['recorrente', 'recorrentes']} searchPlaceholder="Buscar recorrentes">
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderRow={row}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nenhum recorrente com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="recurring"
+              title="Nada recorrente ainda"
+              hint="Cadastre o salário, as contas fixas (luz, aluguel) e as assinaturas. O plano do mês passa a saber o que ainda vai sair."
+              action={<Button variant="primary" icon="add" onClick={() => setForm({ item: null })}>Cadastrar o primeiro</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
       {form && <RecurringForm key={form.item?.id ?? 'novo'} item={form.item} onClose={() => setForm(null)} />}
     </Page>
   )

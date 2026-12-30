@@ -20,7 +20,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}/
 const day = (iso: string) => (DATE.test(iso) ? iso.slice(0, 10).split('-').reverse().join('/') : iso)
 
 function read<T>(f: Facet<T>, item: T): Cell {
-  if (f.kind === 'enum') { const v = f.get(item); return f.options.find((o) => o.value === v)?.label ?? v }
+  if (f.kind === 'enum') return [f.get(item)].flat().map((v) => f.options.find((o) => o.value === v)?.label ?? v).join(', ')
   if (f.kind === 'tags' || f.kind === 'people') return f.get(item).join(', ')
   if (f.kind === 'flag') return f.get(item) ? 'Sim' : 'Não'
   if (f.kind === 'dateRange') return day(f.get(item) ?? '')

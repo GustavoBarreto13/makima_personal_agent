@@ -23,7 +23,8 @@ interface FacetBase {
 export interface EnumFacet<T> extends FacetBase {
   kind: 'enum'
   options: { value: string; label?: string }[]
-  get: (item: T) => string
+  /** O valor do item; uma lista quando ele cabe em mais de uma opção (ex.: jogo do PC que também está no Game Pass). */
+  get: (item: T) => string | string[]
   excludable?: boolean
 }
 
@@ -54,6 +55,8 @@ export interface DateFacet<T> extends FacetBase {
   buckets: DateBucket[]
   /** Padrão do esquema (não conta como "filtro ativo"). */
   defaultBucket: DateBucket
+  /** `false` quando a tela busca cada período no servidor: a lista à mão não sabe quantos itens os outros períodos têm. */
+  counts?: false
 }
 
 /** Liga/desliga (ex.: só favoritos, só recordes). */
@@ -67,7 +70,8 @@ export interface FlagFacet<T> extends FacetBase {
 // Faceta de filtragem por pessoas associadas ao item.
 export interface PeopleFacet<T> extends FacetBase {
   kind: 'people'
-  get: (item: T) => string[]
+  /** Pessoas do item: o id guarda a escolha, o nome aparece na tela. */
+  get: (item: T) => { id: string; name: string }[]
 }
 
 // Uma faceta é um dos seis tipos de filtro (união discriminada por `kind`).
@@ -148,15 +152,13 @@ export function defaultState<T>(schema: CollectionSchema<T>): CollectionState {
 }
 
 /** Mescla um estado salvo com os padrões atuais (esquemas mudam; o salvo pode estar defasado). */
-// Normaliza um estado persistido descartando chaves inválidas para o schema atual.
+// Normaliza um estado persistido: ordem e agrupamento que não existem mais voltam ao padrão.
 export function normalizeState<T>(schema: CollectionSchema<T>, saved: Partial<CollectionState> | null | undefined): CollectionState {
   const d = defaultState(schema)
   if (!saved) return d
-  const facets = { ...d.facets }
-  for (const f of schema.facets) {
-    const v = saved.facets?.[f.id]
-    if (v) facets[f.id] = { ...facets[f.id], ...v }
-  }
+  // Um filtro que o esquema ainda não tem fica guardado sem valer: as opções dele podem vir do servidor daqui a pouco.
+  const facets = { ...saved.facets }
+  for (const id of Object.keys(d.facets)) facets[id] = { ...d.facets[id], ...facets[id] }
   const groupOk = saved.groupBy === 'none' || schema.groups.some((g) => g.id === saved.groupBy)
   const sortOk = schema.sorts.some((s) => s.id === saved.sortBy)
   return {
@@ -185,7 +187,7 @@ function passesFacet<T>(f: Facet<T>, v: FacetValue | undefined, item: T, today: 
     case 'enum': {
       const sel = selected(v.values)
       if (!sel.length) return true
-      const has = sel.includes(f.get(item))
+      const has = [f.get(item)].flat().some((x) => sel.includes(x))
       return f.excludable && v.mode === 'nothas' ? !has : has
     }
     case 'tags': {
@@ -196,7 +198,7 @@ function passesFacet<T>(f: Facet<T>, v: FacetValue | undefined, item: T, today: 
     }
     case 'people': {
       const sel = selected(v.values)
-      return !sel.length || sel.some((p) => f.get(item).includes(p))
+      return !sel.length || f.get(item).some((p) => sel.includes(p.id))
     }
     case 'range': {
       if (!v.min) return true
@@ -291,9 +293,9 @@ export interface ActiveChip {
   label: string
 }
 
-/** Lista os filtros ativos como chips legíveis. */
+/** Lista os filtros ativos como chips legíveis. `items` serve para mostrar o nome das pessoas no lugar do id. */
 // Gera a lista de chips representando busca e filtros ativos.
-export function activeChips<T>(schema: CollectionSchema<T>, state: CollectionState): ActiveChip[] {
+export function activeChips<T>(schema: CollectionSchema<T>, state: CollectionState, items: T[] = []): ActiveChip[] {
   const out: ActiveChip[] = []
   if (state.q.trim()) out.push({ facetId: 'q', label: `“${state.q.trim()}”` })
   for (const f of schema.facets) {
@@ -305,7 +307,9 @@ export function activeChips<T>(schema: CollectionSchema<T>, state: CollectionSta
     } else if (f.kind === 'tags') {
       for (const k of selected(v.values)) out.push({ facetId: f.id, value: k, label: `${v.mode === 'nothas' ? 'sem #' : '#'}${k}` })
     } else if (f.kind === 'people') {
-      for (const k of selected(v.values)) out.push({ facetId: f.id, value: k, label: `${f.label}: ${k}` })
+      // Procura o nome em qualquer item que cite a pessoa; se ela não aparece mais em nenhum, sobra o rótulo da faceta.
+      const nameOf = (id: string) => items.flatMap((i) => f.get(i)).find((p) => p.id === id)?.name
+      for (const k of selected(v.values)) out.push({ facetId: f.id, value: k, label: nameOf(k) ?? f.label })
     } else if (f.kind === 'range' && v.min) {
       out.push({ facetId: f.id, label: `${f.label} ≥ ${v.min.toFixed(1)}` })
     } else if (f.kind === 'flag' && v.flag) {
@@ -338,6 +342,8 @@ export function clearChip<T>(schema: CollectionSchema<T>, state: CollectionState
     const values = { ...(cur.values ?? {}) }
     if (chip.value !== undefined) delete values[chip.value]
     cur.values = values
+    // Sem nada marcado, "todas, menos" se desliga: a próxima marcação volta a querer dizer "só estas".
+    if (cur.mode && !selected(values).length) cur.mode = 'has'
   } else if (f.kind === 'range') cur.min = 0
   else if (f.kind === 'flag') cur.flag = false
   else if (f.kind === 'dateRange') cur.bucket = f.defaultBucket
@@ -409,10 +415,59 @@ export function queryToState<T>(schema: CollectionSchema<T>, query: string): Col
   return s
 }
 
-/** Opções de uma faceta de etiquetas, extraídas dos itens (ordenadas). */
-// Coleta e ordena alfabeticamente todas as tags presentes nos itens.
-export function tagOptions<T>(facet: TagsFacet<T>, items: T[]): string[] {
-  const set = new Set<string>()
-  for (const i of items) facet.get(i).forEach((t) => set.add(t))
-  return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+// ── opções com contagem (o painel de filtros) ────────────────────────────────
+
+// Uma opção do painel: quantos itens ela traria agora (`count`) e quantos existem na lista sem filtro nenhum (`total`).
+export interface FacetOption {
+  value: string
+  label: string
+  count: number
+  total: number
+}
+
+/** Valores de um item em uma faceta, do jeito que aparecem como opção (a nota não tem opções: é um controle próprio). */
+function facetValues<T>(f: Facet<T>, item: T, today: string): string[] {
+  switch (f.kind) {
+    case 'enum': return [...new Set([f.get(item)].flat())]
+    case 'tags': return [...new Set(f.get(item))]
+    case 'people': return [...new Set(f.get(item).map((p) => p.id))]
+    case 'flag': return f.get(item) ? ['1'] : []
+    case 'dateRange': return f.buckets.filter((b) => passesFacet(f, { bucket: b }, item, today))
+    case 'range': return []
+  }
+}
+
+/**
+ * Opções de cada faceta com a contagem. Cada grupo é contado ignorando a escolha dele mesmo e respeitando a dos outros:
+ * assim o número diz o que a opção traria, e marcar uma não zera as vizinhas.
+ */
+export function facetOptions<T>(schema: CollectionSchema<T>, state: CollectionState, items: T[], today: string = todayISO()): Record<string, FacetOption[]> {
+  const q = state.q.trim().toLowerCase()
+  // Contadores por faceta: valor → [agora, no total].
+  const tally = new Map(schema.facets.map((f) => [f.id, new Map<string, [number, number]>()]))
+  const names = new Map<string, string>()
+  for (const item of items) {
+    // Quais facetas barram este item. Nenhuma: conta em todas. Uma só: conta apenas nela. Duas ou mais: em nenhuma.
+    const blocked = schema.facets.filter((f) => !passesFacet(f, state.facets[f.id], item, today))
+    const searched = !q || schema.search(item).join(' ').toLowerCase().includes(q)
+    for (const f of schema.facets) {
+      const now = searched && (blocked.length === 0 || (blocked.length === 1 && blocked[0] === f)) ? 1 : 0
+      const map = tally.get(f.id)!
+      for (const v of facetValues(f, item, today)) {
+        const cur = map.get(v) ?? [0, 0]
+        map.set(v, [cur[0] + now, cur[1] + 1])
+      }
+      if (f.kind === 'people') for (const p of f.get(item)) names.set(p.id, p.name)
+    }
+  }
+  return Object.fromEntries(schema.facets.map((f) => {
+    const map = tally.get(f.id)!
+    const option = (value: string, label: string): FacetOption => ({ value, label, count: map.get(value)?.[0] ?? 0, total: map.get(value)?.[1] ?? 0 })
+    if (f.kind === 'enum') return [f.id, f.options.map((o) => option(o.value, o.label ?? o.value))]
+    if (f.kind === 'dateRange') return [f.id, f.buckets.map((b) => option(b, BUCKET_LABEL[b]))]
+    if (f.kind === 'flag') return [f.id, [option('1', f.label)]]
+    // Etiquetas e pessoas podem ser muitas: as mais usadas primeiro. A ordem vem do total, para não dançar a cada clique.
+    const label = (v: string) => (f.kind === 'people' ? names.get(v) ?? v : v)
+    return [f.id, [...map.keys()].map((v) => option(v, label(v))).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'pt-BR'))]
+  }))
 }

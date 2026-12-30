@@ -1,13 +1,11 @@
 // Criar, editar e excluir uma view do Kanban: quais adornos aparecem (medidor de capacidade, anel de subtarefas,
-// rodapé, chips do card), as 3 métricas do rodapé e um filtro opcional (a DSL das smart-lists). A view “Completa”
-// é de sistema e não tem o botão de excluir.
+// rodapé, chips do card) e as 3 métricas do rodapé. A view cuida só da aparência: quem filtra é o painel de filtros,
+// igual ao das outras telas. A view “Completa” é de sistema e não tem o botão de excluir.
 
 import { useState } from 'react'
 import { Button, Chip, Field, Input, Modal, Select, confirm, toast } from '../../../design'
 import { kaguyaApi } from '../api'
-import { useKaguya } from '../context'
-import type { FilterRules, KanbanView, KanbanViewDisplay, SummaryMetric } from '../types'
-import { FilterBuilder, SMARTLIST_FIELDS, useFilterLookups } from './FilterBuilder'
+import type { KanbanView, KanbanViewDisplay, SummaryMetric } from '../types'
 import { DEFAULT_SLOTS } from './KanbanSummary'
 
 // Os 4 adornos que cada view liga/desliga no quadro (chave = nome gravado em `display.adornos`).
@@ -29,29 +27,22 @@ export const DEFAULT_DISPLAY: KanbanViewDisplay = {
 // Mensagem útil do servidor, ou o texto padrão quando ela é só "HTTP 4xx".
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
-/** Modal de criar/editar/excluir uma view do Kanban (adornos, 3 métricas e filtro opcional). */
+/** Modal de criar/editar/excluir uma view do Kanban (adornos e 3 métricas). */
 export function KanbanViewModal({ view, onClose, onSaved }: { view?: KanbanView; onClose: () => void; onSaved: () => void }) {
-  const k = useKaguya()
-  const lookups = useFilterLookups()
   const [name, setName] = useState(view?.name ?? '')
   const [adornos, setAdornos] = useState(view?.display.adornos ?? DEFAULT_DISPLAY.adornos)
   const [slots, setSlots] = useState<SummaryMetric[]>(view?.display.slots?.length === 3 ? view.display.slots : DEFAULT_DISPLAY.slots)
-  // O filtro é opcional: desligado, a view mostra todos os cards do quadro.
-  const [hasFilter, setHasFilter] = useState(view?.filter != null)
-  const [rules, setRules] = useState<FilterRules>(view?.filter?.conditions?.length ? view.filter : { combinator: 'and', conditions: [{ field: 'priority', op: 'gte', value: 2 }] })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  // Valida antes de enviar: nome obrigatório e, com filtro ligado, ao menos uma condição.
+  // Valida antes de enviar: o nome é obrigatório.
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à view.'); return }
-    if (hasFilter && rules.conditions.length === 0) { setError('Adicione ao menos uma condição ao filtro.'); return }
     setSaving(true)
     try {
       const display: KanbanViewDisplay = { adornos, slots: slots.slice(0, 3) }
-      if (!view) await kaguyaApi.createKanbanView({ name: name.trim(), display, filter: hasFilter ? rules : null })
-      // Com filtro envia as regras; sem filtro, `clear_filter` remove qualquer filtro anterior.
-      else await kaguyaApi.updateKanbanView(view.id, hasFilter ? { name: name.trim(), display, filter: rules } : { name: name.trim(), display, clear_filter: true })
+      if (!view) await kaguyaApi.createKanbanView({ name: name.trim(), display })
+      else await kaguyaApi.updateKanbanView(view.id, { name: name.trim(), display })
       toast(view ? 'View atualizada.' : 'View criada.', { tone: 'success' })
       onSaved()
       onClose()
@@ -105,13 +96,6 @@ export function KanbanViewModal({ view, onClose, onSaved }: { view?: KanbanView;
             </Select>
           ))}
         </div>
-      )}</Field>
-
-      <Field label="Filtro">{() => (
-        <>
-          <Chip on={hasFilter} aria-pressed={hasFilter} onClick={() => setHasFilter((f) => !f)}>Filtrar tarefas</Chip>
-          {hasFilter && <FilterBuilder value={rules} onChange={setRules} today={k.today} fields={SMARTLIST_FIELDS} projects={k.projects} groups={k.groups} contexts={lookups.contexts} people={lookups.people} />}
-        </>
       )}</Field>
     </Modal>
   )

@@ -94,6 +94,8 @@ export function TaskRow({
           {task.type === 'birthday' && <Icon name="gift" size={13} className="kn-typeglyph" label="Aniversário" />}
           {task.title || <em>Sem título</em>}
         </span>
+        {/* Subtarefa fora da tarefa principal (depth 0): sem o nome dela, o título sozinho não diz nada. */}
+        {depth === 0 && task.parent_title && <span className="kn-snippet">de {task.parent_title}</span>}
         {showDetails && hasNotes && !done && <span className="kn-snippet">{task.description!.replace(/[#>*_`\-[\]]/g, '').trim().slice(0, 90)}</span>}
       </button>
 

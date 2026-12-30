@@ -5,13 +5,12 @@
 
 import { DndContext, DragOverlay, closestCorners, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Button, CollectionMeta, CollectionToolbar, EmptyState, ErrorState, Icon, LoadingState, Page, toast } from '../../../design'
+import { Button, CollectionLayout, EmptyState, ErrorState, Icon, LoadingState, Page, toast } from '../../../design'
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
-import { RulesChip } from '../components/RulesChip'
 import { buildDragPatch, getQuadrant, QUADS, undoPatch, type Quad, type QuadId } from '../lib/eisenhower'
 import { useDndSensors } from '../lib/dnd'
-import { useTaskFilter } from '../lib/useTaskFilter'
+import { NOUN, useTaskFilter } from '../lib/useTaskFilter'
 import { dueInfo } from '../lib/taskView'
 import type { Task } from '../types'
 
@@ -110,7 +109,7 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
   const idsKey = projectIds?.join(',')
   // Filtra as tarefas para as listas do escopo atual.
   const inScope = useMemo(() => (projectIds ? tasks.filter((t) => projectIds.includes(t.project_id)) : tasks), [tasks, idsKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  // O mesmo modal de Filtros da Lista, do Quadro e do Calendário. Os quadrantes já agrupam, então a barra não oferece “Agrupar”.
+  // O mesmo painel de filtros da Lista, do Quadro e do Calendário. Os quadrantes já agrupam, então a barra não oferece “Agrupar”.
   const f = useTaskFilter({ scope: `matrix:${scope}`, tasks: inScope, showProject, showGroup: !projectIds, sortBy: 'priority' })
   const { c, schema } = f
   // Barra de filtros sem “Agrupar” (os quadrantes já agrupam).
@@ -160,36 +159,38 @@ export function Eisenhower({ projectIds, scope = 'all', showProject = !projectId
   return (
     <Page wide className="kn-page">
       {bar}
-      <CollectionToolbar schema={barSchema} c={c} onOpenFilters={f.open} searchPlaceholder="Buscar na matriz" extra={<RulesChip rules={f.rules} onOpen={f.open} onClear={f.clearRules} />} />
-      <CollectionMeta c={{ ...c, clearAll: f.clearAll }} noun={['tarefa', 'tarefas']} />
-      <p className="ds-hint">Derivada de prioridade × urgência (vence em até 2 dias). Arraste para ajustar.</p>
-      {inScope.length === 0 && (
-        <EmptyState icon="grid" title="Nada para priorizar" hint="Quando houver tarefas abertas com prioridade ou data, elas aparecem distribuídas nos quatro quadrantes." />
-      )}
-      {inScope.length > 0 && c.result.count === 0 && (
-        <EmptyState icon="filter" title="Nenhuma tarefa com esses filtros" hint="Tire algum filtro ou limpe a busca para ver tudo de novo." action={<Button onClick={f.clearAll}>Limpar filtros</Button>} />
-      )}
-      {c.result.count > 0 && (
-        <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={(e: DragStartEvent) => setActiveId(e.active.id as number)} onDragEnd={(e) => void onDragEnd(e)}>
-          <div className="kn-quads">
-            {QUADS.map((q) => (
-              <Quadrant
-                key={q.id}
-                quad={q}
-                items={c.result.items.filter((t) => getQuadrant(t, k.today) === q.id)}
-                activeId={activeId}
-                projectName={projectName}
-                onOpen={(t) => k.openTask(t.id)}
-                onToggle={(t) => void k.toggleComplete(t)}
-              />
-            ))}
-          </div>
-          <DragOverlay dropAnimation={null}>
-            {activeTask ? <div className="kn-koverlay"><Card task={activeTask} projectName={projectName(activeTask)} onOpen={() => {}} onToggle={() => {}} /></div> : null}
-          </DragOverlay>
-        </DndContext>
-      )}
-      {f.modal}
+      <CollectionLayout
+        schema={barSchema} c={c} items={f.items} noun={NOUN} searchPlaceholder="Buscar na matriz"
+        chips={f.ownChips} onClear={f.clearAll} links={f.links} footer={f.footer}
+      >
+        <p className="ds-hint">Derivada de prioridade × urgência (vence em até 2 dias). Arraste para ajustar.</p>
+        {inScope.length === 0 && (
+          <EmptyState icon="grid" title="Nada para priorizar" hint="Quando houver tarefas abertas com prioridade ou data, elas aparecem distribuídas nos quatro quadrantes." />
+        )}
+        {inScope.length > 0 && c.result.count === 0 && (
+          <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver a matriz de novo." action={<Button onClick={f.clearAll}>Limpar filtros</Button>} />
+        )}
+        {c.result.count > 0 && (
+          <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={(e: DragStartEvent) => setActiveId(e.active.id as number)} onDragEnd={(e) => void onDragEnd(e)}>
+            <div className="kn-quads">
+              {QUADS.map((q) => (
+                <Quadrant
+                  key={q.id}
+                  quad={q}
+                  items={c.result.items.filter((t) => getQuadrant(t, k.today) === q.id)}
+                  activeId={activeId}
+                  projectName={projectName}
+                  onOpen={(t) => k.openTask(t.id)}
+                  onToggle={(t) => void k.toggleComplete(t)}
+                />
+              ))}
+            </div>
+            <DragOverlay dropAnimation={null}>
+              {activeTask ? <div className="kn-koverlay"><Card task={activeTask} projectName={projectName(activeTask)} onOpen={() => {}} onToggle={() => {}} /></div> : null}
+            </DragOverlay>
+          </DndContext>
+        )}
+      </CollectionLayout>
     </Page>
   )
 }

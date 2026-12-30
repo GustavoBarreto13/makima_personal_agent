@@ -1,29 +1,27 @@
-// UI das coleções (padrão da lista da Kaguya): barra Agrupar/Ordenar/Filtros, tira de chips,
-// folha de filtros por tipo de faceta e o corpo da lista (4 estados + grupos + "mostrar mais").
+// UI das coleções: `CollectionLayout` (barra Buscar/Agrupar/Ordenar, linha dos filtros ligados e o painel de filtros ao
+// lado) e `CollectionBody` (4 estados + grupos + "mostrar mais"). Toda lista filtrável da Makima é montada com os dois.
 // A lógica vive em core/collection + headless/useCollection; aqui só se desenha.
 
-import { useMemo, useState, type ReactNode } from 'react'
-import { BUCKET_LABEL, tagOptions, type CollectionSchema, type EnumFacet, type Facet } from '../core/collection'
+import { useState, type ReactNode } from 'react'
+import type { CollectionSchema } from '../core/collection'
 import { pluralize } from '../core/format'
 import { useListExporter } from '../headless/exporter'
 import type { UseCollection } from '../headless/useCollection'
 import { EmptyState, ErrorState, LoadingState } from './feedback'
 import { Icon } from './Icon'
+import { CollectionFilters, FilterBar, FilterSplit, useFilterPanel, type FilterChip } from './filterPanel'
 import { Menu } from './overlay'
-import { Button, Chip, cx, SegmentedControl, SettingRow, Toggle } from './primitives'
-import { RateInput } from './rating'
-import { Sheet } from './overlay'
+import { Button, Chip, SegmentedControl } from './primitives'
 
 // Modo de visualização da coleção: grade de cartões ou lista em linhas.
 export type CollectionView = 'grid' | 'list'
 
 // ── barra ────────────────────────────────────────────────────────────────────
 
-// Propriedades da barra de ferramentas da coleção (busca, agrupar, ordenar, filtros e visualização).
-export interface CollectionToolbarProps<T> {
+// Propriedades da barra de ferramentas da coleção (busca, agrupar, ordenar e visualização).
+interface ToolbarProps<T> {
   schema: CollectionSchema<T>
   c: UseCollection<T>
-  onOpenFilters: () => void
   view?: CollectionView
   onView?: (v: CollectionView) => void
   searchPlaceholder?: string
@@ -31,13 +29,12 @@ export interface CollectionToolbarProps<T> {
   extra?: ReactNode
 }
 
-// Barra superior da coleção com campo de busca, menus de agrupamento/ordenação e botão de filtros.
-export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, searchPlaceholder = 'Buscar…', extra }: CollectionToolbarProps<T>) {
+// Barra superior da coleção com campo de busca e menus de agrupamento/ordenação.
+function Toolbar<T>({ schema, c, view, onView, searchPlaceholder = 'Buscar…', extra }: ToolbarProps<T>) {
   const [menu, setMenu] = useState<'group' | 'sort' | null>(null)
   const exporter = useListExporter()
   const groupLabel = c.state.groupBy === 'none' ? 'Nenhum' : schema.groups.find((g) => g.id === c.state.groupBy)?.label ?? 'Nenhum'
   const sortLabel = schema.sorts.find((s) => s.id === c.state.sortBy)?.label ?? ''
-  const filterCount = c.chips.filter((x) => x.facetId !== 'q').length
   return (
     <div className="ds-toolbar">
       <label className="ds-search">
@@ -69,7 +66,6 @@ export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, s
       <Chip aria-label={`Ordem ${c.state.dir === 'asc' ? 'crescente' : 'decrescente'}. Clique para inverter`} title="Inverter a ordem" onClick={c.toggleDir}>
         {c.state.dir === 'asc' ? '↑' : '↓'}
       </Chip>
-      <Chip on={filterCount > 0} icon="filter" onClick={onOpenFilters}>Filtros{filterCount > 0 ? ` · ${filterCount}` : ''}</Chip>
       {exporter && c.result.count > 0 && <Chip icon="download" aria-label="Exportar esta lista" title="Exportar esta lista" onClick={() => exporter(schema, c.result.items)} />}
       {extra}
       <span className="ds-tb-sp" />
@@ -85,25 +81,51 @@ export function CollectionToolbar<T>({ schema, c, onOpenFilters, view, onView, s
   )
 }
 
-// ── chips ativos + contador ──────────────────────────────────────────────────
+// ── a tela da coleção: barra, filtros ligados e painel ao lado ───────────────
 
-// Exibe os chips de filtros ativos com remoção individual e o contador de resultados.
-export function CollectionMeta<T>({ c, noun = ['item', 'itens'] }: { c: UseCollection<T>; noun?: [string, string] }) {
+/** "12 de 92 tarefas"; sem filtro, só "92 tarefas"; lista vazia não conta nada. */
+export function countLabel(count: number, total: number, noun: [string, string]): string {
+  if (total === 0) return ''
+  return count === total ? pluralize(total, noun[0], noun[1]) : `${count} de ${pluralize(total, noun[0], noun[1])}`
+}
+
+/** Os filtros ligados de uma coleção, prontos para a `FilterBar`. A busca fica de fora: ela já está à vista no campo. */
+export function collectionChips<T>(c: UseCollection<T>): FilterChip[] {
+  return c.chips.filter((chip) => chip.facetId !== 'q').map((chip) => ({ key: `${chip.facetId}:${chip.value ?? ''}`, label: chip.label, onRemove: () => c.removeChip(chip) }))
+}
+
+export interface CollectionLayoutProps<T> extends ToolbarProps<T> {
+  /** A lista inteira, sem filtro (a mesma dada ao `useCollection`): dela saem as opções e as contagens. */
+  items: T[]
+  noun?: [string, string]
+  /** Filtros ligados que não vêm do esquema (ex.: a categoria escolhida no menu). Aparecem antes dos outros. */
+  chips?: FilterChip[]
+  /** Limpar próprio, quando há `chips` além dos do esquema. Precisa oferecer Desfazer. */
+  onClear?: () => void
+  /** Outras ações na linha dos filtros (ex.: Salvar filtro). */
+  links?: ReactNode
+  /** Fim do painel (ex.: regras avançadas). */
+  footer?: ReactNode
+  /** Conta da tela, quando a do esquema não serve. */
+  count?: string
+  children: ReactNode
+}
+
+/** A tela padrão de uma lista: barra, linha dos filtros ligados e a lista com o painel de filtros ao lado. */
+export function CollectionLayout<T>({ schema, c, items, noun = ['item', 'itens'], chips = [], onClear = c.clearAll, links, footer, count = countLabel(c.result.count, c.result.total, noun), children, ...bar }: CollectionLayoutProps<T>) {
+  const panel = useFilterPanel(schema.scope)
+  const all = [...chips, ...collectionChips(c)]
   return (
-    <>
-      {c.chips.length > 0 && (
-        <div className="ds-fchips">
-          {c.chips.map((chip) => (
-            <span key={`${chip.facetId}:${chip.value ?? ''}`} className="ds-fchip">
-              {chip.label}
-              <button type="button" aria-label={`Remover filtro ${chip.label}`} onClick={() => c.removeChip(chip)}><Icon name="close" size={10} /></button>
-            </span>
-          ))}
-          <button type="button" className="ds-linkbtn" onClick={c.clearAll}>Limpar tudo</button>
-        </div>
-      )}
-      <p className="ds-count" aria-live="polite">{c.result.count} de {pluralize(c.result.total, noun[0], noun[1])}</p>
-    </>
+    <div className="ds-coll">
+      <Toolbar schema={schema} c={c} {...bar} />
+      {/* Sem faceta nenhuma não há o que filtrar: fica só a contagem. */}
+      {schema.facets.length > 0 || footer || all.length > 0
+        ? <FilterBar panel={panel} chips={all} count={count} onClear={onClear}>{links}</FilterBar>
+        : count && <p className="ds-fcount" aria-live="polite">{count}</p>}
+      <FilterSplit panel={panel} action={`Ver ${pluralize(c.result.count, noun[0], noun[1])}`} filters={<CollectionFilters schema={schema} c={c} items={items} startOpen={panel.narrow ? 1 : 2}>{footer}</CollectionFilters>}>
+        {children}
+      </FilterSplit>
+    </div>
   )
 }
 
@@ -130,7 +152,7 @@ export interface CollectionBodyProps<T> {
 }
 
 // Corpo da coleção que renderiza estados de feedback, grupos em grade/lista e paginação incremental.
-export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, error, onRetry, emptyTitle = 'Nada com esses filtros', firstRun, pageSize = 40, gridClass = 'ds-grid', renderGroupHeader }: CollectionBodyProps<T>) {
+export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, error, onRetry, emptyTitle = 'Os filtros esconderam tudo', firstRun, pageSize = 40, gridClass = 'ds-grid', renderGroupHeader }: CollectionBodyProps<T>) {
   const [limit, setLimit] = useState(pageSize)
   if (loading) return <LoadingState variant={view === 'grid' ? 'card' : 'row'} count={view === 'grid' ? 8 : 5} />
   if (error) return <ErrorState onRetry={onRetry} />
@@ -138,9 +160,9 @@ export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, err
   if (c.result.count === 0) {
     return (
       <EmptyState
-        icon="search"
+        icon="filter"
         title={emptyTitle}
-        hint="Tente remover um filtro ou ampliar o período para ver mais."
+        hint="Tire um deles ou limpe para ver a lista de novo."
         action={<Button onClick={c.clearAll}>Limpar filtros</Button>}
       />
     )
@@ -170,100 +192,5 @@ export function CollectionBody<T>({ c, view, renderCard, renderRow, loading, err
         </div>
       )}
     </>
-  )
-}
-
-// ── folha de filtros ─────────────────────────────────────────────────────────
-
-// Propriedades da folha lateral de filtros de uma coleção.
-export interface FilterSheetProps<T> {
-  schema: CollectionSchema<T>
-  c: UseCollection<T>
-  /** Itens completos (para extrair as opções de etiquetas). */
-  items: T[]
-  onClose: () => void
-  noun?: [string, string]
-  /** Controle próprio de uma faceta (ex.: seletor de pessoas da Komi). */
-  renderFacet?: (facet: Facet<T>, c: UseCollection<T>) => ReactNode
-}
-
-// Propriedades do conteúdo interno de facetas de filtro reutilizado em folhas e modais.
-export interface FilterFacetsProps<T> {
-  schema: CollectionSchema<T>
-  c: UseCollection<T>
-  /** Itens completos (para extrair as opções de etiquetas). */
-  items: T[]
-  /** Controle próprio de uma faceta (ex.: seletor de pessoas da Komi). */
-  renderFacet?: (facet: Facet<T>, c: UseCollection<T>) => ReactNode
-}
-
-/** O miolo da folha de filtros (um grupo por faceta): a `FilterSheet` e os modais de filtro dos domínios usam o mesmo. */
-export function FilterFacets<T>({ schema, c, items, renderFacet }: FilterFacetsProps<T>) {
-  const tagsByFacet = useMemo(() => {
-    const m: Record<string, string[]> = {}
-    for (const f of schema.facets) if (f.kind === 'tags') m[f.id] = tagOptions(f, items)
-    return m
-  }, [schema, items])
-
-  // Renderiza o controle adequado para cada tipo de faceta ou delega ao renderizador customizado.
-  const facetControl = (f: Facet<T>): ReactNode => {
-    const v = c.state.facets[f.id] ?? {}
-    const custom = renderFacet?.(f, c)
-    if (custom) return custom
-    switch (f.kind) {
-      case 'enum':
-        return (
-          <>
-            <div className="ds-chips">{(f as EnumFacet<T>).options.map((o) => <Chip key={o.value} on={!!v.values?.[o.value]} onClick={() => c.toggleValue(f.id, o.value)}>{o.label ?? o.value}</Chip>)}</div>
-            {f.excludable && <SegmentedControl label={`Modo: ${f.label}`} value={v.mode ?? 'has'} onChange={(m) => c.setTagMode(f.id, m)} options={[{ value: 'has', label: 'Só estas' }, { value: 'nothas', label: 'Todas menos estas' }]} />}
-          </>
-        )
-      case 'tags':
-        return (
-          <>
-            <div className="ds-chips">{tagsByFacet[f.id].map((t) => <Chip key={t} on={!!v.values?.[t]} onClick={() => c.toggleValue(f.id, t)}>#{t}</Chip>)}</div>
-            <SegmentedControl label="Modo da etiqueta" value={v.mode ?? 'has'} onChange={(m) => c.setTagMode(f.id, m)} options={[{ value: 'has', label: 'Tem' }, { value: 'nothas', label: 'Não tem' }]} />
-          </>
-        )
-      case 'range':
-        return f.display === 'stars'
-          ? <RateInput value={v.min ?? 0} onChange={(m) => c.setMin(f.id, m)} label={`${f.label} mínima`} />
-          : <input type="range" min={f.min} max={f.max} step={f.step} value={v.min ?? f.min} aria-label={`${f.label} mínima`} onChange={(e) => c.setMin(f.id, Number(e.target.value))} />
-      case 'dateRange':
-        return <div className="ds-chips">{f.buckets.map((b) => <Chip key={b} on={(v.bucket ?? f.defaultBucket) === b} onClick={() => c.setBucket(f.id, b)}>{BUCKET_LABEL[b]}</Chip>)}</div>
-      case 'flag':
-        return <SettingRow title={f.label}><Toggle label={f.label} checked={!!v.flag} onChange={(x) => c.setFlag(f.id, x)} /></SettingRow>
-      case 'people':
-        return <p className="ds-hint">Escolha as pessoas pelo seletor da Komi.</p>
-    }
-  }
-
-  return (
-    <>
-      {schema.facets.map((f) => (
-        <div key={f.id} className={cx('ds-fgrp')}>
-          {f.kind !== 'flag' && <span className="ds-lbl-f">{f.label}</span>}
-          {facetControl(f)}
-        </div>
-      ))}
-    </>
-  )
-}
-
-// Folha lateral completa de filtros com ações de limpar tudo e aplicar.
-export function FilterSheet<T>({ schema, c, items, onClose, noun = ['item', 'itens'], renderFacet }: FilterSheetProps<T>) {
-  return (
-    <Sheet
-      title="Filtros"
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={c.clearAll}>Limpar</Button>
-          <Button variant="primary" onClick={onClose}>Ver {pluralize(c.result.count, noun[0], noun[1])}</Button>
-        </>
-      }
-    >
-      <FilterFacets schema={schema} c={c} items={items} renderFacet={renderFacet} />
-    </Sheet>
   )
 }

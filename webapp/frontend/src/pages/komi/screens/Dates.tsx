@@ -1,8 +1,8 @@
 // Datas: aniversários e outras datas importantes de todo mundo, a mais próxima primeiro, cada uma com seu lembrete.
 // Aniversário não vira tarefa: ele mora no calendário da Kaguya como evento, com o lembrete combinado aqui.
 
-import { useMemo, useState } from 'react'
-import { Avatar, Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Page, Tag } from '../../../design'
+import { useMemo } from 'react'
+import { Avatar, Button, CollectionBody, CollectionLayout, EmptyState, Icon, Page, Tag } from '../../../design'
 import { useCollection } from '../../../design/headless/useCollection'
 import { fmtDate } from '../../../design/core/format'
 import { useKomi } from '../context'
@@ -36,33 +36,30 @@ export function Dates() {
   const items = useMemo(() => upcomingDates(komi.visible, komi.today, 366), [komi.visible, komi.today])
   const schema = useMemo(() => makeDatesSchema(), [])
   const c = useCollection(schema, items, { today: komi.today })
-  // Controla a folha de filtros (no celular ela abre por cima da lista).
-  const [filters, setFilters] = useState(false)
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar pessoa ou data" extra={<Button variant="primary" size="sm" icon="add" onClick={() => komi.openPerson()}>Nova pessoa</Button>} />
-      <CollectionMeta c={c} noun={NOUN} />
-      <CollectionBody
-        c={c}
-        view="list"
-        // Esta coleção só tem a visão de lista; o cartão nunca é usado.
-        renderCard={() => null}
-        renderRow={(d) => <DateRow key={d.key} d={d} onOpen={() => komi.goto({ view: 'people', personId: d.personId, tab: 'dates' })} />}
-        loading={komi.peopleState.status === 'loading'}
-        error={komi.peopleState.status === 'error'}
-        onRetry={komi.retryPeople}
-        emptyTitle="Nenhuma data com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="days"
-            title="Nenhuma data por aqui ainda"
-            hint="Cadastre o aniversário de alguém (ou uma data importante) e a Komi lembra você na hora certa, direto no calendário."
-            action={<Button variant="primary" icon="add" onClick={() => komi.openPerson()}>Nova pessoa</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={items} onClose={() => setFilters(false)} noun={NOUN} />}
+      <CollectionLayout schema={schema} c={c} items={items} noun={NOUN} searchPlaceholder="Buscar pessoa ou data" extra={<Button variant="primary" size="sm" icon="add" onClick={() => komi.openPerson()}>Nova pessoa</Button>}>
+        <CollectionBody
+          c={c}
+          view="list"
+          // Esta coleção só tem a visão de lista; o cartão nunca é usado.
+          renderCard={() => null}
+          renderRow={(d) => <DateRow key={d.key} d={d} onOpen={() => komi.goto({ view: 'people', personId: d.personId, tab: 'dates' })} />}
+          loading={komi.peopleState.status === 'loading'}
+          error={komi.peopleState.status === 'error'}
+          onRetry={komi.retryPeople}
+          emptyTitle="Nenhuma data com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="days"
+              title="Nenhuma data por aqui ainda"
+              hint="Cadastre o aniversário de alguém (ou uma data importante) e a Komi lembra você na hora certa, direto no calendário."
+              action={<Button variant="primary" icon="add" onClick={() => komi.openPerson()}>Nova pessoa</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }

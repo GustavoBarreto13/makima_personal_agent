@@ -5,7 +5,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Button, Chip, confirm, EmptyState, ErrorState, LoadingState, SegmentedControl, toast, todayISO, useHotkeys, type ReaderPrefs,
+  Button, confirm, EmptyState, ErrorState, FilterBar, FilterGroup, FilterSplit, LoadingState, SegmentedControl, toast, todayISO, useFilterPanel, useHotkeys,
+  type ReaderPrefs,
 } from '../../../design'
 import { Guard } from '../../../native/AreaLock'
 import { parseDeepLink } from '../../../lib/deepLink'
@@ -15,6 +16,7 @@ import { agentOf, groupByDay, hasReadFilter, type Route } from '../lib'
 import { AVISOS_CHANGED, avisosApi, notifyChanged } from '../notificationsApi'
 import { makimaApi } from '../../makima/makimaApi'
 import type { ListView, Notice, ReadFilter } from '../types'
+import { pluralize } from '../../../design/core/format'
 
 // Texto do estado vazio (ícone, título e dica) de cada aba/filtro.
 type EmptyCopy = { icon: 'inbox' | 'mail' | 'archive'; title: string; hint: string }
@@ -59,7 +61,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   const [cursor, setCursor] = useState<number | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [more, setMore] = useState(false)
-  const [agentFilter, setAgentFilter] = useState<string | null>(null)  // agente escolhido nos chips (null = todos)
+  const [picked, setPicked] = useState<string[]>([])                   // agentes marcados no painel (nenhum = todos)
   const [deciding, setDeciding] = useState(false)                      // só os que esperam uma resposta
   const [decisions, setDecisions] = useState<Notice[]>([])
   const [older, setOlder] = useState<Record<number, Notice[]>>({})      // avisos mais antigos do mesmo assunto, já abertos
@@ -106,7 +108,7 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   }
 
   // Trocar de aba ou de Não lidas/Lidas limpa os filtros.
-  useEffect(() => { setAgentFilter(null); setDeciding(false) }, [view, filter])
+  useEffect(() => { setPicked([]); setDeciding(false) }, [view, filter])
   useEffect(() => { void load() }, [load, rev])
 
   // Próxima página; ignora ids repetidos (um aviso novo pode ter deslocado a paginação).
@@ -247,9 +249,11 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     }
   }
 
-  // visible: lista após o filtro por agente · agents: agentes presentes (viram chips) · groups: visíveis agrupados por dia.
-  // O que já está em destaque no topo não se repete na lista.
-  const visible = useMemo(() => items.filter((n) => (!agentFilter || n.agent === agentFilter) && !decisions.some((d) => d.id === n.id)), [items, agentFilter, decisions])
+  // passes: o aviso é de um agente marcado? · visible: lista após esse filtro · agents: agentes presentes (viram opções)
+  // · groups: visíveis agrupados por dia. O que já está em destaque no topo não se repete na lista.
+  const passes = useCallback((n: Notice) => !picked.length || picked.includes(n.agent), [picked])
+  const waiting = useMemo(() => decisions.filter(passes), [decisions, passes])
+  const visible = useMemo(() => items.filter((n) => passes(n) && !decisions.some((d) => d.id === n.id)), [items, passes, decisions])
   const agents = useMemo(() => [...new Set(items.map((n) => n.agent))], [items])
   const groups = useMemo(() => groupByDay(visible, today), [visible, today])
 
@@ -289,6 +293,26 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
     return path ? () => navigate(path) : null
   }
 
+  // ── painel de filtros ──
+  const panel = useFilterPanel('avisos', 1080) // lista + leitura já ocupam duas colunas: só cabe uma terceira em tela larga
+  const nameOf = (agent: string) => agentOf(agent)?.name ?? agent
+  const canDecide = view === 'notifications' && filter === 'unread'
+  // Troca os filtros e oferece voltar aos de antes.
+  const change = (next: { picked?: string[]; deciding?: boolean }, message: string) => {
+    if (next.picked) setPicked(next.picked)
+    if (next.deciding !== undefined) setDeciding(next.deciding)
+    toast(message, { undo: () => { setPicked(picked); setDeciding(deciding) } })
+  }
+  const chips = [
+    ...picked.map((a) => ({ key: a, label: nameOf(a), onRemove: () => change({ picked: picked.filter((x) => x !== a) }, `Filtro “${nameOf(a)}” removido.`) })),
+    ...(deciding ? [{ key: 'decision', label: 'Para decidir', onRemove: () => change({ deciding: false }, 'Filtro “Para decidir” removido.') }] : []),
+  ]
+  const clearFilters = () => change({ picked: [], deciding: false }, 'Filtros limpos.')
+  // Com mais páginas no servidor a tela não sabe o total: melhor não mostrar número a mostrar um errado.
+  const shown = visible.length + waiting.length
+  const options = [...new Set([...agents, ...picked])].map((a) => ({ value: a, label: nameOf(a), count: cursor ? undefined : items.filter((n) => n.agent === a).length }))
+  const filterable = options.length > 1 || canDecide
+
   const row = (n: Notice): ReactNode => (
     <Fragment key={n.id}>
       <NoticeRow
@@ -305,39 +329,41 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
   )
 
   return (
+    <FilterSplit
+      panel={filterable ? panel : { ...panel, open: false }} action={cursor ? 'Ver avisos' : `Ver ${pluralize(shown, 'aviso', 'avisos')}`}
+      filters={(
+        <>
+          {options.length > 1 && <FilterGroup label="Agente" startOpen options={options} selected={picked} onToggle={(a) => setPicked(picked.includes(a) ? picked.filter((x) => x !== a) : [...picked, a])} />}
+          {canDecide && <FilterGroup label="Mostrar" startOpen options={[{ value: 'decision', label: 'Para decidir' }]} selected={deciding ? ['decision'] : []} onToggle={() => setDeciding(!deciding)} />}
+        </>
+      )}
+    >
     <div className={`av-split${selectedId ? ' av-has-sel' : ''}`}>
       <section className="av-list" aria-label="Avisos">
-        {(hasReadFilter(view) || agents.length > 1) && (
+        {hasReadFilter(view) && (
           <div className="av-filters">
-            {hasReadFilter(view) && (
-              <SegmentedControl
-                label="Filtrar por leitura"
-                value={filter}
-                options={READ_OPTIONS}
-                onChange={(next) => goto({ view, filter: next })}
-              />
-            )}
-            {agents.length > 1 && (
-              <span className="av-chips" role="group" aria-label="Filtrar por agente">
-                <Chip on={agentFilter === null} onClick={() => setAgentFilter(null)}>Todos</Chip>
-                {agents.map((a) => (
-                  <Chip key={a} on={agentFilter === a} onClick={() => setAgentFilter(agentFilter === a ? null : a)}>{agentOf(a)?.name ?? a}</Chip>
-                ))}
-              </span>
-            )}
-            {view === 'notifications' && filter === 'unread' && <Chip on={deciding} aria-pressed={deciding} onClick={() => setDeciding(!deciding)}>Para decidir</Chip>}
-            {hasReadFilter(view) && filter === 'read' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
+            <SegmentedControl
+              label="Filtrar por leitura"
+              value={filter}
+              options={READ_OPTIONS}
+              onChange={(next) => goto({ view, filter: next })}
+            />
+            {filter === 'read' && <Button size="sm" icon="archive" onClick={() => void archiveRead()}>Arquivar lidas</Button>}
           </div>
         )}
+        {filterable && <FilterBar panel={panel} chips={chips} count={state === 'ready' && !cursor && shown > 0 ? pluralize(shown, 'aviso', 'avisos') : undefined} onClear={clearFilters} />}
         {state === 'loading' && <LoadingState variant="row" count={6} />}
         {state === 'error' && <ErrorState onRetry={() => void load()} />}
-        {state === 'ready' && decisions.length > 0 && !agentFilter && (
+        {state === 'ready' && waiting.length > 0 && (
           <div className="av-day">
             <h3 className="av-day-h ds-mono">Esperando você</h3>
-            <ul className="av-rows">{decisions.map(row)}</ul>
+            <ul className="av-rows">{waiting.map(row)}</ul>
           </div>
         )}
-        {state === 'ready' && visible.length === 0 && !decisions.length && <EmptyState icon={EMPTY[view][filter].icon} title={EMPTY[view][filter].title} hint={EMPTY[view][filter].hint} />}
+        {state === 'ready' && shown === 0 && chips.length > 0 && (
+          <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver os avisos de novo." action={<Button onClick={clearFilters}>Limpar filtros</Button>} />
+        )}
+        {state === 'ready' && shown === 0 && !chips.length && <EmptyState icon={EMPTY[view][filter].icon} title={EMPTY[view][filter].title} hint={EMPTY[view][filter].hint} />}
         {state === 'ready' && groups.map((g) => (
           <div key={g.key} className="av-day">
             <h3 className="av-day-h ds-mono">{g.label}</h3>
@@ -373,5 +399,6 @@ export function Inbox({ view, filter, selectedId, goto, rev, prefs, onPrefs }: I
             : <EmptyState icon="inbox" title="Escolha um aviso" hint="O texto inteiro aparece aqui, no papel e na fonte que você preferir." />}
       </section>
     </div>
+    </FilterSplit>
   )
 }

@@ -100,9 +100,15 @@ describe('lista', () => {
   it('filtra por agente', async () => {
     const user = open()
     await screen.findByText('Kaguya · Seu dia')
-    await user.click(screen.getByRole('button', { name: 'Lucy' }))
+    await user.click(screen.getByRole('button', { name: 'Filtros' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Lucy 1' }))
     expect(screen.queryByText('Kaguya · Seu dia')).toBeNull()
     expect(screen.getByText('Edição 42')).toBeTruthy()
+    // Limpar tem volta.
+    await user.click(screen.getByRole('button', { name: 'Limpar' }))
+    expect(screen.getByText('Kaguya · Seu dia')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Desfazer/ }))
+    expect(screen.queryByText('Kaguya · Seu dia')).toBeNull()
   })
 })
 

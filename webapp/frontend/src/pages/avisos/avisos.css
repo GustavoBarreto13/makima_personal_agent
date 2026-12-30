@@ -27,7 +27,7 @@
 /* ── lista ─────────────────────────────────────────────────────────────── */
 .av-list { min-width: 0; }
 .av-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); margin-bottom: var(--ds-space-3); }
-.av-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.av-list > .ds-fbar { margin-bottom: var(--ds-space-3); }
 .av-day + .av-day { margin-top: var(--ds-space-4); }
 .av-day-h { margin: 0 0 var(--ds-space-2); padding: 0 var(--ds-space-2); font-size: var(--ds-text-xs); font-weight: 600; color: var(--ds-ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
 .av-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ds-space-1); }

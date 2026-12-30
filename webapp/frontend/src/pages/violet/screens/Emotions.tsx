@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  Button, CollectionBody, CollectionMeta, CollectionToolbar, DetailPage, EmptyState, ErrorState, FilterSheet, Icon, LoadingState, Page,
+  Button, CollectionBody, CollectionLayout, DetailPage, EmptyState, ErrorState, Icon, LoadingState, Page,
   SectionHeader, SegmentedControl, Sheet, confirm, toast,
 } from '../../../design'
 import { addDaysISO, fmtDate, fmtDateLong, fmtNumber } from '../../../design/core/format'
@@ -48,7 +48,6 @@ export function Emotions() {
   const logs = logsQ.state.status === 'ok' ? logsQ.state.data : NONE
   const schema = useMemo(() => makeEmotionsSchema(logs), [logs])
   const c = useCollection(schema, logs, { today: v.today })
-  const [filters, setFilters] = useState(false)
 
   if (v.route.emotionId) return <EmotionDetail id={v.route.emotionId} />
 
@@ -169,23 +168,22 @@ export function Emotions() {
       )}
 
       <SectionHeader title="Todos os registros" />
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar na situação, no pensamento ou na resposta" />
-      <CollectionMeta c={c} noun={['registro', 'registros']} />
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderGroupHeader={(key, count) => (/^\d{4}-\d{2}-\d{2}$/.test(key)
-          ? <div className="vl-monthhead"><span className="vl-month">{fmtDateLong(key)}</span><span className="vl-muted ds-mono">{count}</span></div>
-          : <MonthHeader name={key} count={count} noun={['registro', 'registros']} />)}
-        renderRow={(l) => <EmotionCard key={l.id} log={l} today={v.today} showDate onOpen={() => v.goto({ view: 'emotions', emotionId: l.id })} />}
-        loading={logsQ.state.status === 'loading'}
-        error={logsQ.state.status === 'error'}
-        onRetry={logsQ.retry}
-        emptyTitle="Nenhum registro com esses filtros"
-        firstRun={<EmptyState icon="pulse" title="Nenhum registro emocional ainda" action={<Button variant="primary" icon="add" onClick={() => v.openEmotion()}>Registrar o primeiro</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={logs} onClose={() => setFilters(false)} noun={['registro', 'registros']} />}
+      <CollectionLayout schema={schema} c={c} items={logs} noun={['registro', 'registros']} searchPlaceholder="Buscar na situação, no pensamento ou na resposta">
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderGroupHeader={(key, count) => (/^\d{4}-\d{2}-\d{2}$/.test(key)
+            ? <div className="vl-monthhead"><span className="vl-month">{fmtDateLong(key)}</span><span className="vl-muted ds-mono">{count}</span></div>
+            : <MonthHeader name={key} count={count} noun={['registro', 'registros']} />)}
+          renderRow={(l) => <EmotionCard key={l.id} log={l} today={v.today} showDate onOpen={() => v.goto({ view: 'emotions', emotionId: l.id })} />}
+          loading={logsQ.state.status === 'loading'}
+          error={logsQ.state.status === 'error'}
+          onRetry={logsQ.retry}
+          emptyTitle="Nenhum registro com esses filtros"
+          firstRun={<EmptyState icon="pulse" title="Nenhum registro emocional ainda" action={<Button variant="primary" icon="add" onClick={() => v.openEmotion()}>Registrar o primeiro</Button>} />}
+        />
+      </CollectionLayout>
       {evidence && (
         <Sheet title={evidence.title} onClose={() => setEvidence(null)}>
           {!evidence.logs ? <LoadingState count={3} /> : evidence.logs.map((l) => (

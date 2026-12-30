@@ -1,7 +1,7 @@
 // Aba "Receitas" da Maomao (spec 084, Fatia 2): freezer com ajuste de 1 toque e catálogo de receitas.
 // Tom: aviso de reposição é um convite gentil (nunca cobrança, nunca vermelho); poucas escolhas por vez.
 import { useEffect, useState } from 'react'
-import { Button, Chip, EmptyState, ErrorState, Field, Icon, Input, LoadingState, SectionHeader, SegmentedControl, Tag } from '../../design'
+import { Button, Chip, CollectionLayout, defineCollection, EmptyState, ErrorState, Icon, LoadingState, SectionHeader, SegmentedControl, Tag, useCollection } from '../../design'
 import { useLoad } from '../makima/lib'
 import {
   adjustFreezer,
@@ -181,33 +181,28 @@ function RecipeCard({ recipe, portions, open }: { recipe: Recipe; portions: numb
   )
 }
 
+// Filtros das receitas. As receitas continuam separadas por categoria na tela.
+const schema = defineCollection<Recipe>({
+  scope: 'maomao:recipes',
+  // O nome vai com e sem acento: "feijao" e "feijão" acham a mesma receita.
+  search: (r) => [r.name, noAccents(r.name)],
+  facets: [
+    { kind: 'enum', id: 'category', label: 'Categoria', options: categories.map((c) => ({ value: c, label: recipeCategoryLabels[c] })), get: (r) => r.category },
+    { kind: 'flag', id: 'safe', label: 'Só seguras', get: (r) => r.is_safe_food },
+  ],
+  groups: [],
+  sorts: [{ id: 'name', label: 'Nome', value: (r) => r.name }],
+  defaults: { dir: 'asc' },
+})
+
 function RecipesTab({ recipes, portions, open }: { recipes: Recipe[]; portions: Map<number, number>; open: Actions['open'] }) {
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<RecipeCategory | ''>('')
-  const [safeOnly, setSafeOnly] = useState(false)
-  const filtered = recipes.filter(
-    (r) => (!category || r.category === category) && (!safeOnly || r.is_safe_food) && (!query.trim() || noAccents(r.name).includes(noAccents(query.trim()))),
-  )
-  const rescue = filtered.filter((r) => r.category === 'resgate')
-  const rest = filtered.filter((r) => r.category !== 'resgate')
+  const c = useCollection(schema, recipes)
+  const rescue = c.result.items.filter((r) => r.category === 'resgate')
+  const rest = c.result.items.filter((r) => r.category !== 'resgate')
   return (
-    <>
-      <Field label="Buscar receita">{(c) => <Input {...c} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ex.: arroz, frango" />}</Field>
-      <div className="mm-chips" role="group" aria-label="Filtros">
-        <Chip on={category === ''} onClick={() => setCategory('')}>
-          Todas
-        </Chip>
-        {categories.map((c) => (
-          <Chip key={c} on={category === c} onClick={() => setCategory(category === c ? '' : c)}>
-            {recipeCategoryLabels[c]}
-          </Chip>
-        ))}
-        <Chip on={safeOnly} icon="heart" onClick={() => setSafeOnly(!safeOnly)}>
-          Só seguras
-        </Chip>
-      </div>
-      {filtered.length === 0 && (
-        <EmptyState icon="search" title="Nenhuma receita por aqui" hint="Tire um filtro ou cadastre uma receita nova." action={<Button onClick={() => open({ kind: 'recipe' })}>Nova receita</Button>} />
+    <CollectionLayout schema={schema} c={c} items={recipes} noun={['receita', 'receitas']} searchPlaceholder="Buscar receita">
+      {c.result.count === 0 && (
+        <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver as receitas de novo." action={<Button onClick={c.clearAll}>Limpar filtros</Button>} />
       )}
       {rescue.length > 0 && (
         <section className="mm-shelf">
@@ -232,7 +227,7 @@ function RecipesTab({ recipes, portions, open }: { recipes: Recipe[]; portions: 
             </section>
           )
         })}
-    </>
+    </CollectionLayout>
   )
 }
 

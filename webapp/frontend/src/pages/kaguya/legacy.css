@@ -68,21 +68,9 @@
   color: var(--ink);
 }
 
-/* ─── Título da página e toolbar de filtro/ordenação (kaguya.css 232, 299-311) ─── */
+/* ─── Título da página (kaguya.css 232) ─── */
 .kn-legacy .kg-page-title { font-family: var(--display); font-weight: 800; font-size: 28px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
 .kn-legacy .kg-page-sub { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-4); margin: 0 0 20px; }
-.kn-legacy .kg-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px 4px; flex-wrap: wrap; }
-.kn-legacy .kg-toolbar-group { display: flex; gap: 4px; }
-.kn-legacy .kg-toolbar-sep { width: 1px; height: 18px; background: var(--line-2); margin: 0 4px; }
-.kn-legacy .kg-toolbar-chip {
-  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
-  background: var(--card); color: var(--ink-3); font-family: var(--sans);
-  font-size: 12px; cursor: pointer; transition: all var(--ds-dur-quick);
-  display: inline-flex; align-items: center; gap: 5px;
-}
-.kn-legacy .kg-toolbar-chip:hover { border-color: var(--ink-4); color: var(--ink-2); }
-.kn-legacy .kg-toolbar-chip.active { border-color: var(--kg); background: var(--kg-tint); color: var(--kg-deep); font-weight: 600; }
-.kn-legacy .kg-toolbar-sort { margin-left: auto; }
 
 /* ═══ Kanban "Vidro" (kaguya.css 706-790) — colunas em vidro fosco sobre gradiente ═══ */
 .kn-legacy .kg-board { position: relative; border-radius: var(--kg-r-lg); overflow: hidden; min-height: 62vh;
@@ -161,11 +149,6 @@
 .kn-legacy .ksummary .ks-k { font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-4); }
 .kn-legacy .ksummary .ks-sep { width: 1px; height: 22px; background: var(--line); }
 
-/* linha de View e botões do quadro (nesta tela usam os controles do DS, sobre o mesmo fundo) */
-.kn-legacy .kn-kviews { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); margin: 14px 0; }
-.kn-legacy .kn-kviews > label { color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
-.kn-legacy .kn-kviews .ds-select { width: auto; min-width: 150px; }
-
 .kn-legacy .kn-kaddcol { flex-shrink: 0; align-self: flex-start; margin-top: 22px; }
 .kn-legacy .kn-kempty { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-3); }
 .kn-legacy .kn-klink { padding: 0; border: 0; background: none; color: var(--kg-deep); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
@@ -194,7 +177,17 @@
 .kn-legacy .cal-seg button.on { background: var(--card); color: var(--kg-deep); box-shadow: var(--shadow-sm); }
 .kn-legacy .cal-body { flex: 1; display: flex; min-height: 0; }
 .kn-legacy .calx[data-col='left'] .cal-body { flex-direction: row-reverse; }
-.kn-legacy .cal-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.kn-legacy .cal-stage { flex: 1; min-width: 0; position: relative; }
+/* O painel de filtros do DS dentro do calendário: linha com o recuo da barra, grade colada e a coluna sem folga embaixo. */
+.kn-legacy .calx > .ds-fbar { flex-shrink: 0; padding: 8px 18px 8px 22px; border-bottom: 1px solid var(--line); }
+.kn-legacy .cal-stage.ds-filters { gap: 0; }
+.kn-legacy .cal-stage > .ds-filters-main { gap: 0; }
+.kn-legacy .cal-stage > .ds-filters-side { margin: var(--ds-space-3); }
+/* Em tela média não cabem a semana e duas laterais: com os filtros abertos, a dos calendários espera.
+   Em Cartões ela é aberta por um botão próprio, então fica. */
+@container ds-frame (max-width: 1599px) {
+  .kn-legacy .cal-bar:not(.kc-bar) ~ .cal-body:has(> .cal-stage[data-open=true]) > .cal-aside { display: none; }
+}
 .kn-legacy .cal-aside { width: var(--col-w); flex-shrink: 0; border-left: 1px solid var(--line); background: var(--paper-2); display: flex; flex-direction: column; overflow: hidden; }
 .kn-legacy .calx[data-col='left'] .cal-aside { border-left: none; border-right: 1px solid var(--line); }
 .kn-legacy .cal-aside-scroll { flex: 1; overflow-y: auto; padding: 14px 14px 20px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -376,6 +369,8 @@
 .kn-legacy .cal-ctx .kn-ctx-menu { position: static; border: 0; box-shadow: none; background: transparent; padding: 0; }
 @media (max-width: 900px) {
   .kn-legacy .cal-body { flex-direction: column; overflow-y: auto; }
+  /* Aqui a página inteira rola: a grade mostra a altura toda em vez de caber na janela. */
+  .kn-legacy .cal-stage.ds-filters { min-height: auto; grid-template-rows: auto; }
   .kn-legacy .cal-aside { width: 100%; border-left: 0; border-top: 1px solid var(--line); }
   .kn-legacy .cal-scroll { min-height: 70vh; }
 }
@@ -410,6 +405,7 @@
 
 /* ─── Página de Kanban como bloco (o .ds-page é coluna com gap de 28px; o antigo usava margens) ─── */
 .ds-page.kn-legacy:not(.ds-fill) { display: block; }
+.kn-legacy:not(.ds-fill) > .ds-fbar { margin-bottom: 14px; }
 .kn-legacy .kn-viewbar { margin-bottom: 12px; }
 .kn-legacy .kn-viewswitch.ds-seg { border-radius: var(--kg-r-md); }
 .kn-legacy .kn-viewswitch.ds-seg button { border-radius: var(--kg-r-sm); }
@@ -423,6 +419,5 @@
 .kn-legacy .kg-btn[aria-pressed='true'] { border-color: var(--kg); background: var(--kg-tint); color: var(--kg-deep); }
 .kn-legacy .kg-btn-ghost { background: none; border-color: transparent; }
 .kn-legacy .kg-btn:disabled { opacity: .5; cursor: default; }
-.kn-legacy .kn-kviews .kg-select { width: auto; min-width: 150px; }
 
 .kn-legacy .kcard-avs { display: inline-flex; }

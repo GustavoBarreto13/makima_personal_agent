@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { todayISO } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Modal, Page } from '../../../design'
+import { Button, CollectionBody, CollectionLayout, EmptyState, Modal, Page } from '../../../design'
 import { TxRow } from '../components/TxRow'
 import { useNami } from '../context'
 import { WORDS } from '../lib/guide'
@@ -26,7 +26,6 @@ export function Transactions() {
   // True quando o servidor devolveu o teto (`PAGE`): pode haver mais lançamentos do que os mostrados.
   const [truncated, setTruncated] = useState(false)
   const [tries, setTries] = useState(0)
-  const [filters, setFilters] = useState(false)
   // Transferência aberta no modal de detalhe (ela tem duas pontas, então não abre o formulário comum).
   const [transfer, setTransfer] = useState<Transaction | null>(null)
   const c = useCollection(schema, items, { today })
@@ -52,33 +51,31 @@ export function Transactions() {
 
   return (
     <Page wide>
-      <CollectionToolbar
+      <CollectionLayout
         schema={schema}
-        c={c}
-        onOpenFilters={() => setFilters(true)}
+        c={c} items={items} noun={['lançamento', 'lançamentos']}
         searchPlaceholder="Buscar lançamentos"
-      />
-      <CollectionMeta c={c} noun={['lançamento', 'lançamentos']} />
-      {truncated && <p className="nm-note">Mostrando os {PAGE} mais recentes. Use a busca ou um período menor para ver o resto.</p>}
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderRow={(tx) => <TxRow key={tx.id} tx={tx} today={today} onOpen={() => open(tx)} />}
-        loading={status === 'loading'}
-        error={status === 'error'}
-        onRetry={() => setTries((n) => n + 1)}
-        emptyTitle="Nenhum lançamento com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="money"
-            title="Nenhum lançamento neste período"
-            hint="Lance o primeiro pelo botão abaixo, ou amplie o período nos filtros."
-            action={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={items} onClose={() => setFilters(false)} noun={['lançamento', 'lançamentos']} />}
+      >
+        {truncated && <p className="nm-note">Mostrando os {PAGE} mais recentes. Use a busca ou um período menor para ver o resto.</p>}
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderRow={(tx) => <TxRow key={tx.id} tx={tx} today={today} onOpen={() => open(tx)} />}
+          loading={status === 'loading'}
+          error={status === 'error'}
+          onRetry={() => setTries((n) => n + 1)}
+          emptyTitle="Nenhum lançamento com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="money"
+              title="Nenhum lançamento neste período"
+              hint="Lance o primeiro pelo botão abaixo, ou amplie o período nos filtros."
+              action={<Button variant="primary" icon="add" onClick={() => nami.openEntry()}>Lançar</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
       {transfer && <TransferInfo tx={transfer} siblings={siblings(transfer)} onClose={() => setTransfer(null)} />}
     </Page>
   )

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { fmtRelative, parseISODate } from '../../../design/core/format'
 import { toast } from '../../../design/headless/toast'
 import { useCollection } from '../../../design/headless/useCollection'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, IconButton, Page, Stars } from '../../../design'
+import { Button, CollectionBody, CollectionLayout, EmptyState, Icon, IconButton, Page, Stars } from '../../../design'
 import { akaneApi } from '../akaneApi'
 import { Poster } from '../components/Poster'
 import { SessionEditor } from '../components/SessionEditor'
@@ -40,7 +40,6 @@ export function Diary() {
   const entries = state.status === 'ok' ? state.data : NONE
   const schema = useMemo(() => makeDiarySchema(), [])
   const c = useCollection(schema, entries, { today: akane.today })
-  const [filters, setFilters] = useState(false)
   const [editing, setEditing] = useState<DiaryEntry | null>(null)
 
   const remove = (e: DiaryEntry) => deleteSession(e, e.movie_title ?? 'filme', akane.reload)
@@ -64,56 +63,55 @@ export function Diary() {
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar por filme, resenha ou pessoa" />
-      <CollectionMeta c={c} noun={['sessão', 'sessões']} />
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderGroupHeader={(key, count) => <GroupHeader name={key} count={count} />}
-        renderRow={(e) => {
-          const day = sameDay(e)
-          const pos = day.findIndex((x) => x.id === e.id)
-          const title = e.movie_title ?? 'Filme'
-          return (
-            <div key={e.id} className="ax-drow">
-              <div className="ax-dday" title={fmtRelative(e.watched_date, akane.today)}>
-                <b>{Number(e.watched_date.slice(8, 10))}</b>
-                <span>{WEEKDAYS[parseISODate(e.watched_date).getDay()]}</span>
-              </div>
-              <Poster title={title} src={e.poster_url} small onOpen={() => akane.goto({ view: 'films', movieId: e.movie_id })} />
-              <button type="button" className="ax-link ax-dmain" onClick={() => akane.goto({ view: 'films', movieId: e.movie_id })}>
-                <span className="ax-dtitle">{title}</span>
-                {e.review && <span className="ax-dnote">“{e.review}”</span>}
-              </button>
-              <div className="ax-dright">
-                <div className="ax-dmarks">
-                  {e.rating ? <Stars value={e.rating} /> : <span className="ds-mono">sem nota</span>}
-                  {e.rewatch && <Icon name="rewatch" size={14} label="Revisão" />}
-                  {e.companions.map((p) => <span key={p.id} className="ax-chip ax-chip-person"><Icon name="person" size={11} />{p.name}</span>)}
-                  {e.watch_location && <span className="ax-chip"><Icon name={e.watch_location.kind === 'cinema' ? 'cinema' : 'couch'} size={11} />{e.watch_location.name}</span>}
+      <CollectionLayout schema={schema} c={c} items={entries} noun={['sessão', 'sessões']} searchPlaceholder="Buscar por filme, resenha ou pessoa">
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderGroupHeader={(key, count) => <GroupHeader name={key} count={count} />}
+          renderRow={(e) => {
+            const day = sameDay(e)
+            const pos = day.findIndex((x) => x.id === e.id)
+            const title = e.movie_title ?? 'Filme'
+            return (
+              <div key={e.id} className="ax-drow">
+                <div className="ax-dday" title={fmtRelative(e.watched_date, akane.today)}>
+                  <b>{Number(e.watched_date.slice(8, 10))}</b>
+                  <span>{WEEKDAYS[parseISODate(e.watched_date).getDay()]}</span>
                 </div>
-                <div className="ax-dact">
-                  {day.length > 1 && (
-                    <>
-                      <IconButton icon="up" label={`Subir ${title} na ordem do dia`} size={16} disabled={pos === 0} onClick={() => void move(e, -1)} />
-                      <IconButton icon="down" label={`Descer ${title} na ordem do dia`} size={16} disabled={pos === day.length - 1} onClick={() => void move(e, 1)} />
-                    </>
-                  )}
-                  <IconButton icon="edit" label={`Editar sessão de ${title}`} size={16} onClick={() => setEditing(e)} />
-                  <IconButton icon="delete" label={`Excluir sessão de ${title}`} size={16} onClick={() => void remove(e)} />
+                <Poster title={title} src={e.poster_url} small onOpen={() => akane.goto({ view: 'films', movieId: e.movie_id })} />
+                <button type="button" className="ax-link ax-dmain" onClick={() => akane.goto({ view: 'films', movieId: e.movie_id })}>
+                  <span className="ax-dtitle">{title}</span>
+                  {e.review && <span className="ax-dnote">“{e.review}”</span>}
+                </button>
+                <div className="ax-dright">
+                  <div className="ax-dmarks">
+                    {e.rating ? <Stars value={e.rating} /> : <span className="ds-mono">sem nota</span>}
+                    {e.rewatch && <Icon name="rewatch" size={14} label="Revisão" />}
+                    {e.companions.map((p) => <span key={p.id} className="ax-chip ax-chip-person"><Icon name="person" size={11} />{p.name}</span>)}
+                    {e.watch_location && <span className="ax-chip"><Icon name={e.watch_location.kind === 'cinema' ? 'cinema' : 'couch'} size={11} />{e.watch_location.name}</span>}
+                  </div>
+                  <div className="ax-dact">
+                    {day.length > 1 && (
+                      <>
+                        <IconButton icon="up" label={`Subir ${title} na ordem do dia`} size={16} disabled={pos === 0} onClick={() => void move(e, -1)} />
+                        <IconButton icon="down" label={`Descer ${title} na ordem do dia`} size={16} disabled={pos === day.length - 1} onClick={() => void move(e, 1)} />
+                      </>
+                    )}
+                    <IconButton icon="edit" label={`Editar sessão de ${title}`} size={16} onClick={() => setEditing(e)} />
+                    <IconButton icon="delete" label={`Excluir sessão de ${title}`} size={16} onClick={() => void remove(e)} />
+                  </div>
                 </div>
               </div>
-            </div>
-          )
-        }}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nenhuma sessão com esses filtros"
-        firstRun={<EmptyState icon="movie" title="O diário está vazio" hint="Cada vez que você assiste a um filme vira uma sessão aqui." action={<Button variant="primary" icon="add" onClick={() => akane.openLog()}>Logar filme</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={entries} onClose={() => setFilters(false)} noun={['sessão', 'sessões']} />}
+            )
+          }}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nenhuma sessão com esses filtros"
+          firstRun={<EmptyState icon="movie" title="O diário está vazio" hint="Cada vez que você assiste a um filme vira uma sessão aqui." action={<Button variant="primary" icon="add" onClick={() => akane.openLog()}>Logar filme</Button>} />}
+        />
+      </CollectionLayout>
       {editing && <SessionEditor key={editing.id} entry={editing} onClose={() => setEditing(null)} />}
     </Page>
   )

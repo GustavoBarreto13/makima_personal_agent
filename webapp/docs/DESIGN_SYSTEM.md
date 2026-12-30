@@ -138,7 +138,7 @@ registrado uma vez em `App.tsx`).
 | Ajuda | `HelpTerm`: palavra tocável (sublinhado pontilhado) que abre uma ou duas frases num balão; `icon` mostra o "?" quando ela está solta. No máximo uma por bloco, onde a palavra aparece pela primeira vez, e nunca dentro de outro botão |
 | Feedback | `ToastHost` + `toast()` (com **Desfazer**), `Skeleton`, `LoadingState`, `EmptyState`, `ErrorState` |
 | Itens | `Img`, `MediaCard`, `ListRow`, `InfoRow`, `Timeline`, `Tabs`, `DetailPage`, `DataTable` (vira cartões no celular) |
-| Coleção | `CollectionToolbar`, `CollectionMeta`, `CollectionBody`, `FilterSheet` (e o miolo `FilterFacets`, para modais de filtro próprios) |
+| Coleção | `CollectionLayout` (barra + filtros + lista) e `CollectionBody`. Tela com barra própria: `useFilterPanel`, `FilterBar`, `FilterSplit`, `CollectionFilters`, `FilterGroup`, `FilterLink` (ver "Filtros ao lado da lista") |
 | Stats | `StatsPage`, `KpiGrid`, `DeltaBadge`, `CountUp`, `Heatmap`, `BarSeries`, `Distribution`, `RankList`, `RecordList`, `YearNav` |
 | Captura | `QuickCapture` |
 
@@ -168,6 +168,46 @@ range de nota, janela de datas, flag, pessoas), `groups` e `sorts`. Mínimo obri
 uma faceta de status/tipo + uma data + ordenação por 2 campos. Estado persistido em
 `ds:collection:<scope>` (a busca não é persistida); filtros/ordenação podem ir para a URL
 (`syncUrl`) — compartilhável e, no app, deep link. Exemplo completo: `pages/design/demoData.ts`.
+
+### Filtros ao lado da lista (padrão de toda tela que filtra, spec 110)
+
+**Um jeito só em todos os agentes**, escolhido pelo Gustavo em 2026-12-30. O botão **Filtros · N** abre uma coluna de 290 px à direita da
+lista; em área estreita (menos de 720 px de lista) abre uma folha com "Ver N itens". Nunca criar modal, menu ou fileira de chips
+de filtro na tela: a auditoria reprova (`filter-panel` e `code-filters`). Exemplos vivos: `/design`, em **Treinos** (pronto) e **Componentes** (peças soltas).
+
+**Tela comum** (lista ou grade com busca):
+
+```tsx
+const c = useCollection(schema, items)
+<CollectionLayout schema={schema} c={c} items={items} noun={['livro', 'livros']}>
+  <CollectionBody c={c} … />
+</CollectionLayout>
+```
+
+`items` é a mesma lista dada ao `useCollection`: é dela que saem as contagens. `extra` põe um botão na barra; `chips`, `links` e `footer` somam filtros que não são do esquema.
+
+**Tela com barra própria** (quadro, calendário, mapa):
+
+```tsx
+const panel = useFilterPanel(schema.scope)
+<FilterBar panel={panel} chips={collectionChips(c)} count={countLabel(…)} onClear={c.clearAll} />
+<FilterSplit panel={panel} action="Ver 12 tarefas" filters={<CollectionFilters schema={schema} c={c} items={items} />}>…</FilterSplit>
+```
+
+Filtro que não vem de uma coleção (ex.: no endereço) usa `FilterGroup` no lugar de `CollectionFilters`; `single` = uma opção por vez.
+Tela que já tem duas colunas passa a largura em que a terceira cabe: `useFilterPanel('avisos', 1080)`.
+
+Regras que o componente já cumpre, e que filtro próprio também precisa cumprir:
+
+- começa fechado e lembra a escolha por agente (`ds:prefs:filters.<agente>`); a folha nunca abre sozinha;
+- os dois primeiros grupos abertos (um só na folha); grupo fechado mostra o que está marcado;
+- cada opção diz quantos itens traria, já contando os outros filtros; opção que traria zero fica escondida; mais de 5 viram "Mais N" e mais de 8 ganham busca;
+- marcar vale na hora, sem "Aplicar"; "Todas, menos as marcadas" só aparece depois de marcar algo;
+- **Limpar** e o x de cada chip têm **Desfazer**;
+- filtros que escondem tudo mostram "Os filtros esconderam tudo" com **Limpar filtros**, nunca o vazio de "nada cadastrado";
+- uma faceta `enum` pode devolver uma lista quando o item cabe em duas opções.
+
+**Não são filtro** e ficam como estão: abas de assunto (Lidas/Não lidas), escolher a semana ou o mês, a busca global e os widgets do Makima Desktop.
 
 ### Captura rápida (modelo do quick-add da Kaguya)
 
@@ -457,6 +497,7 @@ imediato. Para ativar, use a skill `update-config`.
 - [ ] Tema global (`useTheme`); sem toggle próprio; preferências no `PreferencesPanel`.
 - [ ] Ícones: os do `design/` são o ponto de partida.
 - [ ] Toda lista/grade em `useCollection` (esquema com facetas; busca + status/tipo + data + 2 ordenações).
+- [ ] Filtros só pelo painel ao lado (`CollectionLayout`, ou `FilterBar` + `FilterSplit`); nada de modal, menu ou chips próprios.
 - [ ] Captura rápida do domínio (se há criação frequente), formulário completo como "Mais detalhes".
 - [ ] 4 estados em toda tela; exclusão com `confirm()` + toast "Desfazer".
 - [ ] Estatísticas no `StatsPage` com as métricas mínimas do domínio.
@@ -474,7 +515,7 @@ imediato. Para ativar, use a skill `update-config`.
    Remover o toggle de tema e o `TweaksPanel`; mover as preferências do domínio para a prop
    `preferences`.
 5. Trocar tokens, botões, modais, toasts, estrelas, heatmaps, pickers pelos do `design/`.
-6. Listas → `useCollection`; criação → `QuickCapture`; stats → `StatsPage`; detalhe → `DetailPage`.
+6. Listas → `useCollection` + `CollectionLayout` (filtros no painel ao lado); criação → `QuickCapture`; stats → `StatsPage`; detalhe → `DetailPage`.
 7. Apagar o CSS e os componentes mortos; marcar `migrating` e, ao concluir, `conformant`.
 
 Ordem sugerida (do menor para o maior): ~~Komi~~ (feito, spec 077) → ~~Yato~~ (feito, spec 107) → ~~Mai~~ (feito, spec 106)

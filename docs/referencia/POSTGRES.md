@@ -1072,7 +1072,7 @@ webapp), não vive no banco.
 | `name` | TEXT | NÃO | — | Nome da view. |
 | `is_builtin` | BOOLEAN | NÃO | `FALSE` | Marca a view de sistema "Completa" (não deletável nem renomeável). |
 | `display` | JSONB | NÃO | — | Configuração de exibição: `{adornos: {...}, slots: [m1, m2, m3]}`. |
-| `filter` | JSONB | SIM | — | Filtro opcional (mesmo DSL de regras das smart-lists) ou NULL. |
+| `filter` | JSONB | SIM | — | Herança da spec 024, sempre NULL desde a spec 110: ao aplicar o schema, o filtro de uma view vira linha em `task_filters` com o mesmo nome. |
 | `position` | BIGINT | NÃO | `0` | Ordem no seletor (esparsa ×1000). |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 

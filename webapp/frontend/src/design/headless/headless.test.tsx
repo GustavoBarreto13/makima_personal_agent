@@ -142,6 +142,15 @@ describe('useCollection', () => {
     expect(window.location.search).toContain('f.type=')
     expect(window.location.pathname).toBe('/lista')
   })
+  it('cada escopo tem os próprios filtros, mesmo trocando com a tela aberta', () => {
+    const other = { ...schema, scope: 'test:outra' }
+    const { result, rerender } = renderHook(({ s }) => useCollection(s, items, { today: '2026-10-02' }), { initialProps: { s: schema } })
+    act(() => result.current.toggleValue('type', 'A'))
+    rerender({ s: other })
+    expect(result.current.hasActive).toBe(false)
+    rerender({ s: schema })
+    expect(result.current.state.facets.type.values).toEqual({ A: true })
+  })
   it('ignora estado salvo de um esquema antigo', () => {
     localStorage.setItem('ds:collection:test:hook', JSON.stringify({ groupBy: 'removido', sortBy: 'removido' }))
     const { result } = renderHook(() => useCollection(schema, items, { today: '2026-10-02' }))

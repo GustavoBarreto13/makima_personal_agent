@@ -154,11 +154,9 @@
 .kc-main:focus,.kc-panel:focus {outline:none}
 .kc-panes {display:grid;gap:var(--ds-space-4);grid-template-columns:minmax(0,1fr);min-height:0}
 .ds-fill .kc-panes {grid-template-rows:minmax(0,1fr)}
-.kc-panes[data-tree=true] {grid-template-columns:13.5rem minmax(0,1fr)}
 .kc-panes[data-panel=true] {grid-template-columns:minmax(0,1fr) clamp(20rem,32%,25rem)}
-.kc-panes[data-tree=true][data-panel=true] {grid-template-columns:12.5rem minmax(0,1fr) clamp(19rem,30%,24rem)}
-.kc-main {display:flex;flex-direction:column;gap:var(--ds-space-2);min-width:0;min-height:0}
-.kc-aside,.kc-pane {overflow:auto;min-height:0}
+.kc-main {display:flex;flex:1;flex-direction:column;gap:var(--ds-space-2);min-width:0;min-height:0}
+.kc-pane {overflow:auto;min-height:0}
 .ds-fill .kc-panel {overflow:auto;min-height:0}
 .kc-pane {flex:1;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md)}
 .kc-find {position:relative;flex:1 1 14rem;min-width:0}
@@ -172,24 +170,14 @@
 .kc-find>p:not(:empty) {margin-top:var(--ds-space-2)}
 .kc-tune {display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--ds-space-2);min-width:0}
 .kc-tune>:is(.ds-chip,.ds-seg,.ds-btn) {flex:none;min-height:44px}
-/* ── árvore de filtros ── */
-.kc-side-tree {display:grid;gap:var(--ds-space-1);align-content:start;font-size:var(--ds-text-sm)}
-.kc-side-tree button {display:flex;align-items:center;gap:var(--ds-space-2);min-height:32px;padding:0 var(--ds-space-2);border:0;background:none;color:var(--ds-ink-1);font:inherit;text-align:left;cursor:pointer;border-radius:var(--ds-r-sm)}
-.kc-side-tree button:hover {background:var(--ds-card-2)}
-.kc-side-tree svg {flex:none;color:var(--ds-ink-2)}
-.kc-side-tree [aria-expanded]>svg:first-child {transition:transform var(--ds-dur-quick) var(--ds-ease-out)}
-.kc-side-tree [aria-expanded=true]>svg:first-child {transform:rotate(90deg)}
-.kc-side-tree .kc-secthead {width:100%;font-weight:600}
-.kc-secthead i {width:8px;height:8px;margin-left:auto;border-radius:50%;background:var(--ds-star-deep)}
-.kc-facets {list-style:none;margin:0;padding:0 0 0 var(--ds-space-4)}
-.kc-facet {display:flex;align-items:center;border-radius:var(--ds-r-sm)}
-.kc-facet[data-on=true] {background:var(--ds-warn-tint);font-weight:600}
-.kc-side-tree .kc-twist {flex:none;padding:0 var(--ds-space-1)}
-.kc-side-tree .kc-pickone {flex:1;min-width:0;justify-content:space-between}
-.kc-pickone span {min-width:0;overflow-wrap:anywhere}
-.kc-pickone small {flex:none;color:var(--ds-ink-2);font-size:var(--ds-text-sm);font-variant-numeric:tabular-nums}
-.ds-sheet .kc-side-tree {font-size:var(--ds-text-md)}
-.ds-sheet .kc-side-tree button {min-height:44px}
+/* ── árvore de filtros, dentro dos grupos do painel comum ── */
+.kc-facets {list-style:none;margin:0;padding:0}
+.kc-facets .kc-facets {padding-left:var(--ds-space-4)}
+.kc-facet {display:flex;align-items:center}
+.kc-twist {display:grid;flex:none;place-items:center;width:36px;height:36px;border:0;border-radius:var(--ds-r-xs);background:none;color:var(--ds-ink-2);cursor:pointer}
+.kc-twist:hover {background:var(--ds-accent-tint)}
+.kc-twist svg {transition:transform var(--ds-dur-quick) var(--ds-ease-out)}
+.kc-twist[aria-expanded=true] svg {transform:rotate(90deg)}
 /* ── tabela ── */
 .kc-table {position:relative;font-size:var(--ds-text-sm)}
 .kc-tr {display:grid;align-items:center;height:44px}

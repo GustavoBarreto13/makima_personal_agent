@@ -3,12 +3,13 @@
 import { useState, type ReactNode } from 'react'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
+import { useCollection } from '../../../design/headless/useCollection'
 import {
-  Avatar, Button, Chip, Collapse, DataTable, DatePicker, EmptyState, ErrorState, Field, HelpTerm, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
+  Avatar, Button, Chip, Collapse, CollectionFilters, collectionChips, countLabel, DataTable, DatePicker, EmptyState, ErrorState, Field, FilterBar, FilterSplit, HelpTerm, Icon, ICONS, Input, ListRow, LoadingState, Modal, MoneyInput, NumberInput, Page,
   ListPicker, PersonPicker, ProgressBar, ProgressRing, RateInput, SegmentedControl, SegmentedMenu, Select, SettingRow, Sheet, Slider, StatusChip, Stars, Swap, Tag, TagInput, TextReveal, TimePicker, Toggle, IconButton,
-  type IconName, type PersonOption,
+  useFilterPanel, type IconName, type PersonOption,
 } from '../../../design'
-import { TYPE_META, type Workout } from '../demoData'
+import { TYPE_META, type Workout, workoutSchema } from '../demoData'
 
 // Amostras de cor da vitrine: [nome mostrado, sufixo do token]; o token real é `--ds-<sufixo>` (definido em `tokens.json`).
 const SWATCHES: [string, string][] = [
@@ -28,6 +29,26 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 
 // Os quatro estados que toda lista deve tratar: carregando, vazia, com erro e com dados.
 type DemoState = 'load' | 'empty' | 'error' | 'data'
+
+// O painel de filtros com as peças soltas, para tela que tem barra própria. A tela Treinos mostra o pronto (`CollectionLayout`).
+const filterDemo = { ...workoutSchema, scope: 'design:filters' }
+const NOUN: [string, string] = ['treino', 'treinos']
+function FiltersDemo({ workouts }: { workouts: Workout[] }) {
+  const c = useCollection(filterDemo, workouts)
+  const panel = useFilterPanel(filterDemo.scope)
+  const label = countLabel(c.result.count, c.result.total, NOUN)
+  return (
+    <>
+      <p>Um só jeito de filtrar em todos os agentes. O botão Filtros abre a coluna à direita; em área estreita, uma folha. O que está ligado aparece na linha, com x para tirar.</p>
+      <FilterBar panel={panel} chips={collectionChips(c)} count={label} onClear={c.clearAll} />
+      <FilterSplit panel={panel} action={`Ver ${c.result.count} ${c.result.count === 1 ? NOUN[0] : NOUN[1]}`} filters={<CollectionFilters schema={filterDemo} c={c} items={workouts} />}>
+        {c.result.count > 0
+          ? <div className="ds-list">{c.result.items.slice(0, 5).map((w) => <ListRow key={w.id} title={w.title} meta={`${w.type} · ${w.place}`} icon={TYPE_META[w.type].icon} hue={TYPE_META[w.type].hue} rating={w.rating} onOpen={() => toast(`Exemplo: ${w.title}`)} />)}</div>
+          : <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver a lista de novo." action={<Button onClick={c.clearAll}>Limpar filtros</Button>} />}
+      </FilterSplit>
+    </>
+  )
+}
 
 // Vitrine de componentes: cada seção mostra um componente real do Design System com estado local de demonstração (nada é salvo).
 export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew: () => void }) {
@@ -170,6 +191,8 @@ export function ComponentsView({ workouts, onNew }: { workouts: Workout[]; onNew
         <SegmentedControl label="Período (indicador deslizante)" value={seg} onChange={setSeg} options={[{ value: 'week', label: 'Semana' }, { value: 'month', label: 'Mês' }, { value: 'year', label: 'Ano' }]} />
         <p className="ds-hint">Modal: abre em 250 ms, fecha em 150 ms. Painel lateral: 400/350 ms. Campo com erro treme uma vez. Tudo para com "Reduzir animações".</p>
       </Block>
+
+      <Block title="Filtros ao lado da lista"><FiltersDemo workouts={workouts} /></Block>
 
       <Block title="Os 4 estados de toda tela">
         <SegmentedControl label="Estado da tela" value={state} onChange={setState} options={[{ value: 'load', label: 'Carregando' }, { value: 'empty', label: 'Vazio' }, { value: 'error', label: 'Erro' }, { value: 'data', label: 'Com dados' }]} />

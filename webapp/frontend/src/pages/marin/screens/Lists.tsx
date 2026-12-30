@@ -5,7 +5,7 @@ import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { useCollection } from '../../../design/headless/useCollection'
 import {
-  Button, CollectionBody, CollectionMeta, CollectionToolbar, DetailPage, EmptyState, ErrorState, FilterSheet, Icon, IconButton, LoadingState,
+  Button, CollectionBody, CollectionLayout, DetailPage, EmptyState, ErrorState, Icon, IconButton, LoadingState,
   MediaCard, Page, Stars, Tag, hueFromName,
 } from '../../../design'
 import { ListForm } from '../components/ListForm'
@@ -28,7 +28,6 @@ export function Lists() {
   // O esquema (campos de busca, filtro e ordem) não muda: calculado uma vez.
   const schema = useMemo(() => makeListsSchema(), [])
   const c = useCollection(schema, lists, { today: marin.today })
-  const [filters, setFilters] = useState(false)
   const [creating, setCreating] = useState(false)
   // Cards ou linhas: preferência salva do usuário, compartilhada com as outras telas do Marin.
   const layout = marin.prefs.layout
@@ -36,35 +35,33 @@ export function Lists() {
 
   return (
     <Page wide>
-      <CollectionToolbar
+      <CollectionLayout
         schema={schema}
-        c={c}
-        onOpenFilters={() => setFilters(true)}
+        c={c} items={lists} noun={['lista', 'listas']}
         view={layout}
         onView={(v) => marin.setPrefs({ layout: v })}
         searchPlaceholder="Buscar listas"
         extra={<Button icon="add" onClick={() => setCreating(true)}>Nova lista</Button>}
-      />
-      <CollectionMeta c={c} noun={['lista', 'listas']} />
-      <CollectionBody
-        c={c}
-        view={layout}
-        // Cartão da grade: usa a cor da lista (hue) ou, se não houver, uma cor derivada do nome.
-        renderCard={(l, i) => <MediaCard key={l.id} title={l.name} subtitle={l.description || undefined} icon="list" hue={l.hue ?? hueFromName(l.name)} index={i} badge={l.ranked ? <Icon name="trophy" size={14} label="Ranking" /> : undefined} meta={<span className="ds-mono">{plural(l.count)}</span>} onOpen={() => open(l)} />}
-        renderRow={(l) => (
-          <button key={l.id} type="button" className="ds-lrow" onClick={() => open(l)}>
-            <span className="ds-lead"><Icon name={l.ranked ? 'trophy' : 'list'} size={18} /></span>
-            <span className="ds-t"><b>{l.name}</b><span>{[plural(l.count), l.description].filter(Boolean).join(' · ')}</span></span>
-            <Icon name="right" size={16} />
-          </button>
-        )}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nenhuma lista com esses filtros"
-        firstRun={<EmptyState icon="list" title="Nenhuma lista ainda" hint="Agrupe animes por tema ou ocasião: “Para ver com a família”, “Top 10 de 2024”." action={<Button variant="primary" icon="add" onClick={() => setCreating(true)}>Nova lista</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={lists} onClose={() => setFilters(false)} noun={['lista', 'listas']} />}
+      >
+        <CollectionBody
+          c={c}
+          view={layout}
+          // Cartão da grade: usa a cor da lista (hue) ou, se não houver, uma cor derivada do nome.
+          renderCard={(l, i) => <MediaCard key={l.id} title={l.name} subtitle={l.description || undefined} icon="list" hue={l.hue ?? hueFromName(l.name)} index={i} badge={l.ranked ? <Icon name="trophy" size={14} label="Ranking" /> : undefined} meta={<span className="ds-mono">{plural(l.count)}</span>} onOpen={() => open(l)} />}
+          renderRow={(l) => (
+            <button key={l.id} type="button" className="ds-lrow" onClick={() => open(l)}>
+              <span className="ds-lead"><Icon name={l.ranked ? 'trophy' : 'list'} size={18} /></span>
+              <span className="ds-t"><b>{l.name}</b><span>{[plural(l.count), l.description].filter(Boolean).join(' · ')}</span></span>
+              <Icon name="right" size={16} />
+            </button>
+          )}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nenhuma lista com esses filtros"
+          firstRun={<EmptyState icon="list" title="Nenhuma lista ainda" hint="Agrupe animes por tema ou ocasião: “Para ver com a família”, “Top 10 de 2024”." action={<Button variant="primary" icon="add" onClick={() => setCreating(true)}>Nova lista</Button>} />}
+        />
+      </CollectionLayout>
       {creating && <ListForm onClose={() => setCreating(false)} onSaved={(id) => marin.goto({ view: 'lists', listId: id })} />}
     </Page>
   )

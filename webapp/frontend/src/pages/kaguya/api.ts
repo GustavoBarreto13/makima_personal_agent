@@ -259,8 +259,6 @@ export const kaguyaApi = {
   /** Ids das tarefas (de qualquer lista) que cumprem as regras avançadas do modal de Filtros (`ids: null` = sem filtro). */
   taskFilterIds: (rules: FilterRules | null, space?: Space) =>
     api.post<{ status: string; ids: number[] | null }>(`${BASE}/filter-ids`, { rules, space: space ?? null }),
-  kanbanViewBoard: (viewId: number, projectId: number) =>
-    api.get<Task[]>(`${BASE}/kanban-views/${viewId}/board?project_id=${projectId}`),
 
   // ── Board de Grupo — Kanban agregado por status unificado ────────────────────
   // Retorna {group, lists, columns (unificadas), tasks} para renderizar o board do grupo.

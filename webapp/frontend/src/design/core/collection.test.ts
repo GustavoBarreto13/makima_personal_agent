@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  activeChips, clearChip, clearFilters, defaultState, defineCollection, hasActiveFilters, normalizeState, queryToState,
-  runCollection, stateToQuery, tagOptions, type CollectionSchema, type TagsFacet,
+  activeChips, clearChip, clearFilters, defaultState, defineCollection, facetOptions, hasActiveFilters, normalizeState, queryToState,
+  runCollection, stateToQuery, type CollectionSchema,
 } from './collection'
 
 interface Item { id: number; title: string; type: string; tags: string[]; rating: number | null; date: string; fav: boolean }
@@ -162,8 +162,17 @@ describe('coleção: persistência e opções', () => {
     expect(s.sortBy).toBe('recent')
     expect(s.dir).toBe('asc')
   })
-  it('tagOptions extrai as etiquetas dos itens, ordenadas', () => {
-    expect(tagOptions(schema.facets[1] as TagsFacet<Item>, items)).toEqual(['cardio', 'peito', 'pernas', 'pr'])
+  it('contagem das opções: ignora a escolha do próprio grupo e respeita a dos outros', () => {
+    const s = defaultState(schema)
+    s.facets.date = { bucket: 'all' }
+    s.facets.type = { values: { Força: true } }
+    const now = (id: string) => Object.fromEntries(facetOptions(schema, s, items, TODAY)[id].map((o) => [o.value, o.count]))
+    expect(now('type')).toEqual({ Força: 2, Corrida: 1, Mobilidade: 1 })
+    expect(now('tags')).toEqual({ cardio: 0, peito: 1, pernas: 1, pr: 1 })
+    s.facets.fav = { flag: true }
+    s.facets.tags = { values: { pr: true } }
+    expect(now('type')).toEqual({ Força: 1, Corrida: 0, Mobilidade: 0 })
+    expect(now('date')).toEqual({ last7: 0, last30: 0, last90: 1, thisYear: 1, all: 1 })
   })
 })
 

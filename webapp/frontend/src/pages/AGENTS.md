@@ -54,6 +54,8 @@ status por página: [`DESIGN_CONFORMANCE.md`](../../../docs/DESIGN_CONFORMANCE.m
   `shape`/`craft`/`polish`/`critique`… → `impeccable detect`) **sobre a skill `makima-design-system`**
   (pergunta a direção de arte da página, segue o checklist, roda `npm run audit:design` e atualiza
   `src/design/conformance.json`). Conflito entre os dois: o Design System vence.
+- **Filtro é sempre o painel ao lado da lista** (`CollectionLayout`, ou `FilterBar` + `FilterSplit`): nada de modal, menu ou fileira de
+  chips próprios. A auditoria reprova. Guia: `DESIGN_SYSTEM.md`, seção "Filtros ao lado da lista".
 - **Não crie** tokens, raios, fontes, ícones, Toast, TweaksPanel, modais, botões ou pickers locais:
   use os do `design/`. Shells legados continuam como estão até serem migrados, um por vez.
 - **Ao entregar uma feature de domínio**, declare quais métricas ela acrescenta à `StatsPage` do

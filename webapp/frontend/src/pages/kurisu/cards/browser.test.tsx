@@ -120,14 +120,19 @@ it('a árvore de filtros mostra os tipos de card e soma ao endereço', async () 
   window.innerWidth = 1440
   db[3].card_type = 'Kana'
   open()
-  fireEvent.click(await screen.findByRole('button', { name: /^Kana/ }))
+  await screen.findByText('4 cards')
+  press('Filtros')
+  fireEvent.click(await screen.findByRole('radio', { name: /^Kana/ }))
   await screen.findByText('1 card')
   expect(url()).toContain('tipo=card:Kana')
   fireEvent.click(screen.getByRole('button', { name: 'Etiquetas' }))
   fireEvent.click(screen.getByRole('button', { name: 'Abrir JLPT' }))
-  expect(screen.getByRole('button', { name: /^N5/ }).textContent).toBe('N52')
-  press('Tirar o filtro Kana')
+  expect(screen.getByRole('radio', { name: 'N5 2' })).toBeTruthy()
+  press('Remover filtro Kana')
   await screen.findByText('4 cards')
+  // Tirar um filtro tem volta.
+  fireEvent.click(within(document.querySelector<HTMLElement>('.ds-toasts')!).getByRole('button', { name: /Desfazer/ }))
+  await screen.findByText('1 card')
 })
 
 it('mostra o conteúdo, ordena pelo cabeçalho e lembra as colunas', async () => {
@@ -209,16 +214,6 @@ it('depois de uma ação em lote o foco vai para a lista, e não se perde', asyn
   screen.getByRole('button', { name: 'Desativar' }).focus()
   await off()
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Lista de cards' })))
-})
-
-it('sem largura para os três, o card aberto manda os filtros para a gaveta', async () => {
-  window.innerWidth = 1280
-  open()
-  await screen.findByRole('button', { name: 'Tipos de card' })
-  fireEvent.click(screen.getByRole('button', { name: 'Abrir palavra 1' }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Tipos de card' })).toBeNull())
-  press('Filtros')
-  expect((await dialog()).getByRole('button', { name: 'Tipos de card' })).toBeTruthy()
 })
 
 it('move os selecionados e desfaz', async () => {

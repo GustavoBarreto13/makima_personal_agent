@@ -3,17 +3,14 @@
 // (estilo TickTick) são os mesmos — e os controles de cada tela ficam guardados por escopo.
 
 import { useMemo, type ReactNode } from 'react'
-import { Button, CollectionMeta, CollectionToolbar, EmptyState, ErrorState, LoadingState, Page } from '../../../design'
+import { Button, CollectionLayout, EmptyState, ErrorState, LoadingState, Page } from '../../../design'
 import { useKaguya } from '../context'
 import type { TaskSchemaOptions } from '../lib/schemas'
-import { useTaskFilter } from '../lib/useTaskFilter'
+import { NOUN, useTaskFilter } from '../lib/useTaskFilter'
 import { useLoad } from '../lib/useLoad'
 import type { Task } from '../types'
 import { QuickAddBar } from '../components/QuickAddBar'
-import { RulesChip } from '../components/RulesChip'
 import { TaskList } from '../components/TaskList'
-
-const NOUN: [string, string] = ['tarefa', 'tarefas']
 
 interface Props {
   /** Escopo dos controles guardados (`list:12`, `date:today`…). */
@@ -28,6 +25,8 @@ interface Props {
   addDue?: string
   /** Concluídas do fim da lista (já carregadas pela tela). */
   completed?: Task[]
+  /** Começa só com as tarefas principais e oferece mostrar as subtarefas. */
+  hideSubtasks?: boolean
   sortBy?: TaskSchemaOptions['sortBy']
   groupBy?: TaskSchemaOptions['groupBy']
   /** Esta tela é uma lista real: dá para arrastar (na ordem manual, sem agrupar). */
@@ -43,13 +42,13 @@ interface Props {
 }
 
 export function TaskCollection({
-  scope, load, deps = [], showProject, addProjectId, addDue, completed, sortBy, groupBy, reorderable, emptyTitle, emptyHint, extra, banner, viewSwitch,
+  scope, load, deps = [], showProject, addProjectId, addDue, completed, hideSubtasks, sortBy, groupBy, reorderable, emptyTitle, emptyHint, extra, banner, viewSwitch,
 }: Props) {
   const k = useKaguya()
   const { state, retry } = useLoad(load, [k.rev, k.space, scope, ...deps])
   const tasks = useMemo(() => (state.status === 'ok' ? state.data : []), [state])
-  // O modal de Filtros é o mesmo de todas as telas; a Lista só não oferece Lista/Grupo quando a tela é de uma lista só.
-  const f = useTaskFilter({ scope, tasks, showProject, showGroup: !!showProject && !scope.startsWith('group:'), sortBy, groupBy })
+  // O painel de filtros é o mesmo de todas as telas; a Lista só não oferece Lista/Grupo quando a tela é de uma lista só.
+  const f = useTaskFilter({ scope, tasks, showProject, showGroup: !!showProject && !scope.startsWith('group:'), hideSubtasks, sortBy, groupBy })
   const { c, schema } = f
 
   return (
@@ -57,20 +56,22 @@ export function TaskCollection({
       {viewSwitch && <div className="kn-viewbar">{viewSwitch}</div>}
       {banner}
       <QuickAddBar projectId={addProjectId} due={addDue} />
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={f.open} searchPlaceholder="Buscar nesta lista" extra={<><RulesChip rules={f.rules} onOpen={f.open} onClear={f.clearRules} />{extra}</>} />
-      <CollectionMeta c={{ ...c, clearAll: f.clearAll }} noun={NOUN} />
-      {state.status === 'loading' && <LoadingState variant="row" count={5} />}
-      {state.status === 'error' && <ErrorState onRetry={retry} />}
-      {state.status === 'ok' && tasks.length === 0 && (completed?.length ?? 0) === 0 && (
-        <EmptyState icon="task" title={emptyTitle} hint={emptyHint} action={<Button variant="primary" icon="add" onClick={() => k.newTask({ projectId: addProjectId, due: addDue })}>Nova tarefa</Button>} />
-      )}
-      {state.status === 'ok' && tasks.length > 0 && c.result.count === 0 && (
-        <EmptyState icon="filter" title="Nenhuma tarefa com esses filtros" hint="Tire algum filtro ou limpe a busca para ver tudo de novo." action={<Button onClick={f.clearAll}>Limpar filtros</Button>} />
-      )}
-      {state.status === 'ok' && (c.result.count > 0 || (completed?.length ?? 0) > 0) && (
-        <TaskList groups={c.result.groups} showProject={showProject} completed={completed} reorderable={reorderable && c.state.sortBy === 'manual' && c.state.groupBy === 'none' && !c.hasActive} />
-      )}
-      {f.modal}
+      <CollectionLayout
+        schema={schema} c={c} items={f.items} noun={NOUN} searchPlaceholder="Buscar nesta lista" extra={extra}
+        chips={f.ownChips} onClear={f.clearAll} links={f.links} footer={f.footer}
+      >
+        {state.status === 'loading' && <LoadingState variant="row" count={5} />}
+        {state.status === 'error' && <ErrorState onRetry={retry} />}
+        {state.status === 'ok' && tasks.length === 0 && (completed?.length ?? 0) === 0 && (
+          <EmptyState icon="task" title={emptyTitle} hint={emptyHint} action={<Button variant="primary" icon="add" onClick={() => k.newTask({ projectId: addProjectId, due: addDue })}>Nova tarefa</Button>} />
+        )}
+        {state.status === 'ok' && tasks.length > 0 && c.result.count === 0 && (
+          <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver a lista de novo." action={<Button onClick={f.clearAll}>Limpar filtros</Button>} />
+        )}
+        {state.status === 'ok' && (c.result.count > 0 || (completed?.length ?? 0) > 0) && (
+          <TaskList groups={c.result.groups} showProject={showProject} completed={completed} reorderable={reorderable && c.state.sortBy === 'manual' && c.state.groupBy === 'none' && !c.hasActive && f.ownChips.length === 0} />
+        )}
+      </CollectionLayout>
     </Page>
   )
 }

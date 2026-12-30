@@ -10,7 +10,7 @@ import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../../design/te
 import { __resetToasts } from '../../../design/headless/toast'
 
 const api = vi.hoisted(() => ({
-  sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), listColumns: vi.fn(), listTasks: vi.fn(), listKanbanViews: vi.fn(), kanbanViewBoard: vi.fn(), kanbanBoard: vi.fn(), groupBoardFilter: vi.fn(), taskFilterIds: vi.fn(), listContexts: vi.fn(), listPeople: vi.fn(),
+  sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), listColumns: vi.fn(), listTasks: vi.fn(), listKanbanViews: vi.fn(), kanbanBoard: vi.fn(), groupBoardFilter: vi.fn(), taskFilterIds: vi.fn(), listContexts: vi.fn(), listPeople: vi.fn(),
   groupBoard: vi.fn(), createColumn: vi.fn(), updateColumn: vi.fn(), deleteColumn: vi.fn(), copyColumns: vi.fn(), createTask: vi.fn(), updateTask: vi.fn(),
   createKanbanView: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
   schedule: { get: vi.fn(), overrides: vi.fn() },
@@ -87,16 +87,6 @@ describe('Kanban da lista', () => {
     expect(within(column('A fazer')).getByText('Σ 1h30')).toBeTruthy()
   })
 
-  it('filtro de prioridade mínima esconde os cards abaixo dela', async () => {
-    const user = await at('#kanban/1')
-    await screen.findByText('Escrever spec')
-    await user.click(screen.getByRole('button', { name: 'Alta' }))
-    expect(screen.queryByText('Revisar PR')).toBeNull()
-    expect(screen.getByText('Escrever spec')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Limpar' }))
-    expect(screen.getByText('Revisar PR')).toBeTruthy()
-  })
-
   it('clicar no card abre a tarefa no painel', async () => {
     const user = await at('#kanban/1')
     await user.click(await screen.findByText('Revisar PR'))
@@ -146,11 +136,12 @@ describe('Kanban da lista', () => {
   it('view: criar uma nova com nome e salvar', async () => {
     const user = await at('#kanban/1')
     await screen.findByText('Revisar PR')
-    await user.click(screen.getByRole('button', { name: 'View' }))
+    await user.click(screen.getByRole('button', { name: 'View: Completa' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Nova view' }))
     await user.type(await screen.findByLabelText('Nome'), 'Mínima')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(api.createKanbanView).toHaveBeenCalled())
-    expect(api.createKanbanView.mock.calls[0][0]).toMatchObject({ name: 'Mínima', filter: null })
+    expect(api.createKanbanView.mock.calls[0][0]).toMatchObject({ name: 'Mínima' })
   })
 
   it('sem colunas: convida a criar e permite copiar de outro quadro', async () => {
@@ -255,96 +246,49 @@ describe('Alternar Lista ↔ Quadro', () => {
 })
 
 describe('Filtros e Views do quadro', () => {
-  it('a linha de View aparece sempre; se as views falham, avisa e deixa tentar de novo', async () => {
-    api.listKanbanViews.mockRejectedValueOnce(new Error('HTTP 500'))
+  /** Abre o painel de filtros e devolve as buscas dentro dele. */
+  const openFilters = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: /^Filtros/ }))
+    return within(await screen.findByRole('complementary', { name: 'Filtros' }))
+  }
+
+  it('se as views falham, avisa e deixa tentar de novo; a view muda só a aparência', async () => {
+    api.listKanbanViews.mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue([VIEW, { ...VIEW, id: 2, name: 'Mínima', is_builtin: false, display: { ...VIEW.display, adornos: { ...VIEW.display.adornos, summary_footer: false } } }])
     const user = await at('#kanban/1')
-    expect(await screen.findByText('Views indisponíveis agora.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'View' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    await waitFor(() => expect(screen.queryByText('Views indisponíveis agora.')).toBeNull())
-    expect(screen.getByLabelText('View')).toBeTruthy()
+    await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
+    await user.click(await screen.findByRole('button', { name: 'View: Completa' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Mínima' }))
+    await waitFor(() => expect(screen.queryByLabelText('Resumo do quadro')).toBeNull())
+    expect(screen.getByText('Revisar PR')).toBeTruthy()
   })
 
-  it('“Filtros” abre o modal único (rápidos + regras avançadas) e filtra o quadro da lista', async () => {
+  it('o painel filtra o quadro, a linha diz o que está ligado e Limpar traz tudo de volta', async () => {
     const user = await at('#kanban/1')
     await screen.findByText('Revisar PR')
-    expect(screen.queryByRole('button', { name: 'Filtrar' })).toBeNull() // o botão antigo não existe mais
-    await user.click(screen.getByRole('button', { name: 'Filtros' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Filtros' })
+    const panel = await openFilters(user)
     // Quadro de uma lista: sem filtro de Lista nem de Grupo.
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Lista' })).toBeNull()
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Grupo' })).toBeNull()
-    await user.click(within(dlg).getByRole('button', { name: 'Alta' }))
-    await waitFor(() => expect(screen.queryByText('Revisar PR')).toBeNull())
+    expect(panel.queryByRole('button', { name: /^(Lista|Grupo)/ })).toBeNull()
+    await user.click(panel.getByRole('checkbox', { name: /^Alta/ }))
+    expect(screen.queryByText('Revisar PR')).toBeNull()
     expect(screen.getByText('Escrever spec')).toBeTruthy()
-    await user.click(within(dlg).getByRole('button', { name: /^Ver/ }))
-    expect(screen.getByRole('button', { name: 'Filtros · 1' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Limpar os filtros do quadro' }))
-    expect(await screen.findByText('Revisar PR')).toBeTruthy()
+    expect(screen.getByText('1 de 4 tarefas')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Remover filtro Alta' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Limpar' }))
+    expect(screen.getByText('Revisar PR')).toBeTruthy()
   })
 
-  it('as regras avançadas ficam dentro do modal, com todos os campos, e filtram pelos ids do servidor', async () => {
-    api.taskFilterIds.mockResolvedValue({ status: 'ok', ids: [1] })
-    const user = await at('#kanban/1')
-    await screen.findByText('Revisar PR')
-    await user.click(screen.getByRole('button', { name: 'Filtros' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Filtros' })
-    await user.click(within(dlg).getByRole('button', { name: 'Adicionar condição' }))
-    const campo = within(dlg).getByLabelText('Campo da condição 1')
-    for (const label of ['Tipo', 'Prioridade', 'Lista', 'Grupo', 'Espaço', 'Status GTD', 'Onde (@)', 'Estimativa', 'Adiada até', 'Cobrar em', 'Concluída em', 'No Meu Dia', 'Recorrente', 'Bloqueada', 'Tem subtarefas', 'Tem notas', 'Responsável', 'Aguardando resposta de']) {
-      expect(within(campo).getByRole('option', { name: label }), label).toBeTruthy()
-    }
-    await user.click(within(dlg).getByRole('button', { name: 'Aplicar regras' }))
-    await waitFor(() => expect(api.taskFilterIds).toHaveBeenCalledWith({ combinator: 'and', conditions: [{ field: 'tag', op: 'has', value: '' }] }, undefined))
-    await waitFor(() => expect(screen.queryByText('Revisar PR')).toBeNull())
-    expect(screen.getByText('Escrever spec')).toBeTruthy()
-    // “Guardar como View” continua disponível no quadro de uma lista.
-    expect(within(dlg).getByText('Guardar como View')).toBeTruthy()
-  })
-
-  it('a regra de Tipo aceita escolher vários e “não é” em Lista', async () => {
-    const user = await at('#kanban/1')
-    await screen.findByText('Revisar PR')
-    await user.click(screen.getByRole('button', { name: 'Filtros' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Filtros' })
-    await user.click(within(dlg).getByRole('button', { name: 'Adicionar condição' }))
-    await user.selectOptions(within(dlg).getByLabelText('Campo da condição 1'), 'type')
-    expect(within(dlg).getByLabelText('Operador da condição 1')).toBeTruthy()
-    const valor = within(dlg).getByRole('group', { name: 'Valor da condição 1' })
-    await user.click(within(valor).getByRole('button', { name: 'Evento' }))
-    await user.click(within(valor).getByRole('button', { name: 'Aniversário' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Aplicar regras' }))
-    await waitFor(() => expect(api.taskFilterIds).toHaveBeenCalledWith({ combinator: 'and', conditions: [{ field: 'type', op: 'in', value: ['event', 'birthday'] }] }, undefined))
-  })
-
-  it('o filtro da View (modal) também tem todos os campos', async () => {
-    const user = await at('#kanban/1')
-    await screen.findByText('Revisar PR')
-    await user.click(screen.getByRole('button', { name: 'View' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Nova view' })
-    await user.click(within(dlg).getByRole('button', { name: 'Filtrar tarefas' }))
-    const campo = within(dlg).getByLabelText('Campo da condição 1')
-    expect(within(campo).getByRole('option', { name: 'Responsável' })).toBeTruthy()
-    expect(within(campo).getByRole('option', { name: 'Estimativa' })).toBeTruthy()
-  })
-
-  it('o quadro do grupo usa o mesmo modal (com Lista, sem Grupo) e filtra por “todas menos estas”', async () => {
+  it('o quadro do grupo filtra por lista, e a subtarefa não entra na contagem', async () => {
     api.groupBoard.mockResolvedValue({
       group: { id: 3, name: 'Sprint' }, lists: [{ id: 1, name: 'Sprint', color: null, icon: null }, { id: 2, name: 'Outro', color: null, icon: null }],
       columns: [{ key: 'a fazer', name: 'A fazer', is_done: false, position: 1, members: [{ project_id: 1, column_id: 10 }, { project_id: 2, column_id: 20 }] }],
-      tasks: [task({ id: 1, title: 'Fica' }), task({ id: 2, title: 'Some', project_id: 2, column_id: 20 })],
+      tasks: [task({ id: 1, title: 'Fica' }), task({ id: 2, title: 'Some', project_id: 2, column_id: 20 }), task({ id: 3, title: 'Filha', parent_id: 1 })],
     })
     const user = await at('#grupo/3')
     await screen.findByText('Some')
-    expect(screen.queryByRole('button', { name: 'Filtrar' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Filtros' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Filtros' })
-    expect(within(dlg).getByRole('group', { name: 'Modo: Lista' })).toBeTruthy()
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Grupo' })).toBeNull()
-    expect(within(dlg).queryByText('Guardar como View')).toBeNull()
-    await user.click(within(dlg).getByRole('button', { name: 'Todas menos estas' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Outro' }))
-    await waitFor(() => expect(screen.queryByText('Some')).toBeNull())
+    expect(screen.getByText('2 tarefas')).toBeTruthy()
+    const panel = await openFilters(user)
+    await user.click(panel.getByRole('checkbox', { name: /^Sprint/ }))
+    expect(screen.queryByText('Some')).toBeNull()
     expect(screen.getByText('Fica')).toBeTruthy()
   })
 })

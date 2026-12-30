@@ -136,11 +136,9 @@
 .ds-toolbar .ds-search{width:220px}.ds-tb-sp{flex:1}
 .ds-menu{position:absolute;top:calc(100% + 6px);left:0;min-width:190px;padding:6px;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);box-shadow:var(--ds-shadow-lg);z-index:var(--ds-z-popover);animation:ds-fadescale var(--ds-dur-2) var(--ds-ease)}
 .ds-mi{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:var(--ds-r-xs);font-size:13px;cursor:pointer;border:0;background:transparent;width:100%;text-align:left}.ds-mi:hover{background:var(--ds-card-2)}.ds-mi.ds-on{color:var(--ds-accent-deep);font-weight:700;background:var(--ds-accent-tint)}
-.ds-fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .ds-fchip{display:inline-flex;gap:6px;align-items:center;padding:3px 4px 3px 10px;border-radius:999px;background:var(--ds-accent-tint);color:var(--ds-accent-deep);font-size:12px;font-weight:600}
 .ds-fchip button{border:0;background:transparent;color:inherit;display:grid;place-items:center;width:18px;height:18px;border-radius:50%}.ds-fchip button:hover{background:var(--ds-accent-tint-2)}
 .ds-linkbtn{border:0;background:none;color:var(--ds-ink-3);font-size:12px;text-decoration:underline;padding:4px}
-.ds-count{font-size:12.5px;color:var(--ds-ink-3);margin:14px 0 12px}
 .ds-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
 .ds-grp-h{display:flex;gap:10px;align-items:baseline;margin:22px 0 12px}.ds-grp-h h3{font-family:var(--ds-font-display);font-weight:800;font-size:16px;letter-spacing:-.02em}
 .ds-mcard{display:flex;flex-direction:column;overflow:hidden;background:var(--ds-card);border:1px solid var(--ds-line);border-radius:var(--ds-r-md);cursor:pointer;box-shadow:var(--ds-shadow-sm);transition:box-shadow var(--ds-dur-2),transform var(--ds-dur-2) var(--ds-ease),border-color var(--ds-dur-2);animation:ds-rise var(--ds-dur-3) var(--ds-ease) both;animation-delay:calc(var(--ds-i,0) * var(--ds-dur-stagger));text-align:left}
@@ -619,4 +617,53 @@ body:has(.ds-frame :is(.ds-ov:not([data-modeless]), .ds-toast)) .ds-toasts[data-
   .ds-ov.ds-closing .ds-sheet[data-bottom] { animation: ds-slidedown-out var(--ds-dur-quick) var(--ds-ease-in) both; }
   .ds-ov.ds-closing .ds-sheet[data-bottom][data-swiped] { animation: none; }
   .ds-sheet[data-bottom] .ds-m-h { padding-top: 8px; touch-action: pan-x; }
+}
+
+/* ── Filtros ao lado da lista (ui/filterPanel.tsx, spec 110) ── */
+.ds-coll{display:flex;flex-direction:column;gap:var(--ds-space-3);min-width:0}
+/* A linha: abrir, o que está ligado, quantos aparecem, limpar. */
+.ds-fbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-space-2) var(--ds-space-3);min-width:0}
+.ds-fcount{color:var(--ds-ink-2);font-size:var(--ds-text-sm);font-variant-numeric:tabular-nums}
+.ds-fchip{max-width:100%}.ds-fchip-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-frame .ds-flink{padding:var(--ds-space-1) 0;border:0;background:none;color:var(--ds-accent-deep);font-size:var(--ds-text-sm);font-weight:600}
+.ds-flink:hover{text-decoration:underline;text-underline-offset:3px}
+/* A lista e a coluna. Com a coluna aberta a página cresce o tamanho dela: a lista não perde espaço em tela grande. */
+.ds-filters{--ds-filters-w:290px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ds-space-5);min-width:0}
+.ds-filters[data-open=true]{grid-template-columns:minmax(0,1fr) var(--ds-filters-w)}
+.ds-filters-main{display:flex;flex-direction:column;gap:var(--ds-space-4);grid-column:1;grid-row:1;min-width:0;min-height:0}
+.ds-filters-side{grid-column:2;grid-row:1;align-self:start;position:sticky;top:0;gap:0;max-height:calc(100dvh - 150px);overflow-y:auto;padding:var(--ds-space-3);border-radius:var(--ds-r-md);animation:ds-slideside var(--ds-dur-fast) var(--ds-ease-out)}
+.ds-filters-side>header{display:flex;align-items:center;justify-content:space-between;padding:0 0 var(--ds-space-1) var(--ds-space-2)}
+.ds-page:has(>.ds-coll .ds-filters[data-open=true],>.ds-filters[data-open=true]){max-width:calc(1120px + 290px + var(--ds-space-5))}
+.ds-page.ds-wide:has(.ds-filters[data-open=true]){max-width:calc(1280px + 290px + var(--ds-space-5))}
+.ds-page.ds-full:has(.ds-filters[data-open=true]),[data-ds-width='full'] .ds-page:has(.ds-filters[data-open=true]){max-width:none}
+/* Tela de altura inteira: a coluna vai até o pé e rola sozinha. */
+.ds-fill .ds-filters{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+.ds-fill .ds-filters-side{align-self:stretch;position:static;max-height:none}
+/* Um grupo e suas opções. */
+.ds-fsec+.ds-fsec{border-top:1px solid var(--ds-line)}
+.ds-frame .ds-fsec-h{display:flex;align-items:center;gap:var(--ds-space-2);width:100%;min-height:42px;padding:0 var(--ds-space-2);border:0;background:none;color:var(--ds-ink-1);font-size:var(--ds-text-md);text-align:left}
+.ds-fsec-h b{flex:none;font-weight:600}
+.ds-fsec-v{min-width:0;overflow:hidden;color:var(--ds-accent-deep);font-size:var(--ds-text-sm);text-overflow:ellipsis;white-space:nowrap}
+.ds-fsec-i{flex:none;margin-left:auto;color:var(--ds-ink-3);transition:transform var(--ds-dur-quick) var(--ds-ease-out)}
+.ds-fsec-h[aria-expanded=true] .ds-fsec-i{transform:rotate(180deg)}
+.ds-fopts{display:flex;flex-direction:column;padding-bottom:var(--ds-space-2)}
+.ds-frame .ds-fopts .ds-search{display:flex;width:100%;margin-bottom:var(--ds-space-1)}
+.ds-frame .ds-fopt{display:flex;align-items:center;gap:var(--ds-space-3);width:100%;min-height:36px;padding:var(--ds-space-1) var(--ds-space-2);border:0;border-radius:var(--ds-r-xs);background:transparent;color:var(--ds-ink-1);font-size:var(--ds-text-md);text-align:left}
+.ds-frame .ds-fopt:hover{background:var(--ds-accent-tint)}
+.ds-frame .ds-fopt[aria-checked=true]{font-weight:600}
+.ds-fopt-l{flex:1;min-width:0;overflow-wrap:anywhere}
+.ds-fopt-b{display:grid;flex:none;place-items:center;width:18px;height:18px;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--ds-ink-4);color:var(--ds-on-accent)}
+.ds-fopt[role=radio] .ds-fopt-b{border-radius:50%}
+.ds-fopt[aria-checked=true] .ds-fopt-b{background:var(--ds-accent);box-shadow:none}
+.ds-fopt[role=radio][aria-checked=true] .ds-fopt-b{background:none;box-shadow:inset 0 0 0 5px var(--ds-accent)}
+.ds-fopt-n{color:var(--ds-ink-3);font-size:var(--ds-text-sm);font-weight:400;font-variant-numeric:tabular-nums}
+.ds-frame .ds-fopts .ds-flink{min-height:34px;padding:0 var(--ds-space-2);text-align:left}
+.ds-fopts>.ds-hint{padding:var(--ds-space-1) var(--ds-space-2)}
+.ds-fminus{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-space-3);margin-top:var(--ds-space-1);padding:var(--ds-space-2) var(--ds-space-2) 0;border-top:1px solid var(--ds-line);color:var(--ds-ink-2);font-size:var(--ds-text-sm)}
+.ds-frange{display:flex;align-items:center;gap:var(--ds-space-3);padding:var(--ds-space-1) var(--ds-space-2)}
+.ds-frange input{flex:1;min-width:0;accent-color:var(--ds-accent)}
+.ds-filters-sheet{display:flex;flex-direction:column}
+/* Dedo pede alvo maior. A folha também abre em janela larga com lista estreita, por isso a regra olha o aparelho. */
+@media (pointer:coarse),(max-width:639px){
+  .ds-frame .ds-fopt,.ds-frame .ds-fsec-h,.ds-frame .ds-flink{min-height:44px}
 }

@@ -133,8 +133,8 @@ describe('esquema da coleção de tarefas', () => {
 describe('esquema: Tipo, Lista/Grupo “todas menos estas”, GTD, local e Meu Dia', () => {
   const rows = [
     task({ id: 1, type: 'task', project_id: 1, gtd_status: 'next_action', context_id: 7 }),
-    task({ id: 2, type: 'event', project_id: 2, gtd_status: null, my_day_date: '2026-06-09' }),
-    task({ id: 3, type: 'birthday', project_id: 3 }),
+    task({ id: 2, type: 'event', project_id: 2, gtd_status: null, my_day_date: TODAY }),
+    task({ id: 3, type: 'birthday', project_id: 3, my_day_date: '2026-06-09' }), // esteve no Meu Dia ontem: não conta
   ]
   const opts = {
     projectNames: { 1: 'Casa', 2: 'Banco', 3: 'Solta' }, projectGroups: { 1: 10, 2: 10, 3: null }, groupNames: { 10: 'Rotina', 11: 'Outro' }, contextNames: { 7: 'Casa' },
@@ -159,7 +159,7 @@ describe('esquema: Tipo, Lista/Grupo “todas menos estas”, GTD, local e Meu D
     expect(ids((s) => { s.facets.group = { values: { none: true } } })).toEqual([3])
     expect(ids((s) => { s.facets.group = { values: { 10: true }, mode: 'nothas' } })).toEqual([3])
   })
-  it('Status GTD, Onde (@) e Só no Meu Dia', () => {
+  it('Status GTD, Onde (@) e Meu Dia de hoje', () => {
     expect(ids((s) => { s.facets.gtd = { values: { next_action: true } } })).toEqual([1])
     expect(ids((s) => { s.facets.gtd = { values: { none: true } } })).toEqual([2, 3])
     expect(ids((s) => { s.facets.context = { values: { 7: true } } })).toEqual([1])

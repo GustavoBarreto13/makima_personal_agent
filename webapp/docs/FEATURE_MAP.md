@@ -46,6 +46,7 @@ Para cada tela tocada na tarefa (ou na rotina pós-release):
 2. `maestri portal reload` e `maestri portal logs` — confirmar **zero** erros de console/runtime.
 3. `maestri portal screenshot` em `Desktop` (`1900×1204`) e `Mobile` (`400×844`) — checar overflow horizontal, cortes de texto, contraste claro/escuro e botões clicáveis reais.
 4. Para telas com múltiplos estados (carregando, vazio, erro, troca de filtro), conferir o **State Chart** entregue pelo `Forja` contra os estados reais na tela.
+5. Filtros: em toda tela é o mesmo painel ao lado da lista (folha no celular), com contagem por opção e Limpar com Desfazer (spec 110; `DESIGN_SYSTEM.md`, "Filtros ao lado da lista").
 
 ### Nami · Metas, regras, entradas e avisos (spec 092)
 

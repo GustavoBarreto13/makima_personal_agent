@@ -22,6 +22,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Tudo sem internet no app (spec 102):** leia, busque e registre em todos os agentes, inclusive diário e Maomao, com a cópia criptografada no celular. Se algo mudou em dois aparelhos, você escolhe qual fica.
 - **Continuar de onde parou (spec 103):** a nota ou a conversa oferece voltar ao ponto do outro aparelho, sem mover a tela sozinha. Dá para mandar link, texto ou arquivo, e escolher avisar só no aparelho em uso.
 - **Calendário em cartões (spec 109):** uma visão nova na Kaguya, ao lado de Dia, Semana e Mês, com letra maior e o título inteiro. Arraste para mudar de dia, crie e conclua ali mesmo, com Desfazer. Tem abas Sem data e Todas, um menu Propriedades e, no celular, o mês com a lista do dia.
+- **Filtros ao lado da lista, em todos os agentes (spec 110):** o botão Filtros abre um painel à direita; no celular, uma folha. Cada opção diz quantos itens traria, o que está ligado aparece na linha com um x, e Limpar tem Desfazer. Vale para Kaguya, Nami, Violet, Komi, Kurisu, Akane, Marin, Mai, Frieren, Futaba, Yato, Maomao e Avisos.
+- **Salvar filtro (Kaguya):** o que você montou na Lista, no Quadro, na Matriz ou no Calendário vira um filtro da barra lateral.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
 
 ### Changed
@@ -31,6 +33,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
+- **Filtros da Kaguya:** as regras avançadas não se perdem ao fechar nem ao sair da tela; "Só no Meu Dia" traz só o de hoje; Quadro e Calendário dizem quais filtros estão ligados; as contagens não misturam subtarefas com tarefas; e o filtro de Lista não some mais ao voltar para a tela.
+- **Avisos:** filtrar por agente não esconde mais o que está esperando você daquele agente.
 - **Mudar a data leva o horário reservado junto** (Kaguya): no Mês do Calendário, nos atalhos das listas, no Eisenhower, em "Adiar", pelos bots e nos experimentos. Hora e duração ficam iguais. Antes só a data mudava e a tarefa ficava no dia antigo do calendário. Tirar a data também tira o horário, com Desfazer.
 - **Lembrete da Kaguya:** "Amanhã" e "Adiar 1h" agora mudam também a data da tarefa, quando ela era do mesmo dia do horário.
 - **Hermes volta a responder:** o modelo principal agora é o da OpenAI (`gpt-6.1-terra`), pela assinatura do ChatGPT. Os resumos automáticos também passam a usar ele.

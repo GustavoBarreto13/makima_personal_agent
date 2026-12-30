@@ -2,8 +2,8 @@
 // de uma referência a outro agente (todos os momentos que citam aquele filme, livro, tarefa…) com o atalho para
 // abrir o item no agente dono — o começo dos backlinks.
 
-import { useMemo, useState } from 'react'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, ErrorState, FilterSheet, Icon, LoadingState, Page } from '../../../design'
+import { useMemo } from 'react'
+import { Button, CollectionBody, CollectionLayout, EmptyState, ErrorState, Icon, LoadingState, Page } from '../../../design'
 import { fmtRelative } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
 import { DayBulletsList } from '../components/DayBulletsList'
@@ -46,40 +46,38 @@ function KindCollection({ kind }: { kind: BulletKind | 'dreams' }) {
   const items = state.status === 'ok' ? state.data : NONE
   const schema = useMemo(() => makeBulletsSchema(), [])
   const c = useCollection(schema, items, { today: v.today })
-  const [filters, setFilters] = useState(false)
   const meta = kind === 'dreams' ? { plural: 'Sonhos', icon: 'dream' as const } : kindMeta(kind)
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder={`Buscar em ${meta.plural.toLowerCase()}`} />
-      <CollectionMeta c={c} noun={['item', 'itens']} />
-      <CollectionBody
-        c={c}
-        view="grid"
-        gridClass="vl-quotes"
-        // Agrupado por mês: o cabeçalho mostra o mês e quantos itens ele tem.
-        renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['item', 'itens']} />}
-        renderCard={(b) => (
-          <figure key={b.id} className={`vl-quote ${fontClass(b.font)}`} data-kind={b.kind}>
-            <blockquote><RichText text={b.content} /></blockquote>
-            <figcaption>
-              {b.favorite && <Icon name="heart" size={12} />}
-              <button type="button" className="vl-linklike" onClick={() => v.goto({ view: 'write', date: b.date })}>
-                {b.entry_num ? `#${b.entry_num} · ` : ''}{fmtRelative(b.date, v.today)}
-              </button>
-            </figcaption>
-          </figure>
-        )}
-        // Esta coleção só tem a visão em cartões; a linha nunca é usada.
-        renderRow={() => null}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nada com esses filtros"
-        firstRun={<EmptyState icon={meta.icon} title={`Nenhum item em ${meta.plural.toLowerCase()}`}
-          hint="No Escrever, escolha o tipo do momento (ou mude depois no menu ⋯)." action={<Button variant="primary" icon="edit" onClick={() => v.goto('write')}>Escrever</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={items} onClose={() => setFilters(false)} noun={['item', 'itens']} />}
+      <CollectionLayout schema={schema} c={c} items={items} noun={['item', 'itens']} searchPlaceholder={`Buscar em ${meta.plural.toLowerCase()}`}>
+        <CollectionBody
+          c={c}
+          view="grid"
+          gridClass="vl-quotes"
+          // Agrupado por mês: o cabeçalho mostra o mês e quantos itens ele tem.
+          renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['item', 'itens']} />}
+          renderCard={(b) => (
+            <figure key={b.id} className={`vl-quote ${fontClass(b.font)}`} data-kind={b.kind}>
+              <blockquote><RichText text={b.content} /></blockquote>
+              <figcaption>
+                {b.favorite && <Icon name="heart" size={12} />}
+                <button type="button" className="vl-linklike" onClick={() => v.goto({ view: 'write', date: b.date })}>
+                  {b.entry_num ? `#${b.entry_num} · ` : ''}{fmtRelative(b.date, v.today)}
+                </button>
+              </figcaption>
+            </figure>
+          )}
+          // Esta coleção só tem a visão em cartões; a linha nunca é usada.
+          renderRow={() => null}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nada com esses filtros"
+          firstRun={<EmptyState icon={meta.icon} title={`Nenhum item em ${meta.plural.toLowerCase()}`}
+            hint="No Escrever, escolha o tipo do momento (ou mude depois no menu ⋯)." action={<Button variant="primary" icon="edit" onClick={() => v.goto('write')}>Escrever</Button>} />}
+        />
+      </CollectionLayout>
     </Page>
   )
 }

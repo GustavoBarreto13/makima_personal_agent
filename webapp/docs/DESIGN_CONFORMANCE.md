@@ -10,7 +10,7 @@ Política: `legacy` só aparece aqui; `migrating` falha o lint estático; `confo
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | design | conformant | default | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | futaba | conformant | phantom | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| maomao | migrating | herbario | 🟡 | 🟡 | 🟡 | 🟡 | ⬜ | ⬜ | 🟡 | ⬜ | 🟡 | 🟡 | 🟡 |
+| maomao | migrating | herbario | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | ⬜ | 🟡 | ⬜ | 🟡 | 🟡 | 🟡 |
 | makima | migrating | default | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
 | avisos | migrating | papel | 🟡 | ⬜ | 🟡 | 🟡 | ⬜ | ⬜ | ⬜ | ⬜ | 🟡 | 🟡 | 🟡 |
 | nami | conformant | nautica | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

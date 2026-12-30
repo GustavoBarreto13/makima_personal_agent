@@ -62,6 +62,8 @@ export function IconButton({ icon, label, primary, size = 18, className, type = 
 export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   on?: boolean
   icon?: IconName
+  /** Referência ao botão (para devolver o foco a ele). */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** Chip alternável (aria-pressed): usado em filtros e escolhas. */

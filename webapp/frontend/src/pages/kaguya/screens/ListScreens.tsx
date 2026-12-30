@@ -123,6 +123,7 @@ export function DateScreen({ dateKey }: { dateKey: DateKey }) {
       showProject={key !== 'inbox'}
       addProjectId={key === 'inbox' ? k.inboxId : undefined}
       addDue={key === 'today' ? k.today : undefined}
+      hideSubtasks={key === 'all'}
       sortBy={key === 'all' ? 'due' : 'manual'}
       extra={key === 'inbox' ? <Button icon="inbox" onClick={k.manage.inbox}>Processar o Inbox</Button> : undefined}
       emptyTitle={copy.title}
@@ -164,6 +165,7 @@ export function FilterScreen({ id }: { id: number }) {
       load={load}
       deps={[k.space]}
       showProject
+      hideSubtasks
       extra={filter ? <Button icon="edit" onClick={() => k.manage.filter(filter)}>Editar smart-list</Button> : undefined}
       emptyTitle={filter ? `“${filter.name}” está vazia` : 'Smart-list não encontrada'}
       emptyHint="Nenhuma tarefa aberta atende às regras desta smart-list agora."

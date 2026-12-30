@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../../design'
 import { __resetToasts } from '../../../design/headless/toast'
-import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
+import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../../design/test-utils'
 import { cardsApi, type CardRow } from './api/cardsApi'
 import BrowserScreen from './BrowserScreen'
 import { __resetUndo } from './undo'
@@ -29,6 +29,7 @@ beforeAll(() => { mockLayoutApis(); mockMatchMedia() })
 const WIDTH = window.innerWidth
 beforeEach(() => {
   window.innerWidth = 390
+  setMockWidth(390)
   fill(8, [3]); past = new Map(); revision = 0
   vi.spyOn(cardsApi, 'decks').mockResolvedValue({ decks: [{ id: 1, name: 'Japonês', card_count: 8, new_count: 0, learning_count: 0, review_due_count: 0 }] })
   vi.spyOn(cardsApi, 'browser').mockImplementation(async ({ q, limit, offset }) => ({ total: match(q).length, rows: structuredClone(match(q).slice(offset, offset + limit)) }))
@@ -48,7 +49,7 @@ beforeEach(() => {
   vi.spyOn(cardsApi, 'facets').mockImplementation(async () => ({ total: db.length, today: [], flags: [], decks: [], tags: [], untagged: null, notetypes: [],
     states: [{ key: 'suspended', query: 'is:suspended', count: off().length }] }))
 })
-afterEach(() => { cleanup(); window.innerWidth = WIDTH; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
+afterEach(() => { cleanup(); window.innerWidth = WIDTH; setMockWidth(1200); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); sessionStorage.clear(); __resetToasts(); __resetUndo() })
 
 const Where = () => <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
 async function open(path = '/kurisu/cards/baralho/1') {
@@ -91,11 +92,11 @@ it('a gaveta filtra pelo estado, e a busca do Anki soma ao baralho', async () =>
   await open()
   fireEvent.click(button('Filtros'))
   fireEvent.click(await screen.findByRole('button', { name: 'Estado' }))
-  fireEvent.click(screen.getByRole('button', { name: /^Desativados/ }))
+  fireEvent.click(screen.getByRole('radio', { name: /^Desativados/ }))
   await waitFor(() => expect(vi.mocked(cardsApi.browser).mock.lastCall![0].q).toBe('did:1 is:suspended'))
   fireEvent.click(screen.getByRole('button', { name: /^Ver 1 card/ }))
   await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(1))
-  fireEvent.click(screen.getByRole('button', { name: 'Tirar o filtro Desativados' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remover filtro Desativados' }))
   await waitFor(() => expect(screen.getAllByRole('switch')).toHaveLength(8))
   const search = screen.getByRole('combobox', { name: 'Buscar cards' })
   fireEvent.change(search, { target: { value: 'a or b' } }); fireEvent.keyDown(search, { key: 'Enter' })

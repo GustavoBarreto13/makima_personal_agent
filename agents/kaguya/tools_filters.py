@@ -247,10 +247,13 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                 if op == "none":
                     fragments.append("t.due_date IS NULL")  # sem valor → sem placeholder
                 elif op == "overdue":
-                    # Vencida = data no passado (CURRENT_DATE é palavra SQL, não entrada do usuário).
-                    fragments.append("COALESCE(t.deadline, t.due_date) < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date")
-                    # Evento nunca fica vencido (compromisso não se conclui) — regra em task_state.
-                    fragments.append(overdue_sql("t"))
+                    # Vencida = data no passado (dia de São Paulo) E tipo que pode vencer: evento nunca fica
+                    # vencido (compromisso não se conclui; regra em task_state). As duas partes vão num pedaço
+                    # só, entre parênteses: soltas, uma regra com "qualquer (OU)" aceitaria só metade.
+                    fragments.append(
+                        "(COALESCE(t.deadline, t.due_date) < (NOW() AT TIME ZONE 'America/Sao_Paulo')::date "
+                        f"AND {overdue_sql('t')})"
+                    )
                 elif op == "within":
                     # Janela [hoje, hoje+N]: resolve o atalho em Python e parametriza as duas pontas.
                     hi = _resolve_relative_date(value) or _today()
@@ -332,8 +335,11 @@ def _build_where_from_rules(rules: dict, default_open: bool = True):
                 fragments.append(sub if _truthy(value) else f"NOT {sub}")
 
             elif field == "my_day":
+                # "No Meu Dia" quer dizer no Meu Dia DE HOJE (São Paulo). Um dia antigo guardado na tarefa não
+                # conta. IS DISTINCT FROM trata o vazio (NULL) como "não está".
+                hoje_sql = "(NOW() AT TIME ZONE 'America/Sao_Paulo')::date"
                 fragments.append(
-                    "t.my_day_date IS NOT NULL" if _truthy(value) else "t.my_day_date IS NULL"
+                    f"t.my_day_date = {hoje_sql}" if _truthy(value) else f"t.my_day_date IS DISTINCT FROM {hoje_sql}"
                 )
 
             # ── spec 075 ──

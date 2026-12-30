@@ -4,7 +4,8 @@
 // faixa de expediente (com almoço e as exceções por dia) desenhada na grade. Respeita o espaço Trabalho/Pessoal.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ErrorState, Icon, LoadingState, Page, toast } from '../../../design'
+import { ErrorState, FilterSplit, Icon, LoadingState, Page, toast, useFilterPanel } from '../../../design'
+import { pluralize } from '../../../design/core/format'
 import { MONTHS_LONG, WEEKDAYS_SHORT, parseISODate } from '../../../design/core/format'
 import { gcalCalendarId, kaguyaApi } from '../api'
 import { CalendarSide, type GcalStatus } from '../components/CalendarSide'
@@ -18,7 +19,7 @@ import {
   gcalToEvent, hubToEvent, isGcalId, isoWeek, localISO, shiftRef, taskToEvent, visibleInSpace, visibleRange, windowFor, workBand, type CalView, type GcalRaw,
 } from '../lib/calendar'
 import { useLoad } from '../lib/useLoad'
-import { useTaskFilter } from '../lib/useTaskFilter'
+import { NOUN, TaskFilterBar, taskFilterGroups, useTaskFilter } from '../lib/useTaskFilter'
 import type { CalEvent, Calendar, Task } from '../types'
 
 // Chave do localStorage que lembra se o usuário prefere Dia, Semana, Mês ou Cartões.
@@ -84,9 +85,10 @@ export function Calendar() {
   const cals: Calendar[] = localCals ?? (sources.state.status === 'ok' ? sources.state.data : [])
 // Lista de tarefas carregadas na janela atual, ou lista vazia estável durante o carregamento.
   const taskList: Task[] = useMemo(() => (tasks.state.status === 'ok' ? tasks.state.data : NO_TASKS), [tasks.state])
-  // O mesmo modal de Filtros do resto da Kaguya. Vale só para o que é da Kaguya (tarefas, eventos e aniversários dela):
+  // O mesmo painel de filtros do resto da Kaguya. Vale só para o que é da Kaguya (tarefas, eventos e aniversários dela):
   // o Google e os itens dos outros agentes seguem como estão.
   const f = useTaskFilter({ scope: 'calendar', tasks: taskList, showProject: true, showGroup: true })
+  const panel = useFilterPanel(f.schema.scope)
   // Tarefas da janela após aplicar os filtros ativos da Kaguya.
   const filteredTasks = useMemo(() => f.apply(taskList), [f.apply, taskList]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -224,10 +226,6 @@ export function Calendar() {
           <button type="button" className="cal-today" onClick={() => setRef(k.today)}>Hoje</button>
           <button type="button" className="cal-iconbtn" aria-label="Próximo período" title="Próximo período" onClick={() => setRef(shiftRef(view, ref, 1))}><Icon name="right" size={15} /></button>
         </div>
-        <button type="button" className={`cal-today cal-filter${f.activeCount > 0 ? ' on' : ''}`} aria-pressed={f.activeCount > 0} title="Filtrar o que é da Kaguya (tarefas, eventos e aniversários)" onClick={f.open}>
-          <Icon name="filter" size={14} />{f.activeCount > 0 ? `Filtros · ${f.activeCount}` : 'Filtros'}
-        </button>
-        {f.activeCount > 0 && <button type="button" className="cal-iconbtn" aria-label="Limpar os filtros do calendário" title="Limpar os filtros" onClick={f.clearAll}><Icon name="close" size={15} /></button>}
         {view === 'cards' && (
           <button type="button" className={`cal-today cal-filter${sideOpen ? ' on' : ''}`} aria-expanded={sideOpen} title={sideOpen ? 'Fechar os calendários' : 'Escolher quais calendários aparecem'} onClick={() => setSideOpen((v) => !v)}>
             <Icon name="calendar" size={14} />Calendários
@@ -246,14 +244,18 @@ export function Calendar() {
         </div>
       </div>
 
+      <TaskFilterBar f={f} panel={panel} />
       <div className="cal-body">
-        <div className="cal-stage">
+        <FilterSplit
+          panel={panel} className="cal-stage" action={`Ver ${pluralize(f.c.result.count, ...NOUN)}`}
+          filters={taskFilterGroups(f, panel, 'Vale para o que é da Kaguya. O Google e os outros agentes ficam em Calendários.')}
+        >
           {tasks.state.status === 'error' && <ErrorState onRetry={tasks.retry} />}
           {loading && <LoadingState variant="card" count={2} />}
           {!loading && tasks.state.status === 'ok' && (view === 'cards' ? (
             <CardsView
               refDate={ref} today={k.today} events={events} tasks={filteredTasks} cals={cals}
-              filtered={f.activeCount > 0} onClearFilters={f.clearAll} onOpen={(ev, pos) => setPopover({ ev, pos })}
+              filtered={f.chips.length > 0} onClearFilters={f.clearAll} onOpen={(ev, pos) => setPopover({ ev, pos })}
               onRefresh={refresh} hidesTask={(t) => f.apply([t]).length === 0}
               onPickDay={setRef} undated={undatedList} undatedStatus={undatedAll.state.status} onRetryUndated={undatedAll.retry}
             />
@@ -273,7 +275,7 @@ export function Calendar() {
           ))}
           {/* A dica fala da grade de horas e de arrastar: em Cartões ela não se aplica. */}
           {view !== 'cards' && <div className={`cal-hint${hint ? ' show' : ''}`}>{window.matchMedia?.('(hover: none)').matches ? 'Toque em um horário vazio para criar • Toque num evento para ver os detalhes' : 'Clique em um horário vazio para criar • Arraste para mover • Solte uma tarefa da lateral na grade para agendar'}</div>}
-        </div>
+        </FilterSplit>
         {(view !== 'cards' || sideOpen) && <CalendarSide
           refDate={ref} today={k.today} onPick={(iso) => setRef(iso)} cals={cals} gcal={status.state.status === 'ok' ? status.state.data : null}
           onToggle={(c) => void patchSource(c, { visible: c.visible === false }, { visible: c.visible === false })}
@@ -283,7 +285,6 @@ export function Calendar() {
         />}
       </div>
 
-      {f.modal}
       {popover && <EventPopover ev={popover.ev} cals={cals} pos={popover.pos} onClose={() => setPopover(null)} onRefresh={refresh} />}
       {menu && <EventMenu ev={menu.ev} cals={cals} pos={menu.pos} onClose={() => setMenu(null)} onRefresh={refresh} onOpen={() => { setPopover(menu); setMenu(null) }} />}
      </div>

@@ -2,7 +2,7 @@
 // Atende um baralho (`/kurisu/cards/baralho/:id`) ou a coleção toda (`/kurisu/cards/navegar`).
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Chip, EmptyState, ErrorState, Field, Icon, IconButton, ListRow, LoadingState, Menu, Page, SegmentedControl, Select, Sheet, Toggle, fmtNumber, pluralize, toast, useBreakpoint, usePrefs } from '../../../design'
+import { Button, Chip, EmptyState, ErrorState, Field, FilterBar, FilterSplit, Icon, IconButton, ListRow, LoadingState, Menu, Page, SegmentedControl, Select, Sheet, Toggle, fmtNumber, pluralize, toast, useBreakpoint, useFilterPanel, usePrefs } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { useLoad } from '../lib/useLoad'
 import { cardsApi, type BrowserMode, type BrowserQuery, type CardRow, type Deck, type Row } from './api/cardsApi'
@@ -29,20 +29,8 @@ const SETTLE_MS = 80 // espera a rolagem parar antes de pedir mais linhas
 const HOLD_MS = 450 // tempo segurando o dedo para entrar no modo de seleção
 const SLOP = 10 // px: mais que isto é rolagem, e não um toque parado
 const PICK_PAGE = 1000 // maior página que o servidor entrega
-const AMPLE = 1400 // px de janela: abaixo disto, filtros e card aberto juntos esconderiam colunas da tabela
 const NO_DECKS: Deck[] = []
 const count = (n: number, mode: BrowserMode) => mode === 'notes' ? pluralize(n, 'nota', 'notas') : pluralize(n, 'card', 'cards')
-
-/** Se a janela tem pelo menos esta largura; acompanha o redimensionamento. */
-function useWider(px: number) {
-  const [wider, setWider] = useState(() => window.innerWidth >= px)
-  useEffect(() => {
-    const measure = () => setWider(window.innerWidth >= px)
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [px])
-  return wider
-}
 
 /** Os cards de cada nota escolhida que bateram com a busca: em Notas, a ação nunca alcança o que não está na lista. */
 async function cardsOfNotes(query: BrowserQuery, notes: ReadonlySet<number>): Promise<Picked> {
@@ -60,14 +48,12 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
   const size = useBreakpoint()
   const wide = size === 'lg' || size === 'xl' // cabe a tabela
   const roomy = size === 'xl' // cabe também o card aberto, ao lado da tabela
-  const ample = useWider(AMPLE) // cabem os três: filtros, tabela e card aberto
 
   // ── o que a lista mostra: busca e filtros ficam no endereço, e Voltar os devolve ──
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const editing = Number(params.get('editar')) || undefined
   const openCard = Number(params.get('card')) || undefined
-  const beside = roomy && (ample || !editing) // filtros ao lado da tabela; senão, na gaveta
   const picks: Picks = Object.fromEntries(SECTIONS.flatMap(s => params.get(s) ? [[s, params.get(s)!]] : []))
   const active = SECTIONS.filter(s => picks[s])
   function change(next: Record<string, string | undefined>, replace = true) {
@@ -75,9 +61,17 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
     for (const [key, value] of Object.entries(next)) if (value) now.set(key, value); else now.delete(key)
     setParams(now, { replace })
   }
-  const reset = () => setParams({}, { replace: true })
+  // Tirar filtros tem Desfazer. Ele usa sempre a versão atual de `change`: o endereço pode ter mudado desde então.
+  const latest = useRef(change)
+  latest.current = change
+  function drop(keys: readonly string[], message: string) {
+    const before = Object.fromEntries(keys.map(k => [k, params.get(k) ?? undefined]))
+    change(Object.fromEntries(keys.map(k => [k, undefined])))
+    toast(message, { undo: () => latest.current(before) })
+  }
+  const reset = () => drop(['q', ...SECTIONS], 'Busca e filtros limpos.')
 
-  const [prefs, setPrefs] = usePrefs('kurisu.cards.table', { mode: 'cards' as BrowserMode, sort: 'sort_field', order: 'asc', columns: null as ColumnId[] | null, tree: true })
+  const [prefs, setPrefs] = usePrefs('kurisu.cards.table', { mode: 'cards' as BrowserMode, sort: 'sort_field', order: 'asc', columns: null as ColumnId[] | null })
   const { mode } = prefs
   const { sort, order } = sortFor(mode, prefs.sort, prefs.order)
   const scope = deckId ? deckTerm(deckId) : ''
@@ -276,7 +270,7 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
     return () => window.removeEventListener('keydown', listen)
   }, [])
 
-  const [drawer, setDrawer] = useState(false)
+  const panel = useFilterPanel('kurisu') // painel de filtros, o mesmo das outras telas
   const [setup, setSetup] = useState(false)
   const [menu, setMenu] = useState(false)
   const openRow = here && isCard(here.item) ? here.item : undefined
@@ -284,8 +278,7 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
 
   const refused = found && isFinal(error) ? (error.message.startsWith('HTTP') ? 'Não entendi esta busca.' : error.message) : undefined
   const narrowed = !!q || active.length > 0
-  const tree = <CardFilters facets={facets} failed={facetState.status === 'error'} onRetry={retryFacets} picks={picks} onPick={(section: Section, value) => change({ [section]: value })} />
-  const lateral = beside && prefs.tree
+  const chips = active.map(s => { const label = pickLabel(facets, s, picks[s]!); return { key: s, label, onRemove: () => drop([s], `Filtro “${label}” removido.`) } })
   const gone = !!deckId && !deck
   const selection = picked.size > 0 || checking
   const nothing = !online ? <EmptyState icon="cards" title="Sem internet agora" hint="A lista de cards abre quando a conexão voltar. Você ainda pode revisar o que está no aparelho." />
@@ -302,26 +295,22 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
     </div>
     {gone ? nothing : <>
       <div className="kc-tune">
-        <Chip icon="filter" on={beside ? prefs.tree : active.length > 0} onClick={() => beside ? setPrefs({ tree: !prefs.tree }) : setDrawer(true)}>Filtros</Chip>
         <BrowserSearch value={q} decks={decks} tags={facets?.tags.map(t => t.name) ?? []} types={facets?.notetypes.map(t => t.name) ?? []} cards={[...new Set(facets?.notetypes.flatMap(t => t.cards.map(c => c.name)))]}
           refused={refused} onSearch={next => change({ q: next || undefined })} />
         <SegmentedControl label="Mostrar" value={mode} onChange={v => setPrefs({ mode: v })} options={[{ value: 'cards', label: 'Cards' }, { value: 'notes', label: 'Notas' }]} />
         <Button size="sm" icon="sort" onClick={() => setSetup(true)}>{table ? 'Colunas' : 'Ordenar'}</Button>
       </div>
-      {active.length > 0 && <div className="kc-links" role="group" aria-label="Filtros ligados">{active.map(s => {
-        const label = pickLabel(facets, s, picks[s]!)
-        return <Chip key={s} on icon="close" aria-label={'Tirar o filtro ' + label} onClick={() => change({ [s]: undefined })}>{label}</Chip>
-      })}</div>}
+      <FilterBar panel={panel} chips={chips} count={found ? count(total, found.mode) : undefined} onClear={reset} />
       {!online && <p role="status">Sem internet agora. Dá para ver a lista; mudar os cards, só quando a conexão voltar.</p>}
-      <div className="kc-panes" ref={panes} data-tree={lateral} data-panel={roomy && !!editing}>
-        {lateral && <aside className="kc-aside">{tree}</aside>}
+      <div className="kc-panes" ref={panes} data-panel={roomy && !!editing}>
+        <FilterSplit panel={panel} action={`Ver ${count(total, mode)}`}
+          filters={<CardFilters facets={facets} failed={facetState.status === 'error'} onRetry={retryFacets} picks={picks} onPick={(section: Section, value) => change({ [section]: value })} />}>
         <div className="kc-main" ref={main} tabIndex={-1} role="region" aria-label="Lista de cards">
           {!found ? error ? <ErrorState title="Não foi possível abrir os cards" hint={isFinal(error) && !error.message.startsWith('HTTP') ? error.message : undefined} onRetry={retry} /> : <LoadingState variant="stat" count={3} /> : <>
             {!!error && !refused && <div className="kc-same" role="alert"><Icon name="info" size={16} /><p>{stale ? 'A lista não atualizou. Esta é a anterior, só para consulta.' : 'Parte da lista não carregou.'}</p><Button size="sm" icon="refresh" onClick={retry}>Tentar de novo</Button></div>}
-            <div className="kc-row"><span role="status">{count(total, found.mode)}</span>
-              {!table && total > 0 && <Button size="sm" variant="ghost" icon="check" disabled={locked || picked.size >= total} onClick={all}>Selecionar todos</Button>}</div>
+            {!table && total > 0 && <div className="kc-row"><Button size="sm" variant="ghost" icon="check" disabled={locked || picked.size >= total} onClick={all}>Selecionar todos</Button></div>}
             {!total ? <EmptyState icon="search" title={narrowed ? 'Nada com essa busca' : 'Nenhum card por aqui'} hint={narrowed ? 'Tente menos palavras ou tire um filtro.' : 'Os cards que você criar ou importar aparecem aqui.'}
-              action={narrowed ? <Button onClick={reset}>Limpar busca</Button> : undefined} />
+              action={narrowed ? <Button onClick={reset}>{active.length ? 'Limpar filtros' : 'Limpar busca'}</Button> : undefined} />
             : table ? <div className="kc-pane"><CardTable columns={columns} sort={{ sort, order }} body={list} total={total} first={first} last={last} at={i => row(i) as CardRow | undefined}
               onSort={by => setPrefs({ sort: by, order: by === sort && order === 'asc' ? 'desc' : 'asc' })}
               openId={openRow?.card_id} isOn={isOn} picked={picked} locked={locked} onPickAll={every} onPick={(i, shift) => shift ? extend(i) : toggle(i)} onRowClick={click} onOpen={edit}
@@ -360,14 +349,13 @@ export default function BrowserScreen({ deckId }: { deckId?: number }) {
             </div>
           </div>}
         </div>
+        </FilterSplit>
         {roomy && editing && <NoteEditorScreen key={`${editing}.${openCard}`} noteId={editing} ord={openRow?.template_ord} onOpenNote={id => change({ editar: String(id), card: undefined }, false)}
           panel={{ onClose: shut, onChanged: refresh,
             tools: <><strong>{openRow?.card_type ?? 'Card'}</strong>{stepper(-1)}{stepper(1)}</>,
             info: openRow && <Details card={openRow} /> }} />}
       </div>
     </>}
-    {drawer && !beside && <Sheet title="Filtros" onClose={() => setDrawer(false)} footer={<>
-      <Button variant="ghost" disabled={!narrowed} onClick={reset}>Limpar tudo</Button><Button variant="primary" onClick={() => setDrawer(false)}>Ver {count(total, mode)}</Button></>}>{tree}</Sheet>}
     {setup && <Sheet title={table ? 'Colunas' : 'Ordenar'} onClose={() => setSetup(false)}><div className="kc-form">
       <Field label="Ordenar por">{control => <Select {...control} value={sort} onChange={e => setPrefs({ sort: e.target.value })}>{sortsFor(mode).map(c => <option key={c.id} value={c.sort}>{c.label}</option>)}</Select>}</Field>
       <SegmentedControl label="Direção" value={order} onChange={v => setPrefs({ order: v })} options={[{ value: 'asc', label: 'Crescente' }, { value: 'desc', label: 'Decrescente' }]} />

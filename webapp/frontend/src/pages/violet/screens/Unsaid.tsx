@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Avatar, Button, CollectionBody, CollectionMeta, CollectionToolbar, DetailPage, EmptyState, ErrorState, FilterSheet, Icon, LoadingState, Page, confirm, toast,
+  Avatar, Button, CollectionBody, CollectionLayout, DetailPage, EmptyState, ErrorState, Icon, LoadingState, Page, confirm, toast,
   type PersonOption,
 } from '../../../design'
 import { fmtDateLong } from '../../../design/core/format'
@@ -30,7 +30,6 @@ export function Unsaid() {
   const items = state.status === 'ok' ? state.data : NONE
   const schema = useMemo(() => makeUnsaidSchema(), [])
   const c = useCollection(schema, items, { today: v.today })
-  const [filters, setFilters] = useState(false)
   // `editing`: 'new' = compor um novo, um item = editar, null = fechado. Já abre em 'new' se a rota pediu (#naodito/novo).
   const [editing, setEditing] = useState<UnsaidItem | 'new' | null>(v.route.newUnsaid ? 'new' : null)
   // Pessoa pré-escolhida no compositor (vem do link da página da pessoa na Komi).
@@ -53,24 +52,24 @@ export function Unsaid() {
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar não ditos"
-        extra={<Button variant="primary" icon="add" onClick={() => setEditing('new')}>Registrar</Button>} />
-      <CollectionMeta c={c} noun={['não dito', 'não ditos']} />
-      <CollectionBody
-        c={c}
-        view="grid"
-        gridClass="vl-letters-grid"
-        renderCard={(u) => <UnsaidCard key={u.id} item={u} today={v.today} showDate onOpen={() => v.goto({ view: 'unsaid', unsaidId: u.id })} />}
-        renderRow={(u) => <UnsaidCard key={u.id} item={u} today={v.today} showDate onOpen={() => v.goto({ view: 'unsaid', unsaidId: u.id })} />}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nada com esses filtros"
-        firstRun={<EmptyState icon="quote" title="Nada guardado ainda"
-          hint="Sabe aquilo que você queria dizer pra alguém e não pode, não quer ou não consegue? Solta aqui. Fica só com você."
-          action={<Button variant="primary" icon="add" onClick={() => setEditing('new')}>Registrar o primeiro</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={items} onClose={() => setFilters(false)} noun={['não dito', 'não ditos']} />}
+      <CollectionLayout schema={schema} c={c} items={items} noun={['não dito', 'não ditos']} searchPlaceholder="Buscar não ditos"
+        extra={<Button variant="primary" icon="add" onClick={() => setEditing('new')}>Registrar</Button>}
+      >
+        <CollectionBody
+          c={c}
+          view="grid"
+          gridClass="vl-letters-grid"
+          renderCard={(u) => <UnsaidCard key={u.id} item={u} today={v.today} showDate onOpen={() => v.goto({ view: 'unsaid', unsaidId: u.id })} />}
+          renderRow={(u) => <UnsaidCard key={u.id} item={u} today={v.today} showDate onOpen={() => v.goto({ view: 'unsaid', unsaidId: u.id })} />}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nada com esses filtros"
+          firstRun={<EmptyState icon="quote" title="Nada guardado ainda"
+            hint="Sabe aquilo que você queria dizer pra alguém e não pode, não quer ou não consegue? Solta aqui. Fica só com você."
+            action={<Button variant="primary" icon="add" onClick={() => setEditing('new')}>Registrar o primeiro</Button>} />}
+        />
+      </CollectionLayout>
       {editing && (
         <UnsaidComposer
           date={editing === 'new' ? v.today : editing.date ?? v.today}

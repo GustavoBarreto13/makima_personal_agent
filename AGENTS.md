@@ -138,5 +138,5 @@ Ao lançar release (sempre a partir da `master` limpa):
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan
-at specs/109-kaguya-calendario-cartoes/plan.md
+at specs/110-kaguya-filtros/plan.md
 <!-- SPECKIT END -->

@@ -10,6 +10,8 @@ import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import type { FilterRules, Filter, Group, Project, TaskContext, WorkContext } from '../types'
 import { FilterBuilder, SMARTLIST_FIELDS, useFilterLookups } from './FilterBuilder'
+import { removeFilter } from './TaskFilters'
+import { completeRules, countConditions } from '../lib/savedFilter'
 
 // Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500" atrás do texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
@@ -237,6 +239,7 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
   const save = async () => {
     if (!name.trim()) { setError('Dê um nome à smart-list.'); return }
     if (rules.conditions.length === 0) { setError('Adicione ao menos uma condição.'); return }
+    if (countConditions(completeRules(rules)) < countConditions(rules)) { setError('Falta escolher o valor de uma condição.'); return }
     setSaving(true)
     try {
       if (!filter) {
@@ -255,15 +258,11 @@ export function SmartListModal({ filter, onClose, onSaved }: { filter?: Filter; 
     } catch (e) { kept.failed(e); setError(reason(e, 'Não foi possível salvar a smart-list.')) } finally { setSaving(false) }
   }
 
-  // Exclui o filtro salvo (nenhuma tarefa é apagada), após confirmar.
+  // Exclui só o filtro salvo (nenhuma tarefa é apagada). O aviso oferece Desfazer, então não precisa perguntar antes.
   const remove = async () => {
     if (!filter) return
-    const ok = await confirm({ title: `Excluir a smart-list “${filter.name}”?`, body: 'Só o filtro salvo some; nenhuma tarefa é apagada.', confirmLabel: 'Excluir smart-list', danger: true })
-    if (!ok) return
     try {
-      await kaguyaApi.deleteFilter(filter.id)
-      toast('Smart-list excluída.', { tone: 'success' })
-      k.reload()
+      await removeFilter(filter, k.reload)
       if (k.route.view === 'filter' && k.route.id === filter.id) k.goto({ view: 'today' })
       kept.done()
       onClose()

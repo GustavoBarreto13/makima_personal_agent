@@ -51,6 +51,10 @@ describe('lint estático reprova o que deve reprovar', () => {
     expect(rules('src/design/ui/a.tsx', "import { kaguyaApi } from '../../pages/kaguya/kaguyaApi'", 'ui')).toEqual(expect.arrayContaining(['no-network-in-design', 'layering']))
     expect(rules('src/design/headless/a.ts', "import { api } from '../../lib/api'", 'headless')).toContain('no-network-in-design')
   })
+  it('tela não abre janela própria de filtros: o padrão é o painel ao lado', () => {
+    expect(rules('src/pages/x/A.tsx', '<Modal\n  size="sm"\n  title="Filtros"\n>', 'page')).toContain('filter-panel')
+    expect(rules('src/pages/x/A.tsx', '<Modal title="Editar" /><FilterBar title="Filtros" />', 'page')).toEqual([])
+  })
   it('arquivos gerados e testes são ignorados', () => {
     expect(audit.classify('src/design/tokens.css')).toBeNull()
     expect(audit.classify('src/design/core/format.test.ts')).toBeNull()

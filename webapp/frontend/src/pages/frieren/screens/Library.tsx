@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useCollection } from '../../../design/headless/useCollection'
 import { toast } from '../../../design/headless/toast'
 import {
-  Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, IconButton, Input, Page, StatusChip,
+  Button, CollectionBody, CollectionLayout, EmptyState, Icon, IconButton, Input, Page, StatusChip,
 } from '../../../design'
 import { fmtMoney } from '../../../design/core/format'
 import { BookCard, BookRow, byline } from '../components/BookCard'
@@ -36,7 +36,6 @@ export function Library() {
   // Acrescenta a ordenação por status (na ordem do ciclo de leitura, não alfabética).
   const c = withStatusOrder(raw)
   // Controla a abertura da gaveta lateral de filtros.
-  const [filters, setFilters] = useState(false)
   const layout = frieren.prefs.layout
 
   // Busca digitada no topo da página: aplica aqui e limpa (para não reaplicar ao voltar).
@@ -48,36 +47,34 @@ export function Library() {
 
   return (
     <Page wide className={densityClass(frieren.prefs.density)}>
-      <CollectionToolbar
+      <CollectionLayout
         schema={schema}
-        c={c}
-        onOpenFilters={() => setFilters(true)}
+        c={c} items={books} noun={NOUN}
         view={layout}
         onView={(v) => frieren.setPrefs({ layout: v })}
         searchPlaceholder="Buscar por título, autor ou gênero"
         extra={<Button variant="primary" size="sm" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
-      />
-      <CollectionMeta c={c} noun={NOUN} />
-      <CollectionBody
-        c={c}
-        view={layout}
-        gridClass="ds-grid-poster"
-        renderCard={(b, i) => <BookCard key={b.id} book={b} index={i} />}
-        renderRow={(b) => <BookRow key={b.id} book={b} />}
-        loading={frieren.booksState.status === 'loading'}
-        error={frieren.booksState.status === 'error'}
-        onRetry={frieren.retryBooks}
-        emptyTitle="Nenhum livro com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="library"
-            title="A biblioteca está vazia"
-            hint="Adicione o livro que você está lendo ou um que quer ler."
-            action={<Button variant="primary" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={books} onClose={() => setFilters(false)} noun={NOUN} />}
+      >
+        <CollectionBody
+          c={c}
+          view={layout}
+          gridClass="ds-grid-poster"
+          renderCard={(b, i) => <BookCard key={b.id} book={b} index={i} />}
+          renderRow={(b) => <BookRow key={b.id} book={b} />}
+          loading={frieren.booksState.status === 'loading'}
+          error={frieren.booksState.status === 'error'}
+          onRetry={frieren.retryBooks}
+          emptyTitle="Nenhum livro com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="library"
+              title="A biblioteca está vazia"
+              hint="Adicione o livro que você está lendo ou um que quer ler."
+              action={<Button variant="primary" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }
@@ -112,33 +109,31 @@ export function ToRead() {
   const schema = useMemo(() => makeToReadSchema(books), [books])
   const c = withStatusOrder(useCollection(schema, books, { today: frieren.today }))
   // Controla a abertura da gaveta de filtros da pilha.
-  const [filters, setFilters] = useState(false)
   const layout = frieren.prefs.layout
 
   return (
     <Page wide className={densityClass(frieren.prefs.density)}>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} view={layout} onView={(v) => frieren.setPrefs({ layout: v })} searchPlaceholder="Buscar na pilha" extra={<Button variant="primary" size="sm" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>} />
-      <CollectionMeta c={c} noun={['livro na pilha', 'livros na pilha']} />
-      <CollectionBody
-        c={c}
-        view={layout}
-        gridClass="ds-grid-poster"
-        renderCard={(b, i) => <BookCard key={b.id} book={b} index={i} />}
-        renderRow={(b) => <ToReadRow key={b.id} book={b} />}
-        loading={frieren.booksState.status === 'loading'}
-        error={frieren.booksState.status === 'error'}
-        onRetry={frieren.retryBooks}
-        emptyTitle="Nada na pilha com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="watchlist"
-            title="A pilha está vazia"
-            hint="Livros que você tem na estante, quer ler ou pausou aparecem aqui, prontos para começar."
-            action={<Button icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={books} onClose={() => setFilters(false)} noun={NOUN} />}
+      <CollectionLayout schema={schema} c={c} items={books} noun={['livro na pilha', 'livros na pilha']} view={layout} onView={(v) => frieren.setPrefs({ layout: v })} searchPlaceholder="Buscar na pilha" extra={<Button variant="primary" size="sm" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}>
+        <CollectionBody
+          c={c}
+          view={layout}
+          gridClass="ds-grid-poster"
+          renderCard={(b, i) => <BookCard key={b.id} book={b} index={i} />}
+          renderRow={(b) => <ToReadRow key={b.id} book={b} />}
+          loading={frieren.booksState.status === 'loading'}
+          error={frieren.booksState.status === 'error'}
+          onRetry={frieren.retryBooks}
+          emptyTitle="Nada na pilha com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="watchlist"
+              title="A pilha está vazia"
+              hint="Livros que você tem na estante, quer ler ou pausou aparecem aqui, prontos para começar."
+              action={<Button icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }
@@ -231,31 +226,29 @@ export function Wishlist() {
   const schema = useMemo(() => makeWishlistSchema(books), [books])
   const c = useCollection(schema, books, { today: frieren.today })
   // Controla a abertura da gaveta de filtros da wishlist.
-  const [filters, setFilters] = useState(false)
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar na wishlist" extra={<Button variant="primary" size="sm" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>} />
-      <CollectionMeta c={c} noun={['livro pra comprar', 'livros pra comprar']} />
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderRow={(b) => <WishlistRow key={b.id} book={b} />}
-        loading={frieren.booksState.status === 'loading'}
-        error={frieren.booksState.status === 'error'}
-        onRetry={frieren.retryBooks}
-        emptyTitle="Nada na wishlist com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="store"
-            title="A wishlist está vazia"
-            hint="Guarde aqui os livros que você quer comprar, com o link da loja."
-            action={<Button icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={books} onClose={() => setFilters(false)} noun={NOUN} />}
+      <CollectionLayout schema={schema} c={c} items={books} noun={['livro pra comprar', 'livros pra comprar']} searchPlaceholder="Buscar na wishlist" extra={<Button variant="primary" size="sm" icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}>
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderRow={(b) => <WishlistRow key={b.id} book={b} />}
+          loading={frieren.booksState.status === 'loading'}
+          error={frieren.booksState.status === 'error'}
+          onRetry={frieren.retryBooks}
+          emptyTitle="Nada na wishlist com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="store"
+              title="A wishlist está vazia"
+              hint="Guarde aqui os livros que você quer comprar, com o link da loja."
+              action={<Button icon="add" onClick={() => frieren.openAdd()}>Adicionar livro</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }

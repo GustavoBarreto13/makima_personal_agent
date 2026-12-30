@@ -148,7 +148,8 @@ Campos: `priority`, `due_date` (com atalhos `today`/`Nd`/`overdue`/`none`/`withi
 `project_id`, `state`, `text`. Default "só abertas" quando não há condição `state`. Referência
 órfã (tag/lista excluída) **não casa nada e não quebra**, e volta em `orphans` (SC-006).
 Funções: `list_filters`, `create_filter` (rejeita regra vazia), `update_filter`, `delete_filter`,
-`list_tasks_by_filter` (webapp, por id), `list_tasks_by_filter_name` (Telegram, por nome) e a
+`my_day` compara com o Meu Dia **de hoje** (dias antigos não contam) e `overdue` é um pedaço só, entre parênteses,
+para valer também em regra com OU (spec 110). `list_tasks_by_filter` (webapp, por id), `list_tasks_by_filter_name` (Telegram, por nome) e a
 built-in `list_today_overdue` ("Hoje + Vencidas", **não** persistida). `with_space(rules, space)` embrulha qualquer regra num grupo aninhado + condição de espaço (`work`/`personal`) sem alterar o combinador do usuário.
 
 **Built-ins GTD** (`BUILTIN_FILTERS`, também fixos no código — *Getting Things Done*): além de
@@ -230,8 +231,8 @@ corridos; ver `scheduler/AGENTS.md`.
 ### `tools_kanban_views.py` — views de Kanban configuráveis — spec 024
 
 Views de board **globais** (tabela `kanban_views`, sem `project_id`) salvas/nomeadas. Cada
-view guarda `display` (adornos visíveis + 3 métricas do rodapé) e um `filter` opcional
-(`FilterRules` inline, **mesmo DSL** das smart-lists). `list_views`/`create_view`/`update_view`/
+view guarda `display` (adornos visíveis + 3 métricas do rodapé). A coluna `filter` é herança: desde a **spec 110** quem guarda filtro
+é a smart-list, e o schema leva o filtro de uma view antiga para `task_filters` com o mesmo nome (idempotente). `list_views`/`create_view`/`update_view`/
 `delete_view` — `_validate_display` checa 3 slots + adornos conhecidos; o filtro reusa
 `_validate_rules`. A view built-in **"Completa"** (`is_builtin`, semeada pelo schema com
 índice parcial `uq_kanban_views_builtin`) é **imutável** (update/delete → erro → HTTP 400).

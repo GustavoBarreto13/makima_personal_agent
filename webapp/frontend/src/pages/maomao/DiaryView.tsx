@@ -1,7 +1,10 @@
 // Diário Visual da Maomao (spec 084): linha do tempo dos últimos 14 dias (hoje incluso), com foto, leitura da IA,
 // retorno digestivo e sintomas avulsos. Mostra o que aconteceu, sem julgar: nada de "falhou" ou vermelho.
-import { useEffect, useState } from 'react'
-import { Button, Chip, confirm, EmptyState, ErrorState, Img, LoadingState, SectionHeader } from '../../design'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Button, Chip, CollectionFilters, collectionChips, confirm, countLabel, defineCollection, EmptyState, ErrorState, FilterBar, FilterSplit, Img, LoadingState, SectionHeader,
+  useCollection, useFilterPanel,
+} from '../../design'
 import { api } from '../../lib/api'
 import { useLoad } from '../makima/lib'
 import {
@@ -19,11 +22,23 @@ import {
   portionLabels,
   today,
   type Meal,
+  type Symptom,
 } from './maomao'
 import type { Actions } from './MaomaoShell'
 
-type Filter = 'tudo' | 'foto' | 'sintomas'
-const filterLabels: Record<Filter, string> = { tudo: 'Tudo', foto: 'Com foto', sintomas: 'Sintomas' }
+// Refeições e sintomas numa lista só, para filtrar os dois com as mesmas opções.
+type Entry = { day: string; meal?: Meal; symptom?: Symptom }
+const NOUN: [string, string] = ['registro', 'registros']
+const schema = defineCollection<Entry>({
+  scope: 'maomao:diary',
+  search: () => [],
+  facets: [
+    { kind: 'enum', id: 'kind', label: 'Mostrar', options: [{ value: 'meal', label: 'Refeições' }, { value: 'symptom', label: 'Sintomas' }], get: (e) => (e.meal ? 'meal' : 'symptom') },
+    { kind: 'flag', id: 'photo', label: 'Com foto', get: (e) => !!e.meal?.photo_id },
+  ],
+  groups: [],
+  sorts: [{ id: 'day', label: 'Dia', value: (e) => e.day }],
+})
 
 /** Dia "AAAA-MM-DD" → "qui, 18/12" (sem criar Date em UTC). */
 function dayLabel(iso: string): string {
@@ -79,7 +94,6 @@ function MealCard({ meal, open, run }: { meal: Meal; open: Actions['open']; run:
 }
 
 export function DiaryView({ open, run, rev }: Actions & { rev: number }) {
-  const [filter, setFilter] = useState<Filter>('tudo')
   // Últimos 14 dias INCLUINDO hoje: de hoje-13 até hoje.
   const [start] = useState(() => addDays(today(), -13))
   const { state, retry, refresh } = useLoad(() => Promise.all([getRange(start, 14), getSymptoms(14)]))
@@ -87,32 +101,34 @@ export function DiaryView({ open, run, rev }: Actions & { rev: number }) {
   useEffect(() => {
     if (rev > 0) refresh()
   }, [rev, refresh])
+  // Todos os registros do período; os filtros escolhem quais aparecem.
+  const entries = useMemo<Entry[]>(() => {
+    if (state.status !== 'ok') return []
+    const [{ days }, { symptoms }] = state.data
+    return days.flatMap((d) => [
+      ...d.meals.map((meal) => ({ day: d.day, meal })),
+      ...symptoms.filter((s) => s.day === d.day).map((symptom) => ({ day: d.day, symptom })),
+    ])
+  }, [state])
+  const c = useCollection(schema, entries)
+  const panel = useFilterPanel(schema.scope)
   if (state.status === 'error') return <ErrorState onRetry={retry} />
   if (state.status === 'loading') return <LoadingState variant="row" />
-  const [{ days }, { symptoms }] = state.data
+  const [{ days }] = state.data
   const rows = [...days]
     .reverse()
     .map((d) => {
-      const meals = filter === 'sintomas' ? [] : d.meals.filter((m) => filter !== 'foto' || m.photo_id)
-      const syms = filter === 'foto' ? [] : symptoms.filter((s) => s.day === d.day)
-      return { d, meals, syms }
+      const mine = c.result.items.filter((e) => e.day === d.day)
+      return { d, meals: mine.flatMap((e) => e.meal ?? []), syms: mine.flatMap((e) => e.symptom ?? []) }
     })
     .filter((r) => r.meals.length || r.syms.length)
+  if (!entries.length) return <EmptyState icon="camera" title="O diário começa com a primeira refeição" hint="Quando puder, registre um prato. Sem pressa." />
   return (
     <>
-      <div className="mm-chips" role="group" aria-label="Filtro do diário">
-        {(Object.keys(filterLabels) as Filter[]).map((f) => (
-          <Chip key={f} on={filter === f} onClick={() => setFilter(f)}>
-            {filterLabels[f]}
-          </Chip>
-        ))}
-      </div>
+      <FilterBar panel={panel} chips={collectionChips(c)} count={countLabel(c.result.count, c.result.total, NOUN)} onClear={c.clearAll} />
+      <FilterSplit panel={panel} action={`Ver ${c.result.count} ${pluralize(c.result.count, ...NOUN)}`} filters={<CollectionFilters schema={schema} c={c} items={entries} />}>
       {!rows.length ? (
-        <EmptyState
-          icon="camera"
-          title={filter === 'tudo' ? 'O diário começa com a primeira refeição' : 'Nada por aqui neste filtro'}
-          hint={filter === 'tudo' ? 'Quando puder, registre um prato. Sem pressa.' : 'Troque o filtro para ver o resto.'}
-        />
+        <EmptyState icon="filter" title="Os filtros esconderam tudo" hint="Tire um deles ou limpe para ver o diário de novo." action={<Button onClick={c.clearAll}>Limpar filtros</Button>} />
       ) : (
         rows.map(({ d, meals, syms }) => (
           <section key={d.day}>
@@ -140,6 +156,7 @@ export function DiaryView({ open, run, rev }: Actions & { rev: number }) {
           </section>
         ))
       )}
+      </FilterSplit>
     </>
   )
 }

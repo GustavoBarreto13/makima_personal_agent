@@ -386,7 +386,7 @@
   position:relative; min-width:0; border:1px solid var(--ds-line); border-radius:var(--ds-r-md); overflow:hidden;
   background:radial-gradient(ellipse at 42% 40%,color-mix(in oklch,var(--ds-chart-3) 8%,var(--ds-paper)),var(--ds-paper-2));
 }
-.kr-graph svg { display:block; height:clamp(380px,65dvh,680px); margin-top:52px; touch-action:none; user-select:none; cursor:grab; }
+.kr-graph svg { display:block; height:clamp(380px,calc(100dvh - 330px),1400px); margin-top:52px; touch-action:none; user-select:none; cursor:grab; }
 .kr-graph svg:active { cursor:grabbing; }
 .kr-graph-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:10px; }
 .kr-graph-tools .ds-select { width:auto; max-width:100%; }
@@ -475,28 +475,19 @@
 
 /* Exploração e preferências do mapa */
 .kr-graph-expand { margin-inline-start:auto; }
-.kr-graph-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
-.kr-graph-workspace.has-settings { grid-template-columns:250px minmax(0,1fr); }
-#kr-graph-settings {
-  display:flex; flex-direction:column; gap:12px; padding:16px; overflow:auto; min-width:0;
-  border:1px solid var(--ds-line); border-radius:var(--ds-r-md); background:var(--ds-paper);
-  font-size:var(--ds-text-md); max-height:760px;
-}
-#kr-graph-settings strong:not(:first-child) { padding-top:12px; border-top:1px solid var(--ds-line); }
+.kr-graph-look { display:flex; flex-direction:column; gap:12px; padding:0 var(--ds-space-2); }
 .kr-graph-page.is-full {
   position:fixed; inset:0; z-index:var(--ds-z-modal); max-width:none; padding:16px;
   background:var(--ds-paper); overflow:auto; overscroll-behavior:contain;
 }
 .kr-graph-page.is-full .kr-graph-workspace { flex:1; min-height:440px; grid-template-rows:minmax(0,1fr); }
+.kr-graph-page.is-full .kr-graph-frame { flex:1; }
 .kr-graph-page.is-full .kr-graph-frame, .kr-graph-page.is-full .kr-graph { height:100%; min-height:0; }
 .kr-graph-page.is-full .kr-graph { display:flex; flex-direction:column; }
 .kr-graph-page.is-full .kr-graph svg { flex:1; height:0; min-height:200px; }
 .kr-graph-zoom { align-items:center; font-size:var(--ds-text-sm); color:var(--ds-ink-2); }
 .kr-graph-zoom span { min-width:46px; text-align:center; font-variant-numeric:tabular-nums; }
 @media (max-width:800px) {
-  .kr-graph-workspace.has-settings { grid-template-columns:minmax(0,1fr); }
-  #kr-graph-settings { max-height:36dvh; }
-  .kr-graph-page.is-full .kr-graph-workspace.has-settings { grid-template-rows:auto minmax(380px,1fr); min-height:auto; }
   .kr-graph-page.is-full .kr-graph-frame { grid-template-rows:minmax(380px,1fr) auto; }
 }
 

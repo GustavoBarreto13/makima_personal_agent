@@ -192,3 +192,19 @@ def test_board_tasks_include_subtasks(builtin_id):
     board = KV.list_board_tasks(_inbox_id())
     pai = next(t for t in board if t["title"] == "pai")
     assert any(s["title"] == "filha" for s in pai["subtasks"])
+
+
+def test_filtro_de_view_antiga_vira_filtro_salvo_uma_vez_so(builtin_id):
+    """Spec 110: reaplicar o schema leva o filtro da view para os filtros salvos, sem perder nem duplicar."""
+    from agents.kaguya import tools_filters as F
+
+    rules = {"combinator": "and", "conditions": [{"field": "priority", "op": "gte", "value": 2}]}
+    vid = KV.create_view("Prioritárias", _DISPLAY, filter=rules)["id"]
+    with open(_SCHEMA_PATH, encoding="utf-8") as f:
+        schema_sql = f.read()
+    for _ in range(2):  # duas vezes: a segunda não pode criar outro filtro
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(schema_sql)
+    assert [(f["name"], f["rules"]) for f in F.list_filters()] == [("Prioritárias", rules)]
+    assert next(v for v in KV.list_views() if v["id"] == vid)["filter"] is None

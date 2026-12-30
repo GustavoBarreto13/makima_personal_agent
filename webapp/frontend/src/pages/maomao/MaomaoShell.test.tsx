@@ -237,7 +237,10 @@ it('o catálogo filtra por busca e destaca o Resgate de Apetite Zero', async () 
   await user.type(screen.getByLabelText('Buscar receita'), 'carne')
   expect(screen.getByText('Carne de panela com cenoura')).toBeTruthy()
   expect(screen.queryByText('Arroz com brócolis')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Só seguras' }))
+  await user.click(screen.getByRole('button', { name: 'Filtros' }))
+  // Opção que não traria nada fica escondida: sem a busca, "Só seguras" volta a aparecer.
+  await user.clear(screen.getByLabelText('Buscar receita'))
+  await user.click(screen.getByRole('checkbox', { name: /^Só seguras/ }))
   expect(screen.queryByText('Carne de panela com cenoura')).toBeNull()
 })
 
@@ -811,9 +814,10 @@ it('Diário busca 14 dias incluindo hoje, filtra por foto e edita/apaga refeiç�
   expect(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`).toBe(todayLocal)
   expect(http.get).toHaveBeenCalledWith('/api/maomao/symptoms?days=14')
   // Filtro "Com foto" esconde o prato sem foto.
-  await user.click(screen.getByRole('button', { name: 'Com foto' }))
+  await user.click(screen.getByRole('button', { name: 'Filtros' }))
+  await user.click(screen.getByRole('checkbox', { name: /^Com foto/ }))
   expect(screen.queryByText('Caldo')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Tudo' }))
+  await user.click(screen.getByRole('button', { name: 'Limpar' }))
   // Editar abre o formulário já preenchido e salva com PATCH.
   await user.click(screen.getByRole('button', { name: 'Editar Arroz com frango' }))
   const dialog = within(await screen.findByRole('dialog'))

@@ -6,7 +6,7 @@ import { fmtDate, fmtDateLong, fmtDuration, fmtNumber, fmtRelative } from '../..
 import { useCollection } from '../../../design/headless/useCollection'
 import { usePrefs } from '../../../design/headless/usePrefs'
 import {
-  Button, CollectionBody, CollectionMeta, CollectionToolbar, DetailPage, EmptyState, FilterSheet, InfoRow, ListRow, MediaCard, Page, StatusChip, Tag, Timeline,
+  Button, CollectionBody, CollectionLayout, DetailPage, EmptyState, InfoRow, ListRow, MediaCard, Page, StatusChip, Tag, Timeline,
   type CollectionView,
 } from '../../../design'
 import { fmtWorkoutMeta, TYPE_META, workoutBlocks, workoutSchema, type Workout } from '../demoData'
@@ -39,7 +39,6 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
   // `c` guarda busca, filtros, agrupamento e ordenação; mexer no detalhe não zera nada disso (o componente continua montado).
   const c = useCollection(workoutSchema, workouts, { today })
   const [ui, setUi] = usePrefs<{ view: CollectionView }>('hayate-ui', { view: 'grid' })
-  const [filters, setFilters] = useState(false)
   // Só simula carregamento na primeira visita (protótipo: os dados são fictícios).
   const [loading, setLoading] = useState(!seenOnce)
   const [failed, setFailed] = useState(false)
@@ -80,9 +79,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
 
   return (
     <Page wide>
-      <div>
-        <CollectionToolbar schema={workoutSchema} c={c} onOpenFilters={() => setFilters(true)} view={ui.view} onView={(view) => setUi({ view })} searchPlaceholder="Buscar por título ou local" />
-        <CollectionMeta c={c} noun={['treino', 'treinos']} />
+      <CollectionLayout schema={workoutSchema} c={c} items={workouts} noun={['treino', 'treinos']} view={ui.view} onView={(view) => setUi({ view })} searchPlaceholder="Buscar por título ou local">
         <CollectionBody
           c={c}
           view={ui.view}
@@ -94,8 +91,7 @@ export function WorkoutsView({ workouts, today, detailId, tab, onTab, onOpen, on
           emptyTitle="Nenhum treino com esses filtros"
           firstRun={<EmptyState icon="workout" title="Nenhum treino ainda" hint="Registre o primeiro pela captura rápida ou pelo botão abaixo." action={<Button variant="primary" icon="add" onClick={onNew}>Registrar treino</Button>} />}
         />
-      </div>
-      {filters && <FilterSheet schema={workoutSchema} c={c} items={workouts} onClose={() => setFilters(false)} noun={['treino', 'treinos']} />}
+      </CollectionLayout>
     </Page>
   )
 }

@@ -289,7 +289,7 @@ CREATE TABLE IF NOT EXISTS kanban_views (
     -- Built-in "Completa": semente de sistema, não deletável nem renomeável.
     is_builtin  BOOLEAN NOT NULL DEFAULT FALSE,
     display     JSONB NOT NULL,                 -- {adornos:{...}, slots:[m1,m2,m3]}
-    filter      JSONB,                          -- FilterRules ou NULL (sem filtro)
+    filter      JSONB,                          -- herdado da spec 024; vira filtro salvo logo abaixo (spec 110)
     position    BIGINT NOT NULL DEFAULT 0,      -- ordem no seletor (esparsa ×1000)
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -298,6 +298,19 @@ CREATE TABLE IF NOT EXISTS kanban_views (
 -- Permite o seed idempotente da "Completa" via ON CONFLICT DO NOTHING.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kanban_views_builtin
     ON kanban_views (is_builtin) WHERE is_builtin;
+
+-- Spec 110: a view cuida só da APARÊNCIA; quem guarda filtro é a smart-list (task_filters).
+-- O filtro de uma view antiga vira um filtro salvo com o mesmo nome e sai da view, tudo no mesmo
+-- comando (ou acontecem os dois, ou nenhum). Rodar de novo não duplica: a view já está sem filtro.
+WITH antigas AS (
+    SELECT id, name, filter, ROW_NUMBER() OVER (ORDER BY position, id) AS ordem
+    FROM kanban_views WHERE filter IS NOT NULL
+), salvas AS (
+    INSERT INTO task_filters (name, rules, default_view, position)
+    SELECT name, filter, 'kanban', (SELECT COALESCE(MAX(position), 0) FROM task_filters) + ordem * 1000
+    FROM antigas
+)
+UPDATE kanban_views SET filter = NULL WHERE id IN (SELECT id FROM antigas);
 
 
 -- ----------------------------------------------------------------------------

@@ -342,8 +342,10 @@ export interface FilterCondition {
 // O objeto de regras de uma smart-list: combinador + lista de condições (≥1).
 export interface FilterRules {
   combinator: FilterCombinator
-  conditions: FilterCondition[]
+  conditions: FilterNode[]
 }
+// Item de uma regra: uma condição ou um grupo com o próprio "todas"/"qualquer".
+export type FilterNode = FilterCondition | FilterRules
 
 // Uma smart-list salva (objeto de 1ª classe — tabela task_filters).
 export interface Filter {

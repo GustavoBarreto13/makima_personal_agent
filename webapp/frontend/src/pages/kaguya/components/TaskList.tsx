@@ -1,6 +1,6 @@
 // Lista de tarefas (estilo TickTick) sobre os grupos do motor de coleções: subtarefas recolhíveis, seleção
 // (Ctrl/⌘ ou Shift + clique, ou a tecla X), teclado (↑↓ Espaço Enter 0–3 T A Delete) e a barra de ação em massa.
-// A ordenação/agrupamento/filtros vêm de fora (CollectionToolbar); aqui só se desenha e se age.
+// A ordenação/agrupamento/filtros vêm de fora (CollectionLayout); aqui só se desenha e se age.
 
 import { DndContext, DragOverlay, closestCenter, useDraggable, useDroppable, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'

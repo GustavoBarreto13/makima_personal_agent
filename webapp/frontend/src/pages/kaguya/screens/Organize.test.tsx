@@ -167,9 +167,12 @@ describe('Grupo, smart-list e locais', () => {
     const user = await open()
     await user.click(await screen.findByRole('button', { name: 'Editar a smart-list Urgentes' }))
     await user.click(await screen.findByRole('button', { name: 'Excluir' }))
-    const dialog = await screen.findByRole('alertdialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Excluir smart-list' }))
     await waitFor(() => expect(api.deleteFilter).toHaveBeenCalledWith(7))
+    // Desfazer recria o filtro igual, no mesmo lugar da barra.
+    api.createFilter.mockResolvedValue({ status: 'ok', id: 8 })
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.updateFilter).toHaveBeenCalledWith(8, { position: expect.any(Number) }))
+    expect(api.createFilter.mock.calls[0][0]).toMatchObject({ name: 'Urgentes', rules: { combinator: 'and' } })
   })
 
   it('locais: adicionar, renomear, reordenar e excluir com confirmação', async () => {

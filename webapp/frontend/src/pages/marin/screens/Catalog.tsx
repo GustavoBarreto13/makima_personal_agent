@@ -1,10 +1,10 @@
 // Catálogo (os 5 estados) e Quero assistir (a fila): o mesmo catálogo com esquemas diferentes. Grade de pôsteres
 // ou lista; busca, filtros, agrupar e as ordenações.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useCollection } from '../../../design/headless/useCollection'
 import {
-  Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Page, StatusChip,
+  Button, CollectionBody, CollectionLayout, EmptyState, Icon, Page, StatusChip,
 } from '../../../design'
 import { AnimeCard, AnimeRow, byline } from '../components/AnimeCard'
 import { Poster } from '../components/Poster'
@@ -26,7 +26,6 @@ export function Catalog() {
   // O esquema depende dos animes (para montar opções de filtro) e da ordenação preferida; useMemo evita recriar a cada render.
   const schema = useMemo(() => makeAnimesSchema(animes, marin.prefs.sort), [animes, marin.prefs.sort])
   const c = useCollection(schema, animes, { today: marin.today })
-  const [filters, setFilters] = useState(false)
   const layout = marin.prefs.layout
 
   // Busca digitada no topo da página: aplica aqui e limpa (para não reaplicar ao voltar).
@@ -38,36 +37,34 @@ export function Catalog() {
 
   return (
     <Page wide className={densityClass(marin.prefs.density)}>
-      <CollectionToolbar
+      <CollectionLayout
         schema={schema}
-        c={c}
-        onOpenFilters={() => setFilters(true)}
+        c={c} items={animes} noun={NOUN}
         view={layout}
         onView={(v) => marin.setPrefs({ layout: v })}
         searchPlaceholder="Buscar no catálogo"
         extra={<Button icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}
-      />
-      <CollectionMeta c={c} noun={NOUN} />
-      <CollectionBody
-        c={c}
-        view={layout}
-        gridClass="ds-grid-poster"
-        renderCard={(a, i) => <AnimeCard key={a.id} anime={a} index={i} />}
-        renderRow={(a) => <AnimeRow key={a.id} anime={a} />}
-        loading={marin.animesState.status === 'loading'}
-        error={marin.animesState.status === 'error'}
-        onRetry={marin.retryAnimes}
-        emptyTitle="Nenhum anime com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="anime"
-            title="O catálogo está vazio"
-            hint="Adicione o anime que você está assistindo ou um que quer ver. Também dá para sincronizar com o MyAnimeList."
-            action={<Button variant="primary" icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={animes} onClose={() => setFilters(false)} noun={NOUN} />}
+      >
+        <CollectionBody
+          c={c}
+          view={layout}
+          gridClass="ds-grid-poster"
+          renderCard={(a, i) => <AnimeCard key={a.id} anime={a} index={i} />}
+          renderRow={(a) => <AnimeRow key={a.id} anime={a} />}
+          loading={marin.animesState.status === 'loading'}
+          error={marin.animesState.status === 'error'}
+          onRetry={marin.retryAnimes}
+          emptyTitle="Nenhum anime com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="anime"
+              title="O catálogo está vazio"
+              hint="Adicione o anime que você está assistindo ou um que quer ver. Também dá para sincronizar com o MyAnimeList."
+              action={<Button variant="primary" icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }
@@ -104,36 +101,34 @@ export function Queue() {
   const animes = useMemo(() => marin.animes.filter((a) => a.status === 'quero_assistir'), [marin.animes])
   const schema = useMemo(() => makeQueueSchema(animes), [animes])
   const c = useCollection(schema, animes, { today: marin.today })
-  const [filters, setFilters] = useState(false)
   const layout = marin.prefs.layout
   // Quantos episódios a fila toda soma (animes sem total contam como 12, como no shell antigo).
   const eps = animes.reduce((n, a) => n + (a.total ?? 12), 0)
 
   return (
     <Page wide className={densityClass(marin.prefs.density)}>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} view={layout} onView={(v) => marin.setPrefs({ layout: v })} searchPlaceholder="Buscar na fila" extra={<Button icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>} />
-      <CollectionMeta c={c} noun={['anime na fila', 'animes na fila']} />
-      {animes.length > 0 && <p className="ds-hint mr-hint"><Icon name="clock" size={13} /> ~{eps} episódios na fila</p>}
-      <CollectionBody
-        c={c}
-        view={layout}
-        gridClass="ds-grid-poster"
-        renderCard={(a, i) => <AnimeCard key={a.id} anime={a} index={i} showStatus={false} />}
-        renderRow={(a) => <QueueRow key={a.id} anime={a} />}
-        loading={marin.animesState.status === 'loading'}
-        error={marin.animesState.status === 'error'}
-        onRetry={marin.retryAnimes}
-        emptyTitle="Nada na fila com esses filtros"
-        firstRun={
-          <EmptyState
-            icon="watchlist"
-            title="A fila está vazia"
-            hint="Guarde aqui os animes que você quer ver. Eles saem da fila no dia em que você logar o primeiro episódio."
-            action={<Button icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}
-          />
-        }
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={animes} onClose={() => setFilters(false)} noun={NOUN} />}
+      <CollectionLayout schema={schema} c={c} items={animes} noun={['anime na fila', 'animes na fila']} view={layout} onView={(v) => marin.setPrefs({ layout: v })} searchPlaceholder="Buscar na fila" extra={<Button icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}>
+        {animes.length > 0 && <p className="ds-hint mr-hint"><Icon name="clock" size={13} /> ~{eps} episódios na fila</p>}
+        <CollectionBody
+          c={c}
+          view={layout}
+          gridClass="ds-grid-poster"
+          renderCard={(a, i) => <AnimeCard key={a.id} anime={a} index={i} showStatus={false} />}
+          renderRow={(a) => <QueueRow key={a.id} anime={a} />}
+          loading={marin.animesState.status === 'loading'}
+          error={marin.animesState.status === 'error'}
+          onRetry={marin.retryAnimes}
+          emptyTitle="Nada na fila com esses filtros"
+          firstRun={
+            <EmptyState
+              icon="watchlist"
+              title="A fila está vazia"
+              hint="Guarde aqui os animes que você quer ver. Eles saem da fila no dia em que você logar o primeiro episódio."
+              action={<Button icon="add" onClick={() => marin.openAdd()}>Adicionar anime</Button>}
+            />
+          }
+        />
+      </CollectionLayout>
     </Page>
   )
 }

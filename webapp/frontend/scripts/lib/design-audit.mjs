@@ -93,6 +93,12 @@ export function lintSource(rel, content, kind) {
     each((l) => /\bfetch\(/.test(l), 'no-network-in-design', 'o design/ nunca chama a rede: a tela liga a API')
     each((l) => /from ['"][^'"]*(lib\/api|[A-Za-z]Api)['"]/.test(l), 'no-network-in-design', 'o design/ não importa *Api de domínio')
   }
+  // Filtro de tela é sempre o painel ao lado (spec 110): nada de janela "Filtros" própria. A tag pode ocupar várias linhas.
+  if (kind === 'page') {
+    for (const m of content.matchAll(/<(?:Modal|Sheet)\b(?:(?!\/>|<\/)[\s\S]){0,300}?\btitle=\{?["'`]Filt/g)) {
+      add(content.slice(0, m.index).split('\n').length - 1, 'filter-panel', 'filtro em janela própria: use CollectionLayout, ou FilterBar + FilterSplit + FilterGroup')
+    }
+  }
   if (kind === 'ui' || kind === 'headless' || kind === 'design') {
     each((l) => /from ['"][^'"]*pages\//.test(l), 'layering', 'design/ não importa de pages/')
   }
@@ -291,6 +297,8 @@ export function checkPage(id, p, required = []) {
     if (!grepDir(p.dir, new RegExp("scope:\\s*['\"`]" + esc + (prefix ? '' : "['\"`]")))) bad('code-collection', `esquema "${scope}" não encontrado`)
   }
   if (p.collections.length && !grepDir(p.dir, /\buseCollection\(/)) bad('code-collection', 'nenhum useCollection()')
+  // Coleção sem o painel comum = filtro desenhado à mão, fora do padrão.
+  if (p.collections.length && !grepDir(p.dir, /<(CollectionLayout|FilterSplit)\b/)) bad('code-filters', 'os filtros não usam o painel ao lado (CollectionLayout ou FilterSplit)')
   if (p.quickCapture && !grepDir(p.dir, /<QuickCapture\b/)) bad('code-capture', 'declara captura rápida mas não usa <QuickCapture>')
   if (p.stats.page && !grepDir(p.dir, /<StatsPage\b/)) bad('code-stats', 'não usa <StatsPage>')
   if (p.detail && !grepDir(p.dir, /<DetailPage\b/)) bad('code-detail', 'não usa <DetailPage>')

@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Button,
+  CollectionLayout,
   Cover as Picture,
-  Chip,
   EmptyState,
   ErrorState,
   Field,
@@ -14,6 +14,7 @@ import {
   Stars,
   Swap,
   confirm,
+  defineCollection,
   toast,
   useCollection,
   MediaCard,
@@ -122,46 +123,24 @@ export const playNow = (a: Actions, g: Game) =>
         () => undefined,
       ),
   )
-const ranges = { '': 'Qualquer duração', short: 'Menos de 10h', medium: '10 a 25h', long: 'Mais de 25h' }
-/** Quando o jogo cabe no filtro de plataforma da roleta ("" = qualquer). */
-export const onPlatform = (g: Game, platform: string) =>
-  !platform || g.platform_played === platform || (platform === 'pc_gamepass' && g.via_gamepass)
-function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?: boolean }) {
-  const [range, set] = useState('')
-  const [platform, setPlatform] = useState('')
+/** Sorteia um jogo entre os que passaram pelos filtros da tela. */
+function Roulette({ items, a }: { items: Game[]; a: Actions }) {
   const [pick, choose] = useState<Game>()
-  const filtered = items.filter((g) => fits(g, range) && onPlatform(g, platform))
-  const pool = filtered.length > 1 ? filtered.filter((g) => g.id !== pick?.id) : filtered
+  // "Outro" não repete o jogo que já está na mesa, a não ser que ele seja o único.
+  const pool = items.length > 1 ? items.filter((g) => g.id !== pick?.id) : items
   return (
     <div className="ft-stack">
       <div className="ft-actions">
-        {optionsFor(ranges, range, (v) => {
-          set(v)
-          choose(undefined)
-        })}
-      </div>
-      <div className="ft-actions">
-        <Select
-          aria-label="Plataforma do sorteio"
-          value={platform}
-          onChange={(e) => {
-            setPlatform(e.target.value)
-            choose(undefined)
-          }}
-        >
-          <option value="">Qualquer plataforma</option>
-          {choices(platforms)}
-        </Select>
         <Button
           icon="dice"
-          variant={pick && filtered.includes(pick) ? 'default' : 'primary'}
+          variant={pick && items.includes(pick) ? 'default' : 'primary'}
           disabled={!pool.length}
           onClick={() => choose(pool[Math.floor(Math.random() * pool.length)])}
         >
           Sortear jogo
         </Button>
       </div>
-      {pick && filtered.includes(pick) && (
+      {pick && items.includes(pick) && (
         <div className="ds-card ft-actions ft-pick" aria-live="polite">
           <div className="ft-pick-info">
             <Swap k={pick.id}>
@@ -182,7 +161,7 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
           <Button variant="ghost" onClick={() => a.go('jogo/' + pick.id)}>
             Ver ficha
           </Button>
-          {filtered.length > 1 && (
+          {items.length > 1 && (
             <Button onClick={() => choose(pool[Math.floor(Math.random() * pool.length)])}>Outro</Button>
           )}
           <Button variant="ghost" onClick={() => choose(undefined)}>
@@ -190,127 +169,74 @@ function Roulette({ items, a, show = false }: { items: Game[]; a: Actions; show?
           </Button>
         </div>
       )}
-      {!filtered.length ? (
-        <EmptyState title="Nenhum jogo com esses filtros" hint="Experimente ampliar a duração ou trocar a plataforma." />
-      ) : (
-        show && <Shelf items={filtered} a={a} />
-      )}
+      <Shelf items={items} a={a} />
     </div>
   )
 }
-function optionsFor(map: Record<string, string>, value: string, change: (key: string) => void) {
-  return Object.entries(map).map(([k, v]) => (
-    <Chip key={k} on={k === value} onClick={() => change(k)}>
-      {v}
-    </Chip>
-  ))
-}
-const schema = {
-  scope: 'futaba:catalog',
-  search: (g: Game) => [g.title, ...(g.genres ?? []), ...(g.tags ?? [])],
-  facets: [],
-  groups: [],
-  sorts: [
-    { id: 'title', label: 'Título', value: (g: Game) => g.title },
-    { id: 'hours', label: 'Mais jogados', value: (g: Game) => -g.total_minutes },
-  ],
-}
+// Faixas de duração da campanha (pelo tempo do HowLongToBeat).
+const ranges = { short: 'Menos de 10h', medium: '10 a 25h', long: 'Mais de 25h' }
+const optionList = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }))
+
+/** Filtros da Biblioteca e do Backlog. No Backlog a situação é sempre a mesma, então o grupo Status não existe. */
+const gamesSchema = (backlog: boolean) =>
+  defineCollection<Game>({
+    scope: `futaba:${backlog ? 'backlog' : 'library'}`,
+    search: (g) => [g.title, ...(g.genres ?? []), ...(g.tags ?? [])],
+    facets: [
+      ...(backlog ? [] : [{ kind: 'enum' as const, id: 'status', label: 'Status', options: optionList(statuses), get: (g: Game) => g.status }]),
+      {
+        kind: 'enum',
+        id: 'platform',
+        label: 'Plataforma',
+        options: optionList(platforms),
+        // Um jogo do PC que também está no Game Pass aparece nas duas opções.
+        get: (g) => (g.via_gamepass ? [g.platform_played, 'pc_gamepass'] : g.platform_played),
+      },
+      {
+        kind: 'enum',
+        id: 'length',
+        label: 'Duração',
+        options: optionList(ranges),
+        get: (g) => Object.keys(ranges).find((range) => fits(g, range)) ?? '',
+      },
+      { kind: 'tags', id: 'tags', label: 'Etiquetas', get: (g) => g.tags ?? [] },
+    ],
+    groups: [],
+    sorts: [
+      { id: 'title', label: 'Título', value: (g) => g.title },
+      { id: 'hours', label: 'Mais jogados', value: (g) => -g.total_minutes },
+    ],
+    defaults: { sortBy: 'title', dir: 'asc' },
+  })
+const schemas = { library: gamesSchema(false), backlog: gamesSchema(true) }
+
+/** Biblioteca (todos os jogos) ou Backlog (só os que esperam, com o sorteio). */
 export function Catalog(a: Actions & { backlog: boolean }) {
-  const [status, set] = useState('')
-  const [platform, filter] = useState('')
-  const [tag, select] = useState('')
-  const collection = useCollection(schema, a.games)
-  const items = collection.result.items.filter(
-    (g) =>
-      (a.backlog ? g.status === 'backlog' : !status || g.status === status) &&
-      (!platform ||
-        (platform === 'pc_gamepass'
-          ? g.via_gamepass || g.platform_played === platform
-          : g.platform_played === platform)) &&
-      (!tag || g.tags?.includes(tag)),
-  )
-  const tags = [...new Set(a.games.flatMap((g) => g.tags ?? []))]
-  const hasFilters = !!(collection.state.q || (!a.backlog && status) || platform || tag)
-  const clearFilters = () => {
-    collection.setQ('')
-    set('')
-    filter('')
-    select('')
-  }
+  const schema = a.backlog ? schemas.backlog : schemas.library
+  const games = useMemo(() => (a.backlog ? a.games.filter((g) => g.status === 'backlog') : a.games), [a.games, a.backlog])
+  const c = useCollection(schema, games)
+  const add = () => a.open({ kind: 'add', draft: { title: c.state.q } })
   return (
-    <>
-      <div className="ft-row">
-        <Input
-          aria-label="Buscar jogo"
-          placeholder="Título, gênero ou tag"
-          value={collection.state.q}
-          onChange={(e) => collection.setQ(e.target.value)}
-        />
-        <Button icon="add" onClick={() => a.open({ kind: 'add', draft: { title: collection.state.q } })}>
-          Adicionar
-        </Button>
-      </div>
-      <div className="ft-filters">
-        {!a.backlog && (
-          <Select aria-label="Status" value={status} onChange={(e) => set(e.target.value)}>
-            <option value="">Todos os status</option>
-            {choices(statuses)}
-          </Select>
-        )}
-        <Select aria-label="Plataforma" value={platform} onChange={(e) => filter(e.target.value)}>
-          <option value="">Todas as plataformas</option>
-          {choices(platforms)}
-        </Select>
-        {!!tags.length && (
-          <Select aria-label="Tag" value={tag} onChange={(e) => select(e.target.value)}>
-            <option value="">Todas as tags</option>
-            {tags.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </Select>
-        )}
-        <Select
-          aria-label="Ordenar"
-          value={collection.state.sortBy}
-          onChange={(e) => collection.setSort(e.target.value)}
-        >
-          {schema.sorts.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </Select>
-      </div>
-      {hasFilters && (
-        <div className="ft-meta-bar" aria-live="polite">
-          <span className="ft-muted ft-count">
-            {items.length} {items.length === 1 ? 'jogo' : 'jogos'}
-          </span>
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            Limpar filtros
-          </Button>
-        </div>
-      )}
-      {a.backlog ? (
-        <Roulette a={a} items={items} show />
-      ) : items.length ? (
-        <Shelf items={items} a={a} />
-      ) : (
+    <CollectionLayout schema={schema} c={c} items={games} noun={['jogo', 'jogos']} searchPlaceholder="Título, gênero ou etiqueta" extra={<Button icon="add" onClick={add}>Adicionar</Button>}>
+      {!games.length ? (
         <EmptyState
-          title="Nenhum jogo encontrado"
-          hint="Ajuste os filtros ou adicione um título."
-          action={
-            hasFilters ? (
-              <Button onClick={clearFilters}>Limpar filtros</Button>
-            ) : (
-              <Button variant="primary" icon="add" onClick={() => a.open({ kind: 'add', draft: {} })}>
-                Adicionar jogo
-              </Button>
-            )
-          }
+          title={a.backlog ? 'O backlog está vazio' : 'Nenhum jogo por aqui'}
+          hint="Adicione um título para começar."
+          action={<Button variant="primary" icon="add" onClick={add}>Adicionar jogo</Button>}
         />
+      ) : !c.result.count ? (
+        <EmptyState
+          icon="filter"
+          title="Os filtros esconderam tudo"
+          hint="Tire um deles ou limpe para ver a lista de novo."
+          action={<Button onClick={c.clearAll}>Limpar filtros</Button>}
+        />
+      ) : a.backlog ? (
+        <Roulette a={a} items={c.result.items} />
+      ) : (
+        <Shelf items={c.result.items} a={a} />
       )}
-    </>
+    </CollectionLayout>
   )
 }
 export function Rows({ logs, a }: { logs: Log[]; a: Actions }) {

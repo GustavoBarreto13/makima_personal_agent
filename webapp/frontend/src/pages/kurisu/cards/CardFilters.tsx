@@ -1,6 +1,6 @@
-// Filtros da tela de cards em árvore, como a barra lateral do navegador do Anki. Só aparece o que tem cards.
+// Os grupos do painel de filtros da tela de cards, em árvore como no navegador do Anki. Só aparece o que tem cards.
 import { useState, type ReactNode } from 'react'
-import { Button, ErrorState, Icon, LoadingState, fmtNumber, type IconName } from '../../../design'
+import { Button, ErrorState, FilterGroup, Icon, LoadingState, fmtNumber } from '../../../design'
 import type { Facet, Facets } from './api/cardsApi'
 
 /** Uma seção aceita um filtro por vez, e as seções se combinam. A chave é também o nome no endereço da página. */
@@ -10,9 +10,7 @@ export type Picks = Partial<Record<Section, string>>
 
 const today: Record<string, string> = { added: 'Adicionados', studied: 'Estudados', again: 'Errados', due: 'Para hoje' }
 const states: Record<string, string> = { new: 'Novos', learn: 'Aprendendo', review: 'Em revisão', suspended: 'Desativados', buried: 'Escondidos até amanhã' }
-const titles: Record<Section, [label: string, icon: IconName]> = {
-  hoje: ['Hoje', 'calendar'], bandeira: ['Bandeiras', 'flag'], estado: ['Estado', 'stats'], tipo: ['Tipos de card', 'template'], baralho: ['Baralhos', 'cards'], etiqueta: ['Etiquetas', 'tag'],
-}
+const titles: Record<Section, string> = { hoje: 'Hoje', bandeira: 'Bandeiras', estado: 'Estado', tipo: 'Tipos de card', baralho: 'Baralhos', etiqueta: 'Etiquetas' }
 
 /** Item da árvore. Sem `facet` é só um nível no caminho, como `JLPT` quando os cards têm `JLPT::N5`. */
 interface Node { key: string; label: string; facet?: Facet; children: Node[] }
@@ -52,14 +50,13 @@ export function pickLabel(facets: Facets | undefined, section: Section, query: s
   const find = (nodes: Node[]): string | undefined => {
     for (const n of nodes) { const hit = n.facet?.query === query ? n.label : find(n.children); if (hit) return hit }
   }
-  return (facets && find(sections(facets)[section])) ?? titles[section][0]
+  return (facets && find(sections(facets)[section])) ?? titles[section]
 }
 
 export function CardFilters({ facets, failed, onRetry, picks, onPick }: {
   facets?: Facets; failed: boolean; onRetry: () => void; picks: Picks; onPick: (section: Section, query?: string) => void
 }) {
-  // Só "Tipos de card" nasce aberta: é o que separa os blocos de um baralho. O resto fica recolhido.
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(['tipo', ...Object.keys(picks)]))
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set()) // níveis da árvore já abertos
   const flip = (key: string) => setOpen(old => { const next = new Set(old); if (!next.delete(key)) next.add(key); return next })
   if (!facets) return failed ? <ErrorState title="Os filtros não abriram" onRetry={onRetry} /> : <LoadingState variant="stat" count={2} />
 
@@ -69,10 +66,12 @@ export function CardFilters({ facets, failed, onRetry, picks, onPick }: {
       const on = !!facet && picks[section] === facet.query
       const shown = open.has(id)
       return <li key={key}>
-        <div className="kc-facet" data-on={on}>
+        <div className="kc-facet">
+          {/* Um por grupo; tocar no que já está marcado desmarca. */}
+          {facet ? <button type="button" className="ds-fopt" role="radio" aria-checked={on} onClick={() => onPick(section, on ? undefined : facet.query)}>
+              <span className="ds-fopt-b" aria-hidden="true" /><span className="ds-fopt-l">{label}</span>{' '}<span className="ds-fopt-n">{fmtNumber(facet.count)}</span></button>
+            : <button type="button" className="ds-fopt" onClick={() => flip(id)}><span className="ds-fopt-l">{label}</span></button>}
           {children.length > 0 && <button type="button" className="kc-twist" aria-expanded={shown} aria-label={(shown ? 'Recolher ' : 'Abrir ') + label} onClick={() => flip(id)}><Icon name="right" size={14} /></button>}
-          {facet ? <button type="button" className="kc-pickone" aria-pressed={on} onClick={() => onPick(section, on ? undefined : facet.query)}><span>{label}</span><small>{fmtNumber(facet.count)}</small></button>
-            : <button type="button" className="kc-pickone" onClick={() => flip(id)}><span>{label}</span></button>}
         </div>
         {shown && children.length > 0 && branch(section, children)}
       </li>
@@ -80,17 +79,11 @@ export function CardFilters({ facets, failed, onRetry, picks, onPick }: {
   }
   const all = sections(facets)
   const useful = SECTIONS.filter(s => all[s].length)
-  return <nav className="kc-side-tree" aria-label="Filtros dos cards">
-    {!useful.length && <p>Os filtros aparecem quando houver cards.</p>}
+  return <>
+    {!useful.length && <p className="ds-hint">Os filtros aparecem quando houver cards.</p>}
     {failed && <Button size="sm" icon="refresh" onClick={onRetry}>Atualizar contagens</Button>}
-    {useful.map(section => {
-      const [label, icon] = titles[section]
-      const shown = open.has(section)
-      return <section key={section}>
-        <button type="button" className="kc-secthead" aria-expanded={shown} onClick={() => flip(section)}>
-          <Icon name="right" size={14} /><Icon name={icon} size={16} /><span>{label}</span>{!shown && picks[section] && <i aria-label="com filtro ligado" />}</button>
-        {shown && branch(section, all[section])}
-      </section>
-    })}
-  </nav>
+    {/* Só "Tipos de card" nasce aberto: é o que separa os blocos de um baralho. O resto fica recolhido. */}
+    {useful.map(section => <FilterGroup key={section} single label={titles[section]} startOpen={section === 'tipo' || !!picks[section]}
+      summary={picks[section] && pickLabel(facets, section, picks[section])}>{branch(section, all[section])}</FilterGroup>)}
+  </>
 }

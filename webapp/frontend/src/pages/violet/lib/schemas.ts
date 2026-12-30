@@ -54,7 +54,7 @@ export function makeLettersSchema(letters: Letter[]): CollectionSchema<Letter> {
     facets: [
       { kind: 'enum', id: 'status', label: 'Situação', get: (l) => l.status, options: [{ value: 'draft', label: 'Rascunho' }, { value: 'sealed', label: 'Lacrada' }] },
       { kind: 'enum', id: 'recipient', label: 'Para', get: (l) => l.recipient, options: recipients },
-      { kind: 'people', id: 'people', label: 'Pessoas', get: (l) => l.people.map((p) => p.id) },
+      { kind: 'people', id: 'people', label: 'Pessoas', get: (l) => l.people },
       { kind: 'enum', id: 'font', label: 'Fonte', get: (l) => l.font, options: fontOptions },
       { kind: 'dateRange', id: 'date', label: 'Escrita em', get: (l) => l.date ?? '', buckets: ['last30', 'last90', 'thisYear', 'all'], defaultBucket: 'all' },
     ],
@@ -80,7 +80,7 @@ export function makeUnsaidSchema(): CollectionSchema<Unsaid> {
     facets: [
       { kind: 'enum', id: 'status', label: 'Situação', get: (u) => u.status, options: STATUSES.map((s) => ({ value: s.value, label: s.label })) },
       { kind: 'enum', id: 'reason', label: 'Por que não disse', get: (u) => u.reason, options: REASONS.map((r) => ({ value: r.value, label: r.label })) },
-      { kind: 'people', id: 'people', label: 'Pessoas', get: (u) => u.people.map((p) => p.id) },
+      { kind: 'people', id: 'people', label: 'Pessoas', get: (u) => u.people },
       { kind: 'dateRange', id: 'date', label: 'Escrito em', get: (u) => u.date ?? '', buckets: ['last30', 'last90', 'thisYear', 'all'], defaultBucket: 'all' },
     ],
     groups: [

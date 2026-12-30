@@ -38,7 +38,7 @@ export function makeTxSchema(categories: Category[], sources: Source[], today: s
       },
       { kind: 'enum', id: 'conta', label: 'Conta ou cartão', get: (t) => t.conta, options: sources.map((s) => ({ value: s.name })) },
       { kind: 'enum', id: 'categoria', label: 'Categoria', get: (t) => t.categoria, options: categories.map((c) => ({ value: c.id, label: c.name })) },
-      { kind: 'dateRange', id: 'date', label: 'Período', get: (t) => t.data, buckets: ['last7', 'last30', 'last90', 'thisYear', 'all'], defaultBucket: 'last30' },
+      { kind: 'dateRange', id: 'date', label: 'Período', get: (t) => t.data, buckets: ['last7', 'last30', 'last90', 'thisYear', 'all'], defaultBucket: 'last30', counts: false },
     ],
     groups: [
       { id: 'day', label: 'Dia', key: (t) => dayLabel(t.data, today) },

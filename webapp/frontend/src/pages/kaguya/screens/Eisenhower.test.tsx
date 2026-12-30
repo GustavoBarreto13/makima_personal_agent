@@ -11,7 +11,7 @@ import { __resetToasts } from '../../../design/headless/toast'
 import { addDaysISO, todayISO } from '../../../design/core/format'
 
 const api = vi.hoisted(() => ({
-  sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), eisenhower: vi.fn(), taskFilterIds: vi.fn(), updateTask: vi.fn(), bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
+  sidebar: vi.fn(), viewCounts: vi.fn(), viewTasks: vi.fn(), eisenhower: vi.fn(), createFilter: vi.fn(), taskFilterIds: vi.fn(), updateTask: vi.fn(), bulk: vi.fn(), getTask: vi.fn(), activity: vi.fn(), dependencies: vi.fn(), experiments: { forTask: vi.fn(() => Promise.resolve({ experiment: null, available: [] })) },
   schedule: { get: vi.fn(), overrides: vi.fn() },
 }))
 vi.mock('../api', () => ({ kaguyaApi: api }))
@@ -63,6 +63,11 @@ const open = async () => {
   render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
   return user
 }
+/** Abre o painel de filtros e devolve as buscas dentro dele. */
+const openFilters = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: /^Filtros/ }))
+  return within(await screen.findByRole('complementary', { name: 'Filtros' }))
+}
 const quad = (name: string) => screen.getByRole('region', { name })
 
 describe('Eisenhower', () => {
@@ -76,15 +81,6 @@ describe('Eisenhower', () => {
     expect(api.eisenhower).toHaveBeenCalledWith(undefined)
   })
 
-  it('filtra por lista no menu de Filtros', async () => {
-    const user = await open()
-    await screen.findByText('Declarar imposto')
-    await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filtros' })).getByRole('button', { name: 'Banco' }))
-    expect(screen.queryByText('Declarar imposto')).toBeNull()
-    expect(screen.getByText('Planejar viagem')).toBeTruthy()
-  })
-
   it('busca, filtra por prioridade e limpa os filtros', async () => {
     const user = await open()
     await screen.findByText('Declarar imposto')
@@ -92,12 +88,15 @@ describe('Eisenhower', () => {
     expect(screen.queryByText('Declarar imposto')).toBeNull()
     expect(screen.getByText('Planejar viagem')).toBeTruthy()
     await user.clear(screen.getByRole('searchbox', { name: 'Buscar na matriz' }))
-    await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Alta' }))
+    const panel = await openFilters(user)
+    await user.click(panel.getByRole('checkbox', { name: /^Alta/ }))
     expect(screen.getByText('Declarar imposto')).toBeTruthy()
     expect(screen.queryByText('Planejar viagem')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Limpar tudo' }))
+    await user.click(screen.getByRole('button', { name: 'Limpar' }))
     expect(screen.getByText('Planejar viagem')).toBeTruthy()
+    // Limpar tem volta.
+    await user.click(screen.getByRole('button', { name: /Desfazer/ }))
+    expect(screen.queryByText('Planejar viagem')).toBeNull()
   })
 
   it('ordena por prioridade (padrão) e deixa trocar a ordenação e a direção', async () => {
@@ -117,81 +116,71 @@ describe('Eisenhower', () => {
     expect(new Set(order())).toEqual(new Set(first))
   })
 
-  const openFilters = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-    return screen.findByRole('dialog', { name: 'Filtros' })
-  }
-
-  it('o modal de Filtros tem Tipo, Lista “todas menos estas” e as regras avançadas (E/OU) no mesmo lugar', async () => {
+  it('Lista: “todas, menos as marcadas” tira as listas escolhidas', async () => {
     const user = await open()
     await screen.findByText('Declarar imposto')
-    const dlg = await openFilters(user)
-    for (const g of ['Tipo', 'Lista', 'Prioridade', 'Vencimento', 'Status GTD']) expect(within(dlg).getByText(g), g).toBeTruthy()
-    expect(within(dlg).getByRole('group', { name: 'Modo: Lista' })).toBeTruthy()
-    expect(within(dlg).getByRole('heading', { name: 'Regras avançadas (E/OU)' })).toBeTruthy()
-    expect(within(dlg).queryByText('Guardar como View')).toBeNull()
-  })
-
-  it('filtra por Tipo (tarefa / evento / aniversário)', async () => {
-    api.eisenhower.mockResolvedValue([
-      task({ id: 1, title: 'Reunião', type: 'event', priority: 3, due_date: addDaysISO(TODAY, 1) }),
-      task({ id: 2, title: 'Parabéns Ana', type: 'birthday', priority: 3, due_date: addDaysISO(TODAY, 1) }),
-      task({ id: 3, title: 'Relatório', type: 'task', priority: 3, due_date: addDaysISO(TODAY, 1) }),
-    ])
-    const user = await open()
-    await screen.findByText('Reunião')
-    const dlg = await openFilters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Aniversário' }))
-    expect(screen.queryByText('Reunião')).toBeNull()
-    expect(screen.getByText('Parabéns Ana')).toBeTruthy()
-    await user.click(within(dlg).getByRole('button', { name: 'Evento' }))
-    expect(screen.getByText('Reunião')).toBeTruthy()
-    expect(screen.queryByText('Relatório')).toBeNull()
-  })
-
-  it('Lista: “todas menos estas” tira as listas escolhidas', async () => {
-    const user = await open()
-    await screen.findByText('Declarar imposto')
-    const dlg = await openFilters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Todas menos estas' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Banco' }))
-    expect(screen.queryByText('Planejar viagem')).toBeNull()
-    expect(screen.getByText('Declarar imposto')).toBeTruthy()
-    await user.click(within(dlg).getByRole('button', { name: 'Só estas' }))
+    const panel = await openFilters(user)
+    await user.click(panel.getByRole('checkbox', { name: /^Banco/ }))
     expect(screen.queryByText('Declarar imposto')).toBeNull()
     expect(screen.getByText('Planejar viagem')).toBeTruthy()
+    await user.click(panel.getByRole('switch', { name: /^Lista/ }))
+    expect(screen.queryByText('Planejar viagem')).toBeNull()
+    expect(screen.getByText('Declarar imposto')).toBeTruthy()
   })
 
-  it('as regras avançadas rodam no servidor, somam com os filtros rápidos e aparecem como “Regras · N”', async () => {
+  it('regra avançada: incompleta não filtra; completa vale na hora, soma com os outros filtros e volta com a tela', async () => {
     api.taskFilterIds.mockResolvedValue({ status: 'ok', ids: [2, 3] })
     const user = await open()
     await screen.findByText('Declarar imposto')
-    const dlg = await openFilters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Adicionar condição' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Aplicar regras' }))
-    await waitFor(() => expect(api.taskFilterIds).toHaveBeenCalledWith({ combinator: 'and', conditions: [{ field: 'tag', op: 'has', value: '' }] }, undefined))
+    const panel = await openFilters(user)
+    await user.click(panel.getByRole('button', { name: /^Regras avançadas/ }))
+    await user.click(panel.getByRole('button', { name: 'Adicionar condição' }))
+    expect(panel.getByText(/ainda não vale/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Remover filtro Regras/ })).toBeNull()
+    await user.type(panel.getByLabelText('Valor da condição 1'), 'casa')
     await waitFor(() => expect(screen.queryByText('Declarar imposto')).toBeNull())
-    expect(screen.getByText('Planejar viagem')).toBeTruthy()
-    // soma com um filtro rápido: só a lista “Casa”
-    await user.click(within(dlg).getByRole('button', { name: 'Casa' }))
+    // Uma pergunta só, com a palavra inteira: nem a regra vazia nem cada letra foram ao servidor.
+    expect(api.taskFilterIds.mock.calls).toEqual([[{ combinator: 'and', conditions: [{ field: 'tag', op: 'has', value: 'casa' }] }, undefined]])
+    await user.click(panel.getByRole('checkbox', { name: /^Casa/ }))
     expect(screen.queryByText('Planejar viagem')).toBeNull()
     expect(screen.getByText('Responder e-mail')).toBeTruthy()
-    // sai do modal: o aviso fica na barra e limpa na hora
-    await user.click(within(dlg).getByRole('button', { name: /^Ver/ }))
-    expect(screen.getByRole('button', { name: 'Regras · 1' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Limpar as regras avançadas' }))
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Regras · 1' })).toBeNull())
+    // Sair e voltar: tudo continua ligado.
+    cleanup()
+    await open()
+    expect(await screen.findByRole('button', { name: 'Remover filtro Regras · 1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Remover filtro Casa' })).toBeTruthy()
   })
 
-  it('se o servidor recusa as regras, avisa e mostra tudo de novo', async () => {
-    api.taskFilterIds.mockRejectedValue(new Error('HTTP 400'))
+  it('sem resposta do servidor, a regra fica guardada e dá para tentar de novo', async () => {
+    api.taskFilterIds.mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue({ status: 'ok', ids: [2] })
+    localStorage.setItem('kaguya:filter-extra:matrix:all', JSON.stringify({ rules: { combinator: 'and', conditions: [{ field: 'blocked', op: 'eq', value: true }] } }))
+    const user = await open()
+    await user.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
+    await waitFor(() => expect(screen.queryByText('Declarar imposto')).toBeNull())
+    expect(screen.getByText('Planejar viagem')).toBeTruthy()
+  })
+
+  it('salva os filtros ligados com nome, e o filtro salvo vale em outra tela', async () => {
+    api.createFilter.mockResolvedValue({ status: 'ok', id: 5 })
     const user = await open()
     await screen.findByText('Declarar imposto')
-    const dlg = await openFilters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Adicionar condição' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Aplicar regras' }))
-    expect(await screen.findByText('Não foi possível aplicar as regras.')).toBeTruthy()
-    expect(screen.getByText('Declarar imposto')).toBeTruthy()
+    const panel = await openFilters(user)
+    await user.click(panel.getByRole('checkbox', { name: /^Alta/ }))
+    await user.click(screen.getByRole('button', { name: 'Salvar filtro' }))
+    await user.type(await screen.findByLabelText('Nome'), 'Importantes{Enter}')
+    const rules = { combinator: 'and', conditions: [{ field: 'priority', op: 'eq', value: 3 }] }
+    await waitFor(() => expect(api.createFilter).toHaveBeenCalledWith({ name: 'Importantes', rules }))
+    cleanup(); localStorage.clear()
+    const sidebar = await api.sidebar()
+    api.sidebar.mockResolvedValue({ ...sidebar, filters: [{ id: 5, name: 'Importantes', icon: null, rules, default_view: 'list', position: 1000 }] })
+    api.taskFilterIds.mockResolvedValue({ status: 'ok', ids: [1] })
+    await open()
+    await screen.findByText('Declarar imposto')
+    const again = await openFilters(user)
+    await user.click(again.getByRole('button', { name: /^Filtros salvos/ }))
+    await user.click(again.getByRole('radio', { name: 'Importantes' }))
+    await waitFor(() => expect(screen.queryByText('Planejar viagem')).toBeNull())
+    expect(api.taskFilterIds).toHaveBeenCalledWith(rules, undefined)
   })
 
   it('o checkbox conclui sem abrir a tarefa', async () => {
@@ -254,8 +243,7 @@ describe('Matriz como visão de uma lista e de um grupo', () => {
     expect(await screen.findByText('Declarar imposto')).toBeTruthy()
     expect(screen.getByText('Trocar lâmpada')).toBeTruthy()
     expect(screen.queryByText('Tarefa de fora')).toBeNull()
-    await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filtros' })).getByRole('button', { name: 'Banco' }))
+    await user.click((await openFilters(user)).getByRole('checkbox', { name: /^Banco/ }))
     expect(screen.queryByText('Trocar lâmpada')).toBeNull()
   })
 
@@ -265,31 +253,6 @@ describe('Matriz como visão de uma lista e de um grupo', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Banco' })).toBeTruthy()
     await user.click(within(screen.getByRole('group', { name: 'Ver como' })).getByRole('button', { name: 'Lista' }))
     await waitFor(() => expect(window.location.hash).toBe('#lista/2'))
-  })
-
-  it('o mesmo modal em toda matriz; Lista e Grupo só onde fazem sentido', async () => {
-    const modal = async (hash: string) => {
-      const user = await openAt(hash)
-      await screen.findByText('Declarar imposto')
-      await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-      return screen.findByRole('dialog', { name: 'Filtros' })
-    }
-    // Uma lista só: sem Lista nem Grupo.
-    let dlg = await modal('#matriz/2')
-    expect(within(dlg).getByText('Tipo')).toBeTruthy()
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Lista' })).toBeNull()
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Grupo' })).toBeNull()
-    expect(within(dlg).getByRole('heading', { name: 'Regras avançadas (E/OU)' })).toBeTruthy()
-    cleanup()
-    // Um grupo: tem Lista, não tem Grupo.
-    dlg = await modal('#matriz-grupo/3')
-    expect(within(dlg).getByRole('group', { name: 'Modo: Lista' })).toBeTruthy()
-    expect(within(dlg).queryByRole('group', { name: 'Modo: Grupo' })).toBeNull()
-    cleanup()
-    // Geral: tem os dois.
-    dlg = await modal('#eisenhower')
-    expect(within(dlg).getByRole('group', { name: 'Modo: Lista' })).toBeTruthy()
-    expect(within(dlg).getByRole('group', { name: 'Modo: Grupo' })).toBeTruthy()
   })
 
   it('abrir uma tarefa na matriz guarda a tarefa na URL da matriz', async () => {

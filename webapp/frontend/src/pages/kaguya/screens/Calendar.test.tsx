@@ -312,7 +312,7 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
   const filters = async (user: ReturnType<typeof userEvent.setup>) => {
     await screen.findByRole('button', { name: /Reunião/ })
     await user.click(screen.getByRole('button', { name: /^Filtros/ }))
-    return screen.findByRole('dialog', { name: 'Filtros' })
+    return within(await screen.findByRole('complementary', { name: 'Filtros' }))
   }
   beforeEach(() => {
     api.calendar.mockResolvedValue([
@@ -322,35 +322,21 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
     ])
   })
 
-  it('tem o botão “Filtros” na barra e abre o mesmo modal das outras telas', async () => {
-    api.sidebar.mockResolvedValue({ groups: [], projects: [
-      { id: 1, name: 'Casa', group_id: null, color: null, icon: null, is_inbox: false, position: 1, has_board: false, open_count: 0, context: 'personal' },
-      { id: 2, name: 'Banco', group_id: null, color: null, icon: null, is_inbox: false, position: 2, has_board: false, open_count: 0, context: 'personal' },
-    ], filters: [] })
+  it('filtra por Tipo e diz o que está ligado; Google e outros agentes seguem aparecendo', async () => {
     const user = await open()
-    const dlg = await filters(user)
-    for (const g of ['Tipo', 'Prioridade', 'Vencimento']) expect(within(dlg).getByText(g), g).toBeTruthy()
-    expect(within(dlg).getByRole('group', { name: 'Modo: Lista' })).toBeTruthy() // o calendário cruza listas
-    expect(within(dlg).getByRole('heading', { name: 'Regras avançadas (E/OU)' })).toBeTruthy()
-  })
-
-  it('filtra por Tipo e o contador aparece no botão; Google e outros agentes seguem aparecendo', async () => {
-    const user = await open()
-    const dlg = await filters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Aniversário' }))
+    const panel = await filters(user)
+    await user.click(panel.getByRole('button', { name: /^Tipo/ }))
+    await user.click(panel.getByRole('checkbox', { name: /^Aniversário/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /Reunião/ })).toBeNull())
     expect(screen.queryAllByRole('button', { name: 'Pagar luz' })).toHaveLength(0)
     // O que não é da Kaguya não é filtrado:
     expect(screen.getByRole('button', { name: /Dentista/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Fatura do cartão' })).toBeTruthy()
-    await user.click(within(dlg).getByRole('button', { name: /^Ver/ }))
-    expect(screen.getByRole('button', { name: 'Filtros · 1' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Limpar os filtros do calendário' }))
+    await user.click(screen.getByRole('button', { name: 'Remover filtro Aniversário' }))
     expect(await screen.findByRole('button', { name: /Reunião/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Filtros' })).toBeTruthy()
   })
 
-  it('“todas menos estas” tira uma lista do calendário', async () => {
+  it('“todas, menos as marcadas” tira uma lista do calendário', async () => {
     api.sidebar.mockResolvedValue({ groups: [], projects: [
       { id: 1, name: 'Casa', group_id: null, color: null, icon: null, is_inbox: false, position: 1, has_board: false, open_count: 0, context: 'personal' },
       { id: 2, name: 'Banco', group_id: null, color: null, icon: null, is_inbox: false, position: 2, has_board: false, open_count: 0, context: 'personal' },
@@ -360,9 +346,9 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
       task({ id: 11, title: 'Pagar luz', project_id: 2, due_date: TODAY }),
     ])
     const user = await open()
-    const dlg = await filters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Todas menos estas' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Banco' }))
+    const panel = await filters(user)
+    await user.click(panel.getByRole('checkbox', { name: /^Banco/ }))
+    await user.click(panel.getByRole('switch', { name: /^Lista/ }))
     await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Pagar luz' })).toHaveLength(0))
     expect(screen.getByRole('button', { name: /Reunião/ })).toBeTruthy()
   })
@@ -374,10 +360,10 @@ describe('Calendário — Filtros (só o que é da Kaguya)', () => {
       { ...task({ id: 0, title: 'Ligar toda semana', due_date: WEDNESDAY }), id: null as unknown as number, is_virtual: true, series_task_id: 12 },
     ])
     const user = await open()
-    const dlg = await filters(user)
-    await user.click(within(dlg).getByRole('button', { name: 'Adicionar condição' }))
-    await user.click(within(dlg).getByRole('button', { name: 'Aplicar regras' }))
-    await waitFor(() => expect(api.taskFilterIds).toHaveBeenCalledWith({ combinator: 'and', conditions: [{ field: 'tag', op: 'has', value: '' }] }, undefined))
+    const panel = await filters(user)
+    await user.click(panel.getByRole('button', { name: /^Regras avançadas/ }))
+    await user.click(panel.getByRole('button', { name: 'Adicionar condição' }))
+    await user.selectOptions(panel.getByLabelText('Campo da condição 1'), 'recurring')
     await waitFor(() => expect(screen.queryByRole('button', { name: /Reunião/ })).toBeNull())
     expect(screen.getAllByRole('button', { name: /Ligar toda semana/ }).length).toBeGreaterThan(0)
   })

@@ -11,6 +11,7 @@ const OWN: Record<string, string> = {
   '../components/NoteWorkspace.tsx': 'propriedade: grava com `mark`, e o servidor registra (test_kurisu_undo_db.py)',
   '../components/Appearance.tsx': 'fica em prefs.appearanceUndo, que o UndoDialog lista',
   '../components/explorer/Explorer.tsx': 'recolher pastas é só vista: nada foi gravado na nota',
+  '../screens/Graph.tsx': 'filtros e aparência do mapa são só vista: ficam no aparelho, nada muda nas notas',
 }
 
 describe('Desfazer do Caderno', () => {

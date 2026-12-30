@@ -14,7 +14,7 @@ import Graph from './Graph'
 import { Stats } from './Stats'
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
-afterEach(() => { cleanup(); api.stats.mockReset(); api.graph.mockReset() })
+afterEach(() => { cleanup(); localStorage.clear(); api.stats.mockReset(); api.graph.mockReset() })
 
 function ctx(over: Partial<KurisuCtx> = {}): KurisuCtx {
   return { rev: 0, listRev: 0, today: '2026-12-05', prefs: DEFAULT_PREFS, route: { view: 'graph', filter: { kind: 'all' } }, goto: vi.fn(), openNote: vi.fn(), ...over } as unknown as KurisuCtx
@@ -77,15 +77,16 @@ describe('Grafo', () => {
     ] })
     const user = userEvent.setup()
     wrap(ctx(), <Graph />)
-    await user.click(await screen.findByText('Personalizar'))
-    expect(screen.getAllByRole('slider')).toHaveLength(6)
+    await user.click(await screen.findByRole('button', { name: 'Filtros' }))
+    await user.click(screen.getByRole('button', { name: 'Aparência do mapa' }))
     fireEvent.change(screen.getByRole('slider', { name: 'Brilho' }), { target: { value: '55' } })
-    await user.selectOptions(screen.getByLabelText('Tag'), topic.id)
+    await user.click(screen.getByRole('radio', { name: '#ia' }))
     expect(screen.queryByRole('button', { name: /^B, 1 ligação/ })).toBeNull()
+    // Sair e voltar: o painel, o filtro e o ajuste continuam como estavam.
     cleanup()
     wrap(ctx(), <Graph />)
-    await user.click(await screen.findByText('Personalizar'))
-    expect((screen.getByLabelText('Tag') as HTMLSelectElement).value).toBe(topic.id)
+    expect((await screen.findByRole('radio', { name: '#ia' })).getAttribute('aria-checked')).toBe('true')
+    await user.click(screen.getByRole('button', { name: 'Aparência do mapa' }))
     expect((screen.getByRole('slider', { name: 'Brilho' }) as HTMLInputElement).value).toBe('55')
     await user.click(screen.getByText('Restaurar padrão'))
     expect(await screen.findByRole('button', { name: /^B, 1 ligação/ })).toBeTruthy()
@@ -102,11 +103,11 @@ describe('Grafo', () => {
     })
     const user = userEvent.setup()
     wrap(ctx({ tree }), <Graph />)
-    await user.click(await screen.findByText('Personalizar'))
-    await user.selectOptions(screen.getByLabelText('Pasta'), '/40 Videos')
+    await user.click(await screen.findByRole('button', { name: 'Filtros' }))
+    await user.click(screen.getByRole('radio', { name: '40 Videos' }))
     expect(await screen.findByRole('button', { name: /VÍDEO, 0 ligações/ })).toBeTruthy()
     expect(api.graph).toHaveBeenLastCalledWith(undefined, 1, 'all', 'all', undefined, '40 Videos')
-    await user.click(screen.getByText('Limpar filtros'))
+    await user.click(screen.getByRole('button', { name: 'Limpar' }))
   })
 
   it('erro de rede mostra "tentar de novo"', async () => {

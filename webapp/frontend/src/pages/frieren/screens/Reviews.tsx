@@ -1,9 +1,9 @@
 // Resenhas: os livros que têm resenha, os terminados por último primeiro (como o shell antigo), com o trecho
 // inicial de cada resenha. Agora com busca (também dentro do texto), filtros e ordenação.
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useCollection } from '../../../design/headless/useCollection'
-import { CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Page, Stars } from '../../../design'
+import { CollectionBody, CollectionLayout, EmptyState, Icon, Page, Stars } from '../../../design'
 import { fmtDate } from '../../../design/core/format'
 import { byline } from '../components/BookCard'
 import { BookCover } from '../components/BookCover'
@@ -41,25 +41,23 @@ export function Reviews() {
   // O esquema depende dos livros porque as opções de filtro (autor, tema…) saem dos próprios dados.
   const schema = useMemo(() => makeReviewsSchema(books), [books])
   const c = useCollection(schema, books, { today: frieren.today })
-  const [filters, setFilters] = useState(false)
 
   return (
     <Page>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar nas resenhas" />
-      <CollectionMeta c={c} noun={NOUN} />
-      <CollectionBody
-        c={c}
-        view="list"
-        // Só há a visão de lista; o cartão nunca é usado.
-        renderCard={() => null}
-        renderRow={(b) => <ReviewRow key={b.id} book={b} />}
-        loading={frieren.booksState.status === 'loading'}
-        error={frieren.booksState.status === 'error'}
-        onRetry={frieren.retryBooks}
-        emptyTitle="Nenhuma resenha com esses filtros"
-        firstRun={<EmptyState icon="review" title="Nenhuma resenha ainda" hint="Na página de um livro, escreva o que ele deixou em você. As resenhas aparecem aqui." />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={books} onClose={() => setFilters(false)} noun={NOUN} />}
+      <CollectionLayout schema={schema} c={c} items={books} noun={NOUN} searchPlaceholder="Buscar nas resenhas">
+        <CollectionBody
+          c={c}
+          view="list"
+          // Só há a visão de lista; o cartão nunca é usado.
+          renderCard={() => null}
+          renderRow={(b) => <ReviewRow key={b.id} book={b} />}
+          loading={frieren.booksState.status === 'loading'}
+          error={frieren.booksState.status === 'error'}
+          onRetry={frieren.retryBooks}
+          emptyTitle="Nenhuma resenha com esses filtros"
+          firstRun={<EmptyState icon="review" title="Nenhuma resenha ainda" hint="Na página de um livro, escreva o que ele deixou em você. As resenhas aparecem aqui." />}
+        />
+      </CollectionLayout>
     </Page>
   )
 }

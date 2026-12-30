@@ -4,7 +4,7 @@
 // A busca procura no texto inteiro (servidor), não só no trecho do cartão.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Button, CollectionBody, CollectionMeta, CollectionToolbar, EmptyState, FilterSheet, Icon, Page } from '../../../design'
+import { Button, CollectionBody, CollectionLayout, EmptyState, Icon, Page } from '../../../design'
 import { fmtRelative, parseISODate, pluralize, WEEKDAYS_SHORT } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
 import { RichText } from '../components/RichText'
@@ -40,7 +40,6 @@ export function Archive() {
   const [hits, setHits] = useState<ArchiveItem[] | null>(null)
   const all = state.status === 'ok' ? state.data : NONE
   const c = useCollection(schema, hits ?? all, { today: v.today })
-  const [filters, setFilters] = useState(false)
 
   // Busca vinda do topo da página (AppShell).
   useEffect(() => {
@@ -63,51 +62,50 @@ export function Archive() {
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar no diário inteiro" />
-      <CollectionMeta c={c} noun={['dia', 'dias']} />
-      <CollectionBody
-        c={c}
-        view="list"
-        renderCard={() => null}
-        renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['dia', 'dias']} />}
-        renderRow={(e) => {
-          // Data local do dia (parseISODate evita o deslocamento de fuso que new Date("AAAA-MM-DD") causaria).
-          const d = parseISODate(e.date)
-          // Abre o dia na tela de escrever; o card inteiro é clicável e também responde a Enter (acessibilidade).
-          const open = () => v.goto({ view: 'write', date: e.date })
-          return (
-            <div key={e.date} className="vl-day" role="link" tabIndex={0} onClick={open} onKeyDown={(k) => { if (k.key === 'Enter') open() }}>
-              <span className="vl-day-date"><b>{d.getDate()}</b><span>{WEEKDAYS_SHORT[d.getDay()]}</span></span>
-              <span className="vl-day-main">
-                <span className="vl-day-meta ds-mono">
-                  #{e.num} · {fmtRelative(e.date, v.today)}
-                  {e.bullet_count > 0 && ` · ${pluralize(e.bullet_count, 'momento', 'momentos')}`}
-                  {e.word_count > 0 && ` · ${pluralize(e.word_count, 'palavra', 'palavras')}`}
+      <CollectionLayout schema={schema} c={c} items={all} noun={['dia', 'dias']} searchPlaceholder="Buscar no diário inteiro">
+        <CollectionBody
+          c={c}
+          view="list"
+          renderCard={() => null}
+          renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['dia', 'dias']} />}
+          renderRow={(e) => {
+            // Data local do dia (parseISODate evita o deslocamento de fuso que new Date("AAAA-MM-DD") causaria).
+            const d = parseISODate(e.date)
+            // Abre o dia na tela de escrever; o card inteiro é clicável e também responde a Enter (acessibilidade).
+            const open = () => v.goto({ view: 'write', date: e.date })
+            return (
+              <div key={e.date} className="vl-day" role="link" tabIndex={0} onClick={open} onKeyDown={(k) => { if (k.key === 'Enter') open() }}>
+                <span className="vl-day-date"><b>{d.getDate()}</b><span>{WEEKDAYS_SHORT[d.getDay()]}</span></span>
+                <span className="vl-day-main">
+                  <span className="vl-day-meta ds-mono">
+                    #{e.num} · {fmtRelative(e.date, v.today)}
+                    {e.bullet_count > 0 && ` · ${pluralize(e.bullet_count, 'momento', 'momentos')}`}
+                    {e.word_count > 0 && ` · ${pluralize(e.word_count, 'palavra', 'palavras')}`}
+                  </span>
+                  <span className={`vl-day-excerpt ${fontClass(e.font)}`}>
+                    {e.excerpt_kind === 'dream' && <Icon name="dream" size={13} />}
+                    {e.excerpt_kind === 'letter' && <Icon name="mail" size={13} />}
+                    <RichText text={e.excerpt} />
+                  </span>
+                  <span className="vl-day-marks" aria-label="O que o dia tem">
+                    {e.has_favorite && <Icon name="heart" size={13} label="favorito" />}
+                    {e.has_highlight && <Icon name="highlight" size={13} label="destaque" />}
+                    {e.has_dream && <Icon name="dream" size={13} label="sonho" />}
+                    {e.emotion_count > 0 && <span><Icon name="pulse" size={13} label="registro emocional" />{e.emotion_count}</span>}
+                    {e.letter_count > 0 && <span><Icon name="mail" size={13} label="carta" />{e.letter_count}</span>}
+                    {e.has_counsel && <Icon name="sparkles" size={13} label="conselho" />}
+                  </span>
                 </span>
-                <span className={`vl-day-excerpt ${fontClass(e.font)}`}>
-                  {e.excerpt_kind === 'dream' && <Icon name="dream" size={13} />}
-                  {e.excerpt_kind === 'letter' && <Icon name="mail" size={13} />}
-                  <RichText text={e.excerpt} />
-                </span>
-                <span className="vl-day-marks" aria-label="O que o dia tem">
-                  {e.has_favorite && <Icon name="heart" size={13} label="favorito" />}
-                  {e.has_highlight && <Icon name="highlight" size={13} label="destaque" />}
-                  {e.has_dream && <Icon name="dream" size={13} label="sonho" />}
-                  {e.emotion_count > 0 && <span><Icon name="pulse" size={13} label="registro emocional" />{e.emotion_count}</span>}
-                  {e.letter_count > 0 && <span><Icon name="mail" size={13} label="carta" />{e.letter_count}</span>}
-                  {e.has_counsel && <Icon name="sparkles" size={13} label="conselho" />}
-                </span>
-              </span>
-            </div>
-          )
-        }}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle={q ? `Nada com “${q}” no diário` : 'Nenhum dia com esses filtros'}
-        firstRun={<EmptyState icon="journal" title="O diário ainda está em branco" hint="Cada dia em que você escrever algo aparece aqui." action={<Button variant="primary" icon="edit" onClick={() => v.goto('write')}>Escrever hoje</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={all} onClose={() => setFilters(false)} noun={['dia', 'dias']} />}
+              </div>
+            )
+          }}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle={q ? `Nada com “${q}” no diário` : 'Nenhum dia com esses filtros'}
+          firstRun={<EmptyState icon="journal" title="O diário ainda está em branco" hint="Cada dia em que você escrever algo aparece aqui." action={<Button variant="primary" icon="edit" onClick={() => v.goto('write')}>Escrever hoje</Button>} />}
+        />
+      </CollectionLayout>
     </Page>
   )
 }

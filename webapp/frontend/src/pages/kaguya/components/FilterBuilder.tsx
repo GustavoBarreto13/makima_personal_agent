@@ -1,11 +1,12 @@
-// Construtor de filtro (a DSL das smart-lists): combinador E/OU + condições {campo, operador, valor}. Usado pela view
-// do Kanban (poucos campos) e pela smart-list (todos). Os operadores espelham `_FIELD_OPS` do backend; o valor muda de
+// Construtor de filtro (a DSL das smart-lists): combinador E/OU + condições {campo, operador, valor}. Usado nas
+// regras avançadas do painel de filtros e na smart-list. Os operadores espelham `_FIELD_OPS` do backend; o valor muda de
 // tipo conforme o campo (prioridade, data, lista, etiqueta, estado, sim/não…).
 
 import { Button, Chip, DatePicker, IconButton, Input, Select, SegmentedControl } from '../../../design'
 import { kaguyaApi } from '../api'
 import { safe, useLoad } from '../lib/useLoad'
-import type { FilterCombinator, FilterCondition, FilterField, FilterRules, Group, Project, TaskContext } from '../types'
+import type { FilterCombinator, FilterCondition, FilterField, FilterNode, FilterRules, Group, Project, TaskContext } from '../types'
+import { isGroup } from '../lib/savedFilter'
 import { TYPE_OPTIONS } from '../lib/schemas'
 
 // Um campo filtrável: o nome técnico (igual ao do backend) e o rótulo mostrado ao usuário.
@@ -111,12 +112,14 @@ interface Props {
 }
 
 // Editor visual das regras: linhas de condição (campo · operador · valor) combinadas por E/OU. É controlado: não guarda estado, só chama `onChange`.
-export function FilterBuilder({ value, onChange, today, fields = KANBAN_FIELDS, projects = [], groups = [], contexts = [], people = [] }: Props) {
+// Um item pode ser outro grupo (é assim que “Salvar filtro” guarda “prioridade alta OU média”): ele aparece dentro de uma caixa, com o próprio E/OU.
+export function FilterBuilder({ value, onChange, ...rest }: Props) {
+  const { today, fields = KANBAN_FIELDS, projects = [], groups = [], contexts = [], people = [] } = rest
   // `set` troca a lista de condições; `patch` altera uma só; ao trocar campo/operador, o valor volta ao padrão coerente (senão sobraria valor de outro tipo).
-  const set = (conditions: FilterCondition[]) => onChange({ ...value, conditions })
+  const set = (conditions: FilterNode[]) => onChange({ ...value, conditions })
   const patch = (i: number, p: Partial<FilterCondition>) => set(value.conditions.map((c, idx) => (idx === i ? { ...c, ...p } : c)))
   const changeField = (i: number, field: FilterField) => patch(i, { field, op: OPS[field][0].op, value: defaultValue(field, OPS[field][0].op, today) })
-  const changeOp = (i: number, op: string) => patch(i, { op, value: defaultValue(value.conditions[i].field, op, today) })
+  const changeOp = (i: number, field: FilterField, op: string) => patch(i, { op, value: defaultValue(field, op, today) })
 
   // Escolhe o controle certo para o valor conforme campo e operador (select, data, chips, texto…).
   const valueInput = (c: FilterCondition, i: number) => {
@@ -182,18 +185,23 @@ export function FilterBuilder({ value, onChange, today, fields = KANBAN_FIELDS, 
         onChange={(combinator) => onChange({ ...value, combinator })}
         options={[{ value: 'and', label: 'Todas (E)' }, { value: 'or', label: 'Qualquer (OU)' }]}
       />
-      {value.conditions.map((c, i) => (
+      {value.conditions.map((c, i) => (isGroup(c) ? (
+        <div key={i} className="kn-fb-group" role="group" aria-label={`Grupo de condições ${i + 1}`}>
+          <FilterBuilder {...rest} value={c} onChange={(next) => set(value.conditions.map((x, idx) => (idx === i ? next : x)))} />
+          <Button size="sm" variant="ghost" icon="close" onClick={() => set(value.conditions.filter((_, idx) => idx !== i))}>Remover grupo</Button>
+        </div>
+      ) : (
         <div key={i} className={`kn-fb-row${MULTI_FIELDS.includes(c.field) ? ' kn-fb-row-multi' : ''}`}>
           <Select aria-label={`Campo da condição ${i + 1}`} value={c.field} onChange={(e) => changeField(i, e.target.value as FilterField)}>
             {fields.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
           </Select>
-          <Select aria-label={`Operador da condição ${i + 1}`} value={c.op} onChange={(e) => changeOp(i, e.target.value)}>
+          <Select aria-label={`Operador da condição ${i + 1}`} value={c.op} onChange={(e) => changeOp(i, c.field, e.target.value)}>
             {OPS[c.field].map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
           </Select>
           {valueInput(c, i)}
           <IconButton icon="close" label={`Remover condição ${i + 1}`} onClick={() => set(value.conditions.filter((_, idx) => idx !== i))} />
         </div>
-      ))}
+      )))}
       <Button size="sm" icon="add" onClick={() => set([...value.conditions, { field: 'tag', op: 'has', value: '' }])}>Adicionar condição</Button>
     </div>
   )

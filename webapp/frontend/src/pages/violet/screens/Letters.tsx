@@ -4,7 +4,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  Avatar, Button, CollectionBody, CollectionMeta, CollectionToolbar, DetailPage, EmptyState, ErrorState, FilterSheet, Icon, LoadingState, Page, confirm, toast,
+  Avatar, Button, CollectionBody, CollectionLayout, DetailPage, EmptyState, ErrorState, Icon, LoadingState, Page, confirm, toast,
 } from '../../../design'
 import { fmtDateLong, pluralize } from '../../../design/core/format'
 import { useCollection } from '../../../design/headless/useCollection'
@@ -33,7 +33,6 @@ export function Letters() {
   const letters = state.status === 'ok' ? state.data : NONE
   const schema = useMemo(() => makeLettersSchema(letters), [letters])
   const c = useCollection(schema, letters, { today: v.today })
-  const [filters, setFilters] = useState(false)
   // `editing`: null = fechado; 'new' = carta nova; uma Letter = continuar aquele rascunho. Já abre em 'new' se a rota pediu.
   const [editing, setEditing] = useState<Letter | 'new' | null>(v.route.newLetter ? 'new' : null)
 
@@ -44,27 +43,27 @@ export function Letters() {
 
   return (
     <Page wide>
-      <CollectionToolbar schema={schema} c={c} onOpenFilters={() => setFilters(true)} searchPlaceholder="Buscar cartas"
-        extra={<Button variant="primary" icon="edit" onClick={() => setEditing('new')}>Nova carta</Button>} />
-      <CollectionMeta c={c} noun={['carta', 'cartas']} />
-      <CollectionBody
-        c={c}
-        view="grid"
-        gridClass="vl-letters-grid"
-        renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['carta', 'cartas']} />}
-        // Rascunho abre direto no editor (para continuar); carta lacrada abre na leitura em tela cheia.
-        renderCard={(l) => (
-          <LetterCard key={l.id} letter={l} today={v.today} onOpen={() => (l.status === 'draft' ? setEditing(l) : v.goto({ view: 'letters', letterId: l.id }))} />
-        )}
-        renderRow={(l) => <LetterCard key={l.id} letter={l} today={v.today} onOpen={() => v.goto({ view: 'letters', letterId: l.id })} />}
-        loading={state.status === 'loading'}
-        error={state.status === 'error'}
-        onRetry={retry}
-        emptyTitle="Nenhuma carta com esses filtros"
-        firstRun={<EmptyState icon="mail" title="Nenhuma carta ainda" hint="Escreva para alguém, para você no futuro, para um lugar — e lacre quando estiver pronta."
-          action={<Button variant="primary" icon="edit" onClick={() => setEditing('new')}>Escrever a primeira</Button>} />}
-      />
-      {filters && <FilterSheet schema={schema} c={c} items={letters} onClose={() => setFilters(false)} noun={['carta', 'cartas']} />}
+      <CollectionLayout schema={schema} c={c} items={letters} noun={['carta', 'cartas']} searchPlaceholder="Buscar cartas"
+        extra={<Button variant="primary" icon="edit" onClick={() => setEditing('new')}>Nova carta</Button>}
+      >
+        <CollectionBody
+          c={c}
+          view="grid"
+          gridClass="vl-letters-grid"
+          renderGroupHeader={(key, count) => <MonthHeader name={key} count={count} noun={['carta', 'cartas']} />}
+          // Rascunho abre direto no editor (para continuar); carta lacrada abre na leitura em tela cheia.
+          renderCard={(l) => (
+            <LetterCard key={l.id} letter={l} today={v.today} onOpen={() => (l.status === 'draft' ? setEditing(l) : v.goto({ view: 'letters', letterId: l.id }))} />
+          )}
+          renderRow={(l) => <LetterCard key={l.id} letter={l} today={v.today} onOpen={() => v.goto({ view: 'letters', letterId: l.id })} />}
+          loading={state.status === 'loading'}
+          error={state.status === 'error'}
+          onRetry={retry}
+          emptyTitle="Nenhuma carta com esses filtros"
+          firstRun={<EmptyState icon="mail" title="Nenhuma carta ainda" hint="Escreva para alguém, para você no futuro, para um lugar — e lacre quando estiver pronta."
+            action={<Button variant="primary" icon="edit" onClick={() => setEditing('new')}>Escrever a primeira</Button>} />}
+        />
+      </CollectionLayout>
       {editing && (
         <LetterComposer
           date={editing === 'new' ? v.today : editing.date ?? v.today}

@@ -6,6 +6,8 @@ import { Button, Chip, EmptyState, IconButton, Page, SectionHeader, toast } from
 import { kaguyaApi } from '../api'
 import { useKaguya } from '../context'
 import type { Filter, Group, Project } from '../types'
+import { pluralize } from '../../../design/core/format'
+import { countConditions } from '../lib/savedFilter'
 
 // Ordena pela posição gravada (a mesma ordem da barra lateral).
 const byPos = <T extends { position: number }>(a: T, b: T) => a.position - b.position
@@ -117,7 +119,7 @@ export function Organize() {
               <li key={f.id}>
                 <Arrows i={i} n={filters.length} label={f.name} onMove={(d) => void moveFilter(i, d)} />
                 <button type="button" className="kn-main" onClick={() => k.goto({ view: 'filter', id: f.id })}><span className="kn-title">{f.name}</span></button>
-                <span className="ds-mono">{f.rules.conditions.length} condição(ões)</span>
+                <span className="ds-mono">{pluralize(countConditions(f.rules), 'regra', 'regras')}</span>
                 <IconButton icon="edit" label={`Editar a smart-list ${f.name}`} size={14} onClick={() => manage.filter(f)} />
               </li>
             ))}

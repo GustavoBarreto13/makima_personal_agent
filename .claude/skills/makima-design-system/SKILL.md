@@ -107,7 +107,8 @@ referência, cada uma no que tem de melhor. Só as **Regras duras** (abaixo) sã
    variantes no Laboratório do `/design` e deixar o usuário escolher antes de seguir.
 4. **Implementar** seguindo o checklist de tela nova do `DESIGN_SYSTEM.md`:
    - esqueleto `AppShell` (agente de `agents.json`), um CTA primário, `Hero` na tela Início;
-   - listas em `useCollection` (esquema com `defineCollection`); criação rápida em `QuickCapture`
+   - listas em `useCollection` (esquema com `defineCollection`) dentro de `CollectionLayout`; **filtro é sempre o painel ao lado**
+     (barra própria: `FilterBar` + `FilterSplit`), nunca modal, menu ou chips da tela; criação rápida em `QuickCapture`
      (regras de `core/capture`); stats no `StatsPage` (contrato `StatsPayload`); detalhe no `DetailPage`;
    - formulários com `Field` + validação inline; exclusão com `confirm()` + `toast(..., { undo })`;
    - 4 estados em toda tela (`LoadingState`, `EmptyState`, `ErrorState`, dados);
