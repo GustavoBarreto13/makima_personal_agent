@@ -207,6 +207,10 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Botão "Câmera": sem isto o app não enxerga a câmera do celular e abre o seletor de arquivos. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
 
     <!-- Permissions -->

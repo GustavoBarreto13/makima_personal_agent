@@ -91,7 +91,7 @@ def score_decaimento(
     return 0.5 ** (idade / meia_vida_dias)
 
 
-def aplicar_recencia(trechos: list, granularidade: float = 0.02) -> list:
+def aplicar_recencia(trechos: list, granularidade: float = 0.005) -> list:
     """Reordena os trechos para que, em empate de relevância, o mais recente venha antes.
 
     Estratégia (tie-break por recência): agrupa os trechos em "buckets" de score (de
@@ -109,7 +109,9 @@ def aplicar_recencia(trechos: list, granularidade: float = 0.02) -> list:
         trechos: Lista de dicts com pelo menos 'score' (float) e 'doc_date'
             (date, string ISO ou None).
         granularidade: Largura do bucket de score. Scores cuja diferença cabe dentro
-            de uma granularidade são considerados "empate".
+            de uma granularidade são considerados "empate". O padrão é estreito porque
+            os cossenos do e5 ficam quase todos entre 0,83 e 0,91: com 0,02,
+            muitos resultados "empatavam" e a data decidia no lugar da relevância.
 
     Returns:
         Uma **nova** lista de trechos, reordenada.

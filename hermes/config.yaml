@@ -27,26 +27,30 @@ session_reset:
   notify: true
 
 # Modelo principal: Claude (Anthropic), via login OAuth.
-# Dez/2026: o dono trocou do Gemini para o Claude. O login foi feito uma vez com
-# `docker exec -it makima-hermes hermes auth add anthropic --type oauth --no-browser` e
+# 29/dez/2026: o dono trocou do Claude para a OpenAI, pela assinatura do ChatGPT (Plus). O
+# Claude parou porque a assinatura dele não cobre o Hermes sem pagar uso extra. O login foi
+# feito uma vez com
+# `docker exec -it makima-hermes hermes auth add openai-codex --type oauth --no-browser` e
 # fica guardado em /opt/data/auth.json (volume hermes_data). Por isso aqui NÃO há
 # `base_url` nem `api_key`: o Hermes pega a credencial sozinho a partir do `provider`.
 # Se o login expirar, basta repetir o comando acima.
-# O Gemini continua como reserva no `fallback_model` logo abaixo.
+# Se der "model is not supported", a OpenAI tirou o modelo da lista do plano (foi o que
+# aconteceu com o gpt-5.6-terra): troque o nome abaixo por um modelo atual.
+# Claude e Gemini continuam como reserva logo abaixo.
 model:
-  provider: anthropic
-  model: claude-sonnet-5-5
+  provider: openai-codex
+  model: gpt-6.1-terra
 
 # Modelos reserva, em ordem: usados quando o principal falha (erro de API, cota, modelo
 # fora do ar). O Hermes tenta o 1º; se ele também falhar, passa para o próximo.
 # `fallback_providers` é a lista (vem primeiro) e `fallback_model` é entrada única que
 # entra no fim da fila (hermes_cli/fallback_config.py).
-# 1º reserva: Codex da OpenAI, via login OAuth (feito com
-# `docker exec -it makima-hermes hermes auth add openai-codex --type oauth --no-browser`;
+# 1º reserva: Claude, via login OAuth (feito com
+# `docker exec -it makima-hermes hermes auth add anthropic --type oauth --no-browser`;
 # fica em /opt/data/auth.json). Sem `base_url`/`api_key`, como o principal.
 fallback_providers:
-  - provider: openai-codex
-    model: gpt-5.6-terra
+  - provider: anthropic
+    model: claude-sonnet-5-5
 
 # Última reserva: gemini-3.6-flash, o modelo que passou no teste de tool-calling de
 # ago/2026. `key_env` diz o NOME da variável que guarda a chave.
@@ -70,7 +74,7 @@ auxiliary:
     api_key: "${GEMINI_API_KEY}"
 
 agent:
-  # Imagem recebida vai direto ao Gemini (que enxerga imagens), sem modelo auxiliar.
+  # Imagem recebida vai direto ao modelo principal (que enxerga imagens), sem auxiliar.
   image_input_mode: auto
   # Quando o modelo responde só "vou fazer X" e para, o Hermes manda ele continuar.
   intent_ack_continuation: true

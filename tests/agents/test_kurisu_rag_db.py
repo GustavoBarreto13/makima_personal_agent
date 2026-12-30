@@ -218,6 +218,21 @@ def test_piso_de_relevancia_devolve_vazio(banco, monkeypatch):
     assert r["status"] == "vazio" and r["trechos"] == []
 
 
+def test_trecho_achado_so_pelas_palavras_usa_a_mesma_regua(banco, monkeypatch):
+    """Bug de 29/12/2026: ele vinha sem cosseno e com nota de outra escala, e passava na frente do trecho certo"""
+    _nota(banco, "Ideias/curta.md", "Comprei uma lanterna azul para levar no acampamento de domingo.", "Curta")
+    _nota(banco, "Ideias/longa.md", "lanterna azul " * 3 + " ".join(f"assunto{i}" for i in range(120)), "Longa")
+    indexer.sync(grupos=["notas"])
+    # Um candidato por ramo: a nota curta ganha no vetor e a longa (que repete as palavras) ganha no texto.
+    monkeypatch.setattr(config, "CANDIDATOS_POR_RAMO", 1)
+    trechos = search.buscar("lanterna azul")["trechos"]
+    assert len(trechos) == 2
+    assert all(t["scores"]["cosseno"] is not None and t["score"] == pytest.approx(t["scores"]["cosseno"]) for t in trechos)
+    # O piso continua sem cortar quem casou pelas palavras (nome próprio, título exato).
+    monkeypatch.setenv("KURISU_RELEVANCE_THRESHOLD", "0.99")
+    assert [t["uri"].split("#")[0] for t in search.buscar("lanterna azul")["trechos"]] == ["kurisu://Ideias/longa.md"]
+
+
 def test_sem_embed_cai_para_so_texto_com_status_ok(banco, monkeypatch):
     _indexar_exemplo(banco)
     from agents.kurisu.rag_local import embeddings

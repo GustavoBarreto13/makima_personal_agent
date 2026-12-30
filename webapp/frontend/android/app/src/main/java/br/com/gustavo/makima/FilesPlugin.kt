@@ -68,7 +68,9 @@ class FilesPlugin : Plugin() {
             data.clipData?.let { for (i in 0 until it.itemCount) uris.add(it.getItemAt(i).uri) }
             data.data?.let(uris::add)
         }
-        call.resolve(JSObject().put("uris", JSArray(uris.take(10).map { it.toString() })))
+        val chosen = uris.take(10)
+        // O formato vem do Android: o endereço da foto não tem ".jpg" no fim para a tela adivinhar.
+        call.resolve(JSObject().put("uris", JSArray(chosen.map { it.toString() })).put("types", JSArray(chosen.map { context.contentResolver.getType(it) ?: "" })))
     }
 
     // ── sair ──

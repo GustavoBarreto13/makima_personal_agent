@@ -52,6 +52,12 @@ def test_recencia_desempata_so_quando_a_relevancia_e_igual():
         {"fonte": "fraco_novo", "score": 0.20, "doc_date": "2026-05-01"},
     ]
     assert [t["fonte"] for t in recency.aplicar_recencia(desigual)] == ["relevante_antigo", "fraco_novo"]
+    # Os cossenos do e5 ficam quase todos entre 0,83 e 0,91: 0,008 de diferença já é relevância, não empate.
+    perto = [
+        {"fonte": "parecido_novo", "score": 0.861, "doc_date": "2026-05-01"},
+        {"fonte": "certo_antigo", "score": 0.869, "doc_date": "2024-01-01"},
+    ]
+    assert [t["fonte"] for t in recency.aplicar_recencia(perto)] == ["certo_antigo", "parecido_novo"]
 
 
 def test_recencia_nao_altera_a_lista_original():

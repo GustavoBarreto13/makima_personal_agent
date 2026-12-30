@@ -766,6 +766,8 @@ it('foto: só é guardada; a IA lê quando a pessoa toca em Ler a foto e aceita 
   const user = show()
   await openBlock(user, 'Almoço', 'Foto')
   const dialog = within(await screen.findByRole('dialog'))
+  // O app Android só abre a câmera se o campo pedir exatamente `image/*` (já quebrou uma vez).
+  expect((dialog.getByLabelText('Tirar foto') as HTMLInputElement).accept).toBe('image/*')
   await user.upload(dialog.getByLabelText('Escolher foto') as HTMLInputElement, new File(['x'], 'prato.jpg', { type: 'image/jpeg' }))
   await dialog.findByText('Foto guardada. Ninguém leu.')
   // Nada foi para o Gemini sem o toque.

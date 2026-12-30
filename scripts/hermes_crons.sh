@@ -46,7 +46,7 @@ recriar_job() {
   # Fixa o modelo do job: sem isso o Hermes recusa rodar quando o modelo global muda ("Skipped to prevent unintended spend").
   # Troque CRON_PROVIDER/CRON_MODEL de propósito se quiser que os crons sigam outro modelo (e gastem nele).
   docker exec "$CONTAINER" hermes cron create --name "$nome" --deliver local \
-    --provider "${CRON_PROVIDER:-custom}" --model "${CRON_MODEL:-gemini-4-hydrogen}" "$@" "$agenda" "$prompt"
+    --provider "${CRON_PROVIDER:-openai-codex}" --model "${CRON_MODEL:-gpt-6.1-terra}" "$@" "$agenda" "$prompt"
 }
 
 sincronizar_scripts

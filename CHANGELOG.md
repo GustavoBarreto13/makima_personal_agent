@@ -26,12 +26,15 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ### Changed
 - **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
+- **Hábito "Fechar o dia na Maomao" se marca sozinho:** conta quando há uma refeição registrada ("não comi" também vale) e você respondeu estresse ou cansaço. O lembrete de qualquer hábito automático não toca mais se ele já foi cumprido.
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
 - **Mudar a data leva o horário reservado junto** (Kaguya): no Mês do Calendário, nos atalhos das listas, no Eisenhower, em "Adiar", pelos bots e nos experimentos. Hora e duração ficam iguais. Antes só a data mudava e a tarefa ficava no dia antigo do calendário. Tirar a data também tira o horário, com Desfazer.
 - **Lembrete da Kaguya:** "Amanhã" e "Adiar 1h" agora mudam também a data da tarefa, quando ela era do mesmo dia do horário.
+- **Hermes volta a responder:** o modelo principal agora é o da OpenAI (`gpt-6.1-terra`), pela assinatura do ChatGPT. Os resumos automáticos também passam a usar ele.
+- **Busca da Kurisu acha a entrada certa:** um trecho que só repetia as palavras, ou que era apenas mais novo, passava na frente do mais parecido. Agora todos são comparados pela mesma medida, e a data só desempata resultados quase iguais.
 
 ## [0.85.0] - 2026-12-26
 
