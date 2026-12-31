@@ -1,0 +1,30 @@
+/* Tela travada do foco (spec 112): fica por cima do app inteiro e por baixo da trava de entrada (.lk-frame, 1000). */
+.fl-frame { position: fixed; inset: 0; z-index: 900; overflow: auto; }
+.fl-body {
+  min-height: 100%; box-sizing: border-box; display: grid; justify-items: center; align-content: space-evenly; gap: var(--ds-space-4);
+  padding: calc(var(--ds-space-5) + var(--ds-safe-top)) var(--ds-space-4) calc(var(--ds-space-5) + var(--ds-safe-bottom)); text-align: center;
+}
+.fl-body > .kn-dial { width: min(100%, 420px, 52dvh); }
+.fl-now { display: grid; justify-items: center; gap: var(--ds-space-1); min-width: 0; max-width: 100%; }
+/* O desenho da árvore tem uma folga em cima, para a copa grande caber. */
+.fl-now > svg { margin-top: calc(var(--ds-space-6) * -1); }
+.fl-now b { color: var(--ds-ink-1); font-size: 56px; line-height: 1; }
+.fl-now span { color: var(--ds-ink-2); font-size: var(--ds-text-lg); }
+.fl-now p { margin: 0; max-width: 34ch; overflow-wrap: anywhere; color: var(--ds-ink-2); text-wrap: pretty; }
+.fl-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ds-space-2); }
+.fl-hint { margin: 0; max-width: 34ch; color: var(--ds-ink-3); font-size: var(--ds-text-sm); text-wrap: pretty; }
+.fl-act { display: grid; justify-items: center; gap: var(--ds-space-3); }
+
+/* Celular baixinho: disco e relógio menores, para os botões ficarem à vista. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .fl-body { gap: var(--ds-space-2); padding-block: calc(var(--ds-space-3) + var(--ds-safe-top)) calc(var(--ds-space-3) + var(--ds-safe-bottom)); }
+  .fl-body > .kn-dial { width: min(100%, 42dvh); }
+  .fl-now > svg { width: 80px; height: 80px; }
+  .fl-now b { font-size: 44px; }
+}
+
+/* Celular deitado: o disco de um lado, o resto do outro. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .fl-body { grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; column-gap: var(--ds-space-6); }
+  .fl-body > .kn-dial { grid-row: 1 / span 2; width: min(44vw, 82dvh); }
+}

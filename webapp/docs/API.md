@@ -128,8 +128,8 @@ Só `POST /token` usa a sessão normal (o app chama ao abrir e renova). Limites:
 | `GET` | `/api/widgets/day` | Meu dia: `{priorities (até 3), more (até 10), more_count, tomorrow, updated_at}`, com a mesma regra do Hoje. Sem contagem de atraso. |
 | `GET` | `/api/widgets/care` | Maomao: `{blocks, water_ml, bottles, updated_at}`. Nunca devolve comida, sintoma, fase, suplemento, peso ou emoção. |
 | `POST` | `/api/widgets/care/meal` · `/care/water` | `{block, portion, day, at}` · `{bottle_id, quantity (1 ou 0.5), day, at}` → `{status, undo}`. Refeição já planejada só é confirmada. |
-| `GET` | `/api/widgets/now` · `/focus` | Até três sugestões `{task_id, title, first_step, minutes, list}` e o foco em andamento, ou `null`. |
-| `POST` | `/api/widgets/focus/start` · `/focus/{id}/pause` · `/resume` · `/finish` | Mesmas regras de `/api/tasks/focus/*`; `id` 0 é o foco em andamento. `409` se já há um. |
+| `GET` | `/api/widgets/now` · `/focus` | Até três sugestões `{task_id, title, first_step, minutes, list}` e o foco em andamento, ou `null`. O foco traz `ends_at` e `break_ends_at` (nulo sem pausa); pausado, as duas ficam como antes da pausa, e o que falta é `ends_at - paused_at`. |
+| `POST` | `/api/widgets/focus/start` · `/focus/{id}/pause` · `/resume` · `/finish` · `/leave` | Mesmas regras de `/api/tasks/focus/*`; `id` 0 é o foco em andamento. `409` se já há um. `/leave` (spec 112, corpo `{at}`): saiu do app com a trava ligada; encerra como `cancelled` na hora da saída e devolve `undo`, ou conclui, sem `undo`, se o foco já tinha chegado ao fim. |
 | `GET` | `/api/widgets/continue?agents=&pinned=` | Até 4 obras `{agent, ref, title, progress, cover, action}`. |
 | `POST` | `/api/widgets/continue/{agent}/{ref}/advance` | `{from}` → `{undo}`; `409` se o progresso já mudou. |
 | `POST` | `/api/widgets/capture/parse` · `/capture` | Prévia e gravação da janela da Captura. `text` e `fields` podem ir juntos: `fields` (lista e dia do widget) só vale no que o texto não diz. |
@@ -1066,9 +1066,9 @@ O lembrete de domingo (US3) não tem rota REST — é enviado direto ao Telegram
 ### Foco gameficado (spec 037 + spec 062)
 
 Tempo restante nunca é contado só no cliente — `/focus/active` traz `started_at`/duração e o
-widget deriva o countdown localmente entre buscas. `/focus/active` também fecha automaticamente
-qualquer sessão abandonada antes de responder (crédito no máximo o tempo de foco planejado,
-`outcome='abandoned'`). Streak, espécie da árvore e conquistas são sempre calculados na leitura
+widget deriva o countdown localmente entre buscas. `/focus/active` também encerra
+sozinho, antes de responder, a sessão cujo foco e pausa já passaram: chegou ao fim, `completed` com o tempo planejado e o
+check-in do hábito; pausada e esquecida antes do fim, `abandoned` (spec 112). Streak, espécie da árvore e conquistas são sempre calculados na leitura
 — nenhuma delas tem coluna própria no banco.
 
 | Método | Rota | O que faz |

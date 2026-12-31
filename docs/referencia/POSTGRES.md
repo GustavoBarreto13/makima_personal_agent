@@ -1154,7 +1154,7 @@ derivado (motores puros `focus_stats.py`/`focus_achievements.py`, sem banco).
 | `paused_at` | TIMESTAMPTZ | SIM | — | Preenchido = pausada (spec 093). Ao retomar, `started_at` avança o tempo da pausa e o campo volta a `NULL`. |
 | `duration_planned_min` | INT | NÃO | — | Minutos de foco planejados (congelado no início). |
 | `break_planned_min` | INT | NÃO | — | Minutos de pausa planejados (congelado no início). |
-| `outcome` | TEXT | SIM | — | `'completed'` \| `'cancelled'` \| `'abandoned'`; `NULL` enquanto aberta. **Substitui o antigo `completed` booleano (spec 062)** — distingue desistência ativa do usuário (`cancelled`, com `cancel_reason` opcional) de fechamento automático por timeout (`abandoned`, via `_close_if_abandoned`, sem job/cron). |
+| `outcome` | TEXT | SIM | — | `'completed'` \| `'cancelled'` \| `'abandoned'`; `NULL` enquanto aberta. **Substitui o antigo `completed` booleano (spec 062)** — distingue desistência ativa do usuário (`cancelled`, com `cancel_reason` opcional) de fechamento automático por timeout (`abandoned`, via `_close_if_over`, sem job/cron). Desde a spec 112, quem chega ao fim do foco vira `completed` mesmo sem tocar em nada; `abandoned` ficou só para a pausa esquecida antes do fim. |
 | `cancel_reason` | TEXT | SIM | — | Motivo livre e opcional ("o que te tirou do foco?"), só preenchido quando `outcome='cancelled'`. |
 | `note` | TEXT | SIM | — | Nota opcional ao concluir. |
 

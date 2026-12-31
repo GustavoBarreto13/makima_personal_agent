@@ -3,20 +3,24 @@
 // a cada segundo — por isso sobrevive a recarregar a página sem perder precisão.
 
 import { useEffect, useState } from 'react'
-import { Button, Chip, Field, IconButton, Input, Modal, Select, Textarea, confirm, toast } from '../../../design'
+import { Button, Chip, Field, IconButton, Input, Modal, Select, Textarea, Toggle, confirm, toast } from '../../../design'
 import { kaguyaApi } from '../api'
 import type { CheckInBefore, FocusActivity, FocusSession, Habit, Task } from '../types'
+import { lockFocus } from '../../../native/focusNotice'
+import { isNativeApp } from '../../../native/nativeAuth'
+import { setTimerPrefs, useTimerPrefs } from '../../../focusBell/prefs'
 import { FocusTree } from './FocusTree'
+import { TimeDial } from './TimeDial'
 
 // Mensagem de erro legível; o genérico "HTTP 500" cai no texto padrão.
 const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 // Segundos → "MM:SS" (ex.: 90 → "01:30").
-const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
+export const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
 /** Nome do foco na tela. */
 export const focusName = (s: FocusSession) => s.task_title ?? s.habit_name ?? s.activity?.name ?? 'Foco avulso'
 
-/** Fase, tempo restante e crescimento da árvore, andando a cada segundo. Pausada, o relógio fica parado na hora da pausa. */
+/** Fase e tempo restante (escrito e em minutos, para o disco), andando a cada segundo. Pausada, o relógio fica parado na hora da pausa. */
 export function useFocusClock(session: FocusSession) {
   const [now, setNow] = useState(() => Date.now())
   // Atualiza "agora" a cada segundo; o tempo é recalculado a partir de `started_at`, nunca acumulado.
@@ -25,12 +29,11 @@ export function useFocusClock(session: FocusSession) {
   const elapsed = (at - new Date(session.started_at).getTime()) / 1000
   const focusSec = session.duration_planned_min * 60
   const breakSec = session.break_planned_min * 60
-  // Passou da duração do foco = está na pausa; o restante é contado até o fim da fase atual. `growth` (0–1) é o quanto a árvore já cresceu.
+  // Passou da duração do foco = está na pausa; o restante é contado até o fim da fase atual.
   const phase: 'foco' | 'pausa' = elapsed < focusSec ? 'foco' : 'pausa'
   const remaining = Math.max(0, phase === 'foco' ? focusSec - elapsed : focusSec + breakSec - elapsed)
-  const growth = phase === 'pausa' || !focusSec ? 1 : Math.max(0, Math.min(1, elapsed / focusSec))
   const label = session.paused_at ? 'Pausado' : phase === 'foco' ? 'Foco' : 'Pausa'
-  return { phase, label, growth, time: clock(remaining), elapsedMin: Math.max(0, Math.floor(elapsed / 60)) }
+  return { phase, label, left: remaining / 60, time: clock(remaining), elapsedMin: Math.max(0, Math.floor(elapsed / 60)) }
 }
 
 /** Pausa ou retoma no servidor. Vale para todos os aparelhos. Devolve a sessão nova, ou `null` se não deu. */
@@ -48,20 +51,37 @@ export function toastFocusEnded(message: string, id: number, before: CheckInBefo
   toast(message, { tone: 'success', undo: back })
 }
 
-// Widget flutuante: mostra fase (foco/pausa), contagem regressiva e a árvore crescendo; botões pausar, concluir e desistir.
+/** Liga e desliga o sinal do fim, neste aparelho. No app Android quem manda no som é o próprio sistema. */
+export function SoundButton({ size = 16 }: { size?: number }) {
+  const { sound } = useTimerPrefs()
+  if (isNativeApp()) return null
+  return <IconButton icon={sound ? 'volume' : 'volume-off'} label={sound ? 'Desligar o som do fim' : 'Ligar o som do fim'} size={size} onClick={() => setTimerPrefs({ sound: !sound })} />
+}
+
+/** Trava o celular neste foco e avisa se a contagem para voltar não vai aparecer (spec 112). */
+async function lockPhone(session: FocusSession): Promise<void> {
+  try {
+    if (!await lockFocus(session)) toast('Os avisos da Makima estão desligados no Android. Se você sair, a contagem para voltar não aparece.', { duration: 10_000 })
+  } catch { toast('Não deu para travar agora. O foco continua.', { tone: 'error' }) }
+}
+
+// Timer flutuante: o disco com o tempo que falta, a fase e a contagem; botões de som, pausar, concluir e desistir.
 export function FocusWidget({ session, onPause, onFinish, onCancel }: { session: FocusSession; onPause: () => void; onFinish: () => void; onCancel: () => void }) {
   const t = useFocusClock(session)
   return (
     <aside className="kn-fw" aria-label="Sessão de foco em andamento">
-      <FocusTree minutes={session.duration_planned_min} outcome={null} growth={t.growth} color={session.project_color ?? undefined} size={44} />
+      <TimeDial left={t.left} phase={t.phase} />
       <div className="kn-fw-info">
         <span className="ds-mono">{t.label}</span>
         <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
         <span className="kn-fw-task">{focusName(session)}</span>
       </div>
+      <SoundButton />
+      {isNativeApp() && t.phase === 'foco' && <IconButton icon="blocked" label="Travar o celular neste foco" size={16} onClick={() => void lockPhone(session)} />}
       <IconButton icon={session.paused_at ? 'play' : 'pause'} label={session.paused_at ? 'Retomar foco' : 'Pausar foco'} size={16} onClick={onPause} />
       <IconButton icon="check" label="Concluir sessão" size={16} onClick={onFinish} />
-      <IconButton icon="close" label="Desistir da sessão" size={16} onClick={onCancel} />
+      {/* Na pausa a árvore já é da pessoa: não há do que desistir. */}
+      {t.phase === 'foco' && <IconButton icon="close" label="Desistir da sessão" size={16} onClick={onCancel} />}
     </aside>
   )
 }
@@ -78,6 +98,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
   const [breakMin, setBreakMin] = useState(5)
   const [custom, setCustom] = useState(false)
   const [starting, setStarting] = useState(false)
+  const { lock } = useTimerPrefs()
   const [target, setTarget] = useState<Target>(task ? 'task' : habitId ? 'habit' : 'none')
   const [habits, setHabits] = useState<Habit[]>([])
   const [habit, setHabit] = useState<number | null>(habitId ?? null)
@@ -102,12 +123,13 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
   const start = async (force = false): Promise<void> => {
     setStarting(true)
     try {
-      await kaguyaApi.focus.start({
+      const session = await kaguyaApi.focus.start({
         task_id: target === 'task' ? (task?.id ?? null) : null,
         habit_id: target === 'habit' ? habit : null,
         ...(target === 'activity' && chosen && { activity: { kind: chosen.kind, ref: chosen.ref } }),
         focus_min: focusMin, break_min: breakMin, force,
       })
+      if (lock && isNativeApp()) void lockPhone(session)
       onStarted()
       onClose()
     } catch (e) {
@@ -171,6 +193,12 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
         <div className="kn-props">
           <Field label="Foco (min)">{(c) => <Input {...c} type="number" min={1} value={focusMin} onChange={(e) => setFocusMin(Math.max(1, Number(e.target.value) || 1))} />}</Field>
           <Field label="Pausa (min)">{(c) => <Input {...c} type="number" min={0} value={breakMin} onChange={(e) => setBreakMin(Math.max(0, Number(e.target.value) || 0))} />}</Field>
+        </div>
+      )}
+      {isNativeApp() && (
+        <div className="kn-sound">
+          <span>Travar o celular<small className="kn-wrap">Se sair do app, você tem 15 segundos para voltar antes de perder esta árvore.</small></span>
+          <Toggle checked={lock} onChange={(on) => setTimerPrefs({ lock: on })} label="Travar o celular" />
         </div>
       )}
     </Modal>

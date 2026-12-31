@@ -16,10 +16,14 @@ export function gcalCalendarId(cal: string): string {
 }
 
 import { api } from '../../lib/api'
+import { focusChanged } from '../../focusBell/bell'
 import { writeOrQueue } from '../../lib/offlineWrites'
 import { todayLocalISO } from '../violet/dateUtils'  // "hoje" no fuso local (helper canônico do projeto)
 import type { StatsPayload } from '../../design/core/stats'
 import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, TaskExperimentInfo, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, FocusActivity, TaskFocusSummary, CheckInBefore, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
+
+/** Avisa todas as janelas que o foco mudou: o sinal do fim é remarcado na hora (spec 111). */
+const told = <T,>(change: Promise<T>): Promise<T> => change.then((r) => { focusChanged(); return r })
 
 // Regra de recorrência enviada ao backend (a âncora é derivada do due_date lá).
 interface RecurrenceInput {
@@ -500,20 +504,20 @@ export const kaguyaApi = {
     prefs: () => api.get<FocusPrefs>(`${BASE}/focus/prefs`),
     active: () => api.get<FocusSession | null>(`${BASE}/focus/active`),
     start: (body: { task_id?: number | null; habit_id?: number | null; focus_min: number; break_min: number; force?: boolean; /** false = esta duração não vira o novo padrão. */ remember?: boolean; activity?: Pick<FocusActivity, 'kind' | 'ref'> | null }) =>
-      api.post<FocusSession>(`${BASE}/focus/start`, body),
+      told(api.post<FocusSession>(`${BASE}/focus/start`, body)),
     /** O que pode dar nome a um foco. */
     activities: () => api.get<FocusActivity[]>(`${BASE}/focus/activities`),
-    extend: (id: number) => api.post<FocusSession>(`${BASE}/focus/${id}/extend`, {}),
+    extend: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/extend`, {})),
     /** Desfaz o começo: a sessão some, como se não tivesse sido iniciada. */
-    discard: (id: number) => api.del<MutationResult>(`${BASE}/focus/${id}`),
-    pause: (id: number) => api.post<FocusSession>(`${BASE}/focus/${id}/pause`, {}),
-    resume: (id: number) => api.post<FocusSession>(`${BASE}/focus/${id}/resume`, {}),
+    discard: (id: number) => told(api.del<MutationResult>(`${BASE}/focus/${id}`)),
+    pause: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/pause`, {})),
+    resume: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/resume`, {})),
     /** Desfaz a conclusão ou a desistência recente. */
-    reopen: (id: number, before?: CheckInBefore | null) => api.post<FocusSession>(`${BASE}/focus/${id}/reopen`, { check_in_before: before ?? null }),
+    reopen: (id: number, before?: CheckInBefore | null) => told(api.post<FocusSession>(`${BASE}/focus/${id}/reopen`, { check_in_before: before ?? null })),
     finish: (id: number, note?: string) =>
-      api.post<FinishFocusResult>(`${BASE}/focus/${id}/finish`, { note }),
+      told(api.post<FinishFocusResult>(`${BASE}/focus/${id}/finish`, { note })),
     cancel: (id: number, reason?: string) =>
-      api.post<MutationResult>(`${BASE}/focus/${id}/cancel`, { reason }),
+      told(api.post<MutationResult>(`${BASE}/focus/${id}/cancel`, { reason })),
     today: () => api.get<FocusDayStats>(`${BASE}/focus/today`),
     week: () => api.get<FocusWeekStats>(`${BASE}/focus/week`),
     history: (date?: string) =>

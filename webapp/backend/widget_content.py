@@ -376,8 +376,8 @@ def focus() -> Optional[dict]:
     """Ler o foco em andamento, venha ele do celular ou do computador.
 
     Returns:
-        `{id, task_id, title, started_at, ends_at, paused_at, minutes}` ou `None`. Com `ends_at`, o relógio do Android
-        conta sozinho, sem perguntar ao servidor.
+        `{id, task_id, title, started_at, ends_at, break_ends_at, paused_at, minutes}` ou `None`. Com as horas dos dois
+        fins, o Android conta e toca sozinho, sem perguntar ao servidor. Sem pausa planejada, `break_ends_at` é nulo.
     """
     from agents.kaguya.tools_focus import get_active_session
     from webapp.backend.hub_week import private_ids
@@ -389,10 +389,11 @@ def focus() -> Optional[dict]:
     title = s.get("task_title") or s.get("habit_name") or (s.get("activity") or {}).get("name") or "Foco"
     task_id = s.get("task_id")
     private = is_private(title) or bool(task_id and private_ids([task_id]))
-    # Pausado, o fim anda junto com o relógio: o tempo que falta é o de quando parou.
-    ends = started + timedelta(minutes=int(s["duration_planned_min"])) + ((now_sp() - paused) if paused else timedelta())
+    # Pausado, a hora do fim fica a de antes da pausa: o aparelho faz `ends_at - paused_at` para saber quanto falta.
+    ends = started + timedelta(minutes=int(s["duration_planned_min"]))
+    break_ends = ends + timedelta(minutes=int(s["break_planned_min"]))
     out = {"id": s["id"], "task_id": task_id, "title": PRIVATE_TITLE if private else title, "minutes": int(s["duration_planned_min"]),
-           "started_at": started.isoformat(), "ends_at": ends.isoformat(), "paused_at": paused.isoformat() if paused else None}
+           "started_at": started.isoformat(), "ends_at": ends.isoformat(), "break_ends_at": break_ends.isoformat() if break_ends > ends else None, "paused_at": paused.isoformat() if paused else None}
     return {**out, "private": True} if private else out
 
 
@@ -434,6 +435,21 @@ def finish_focus(session_id: int) -> dict:
 
     done = _checked(finish_session(session_id))["session"]
     return {"status": "ok", "focus": None, "undo": {"kind": "focus_finish", "ref": session_id, "before": {"check_in": done["check_in_before"]}}}
+
+
+def leave_focus(session_id: int, at: Optional[datetime]) -> dict:
+    """Encerrar o foco travado porque a pessoa saiu do app e não voltou em 15 segundos (spec 112).
+
+    Args:
+        session_id: Número do foco.
+        at: Hora em que ela saiu. Um envio atrasado não pode transformar a saída em foco concluído.
+    """
+    from agents.kaguya.tools_focus import leave_session
+
+    done = _checked(leave_session(session_id, at))
+    # Se o foco já tinha chegado ao fim, a árvore é da pessoa: não há o que desfazer.
+    undo_ = {"kind": "focus_finish", "ref": session_id, "before": {}} if done["outcome"] == "cancelled" else None
+    return {"status": "ok", "focus": focus(), "undo": undo_}
 
 
 def _undo_focus_start(ref: Any, _before: dict) -> None:

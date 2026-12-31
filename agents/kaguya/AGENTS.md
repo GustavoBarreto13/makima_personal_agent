@@ -538,22 +538,28 @@ do servidor).
 **Desfecho de 3 vias (`outcome`, spec 062) — substitui o antigo `completed` booleano.** Um
 booleano só distinguia "deu certo" de "não deu certo"; `outcome` distingue **desistência ativa**
 (`cancelled`, via `cancel_session(session_id, reason)` — motivo em texto livre e **opcional**,
-"o que te tirou do foco?") de **abandono por timeout** (`abandoned`, via `_close_if_abandoned`,
-sem o usuário ter voltado ao painel). É essa distinção que torna "onde eu falhei" uma pergunta
+"o que te tirou do foco?") de **pausa esquecida** (`abandoned`, via `_close_if_over`: pausou antes do fim e não
+voltou). É essa distinção que torna "onde eu falhei" uma pergunta
 respondível pelo overview — antes da 062, sessões falhadas eram simplesmente filtradas de toda
 estatística.
 
-`get_active_session()` fecha automaticamente qualquer sessão **abandonada** antes de responder:
-se o tempo decorrido já passou de `duration_planned_min + break_planned_min` e a sessão ainda
-está aberta, ela é fechada com `outcome='abandoned'` e `ended_at = started_at +
-duration_planned_min` — creditando **no máximo** o tempo de foco planejado, nunca a pausa nem
-o tempo real até o usuário voltar ao painel. Sem job/cron: a checagem acontece na própria
-leitura (mesmo padrão de "nada persistido derivado").
+**Chegar ao fim já é concluir (spec 112).** `get_active_session()` chama `_close_if_over` antes de responder: se o foco e
+a pausa já passaram, a sessão fecha como `completed` no fim planejado do foco (`_complete_if_reached`), com o check-in do
+hábito. Desistir, sair do app ou começar outro depois desse ponto também conclui, e a resposta diz qual foi (`outcome`).
+Sessão pausada antes do fim e esquecida por mais de 12 h vira `abandoned`. Sem job/cron: a checagem acontece na leitura.
 
 No máximo **uma** sessão ativa por vez (`ended_at IS NULL`) — garantido por índice único
 parcial (`uq_focus_sessions_open`, mesmo padrão de `uq_task_weekly_reviews_open` da spec 035).
 Iniciar outra com uma já ativa exige `force=True` (o frontend confirma com o usuário antes;
 a sessão substituída vira `outcome='cancelled'`, não abandonada).
+
+**Timer visual e sinal (spec 111).** Só telas: disco de 60 minutos e sinal de escola no fim do foco e da pausa, tocado pelo
+aparelho a partir de `started_at` e das durações. Nada novo é gravado. O sinal da pausa só toca se a sessão continuar aberta:
+"Concluir" no fim do foco encerra a sessão, e com ela a pausa.
+
+**Trava do celular (spec 112).** Só no app Android e desligada por padrão. Quem sai do app e não volta em 15 segundos chega
+aqui por `leave_session(session_id, at)`: encerra como `cancelled`, motivo "Saí do app", na hora `at` da saída (ela pode
+chegar depois, sem internet). O Desfazer é o mesmo `reopen`. Não é tool do Hermes. A trava em si mora no `FocusLock.kt`.
 
 **Vínculo com hábitos (spec 062) — dois caminhos complementares, não excludentes:**
 

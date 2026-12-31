@@ -13,6 +13,8 @@ export interface ToastItem {
   tone: ToastTone
   /** Se houver, o toast mostra "Desfazer". */
   undo?: () => void
+  /** Botão próprio do aviso (ex.: "Parar" o sinal do foco). */
+  action?: { label: string; run: () => void }
   /** ms até sumir (padrão 4200; erro com desfazer dura mais). */
   duration: number
   /** Chamado só quando a pessoa fecha no ✕ (não quando o tempo acaba). */
@@ -25,6 +27,7 @@ export interface ToastItem {
 export interface ToastOptions {
   tone?: ToastTone
   undo?: () => void
+  action?: { label: string; run: () => void }
   duration?: number
   onClose?: () => void
   hotkey?: () => boolean
@@ -56,6 +59,7 @@ export function toast(message: string, opts: ToastOptions = {}): number {
     message,
     tone: opts.tone ?? 'info',
     undo: opts.undo,
+    action: opts.action,
     duration: opts.duration ?? (opts.undo ? 6000 : 4200),
     onClose: opts.onClose,
     hotkey: opts.hotkey,

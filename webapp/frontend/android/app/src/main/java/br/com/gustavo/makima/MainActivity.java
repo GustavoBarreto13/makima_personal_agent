@@ -1,6 +1,8 @@
 package br.com.gustavo.makima;
 
 import android.os.Bundle;
+import android.view.MotionEvent;
+import br.com.gustavo.makima.focus.FocusLock;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -24,4 +26,20 @@ public class MainActivity extends BridgeActivity {
         // Atalhos do ícone: fora da linha da tela, porque desenhar os ícones leva um instante.
         new Thread(() -> Shortcuts.publish(getApplicationContext())).start();
     }
+
+    // Trava do foco (spec 112): ela precisa saber quando a Makima entra e sai da frente, e de cada toque na tela.
+    @Override
+    public void onStart() { super.onStart(); FocusLock.started(this); }
+
+    @Override
+    public void onResume() { super.onResume(); FocusLock.resumed(this); }
+
+    @Override
+    public void onPause() { FocusLock.paused(); super.onPause(); }
+
+    @Override
+    public void onStop() { super.onStop(); FocusLock.stopped(this); }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent toque) { return FocusLock.touched(toque) || super.dispatchTouchEvent(toque); }
 }

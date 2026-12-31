@@ -754,8 +754,10 @@ def widget_focus_start(body: FocusBody, _: dict = Depends(require_widget)) -> di
 
 
 @router.post("/focus/{session_id}/{step}")
-def widget_focus_step(session_id: int, step: Literal["pause", "resume", "extend", "finish"], _: dict = Depends(require_widget)) -> dict:
+def widget_focus_step(session_id: int, step: Literal["pause", "resume", "extend", "finish", "leave"], body: Optional[Touch] = None, _: dict = Depends(require_widget)) -> dict:
     """Pausar, retomar ou encerrar o foco. `0` é o foco em andamento: o widget ainda não sabe o número do que acabou de começar."""
+    if step == "leave":  # saiu do app com a trava ligada
+        return _run(widget_content.leave_focus, session_id, touch_moment(body)[1])
     session_id = session_id or (widget_content.focus() or {"id": 0})["id"]
     if step == "finish":
         return _run(widget_content.finish_focus, session_id)

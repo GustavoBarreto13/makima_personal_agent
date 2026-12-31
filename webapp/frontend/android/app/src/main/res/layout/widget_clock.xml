@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- O cronômetro do foco. O Android conta o tempo sozinho; o anel avança a cada atualização. -->
+<!-- O disco do foco. No widget estreito, o tempo e a fase ficam no miolo dele. O Android conta o tempo sozinho. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/wg_row"
     android:layout_width="92dp"
@@ -25,6 +25,7 @@
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
         android:maxLines="1"
+        android:paddingBottom="11dp"
         android:textSize="20sp" />
 
     <TextView
@@ -34,6 +35,16 @@
         android:fontFamily="sans-serif-medium"
         android:gravity="center"
         android:maxLines="1"
+        android:paddingBottom="11dp"
         android:textSize="20sp"
         android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/wg_label"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingTop="24dp"
+        android:textSize="10sp" />
 </FrameLayout>

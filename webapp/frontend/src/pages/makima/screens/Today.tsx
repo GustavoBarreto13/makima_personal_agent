@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, ErrorState, Icon, IconButton, LoadingState, Page, Toggle, toast, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
+import { TimeDial } from '../../kaguya/components/TimeDial'
 import { readJSON } from '../../../design/core/ports'
 import { webStorage } from '../../../design/headless/web'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
@@ -274,8 +275,10 @@ function FocusLead({ focus, title, loadedAt, go, onZero }: { focus: FocusNow; ti
   const time = left === null ? '' : left === 0 ? ' · terminando…' : ` · ${remaining(left)} restantes`
   return (
     <div className="mk-now">
-      <h3>{title}</h3>
-      <p>{what}{time}</p>
+      <div className="mk-now-dial">
+        <div><h3>{title}</h3><p>{what}{time}</p></div>
+        {left !== null && <TimeDial left={left / 60} phase={focus.phase === 'pausa' ? 'pausa' : 'foco'} />}
+      </div>
       <Button variant="primary" block icon="focus" onClick={() => go(focus.href)}>Voltar ao foco</Button>
     </div>
   )

@@ -7,6 +7,7 @@ import { Button, ErrorState, Heatmap, LoadingState, Page, SectionHeader, Segment
 import { addDaysISO, fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { Achievements, FocusForest, HourBars, Rankings } from '../components/FocusViews'
+import { TimerSettings } from '../components/TimerSettings'
 import { useKaguya } from '../context'
 import { fmtMinutes } from '../lib/taskView'
 import { useLoad } from '../lib/useLoad'
@@ -28,6 +29,7 @@ export function periodStart(period: Period, today: string): string {
 
 export function Focus() {
   const k = useKaguya()
+  const [tuning, setTuning] = useState(false) // ajustes do timer abertos
   const [period, setPeriod] = useState<Period>('month')
   // O mapa de calor é sempre do ano corrente, independente do período escolhido nos números.
   const year = Number(k.today.slice(0, 4))
@@ -47,7 +49,9 @@ export function Focus() {
       <div className="kn-quick">
         <SegmentedControl<Period> label="Período" value={period} onChange={setPeriod} options={PERIODS} />
         <Button variant="primary" icon="play" onClick={() => k.startFocus({})}>Iniciar foco</Button>
+        <Button variant="ghost" icon="sliders" onClick={() => setTuning(true)}>Ajustes do timer</Button>
       </div>
+      {tuning && <TimerSettings onClose={() => setTuning(false)} />}
       <p className="ds-hint">Cada sessão vira uma árvore. Desistir não apaga a floresta.</p>
 
       {state.status === 'loading' && <LoadingState variant="stat" count={4} />}

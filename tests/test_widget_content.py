@@ -130,6 +130,12 @@ def test_foco_captura_e_episodio_vao_e_voltam(banco):
     assert inicio["focus"]["minutes"] == 15
     with pytest.raises(c.WidgetError):  # só um foco por vez
         c.start_focus(None, 15, None)
+    # O celular toca nos dois fins. Parado há 10 minutos, `ends_at - paused_at` ainda é o que faltava ao parar.
+    c.pause_focus(inicio["focus"]["id"], True)
+    banco("UPDATE focus_sessions SET started_at = NOW() - INTERVAL '12 minutes', paused_at = NOW() - INTERVAL '10 minutes' WHERE id = %(id)s", {"id": inicio["focus"]["id"]})
+    hora = {k: c.datetime.fromisoformat(c.focus()[k]) for k in ("ends_at", "break_ends_at", "paused_at")}
+    assert (hora["ends_at"] - hora["paused_at"]).total_seconds() == 13 * 60
+    assert hora["break_ends_at"] > hora["ends_at"]
     fim = c.finish_focus(inicio["focus"]["id"])
     assert c.focus() is None
     _undo(fim)

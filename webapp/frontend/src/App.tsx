@@ -53,6 +53,8 @@ import { ErrorState } from './design/ui/feedback'        // Estado de erro padr�
 import { AreaLock } from './native/AreaLock'             // Trava dos agentes protegidos (app Android)
 import { AppLock } from './native/AppLock'              // Bloqueio por biometria ao abrir o app Android
 import { DesktopGo } from './native/DesktopGo'          // Pedidos de tela vindos do programa do Windows
+import { FocusBell } from './focusBell/FocusBell'        // Sinal do fim do foco e da pausa, em qualquer tela (spec 111)
+import { FocusLock } from './focusLock/FocusLock'       // Tela travada do foco no celular (spec 112)
 import { NativeBridge } from './native/NativeBridge'    // Deep links, botão voltar, privacidade e push (app Android)
 
 // Tipo que representa os dados do usuário retornados pelo endpoint /auth/me
@@ -325,6 +327,9 @@ function App() {
       <NativeBridge />
       <DesktopGo />
       <NavMemory />
+      <FocusBell />
+      {/* App Android: tela travada do foco, por cima de tudo menos do bloqueio de entrada. */}
+      <FocusLock />
       {/* App Android: bloqueio por biometria ao abrir; cobre a tela sem desmontar o que está aberto. */}
       <AppLock />
       {/* Página inicial escolhida em Preferências, só na abertura do app. */}

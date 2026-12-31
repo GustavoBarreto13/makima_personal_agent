@@ -23,16 +23,20 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Continuar de onde parou (spec 103):** a nota ou a conversa oferece voltar ao ponto do outro aparelho, sem mover a tela sozinha. Dá para mandar link, texto ou arquivo, e escolher avisar só no aparelho em uso.
 - **Calendário em cartões (spec 109):** uma visão nova na Kaguya, ao lado de Dia, Semana e Mês, com letra maior e o título inteiro. Arraste para mudar de dia, crie e conclua ali mesmo, com Desfazer. Tem abas Sem data e Todas, um menu Propriedades e, no celular, o mês com a lista do dia.
 - **Filtros ao lado da lista, em todos os agentes (spec 110):** o botão Filtros abre um painel à direita; no celular, uma folha. Cada opção diz quantos itens traria, o que está ligado aparece na linha com um x, e Limpar tem Desfazer. Vale para Kaguya, Nami, Violet, Komi, Kurisu, Akane, Marin, Mai, Frieren, Futaba, Yato, Maomao e Avisos.
+- **Timer visual do foco (spec 111):** um disco de 60 minutos em arco-íris, em que a cor que sobra é o tempo que falta; a pausa é verde. No fim do foco e no fim da pausa toca o sinal de escola japonesa, no site, no computador e no celular. Dá para usar uma cor só, trocar pelo seu som ou desligar.
+- **Travar o celular no foco (spec 112):** ao começar um foco no app Android, ligue "Travar o celular". A Makima fica fixa e acesa na tela, com o disco grande e a árvore crescendo. Se sair, você tem 15 segundos para voltar; depois disso o foco para, com Desfazer. Pausar, apagar a tela e atender ligação não custam nada, e no fim o celular se solta sozinho.
 - **Salvar filtro (Kaguya):** o que você montou na Lista, no Quadro, na Matriz ou no Calendário vira um filtro da barra lateral.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
 
 ### Changed
+- **Foco:** quem chega ao fim do tempo já ganha a árvore, sem precisar tocar em Concluir. O hábito ligado ao foco também é marcado.
 - **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
 - **Hábito "Fechar o dia na Maomao" se marca sozinho:** conta quando há uma refeição registrada ("não comi" também vale) e você respondeu estresse ou cansaço. O lembrete de qualquer hábito automático não toca mais se ele já foi cumprido.
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
+- **Foco no celular:** pausado, o widget e o aviso somavam a pausa ao tempo que faltava. O aviso do fim do foco saía sem som.
 - **Filtros da Kaguya:** as regras avançadas não se perdem ao fechar nem ao sair da tela; "Só no Meu Dia" traz só o de hoje; Quadro e Calendário dizem quais filtros estão ligados; as contagens não misturam subtarefas com tarefas; e o filtro de Lista não some mais ao voltar para a tela.
 - **Avisos:** filtrar por agente não esconde mais o que está esperando você daquele agente.
 - **Mudar a data leva o horário reservado junto** (Kaguya): no Mês do Calendário, nos atalhos das listas, no Eisenhower, em "Adiar", pelos bots e nos experimentos. Hora e duração ficam iguais. Antes só a data mudava e a tarefa ficava no dia antigo do calendário. Tirar a data também tira o horário, com Desfazer.

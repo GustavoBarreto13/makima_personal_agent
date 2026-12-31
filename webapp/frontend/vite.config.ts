@@ -34,7 +34,7 @@ export default defineConfig({
       workbox: {
         // Arquivos do app que entram no cache logo na instalação. As imagens grandes dos
         // personagens ficam de fora: são guardadas sob demanda (regra de imagens abaixo).
-        globPatterns: ['**/*.{js,css,html,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'favicon.png'],
+        globPatterns: ['**/*.{js,css,html,woff2}', 'pwa-*.png', 'apple-touch-icon.png', 'favicon.png', 'assets/sinal-*.mp3'],
         // O bundle principal passou de 2 MiB (limite padrão do precache) com o Caderno técnico: sobe o teto para 4 MiB.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // Pacotes pesados que só carregam sob demanda (diagramas, desenho, fórmulas): ficam de fora do precache da

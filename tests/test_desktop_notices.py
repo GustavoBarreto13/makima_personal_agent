@@ -118,3 +118,44 @@ def test_desfazer_a_conclusao_volta_o_foco_e_o_habito(antes):
     assert run_select(marcado) == estado
     # Segundo toque: o foco já voltou, e nada muda
     assert tools_focus.reopen_session(id, fim["check_in_before"])["status"] == "error"
+
+
+def _sessao(id):
+    """O que ficou gravado de um foco"""
+    return run_select("SELECT outcome, EXTRACT(EPOCH FROM ended_at - started_at) / 60 AS minutos FROM focus_sessions WHERE id = %(id)s", {"id": id})[0]
+
+
+@pytest.mark.parametrize("como, minutos, desfecho", [
+    ("sozinho", 31, "completed"), ("desistir", 27, "completed"), ("outro", 27, "completed"), ("desistir", 20, "cancelled"),
+])
+def test_quem_chega_ao_fim_do_foco_concluiu_mesmo_sem_tocar_em_nada(como, minutos, desfecho):
+    habito = run_select("INSERT INTO habits (name) VALUES ('Estudar') RETURNING id")[0]["id"]
+    id = tools_focus.start_session(habit_id=habito, focus_min=25, break_min=5)["id"]
+    run_dml(f"UPDATE focus_sessions SET started_at = now() - INTERVAL '{minutos} minutes' WHERE id = %(id)s", {"id": id})
+    if como == "sozinho":
+        assert tools_focus.get_active_session() is None
+    elif como == "desistir":
+        tools_focus.cancel_session(id)
+    else:
+        tools_focus.start_session(force=True)
+    gravado = _sessao(id)
+    assert gravado["outcome"] == desfecho and float(gravado["minutos"]) == pytest.approx(min(minutos, 25), abs=0.1)
+    # O hábito ligado ao foco só é marcado quando ele chega ao fim
+    assert len(run_select(f"SELECT 1 FROM habit_checkins WHERE habit_id = {habito}")) == (desfecho == "completed")
+
+
+def test_sair_do_app_com_a_trava_vale_na_hora_da_saida_e_tem_desfazer():
+    from webapp.backend import widget_content
+
+    id = tools_focus.start_session(focus_min=25)["id"]
+    # Saiu aos 21 minutos, e o celular só teve internet 5 minutos depois: não pode virar foco concluído
+    run_dml("UPDATE focus_sessions SET started_at = now() - INTERVAL '26 minutes' WHERE id = %(id)s", {"id": id})
+    saiu = widget_content.leave_focus(id, widget_content.now_sp() - timedelta(minutes=5))
+    assert _sessao(id)["outcome"] == "cancelled"
+    widget_content.undo("teste@exemplo.com", **saiu["undo"])
+    assert tools_focus.get_active_session()["remaining_sec"] == pytest.approx(4 * 60, abs=5)
+    # Pausado em outro aparelho: sair do app não encerra nada
+    tools_focus.pause_session(id, True)
+    with pytest.raises(widget_content.WidgetError):
+        widget_content.leave_focus(id, widget_content.now_sp())
+    assert tools_focus.get_active_session()["paused_at"]

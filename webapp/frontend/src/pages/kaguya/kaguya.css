@@ -264,13 +264,32 @@
   display: flex; align-items: center; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-space-4);
   border: 1px solid var(--ds-glass-border, var(--ds-line)); border-radius: var(--ds-r-lg); background: var(--ds-card); box-shadow: var(--ds-shadow-lg);
 }
-.kn-fw-info { display: flex; flex-direction: column; min-width: 90px; }
+.kn-fw-info { display: flex; flex-direction: column; flex: 1; min-width: 74px; }
+.kn-fw > .kn-dial { width: 72px; }
+/* Com uma janela aberta, ele sai da frente: no celular, cobria os campos dela. */
+.ds-frame:has(.ds-ov:not([data-modeless])) .kn-fw { visibility: hidden; }
+/* Os avisos sobem para cima do timer: "O foco acabou" cobria justamente o Concluir. */
+.ds-frame:has(.kn-fw):not(:has(.ds-ov:not([data-modeless]))) .ds-toasts { bottom: calc(var(--ds-space-4) + 108px); }
+@media (max-width: 640px) { .ds-frame:has(.kn-fw):not(:has(.ds-ov:not([data-modeless]))) .ds-toasts { bottom: calc(var(--ds-space-8) + var(--ds-space-6) + 100px); } }
+
+.kn-sound { display: flex; align-items: center; gap: var(--ds-space-2); min-height: 44px; }
+.kn-sound > span { flex: 1; min-width: 0; color: var(--ds-ink-1); }
+.kn-sound small { display: block; overflow: hidden; color: var(--ds-ink-3); font-size: var(--ds-text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.kn-sound small.kn-wrap { white-space: normal; text-wrap: pretty; }
+
+/* Disco do foco (spec 111): a cor que sobra é o tempo que falta. */
+.kn-dial { flex: none; display: block; aspect-ratio: 1; }
+.kn-dial-bg { fill: color-mix(in oklab, var(--ds-ink-1) 9%, var(--ds-card)); }
+.kn-dial-mark { stroke: var(--ds-ink-3); }
+.kn-dial text { fill: var(--ds-ink-2); font: 600 11px var(--ds-font-ui, inherit); }
+.kn-dial-hand { stroke: var(--ds-ink-1); stroke-width: 2; }
+.kn-dial-hub { fill: var(--ds-card); stroke: var(--ds-ink-1); stroke-width: 2; }
 .kn-fw-info .ds-mono { color: var(--ds-ink-4); font-size: var(--ds-text-xs); text-transform: uppercase; letter-spacing: 0.1em; }
 .kn-fw-info b { color: var(--ds-ink-1); font-size: var(--ds-text-xl); }
 .kn-fw-task { max-width: 160px; overflow: hidden; color: var(--ds-ink-3); font-size: var(--ds-text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .kn-fc-tree { display: flex; justify-content: center; }
 .kn-center { text-align: center; }
-@media (max-width: 640px) { .kn-fw { inset-inline: var(--ds-space-3); inset-block-end: calc(var(--ds-space-8) + var(--ds-space-6)); } .kn-forest-day { flex-basis: 110px; } }
+@media (max-width: 640px) { .kn-fw { gap: var(--ds-space-1); padding: var(--ds-space-2) var(--ds-space-3); inset-inline: var(--ds-space-3); inset-block-end: calc(var(--ds-space-8) + var(--ds-space-6)); } .kn-forest-day { flex-basis: 110px; } }
 
 /* ── Hábitos ── */
 .kn-habits { display: flex; flex-direction: column; gap: var(--ds-space-3); }

@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
 import android.widget.RemoteViews
 import br.com.gustavo.makima.R
+import br.com.gustavo.makima.focus.FocusNotice
 import org.json.JSONObject
 
 // Widget Agora (spec 098, US4): uma sugestão por vez, com o primeiro passo, e o foco de 15 minutos. O tempo é contado
@@ -34,8 +37,9 @@ fun drawNow(ctx: Context, id: Int, g: Grid): RemoteViews {
             when {
                 f != null -> {
                     body(focus(f, g, cfg.private, now))
-                    // O anel avança aos poucos, e no fim o cartão muda sozinho.
-                    if (f.pausedAt == null && f.endsAt > now) WidgetUpdater.redrawLater(ctx, "focus", minOf(60_000L, f.endsAt - now) + 300)
+                    // O disco anda de minuto em minuto, e em cada fim o cartão muda sozinho.
+                    val next = listOfNotNull(f.endsAt, f.breakEndsAt).filter { it > now }.minOrNull()
+                    if (f.pausedAt == null && next != null) WidgetUpdater.redrawLater(ctx, "focus", minOf(60_000L, next - now) + 300)
                 }
                 p.finished != null -> {
                     val (task, title) = p.finished
@@ -68,12 +72,23 @@ fun drawNow(ctx: Context, id: Int, g: Grid): RemoteViews {
 private fun start(task: Int, title: String, hidden: Boolean) =
     Taps.act(ActionKind.FOCUS_START, task, if (hidden) "" else title, JSONObject().put("minutes", MINUTES).put("title", if (hidden) "Foco" else title).put("private", hidden))
 
+/** Uma cor a cada 10 minutos, a partir dos últimos. As mesmas de `focusDial.ts`. */
+private val RAINBOW = listOf("#E24B4A", "#D85A30", "#EF9F27", "#639922", "#378ADD", "#7F77DD").map(Color::parseColor)
+private const val DIAL_MIN = 60f
+
 private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): RemoteViews {
     val paused = f.pausedAt != null
-    val left = maxOf(0, f.endsAt - (f.pausedAt ?: now))
+    val at = f.pausedAt ?: now
+    // Acabado o foco, conta a pausa; acabada a pausa, para.
+    val pause = at >= f.endsAt && f.breakEndsAt != null && at < f.breakEndsAt
+    val ends = if (pause) f.breakEndsAt!! else f.endsAt
+    val left = maxOf(0, ends - at)
     val ended = left == 0L
-    val end = clockLabel(f.endsAt).removePrefix("0")
-    val clock = piece(R.layout.widget_clock).apply {
+    val end = clockLabel(ends).removePrefix("0")
+    val phase = when { ended -> "Acabou"; paused -> "Pausado"; pause -> "Pausa"; else -> "Foco" }
+
+    /** O tempo em números, contado pelo próprio Android. */
+    fun RemoteViews.count(label: String) = apply {
         val running = !paused && !ended
         show(R.id.wg_clock, running); show(R.id.wg_text, !running)
         // O relógio do Android conta a partir do tempo ligado do aparelho, não da hora do dia.
@@ -81,32 +96,56 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
         setChronometerCountDown(R.id.wg_clock, true)
         ink(R.id.wg_clock) { it.ink1 }
         setTextViewText(R.id.wg_text, "%d:%02d".format(left / 60_000, left / 1000 % 60)); ink(R.id.wg_text) { it.ink1 }
-        setImageViewBitmap(R.id.wg_ring_track, ring(1f)); tint(R.id.wg_ring_track) { soft(it) }
-        val whole = maxOf(1L, f.minutes * 60_000L)
-        setImageViewBitmap(R.id.wg_ring, ring(1f - left.toFloat() / whole)); tint(R.id.wg_ring) { it.accent }
-        setContentDescription(R.id.wg_row, when { ended -> "Foco terminou"; paused -> "Foco pausado"; else -> "Foco, termina às ${end.replace(":", " e ")}" })
+        setTextViewText(R.id.wg_label, label); ink(R.id.wg_label) { it.ink2 }
+    }
+
+    val narrow = g.cols <= 2
+    val dial = piece(R.layout.widget_clock).apply {
+        val minutes = left / 60_000f
+        // Estreito, o disco tem um miolo para o tempo caber nele: número por cima da cor não dá para ler.
+        if (narrow) count(phase) else for (part in listOf(R.id.wg_clock, R.id.wg_text, R.id.wg_label)) show(part, false)
+        setImageViewBitmap(R.id.wg_ring_track, dial(DIAL_MIN, false, narrow)); tint(R.id.wg_ring_track) { soft(it) }
+        val rainbow = !pause && FocusNotice.rainbow(ctx)
+        setImageViewBitmap(R.id.wg_ring, dial(minutes, rainbow, narrow))
+        // O Android reaproveita a imagem: sem limpar a tinta, o arco-íris sairia da cor de antes.
+        if (rainbow) setInt(R.id.wg_ring, "setColorFilter", Color.TRANSPARENT) else tint(R.id.wg_ring) { if (pause) it.success else it.accent }
+        setContentDescription(R.id.wg_row, when { ended -> "O foco acabou"; paused -> "Foco pausado"; else -> "$phase, termina às ${end.replace(":", " e ")}" })
         setOnClickPendingIntent(R.id.wg_row, tap(Taps.open("makima://kaguya/foco")))
     }
     val finish = Taps.act(ActionKind.FOCUS_FINISH, f.id, data = JSONObject().put("task_id", f.taskId).put("title", if (private || f.private) "" else f.title))
-    val pause = button(R.layout.widget_button, if (paused) "Retomar" else "Pausar", Taps.act(if (paused) ActionKind.FOCUS_RESUME else ActionKind.FOCUS_PAUSE, f.id))
+    val stop = button(R.layout.widget_button, if (paused) "Retomar" else "Pausar", Taps.act(if (paused) ActionKind.FOCUS_RESUME else ActionKind.FOCUS_PAUSE, f.id))
     val conclude = button(R.layout.widget_button, "Concluir", finish, main = true, say = "Encerrar o foco")
+    // Na pausa já não há foco para parar.
+    val onlyConclude = ended || (pause && !paused)
     // Estreito: só o relógio e um botão.
-    if (g.cols <= 2) {
-        // No meio e com uma folga embaixo, para o anel não encostar no botão. Os 12 dp equilibram a margem direita do relógio.
-        val middle = line(R.layout.widget_line, clock).apply { setInt(R.id.wg_line, "setGravity", Gravity.CENTER); setViewPadding(R.id.wg_line, px(12), 0, 0, px(6)) }
-        return line(R.layout.widget_focus, line(R.layout.widget_column, middle, line(R.layout.widget_line, if (ended) conclude else pause)))
+    if (narrow) {
+        // No meio e com uma folga embaixo, para o disco não encostar no botão. Os 12 dp equilibram a margem direita do relógio.
+        val middle = line(R.layout.widget_line, dial).apply { setInt(R.id.wg_line, "setGravity", Gravity.CENTER); setViewPadding(R.id.wg_line, px(12), 0, 0, px(6)) }
+        return line(R.layout.widget_focus, line(R.layout.widget_column, middle, line(R.layout.widget_line, if (onlyConclude) conclude else stop)))
     }
     val words = text(R.layout.widget_text, if (private) "Foco" else f.title, 14f, if (g.rows > 2) 2 else 1) { it.ink1 }
-    val when_ = text(R.layout.widget_text, when { ended -> "Terminou às $end"; paused -> "Pausado"; else -> "Termina às $end" }, 12f) { it.ink3 }.apply { setViewPadding(R.id.wg_text, 0, 0, 0, 12) }
-    return line(R.layout.widget_focus, clock, line(R.layout.widget_column, words, when_, line(R.layout.widget_line, *listOfNotNull(if (ended) null else pause, conclude).toTypedArray())))
+    val time = piece(R.layout.widget_count).count(when { ended -> "Acabou às $end"; paused -> "Pausado"; pause -> "Pausa até $end"; else -> "até $end" })
+    return line(R.layout.widget_focus, dial, line(R.layout.widget_column, words, time, line(R.layout.widget_line, *listOfNotNull(if (onlyConclude) null else stop, conclude).toTypedArray())))
 }
 
-/** O anel do tempo, em branco: a cor do tema entra na hora de mostrar. `RemoteViews` não desenha arcos. */
-private fun ring(fraction: Float, px: Int = 184): Bitmap {
+/**
+ * O disco do tempo que falta: 60 minutos na volta inteira, zero no alto e os minutos no sentido horário (spec 111, a
+ * mesma conta de `focusDial.ts`). `RemoteViews` não desenha arcos, então vai como imagem.
+ *
+ * @param rainbow `false` = em branco, e a cor do tema entra na hora de mostrar.
+ * @param hole Abre um miolo para o tempo escrito.
+ */
+private fun dial(minutes: Float, rainbow: Boolean, hole: Boolean, px: Int = 240): Bitmap {
     val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-    val stroke = px * 0.07f
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND; color = Color.WHITE }
-    val box = RectF(stroke / 2, stroke / 2, px - stroke / 2, px - stroke / 2)
-    if (fraction > 0f) Canvas(bmp).drawArc(box, -90f, 360f * fraction.coerceAtMost(1f), false, paint)
+    val canvas = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    val box = RectF(0f, 0f, px.toFloat(), px.toFloat())
+    val shown = minutes.coerceIn(0f, DIAL_MIN)
+    fun slice(from: Float, to: Float) = canvas.drawArc(box, -90f + from * 6, (to - from) * 6, true, paint)
+    if (rainbow) RAINBOW.forEachIndexed { i, tone ->
+        val from = i * 10f
+        if (shown > from) { paint.color = tone; slice(from, minOf(shown, from + 10)) }
+    } else if (shown > 0) slice(0f, shown)
+    if (hole) { paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR); canvas.drawCircle(px / 2f, px / 2f, px * 0.36f, paint) }
     return bmp
 }

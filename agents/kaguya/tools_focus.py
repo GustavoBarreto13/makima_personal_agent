@@ -2,7 +2,7 @@
 
 Ciclo pomodoro da Kaguya: o usuário inicia uma sessão de foco (ligada a uma tarefa, a
 um hábito, ou avulsa), escolhe a duração (presets 25/5, 50/10 ou custom), e a sessão
-fica ativa até ser concluída, cancelada, ou fechada automaticamente por abandono.
+fica ativa até ser concluída, cancelada, ou fechada sozinha quando o tempo dela passa.
 **Webapp-only**: nenhuma função aqui é registrada como tool no agente ADK (mesma
 decisão das specs 024/029/030/035/036) — ``tools.py`` só re-exporta para o router REST
 consumir.
@@ -16,9 +16,12 @@ leitura — nunca um cronômetro persistido, nunca um contador de XP salvo.
 
 **Spec 062 — desfecho de 3 vias.** O antigo booleano ``completed`` foi substituído por
 ``outcome`` (``"completed"``/``"cancelled"``/``"abandoned"``): concluir, desistir
-(``cancel_session``, com motivo opcional em texto livre) e ser fechada por timeout
-(``_close_if_abandoned``) agora são três desfechos distintos — é o que torna "onde eu
-falhei" uma pergunta respondível pelo overview, e não só "quanto tempo eu foquei".
+(``cancel_session``, com motivo opcional em texto livre) e ficar pausada e esquecida
+(``_close_if_over``) são três desfechos distintos — é o que torna "onde eu falhei" uma
+pergunta respondível pelo overview, e não só "quanto tempo eu foquei".
+
+**Spec 112 — chegar ao fim já basta.** O foco que chegou ao fim é ``completed`` mesmo sem
+ninguém tocar em "Concluir" (``_complete_if_reached``).
 
 Convenções (iguais às outras tools):
     - Funções de **mutação** retornam ``{"status": "ok"|"error", ...}``.
@@ -217,46 +220,92 @@ def _duration_focused_min(row: dict, ended_at: datetime) -> int:
     return int(min(row["duration_planned_min"], max(0, elapsed_min)))
 
 
-def _close_if_abandoned(cur, row: dict) -> Optional[dict]:
-    """Fecha automaticamente uma sessão vencida (R2), sem esperar por nenhum job/cron.
+def _check_in_habit(cur, habit_id: Optional[int], ended_at: datetime) -> tuple[bool, Optional[dict]]:
+    """Marcar o hábito ligado ao foco, no dia local em que o foco acabou.
 
-    Vencida = tempo decorrido já passou de foco+pausa planejados e a sessão continua
-    aberta (``ended_at IS NULL``). Credita no máximo o tempo de foco planejado — nunca
-    a pausa nem o tempo real que passou até o usuário voltar ao painel (FR-008/SC-004).
-    Grava ``outcome='abandoned'`` (spec 062) — distinto de ``cancelled`` (desistência
-    ativa do usuário): é essa distinção que torna "onde eu falhei" visível no overview.
+    Args:
+        cur: Cursor da transação que encerra o foco.
+        habit_id: Hábito da sessão, ou ``None``.
+        ended_at: Fim da sessão. Após as 21h o dia em UTC já seria "amanhã", por isso vale o de São Paulo.
+
+    Returns:
+        ``(marcou, como estava antes)``. O segundo serve ao Desfazer, para devolver exatamente o que havia.
+    """
+    if not habit_id:
+        return False, None
+    # Import lazy — evita ciclo entre tools_focus e tools_habits (mesmo padrão do link_person_on_cursor da Komi).
+    from agents.kaguya.tools_habits import _check_in_on_cursor
+
+    day = ended_at.astimezone(_SP_TZ).date().isoformat()
+    cur.execute("SELECT value FROM habit_checkins WHERE habit_id = %s AND date = %s", (habit_id, day))
+    old = cur.fetchone()
+    if not _check_in_on_cursor(cur, habit_id, day):
+        return False, None
+    value = old["value"] if old else None
+    return True, {"existed": old is not None, "value": None if value is None else float(value)}
+
+
+def _complete_if_reached(cur, row: dict, at: Optional[datetime] = None) -> bool:
+    """Concluir a sessão que já chegou ao fim do foco, mesmo que ninguém tenha tocado em "Concluir" (spec 112).
+
+    Vale para quem deixou a pausa passar, desistiu durante a pausa ou começou outro foco. O fim gravado é o do foco,
+    não o de agora: o tempo creditado nunca passa do planejado (SC-004).
+
+    Args:
+        cur: Cursor da transação corrente, com linhas em dicionário.
+        row: Sessão aberta (``id``, ``started_at``, ``duration_planned_min``, ``habit_id``, ``paused_at``).
+        at: Instante de comparação. Sem ele, vale agora. Pausada, o relógio dela parou na hora da pausa.
+
+    Returns:
+        ``True`` se o foco tinha chegado ao fim e está concluído.
+    """
+    end = row["started_at"] + timedelta(minutes=row["duration_planned_min"])
+    if (row.get("paused_at") or at or datetime.now(row["started_at"].tzinfo)) < end:
+        return False
+    # `ended_at IS NULL`: duas telas podem ler ao mesmo tempo, e o hábito só pode ser marcado por uma.
+    cur.execute(
+        "UPDATE focus_sessions SET ended_at = %s, outcome = 'completed' WHERE id = %s AND ended_at IS NULL",
+        (end, row["id"]),
+    )
+    if cur.rowcount:
+        _check_in_habit(cur, row.get("habit_id"), end)
+    return True
+
+
+def _close_if_over(cur, row: dict) -> None:
+    """Fechar sozinha a sessão vencida (R2), sem esperar por nenhum job/cron.
+
+    Correndo, ela vence quando passam o foco e a pausa planejados. Pausada, depois de 12 horas esquecida. Quem chegou ao
+    fim do foco fica com ``completed`` (spec 112). A pausa esquecida antes disso fica com ``abandoned``, distinto de
+    ``cancelled``, que é a desistência da pessoa (spec 062).
 
     Args:
         cur: Cursor já aberto na transação corrente.
-        row: Linha da sessão ativa (dict com ``started_at``, ``duration_planned_min``,
-            ``break_planned_min``).
-
-    Returns:
-        Sempre ``None`` — a sessão fechada por abandono nunca é "a ativa" para quem
-        chamou (mesmo comportamento de antes, só o outcome gravado mudou).
+        row: Linha da sessão ativa, com as colunas de ``_SESSION_COLUMNS``.
     """
     now = datetime.now(row["started_at"].tzinfo)
-    if row.get("paused_at"):
-        if now - row["paused_at"] > _PAUSE_LIMIT:
-            cur.execute(
-                "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s",
-                (row["paused_at"], row["id"]),
-            )
-        return None
     # Prazo = foco + pausa planejados; antes dele a sessão ainda está legitimamente aberta.
-    deadline = row["started_at"] + timedelta(
+    deadline = row["paused_at"] + _PAUSE_LIMIT if row.get("paused_at") else row["started_at"] + timedelta(
         minutes=row["duration_planned_min"] + row["break_planned_min"]
     )
-    if now < deadline:
-        return None
-
-    # Encerra "no fim do foco" (não agora): é o que limita o crédito ao foco planejado.
-    ended_at = row["started_at"] + timedelta(minutes=row["duration_planned_min"])
+    if now < deadline or _complete_if_reached(cur, row):
+        return
+    # Aqui só chega a pausa esquecida: o crédito vai até a hora em que ela parou.
     cur.execute(
-        "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s",
-        (ended_at, row["id"]),
+        "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s AND ended_at IS NULL",
+        (row["paused_at"], row["id"]),
     )
-    return None
+
+
+def _open_session(cur, session_id: Optional[int] = None) -> Optional[dict]:
+    """Ler e segurar a sessão aberta (a de número ``session_id``, se vier), para encerrá-la nesta transação."""
+    cur.execute(
+        "SELECT id, started_at, duration_planned_min, habit_id, (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at "
+        "FROM focus_sessions fs WHERE ended_at IS NULL AND (%(id)s::int IS NULL OR id = %(id)s) FOR UPDATE",
+        {"id": session_id},
+    )
+    row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def get_focus_prefs() -> dict:
@@ -270,7 +319,7 @@ def get_focus_prefs() -> dict:
 
 def get_active_session() -> Optional[dict]:
     """Devolve a sessão ativa (com fase/tempo restante derivados), fechando antes
-    qualquer sessão abandonada (R2). ``None`` se não há nenhuma sessão aberta.
+    qualquer sessão vencida (R2). ``None`` se não há nenhuma sessão aberta.
     """
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
@@ -282,8 +331,8 @@ def get_active_session() -> Optional[dict]:
             return None
         row = dict(row)
         # Antes de responder, fecha a sessão se já estourou o prazo (não há job para isso).
-        _close_if_abandoned(cur, row)
-        # Confere se ainda está aberta após a checagem de abandono.
+        _close_if_over(cur, row)
+        # Confere se ainda está aberta depois disso.
         cur.execute("SELECT ended_at FROM focus_sessions WHERE id = %s", (row["id"],))
         still_open = cur.fetchone()
         if still_open is None or still_open["ended_at"] is not None:
@@ -304,7 +353,8 @@ def start_session(
 
     Se já existe uma sessão ativa e ``force`` é falso, recusa (FR-003 — o frontend
     deve confirmar com o usuário antes de reenviar com ``force=True``); a sessão
-    forçosamente encerrada vira ``cancelled`` (o usuário trocou de alvo, não abandonou).
+    forçosamente encerrada vira ``cancelled`` (o usuário trocou de alvo, não abandonou),
+    ou ``completed`` se já tinha chegado ao fim do foco.
     Grava a escolha de duração em ``focus_prefs`` como o novo padrão (R4), a não ser que
     ``remember`` seja falso.
 
@@ -331,17 +381,18 @@ def start_session(
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         # Só pode haver UMA sessão aberta por vez (índice único parcial no banco também garante).
-        cur.execute("SELECT id FROM focus_sessions WHERE ended_at IS NULL")
-        active = cur.fetchone()
+        active = _open_session(cur)
         if active is not None:
             if not force:
                 return {"status": "error", "message": "já existe uma sessão de foco ativa"}
-            _unpause(cur, active["id"])
-            cur.execute(
-                "UPDATE focus_sessions SET ended_at = now(), outcome = 'cancelled', "
-                "cancel_reason = 'Substituída por uma nova sessão' WHERE id = %s",
-                (active["id"],),
-            )
+            # Na pausa depois do foco, o anterior já tinha chegado ao fim: conta como concluído.
+            if not _complete_if_reached(cur, active):
+                _unpause(cur, active["id"])
+                cur.execute(
+                    "UPDATE focus_sessions SET ended_at = now(), outcome = 'cancelled', "
+                    "cancel_reason = 'Substituída por uma nova sessão' WHERE id = %s",
+                    (active["id"],),
+                )
 
         # A duração escolhida vira o novo padrão para a próxima sessão.
         if remember:
@@ -473,21 +524,7 @@ def finish_session(session_id: int, note: Optional[str] = None) -> dict:
             (ended_at, note, session_id),
         )
 
-        habit_checked_in = False
-        check_in_before = None  # como o hábito estava, para o Desfazer devolver exatamente isso
-        if row.get("habit_id"):
-            # Import lazy — evita ciclo entre tools_focus e tools_habits (mesmo
-            # padrão do link_person_on_cursor da Komi).
-            from agents.kaguya.tools_habits import _check_in_on_cursor
-
-            # Dia do check-in = dia LOCAL (SP) do fim da sessão; após as 21h o UTC já seria "amanhã".
-            dia_local = ended_at.astimezone(_SP_TZ).date().isoformat()
-            cur.execute("SELECT value FROM habit_checkins WHERE habit_id = %s AND date = %s", (row["habit_id"], dia_local))
-            old = cur.fetchone()
-            habit_checked_in = _check_in_on_cursor(cur, row["habit_id"], dia_local)
-            if habit_checked_in:
-                value = old["value"] if old else None
-                check_in_before = {"existed": old is not None, "value": None if value is None else float(value)}
+        habit_checked_in, check_in_before = _check_in_habit(cur, row.get("habit_id"), ended_at)
 
     _tell_phones("ended", session_id=session_id)
     done = {
@@ -511,23 +548,42 @@ def cancel_session(session_id: int, reason: Optional[str] = None) -> dict:
     """Cancela a sessão ativa — desistência ativa do usuário (FR-005, spec 062).
 
     Grava ``outcome='cancelled'`` + um motivo **opcional** em texto livre (o
-    frontend pergunta "o que te tirou do foco?" mas o campo é pulável). Distinto de
-    ``_close_if_abandoned`` (fechamento por timeout, sem o usuário ter voltado ao
-    painel) — os dois entram nas estatísticas de falha, mas separadamente.
+    frontend pergunta "o que te tirou do foco?" mas o campo é pulável). Se o foco já
+    tinha chegado ao fim, ele fica concluído (spec 112).
     """
+    return _stop_early(session_id, reason)
+
+
+def leave_session(session_id: int, at: Optional[datetime] = None) -> dict:
+    """Encerrar o foco travado de quem saiu do app no celular e não voltou a tempo (spec 112).
+
+    Args:
+        session_id: Sessão aberta.
+        at: Hora da saída. O aviso pode ter esperado internet, e chegar tarde não transforma a saída em foco concluído.
+
+    Returns:
+        ``{"status": "ok", "outcome": "cancelled"|"completed"}`` ou erro.
+    """
+    return _stop_early(session_id, "Saí do app", at)
+
+
+def _stop_early(session_id: int, reason: Optional[str], at: Optional[datetime] = None) -> dict:
+    """Encerrar uma sessão por escolha da pessoa, agora ou na hora ``at``"""
     with get_conn() as conn:
-        cur = conn.cursor()
-        _unpause(cur, session_id)
-        cur.execute(
-            "UPDATE focus_sessions SET ended_at = now(), outcome = 'cancelled', cancel_reason = %s "
-            "WHERE id = %s AND ended_at IS NULL",
-            (reason, session_id),
-        )
-        # rowcount 0 = nenhuma sessão aberta com esse id (já encerrada ou id errado).
-        if cur.rowcount == 0:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        row = _open_session(cur, session_id)
+        # Hora que não cabe nesta sessão: ela foi pausada ou recomeçada em outro aparelho depois da saída.
+        if row is None or (at and (row["paused_at"] or at < row["started_at"])):
             return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
+        outcome = "completed" if _complete_if_reached(cur, row, at) else "cancelled"
+        if outcome == "cancelled":
+            _unpause(cur, session_id)
+            cur.execute(
+                "UPDATE focus_sessions SET ended_at = LEAST(now(), %s), outcome = 'cancelled', cancel_reason = %s WHERE id = %s",
+                (at, reason, session_id),
+            )
     _tell_phones("ended", session_id=session_id)
-    return {"status": "ok"}
+    return {"status": "ok", "outcome": outcome}
 
 
 def reopen_session(session_id: int, check_in_before: Optional[dict] = None) -> dict:

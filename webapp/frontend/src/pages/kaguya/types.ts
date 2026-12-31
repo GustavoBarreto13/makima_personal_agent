@@ -933,7 +933,7 @@ export type FocusPhase = 'foco' | 'pausa'
 
 // Desfecho de uma sessão encerrada (spec 062) — substitui o antigo `completed`
 // booleano. `null` = sessão ainda ativa. `cancelled` = o usuário desistiu ativamente;
-// `abandoned` = fechou a aba/travou e o servidor encerrou por timeout (R2). É essa
+// `abandoned` = pausou antes do fim e não voltou (quem chega ao fim é `completed`, spec 112). É essa
 // distinção que torna "onde eu falhei" visível no overview, não só "quanto foquei".
 export type FocusOutcome = 'completed' | 'cancelled' | 'abandoned' | null
 

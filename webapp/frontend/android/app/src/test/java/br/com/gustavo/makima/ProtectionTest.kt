@@ -1,6 +1,7 @@
 package br.com.gustavo.makima
 
 import br.com.gustavo.makima.focus.FocusState
+import br.com.gustavo.makima.focus.LockRule
 import br.com.gustavo.makima.lock.CodeHash
 import br.com.gustavo.makima.lock.CodeRules
 import org.junit.Assert.assertEquals
@@ -53,12 +54,28 @@ class ProtectionTest {
 
     @Test fun pausarRetomarEEsticarOFoco() {
         val min = 60_000L
-        val f = FocusState(7, 42, "Ler", endsAt = 25 * min)
+        val f = FocusState(7, 42, "Ler", endsAt = 25 * min, breakEndsAt = 30 * min)
         val p = f.pause(10 * min)
         assertEquals(15 * min, p.left(99 * min)) // parado, o que falta não anda
         assertEquals(35 * min, p.resume(20 * min).endsAt)
+        assertEquals(40 * min, p.resume(20 * min).breakEndsAt) // a pausa vem depois do foco, então anda junto
         assertEquals(30 * min, f.extend(25 * min).endsAt)
+        assertEquals(35 * min, f.extend(25 * min).breakEndsAt)
         assertEquals(25 * min, f.extend(10 * min).endsAt) // nunca encurta
         assertEquals(p, FocusState.from(p.toJson()))
+    }
+
+    /** Errar aqui tira a árvore de quem não saiu, ou de quem já tinha chegado ao fim. */
+    @Test fun aTravaSoCobraDeQuemSaiuNoMeioDoFoco() {
+        val min = 60_000L
+        val f = FocusState(7, 0, "Ler", endsAt = 25 * min, breakEndsAt = 30 * min)
+        assertTrue(LockRule.holds(f, 7, 10 * min))
+        assertFalse(LockRule.holds(f, 6, 10 * min)) // a trava era de outro foco
+        assertFalse(LockRule.holds(f.pause(5 * min), 7, 10 * min))
+        assertFalse(LockRule.holds(f, 7, 25 * min)) // chegou ao fim
+        assertTrue(LockRule.lights(f, 7, 27 * min)) // a tela segue acesa na pausa
+        assertFalse(LockRule.lights(f, 7, 30 * min))
+        assertEquals(10 * min + 15_000, LockRule.backBy(f, 10 * min))
+        assertNull(LockRule.backBy(f, 25 * min - 14_000)) // o foco acaba antes do prazo: a árvore é da pessoa
     }
 }

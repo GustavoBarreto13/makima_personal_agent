@@ -33,12 +33,14 @@ object ActionKind {
     const val FOCUS_FINISH = "focus_finish"
     /** "Mais 5 minutos", no aviso do fim do foco. */
     const val FOCUS_EXTEND = "focus_extend"
+    /** Saiu do app com a trava do foco ligada e não voltou em 15 segundos (spec 112). */
+    const val FOCUS_LEAVE = "focus_leave"
     /** Próximo episódio: `data` tem `agent`, `work`, `from` e `next`. */
     const val EPISODE = "episode"
 
     val HABITS = setOf(HABIT, HABIT_OFF)
     val CARE = setOf(MEAL, WATER)
-    val FOCUS = setOf(FOCUS_START, FOCUS_PAUSE, FOCUS_RESUME, FOCUS_EXTEND, FOCUS_FINISH)
+    val FOCUS = setOf(FOCUS_START, FOCUS_PAUSE, FOCUS_RESUME, FOCUS_EXTEND, FOCUS_FINISH, FOCUS_LEAVE)
     /** Pausar se desfaz retomando, e tempo a mais se desfaz concluindo: não há um "Desfazer" para eles. */
     val NO_UNDO = setOf(FOCUS_PAUSE, FOCUS_RESUME, FOCUS_EXTEND)
 }
@@ -154,6 +156,7 @@ fun requestFor(step: SendStep): WidgetRequest {
         ActionKind.FOCUS_RESUME -> post("focus/${a.ref}/resume")
         ActionKind.FOCUS_FINISH -> post("focus/${a.ref}/finish")
         ActionKind.FOCUS_EXTEND -> post("focus/${a.ref}/extend")
+        ActionKind.FOCUS_LEAVE -> post("focus/${a.ref}/leave")
         ActionKind.EPISODE -> post("continue/${x.optString("agent")}/${x.optString("work")}/advance", "from")
         else -> post("tasks/${a.ref}/complete")
     }
@@ -366,15 +369,22 @@ private fun applyNow(o: JSONObject, fetchedAt: Long, actions: List<WidgetAction>
         ActionKind.FOCUS_PAUSE -> focus?.put("paused_at", isoSaoPaulo(a.at))
         ActionKind.FOCUS_RESUME -> focus?.let { f ->
             val stopped = a.at - (f.optStringOrNull("paused_at")?.let(::instantMs) ?: a.at)
-            f.put("ends_at", isoSaoPaulo((instantMs(f.optString("ends_at")) ?: a.at) + stopped)).put("paused_at", JSONObject.NULL)
+            moveEnds(f, (instantMs(f.optString("ends_at")) ?: a.at) + stopped).put("paused_at", JSONObject.NULL)
         }
-        ActionKind.FOCUS_EXTEND -> focus?.let { f -> f.put("ends_at", isoSaoPaulo(maxOf(instantMs(f.optString("ends_at")) ?: 0, a.at + 5 * 60_000L))).put("paused_at", JSONObject.NULL) }
+        ActionKind.FOCUS_EXTEND -> focus?.let { f -> moveEnds(f, maxOf(instantMs(f.optString("ends_at")) ?: 0, a.at + 5 * 60_000L)).put("paused_at", JSONObject.NULL) }
         else -> null
     } else if (a.kind == ActionKind.FOCUS_START && a.effect(fetchedAt) == false) focus = null
     o.put("focus", focus ?: JSONObject.NULL)
     val end = steps.lastOrNull()?.takeIf { it.kind == ActionKind.FOCUS_FINISH && it.state != ActionState.UNDONE && now - it.at < FINISHED_MS }
     if (focus == null && end != null && end.extra.optInt("task_id") > 0 && end.extra.optInt("task_id") !in done) o.put("finished", end.extra)
     return o
+}
+
+/** Muda a hora do fim do foco. A pausa vem logo depois, então o fim dela anda junto. */
+private fun moveEnds(f: JSONObject, ends: Long): JSONObject {
+    val before = instantMs(f.optString("ends_at")) ?: ends
+    f.optStringOrNull("break_ends_at")?.let(::instantMs)?.let { f.put("break_ends_at", isoSaoPaulo(it + ends - before)) }
+    return f.put("ends_at", isoSaoPaulo(ends))
 }
 
 /** As linhas de tarefa com as ações aplicadas, e quanto a contagem do servidor muda. */
@@ -490,6 +500,7 @@ fun doneText(a: WidgetAction): String = when (a.kind) {
     ActionKind.FOCUS_PAUSE -> "Foco pausado"
     ActionKind.FOCUS_RESUME -> "Foco retomado"
     ActionKind.FOCUS_FINISH -> "Foco encerrado"
+    ActionKind.FOCUS_LEAVE -> "Foco parado ao sair do app"
     ActionKind.FOCUS_EXTEND -> "Mais 5 minutos de foco"
     else -> "Concluída"
 }

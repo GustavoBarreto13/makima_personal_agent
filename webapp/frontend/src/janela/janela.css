@@ -7,9 +7,9 @@
 .ds-app .ds-content.jn-main { padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-4); }
 .ds-app .ds-content.jn-main:has(.ds-page.ds-fill) { padding: 0; }
 
-/* Avisos: no pé da mini janela, e no topo do Registrar, para não cobrir a prévia. */
+/* Avisos: no pé da mini janela, e no topo do Registrar e do Foco, para não cobrir a prévia nem os botões. */
 .ds-frame .jn-app .ds-toasts { inset: auto var(--ds-space-3) var(--ds-space-3); align-items: stretch; }
-.ds-frame .jn-app:has(.jn-quick) .ds-toasts { inset: var(--ds-space-3) var(--ds-space-3) auto; }
+.ds-frame .jn-app:has(.jn-quick, .jn-focus) .ds-toasts { inset: var(--ds-space-3) var(--ds-space-3) auto; }
 
 .jn-quick { display: flex; flex-direction: column; min-height: 100%; }
 /* A prévia fica logo acima do campo, onde a pessoa já está olhando. */
@@ -34,13 +34,23 @@
 .jn-send .qk-go { flex: none; }
 .jn-send p { margin: 0; overflow-wrap: anywhere; }
 
-/* Anel do foco: o tempo mora no meio. */
-.jn-ring { position: relative; width: min(100%, 188px); aspect-ratio: 1; margin: var(--ds-space-2) 0; }
-.jn-ring > svg { width: 100%; height: 100%; }
-.jn-ring > svg circle { fill: none; stroke: var(--ds-line); stroke-width: 5; }
-.jn-ring > svg .jn-ring-on { stroke: var(--ds-accent); stroke-linecap: round; }
-.jn-ring > div { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--ds-space-1); }
-.jn-ring > div > span { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+/* Disco do foco: ocupa a altura que sobra do tempo e dos botões, em qualquer tamanho de janela. */
+.jn-focus { height: 100%; }
+.jn-focus > * { flex: none; }
+.jn-focus .kn-dial { flex: 1 1 0; width: 100%; min-height: 84px; aspect-ratio: auto; }
+.jn-time { display: flex; align-items: center; gap: var(--ds-space-2); }
+.jn-time span { color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+/* Na menor largura, os três botões ainda cabem numa linha. */
+@media (max-width: 330px) { .jn-focus .jn-row { gap: var(--ds-space-1); } .jn-focus .jn-row .ds-btn { padding-inline: 14px; } }
+/* Janela baixinha: o disco vai para o lado, e o botão principal vem antes do resto. */
+@media (max-height: 300px) {
+  .jn-focus { display: grid; grid-template-columns: min(44%, 100dvh - 80px) 1fr; align-content: start; align-items: start; justify-items: start; height: auto; min-height: 100%; text-align: left; }
+  .jn-focus .kn-dial { grid-row: 1 / span 5; height: auto; min-height: 0; aspect-ratio: 1; }
+  .jn-focus > :not(.kn-dial) { grid-column: 2; }
+  .jn-focus .jn-row { justify-content: flex-start; }
+  .jn-focus [role='group'] { order: 1; }
+  .jn-time { flex-wrap: wrap; row-gap: 0; }
+}
 
 /* ── Widget da área de trabalho ───────────────────────────────────────────
    Cartão liso, sem as manchas de cor do site: atrás dele já há um papel de parede. */

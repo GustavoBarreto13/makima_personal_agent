@@ -348,6 +348,14 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
   semanal e processamento do Inbox (wizard com teclas 1–6).
 - **Estatísticas**: `StatsPage` + aba **Planejamento** (onde o plano falha). **Foco**, **Hábitos** (com arquivados), **Metas**,
   **Experimentos** em `DetailPage`.
+- **Timer do foco (spec 111)**: `components/TimeDial.tsx` desenha o disco de 60 minutos (contas em `lib/focusDial.ts`, repetidas no `NowWidget.kt`).
+  Aparece no timer flutuante, em `/janela/foco`, no widget do computador e no Hoje. `src/focusBell/` toca o sinal: `FocusBell` fica na raiz do
+  `App`, marca um cronômetro por fim e só uma janela toca. Toda mudança em `kaguyaApi.focus` avisa as outras janelas. No app Android o site não
+  toca: quem toca é o `FocusNotice.kt`, nos canais `foco_sinal` e `pausa_sinal`. Cores e sons (`TimerSettings.tsx`) ficam só no aparelho.
+- **Trava do foco (spec 112, só no app Android)**: a opção fica no `FocusStartModal` (`TimerPrefs.lock`) e há um cadeado no timer flutuante.
+  Quem decide é o `focus/FocusLock.kt`: fixa a tela (`startLockTask`), mantém acesa, escurece após 1 minuto sem toque, conta os 15 segundos
+  de quem saiu e encerra pelo passo `leave`. `src/focusLock/FocusLock.tsx`, na raiz do `App`, só desenha o que o Android conta (`lockState`
+  e o evento `lock` do plugin `FocusNotice`), porque a página congela quando o app sai da frente. As regras puras estão em `LockRule`.
 - API: `kaguya/api.ts` (`kaguyaApi`), usada também pela Nami (lembrete de pagamento) e pela Violet (ação do Conselho do Dia).
 - CSS: `kaguya.css` (complementos `.kn-*` com tokens `--ds-*`) e `legacy.css` (Kanban e Calendário no escopo `.kn-legacy`, com o vidro
   e os raios do desenho original, independentes da arte). Testes: `KaguyaShell.test.tsx`, `screens/*.test.tsx`, `lib/*.test.ts`.

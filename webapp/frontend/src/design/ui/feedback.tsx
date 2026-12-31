@@ -23,6 +23,7 @@ function ToastView({ t }: { t: ToastItem }) {
       onMouseLeave={() => start(2000)}
     >
       <span>{t.message}</span>
+      {t.action && <button type="button" onClick={() => { t.action?.run(); dismissToast(t.id) }}>{t.action.label}</button>}
       {t.undo && (
         <button type="button" title={`Desfazer (${shortcutLabel('mod+z')})`} onClick={() => { t.undo?.(); dismissToast(t.id) }}>Desfazer</button>
       )}

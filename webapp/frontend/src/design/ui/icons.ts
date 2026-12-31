@@ -14,13 +14,13 @@ import {
   Ban, Building2, MonitorPlay, RadioTower,
   Archive, ArchiveRestore, BedDouble, Bold, Briefcase, CalendarClock, ClipboardCheck, Code, Coffee, Columns3, Files, Folder, FolderOpen, GitBranch,
   GripVertical, Heading2, Hourglass, Italic, Lightbulb, ListOrdered, ListTodo, ListTree, Lock, LockOpen, Notebook, PanelRight, Pin, Quote, Sunset,
-  Table, TreePine, AlarmClock, Maximize2, Minimize2, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, GalleryVerticalEnd, Volume2, PenLine, FileInput, type LucideIcon,
+  Table, TreePine, AlarmClock, Maximize2, Minimize2, Mic, History, CloudMoon, Compass, Dices, Gem, Stamp, Type, Cake, GitMerge, Video, SendHorizontal, Network, GalleryVerticalEnd, Volume2, VolumeX, PenLine, FileInput, type LucideIcon,
   ChevronsDownUp, FilePlus2, NotebookPen, PanelLeft, PanelLeftClose, PanelRightClose, CornerDownRight, ArrowUpRight, Tags, Image as ImageIcon, Share2, ScanBarcode, ScanText,
 } from 'lucide-react'
 
 export const ICONS = {
   // ações
-  cards: GalleryVerticalEnd, volume: Volume2, pen: PenLine, import: FileInput, sliders: SlidersHorizontal,
+  cards: GalleryVerticalEnd, volume: Volume2, 'volume-off': VolumeX, pen: PenLine, import: FileInput, sliders: SlidersHorizontal,
   add: Plus, close: X, check: Check, edit: Pencil, register: SquarePen, delete: Trash2, undo: Undo2, copy: Copy, refresh: RefreshCw, download: Download, upload: Upload,
   search: Search, filter: Filter, sort: ArrowUpDown, group: Layers, more: Ellipsis, play: Play, link: Link, eye: Eye, 'eye-off': EyeOff, send: SendHorizontal, mic: Mic,
   // navegação

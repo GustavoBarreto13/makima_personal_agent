@@ -29,6 +29,7 @@ import { DateScreen, FilterScreen, GroupListScreen, GroupMatrixScreen, GtdScreen
 import { Archived, Logbook, Tags, Templates, Trash } from './screens/Records'
 import { DisplaySettings, Settings } from './screens/Settings'
 import { Stats } from './screens/Stats'
+import { onFocusMessage } from '../../focusBell/bell'
 import { syncFocusNotice } from '../../native/focusNotice'
 import { FocusCancelModal, FocusStartModal, FocusWidget, toastFocusEnded, togglePause } from './components/FocusSession'
 import { ContextsModal, GroupModal, ProjectModal, SmartListModal } from './components/OrganizeModals'
@@ -116,6 +117,8 @@ export function KaguyaShell() {
   }, [])
   // Leitura inicial da sessão de foco.
   useEffect(() => { void loadActiveFocus() }, [loadActiveFocus])
+  // Mudou em outra janela, no aviso do celular ou na tela travada: lê de novo na hora.
+  useEffect(() => onFocusMessage((m) => { if (m === 'changed') void loadActiveFocus() }), [loadActiveFocus])
   useEffect(() => {
     if (!activeFocus) return
     const id = setInterval(() => { void loadActiveFocus() }, 30000)

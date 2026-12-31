@@ -358,6 +358,9 @@
 .mk-now { display: grid; gap: var(--ds-space-3); padding-top: var(--ds-space-3); }
 .mk-now-head { display: flex; align-items: flex-start; }
 .mk-now-head > div { flex: 1; min-width: 0; }
+.mk-now-dial { display: flex; align-items: center; gap: var(--ds-space-4); }
+.mk-now-dial > div { flex: 1; min-width: 0; }
+.mk-now-dial > .kn-dial { width: 104px; }
 .mk-now h3 { font: 800 24px/1.18 var(--ds-font-display); overflow-wrap: anywhere; text-wrap: balance; }
 .mk-now p { margin-top: 4px; color: var(--ds-ink-2); font-size: var(--ds-text-md); overflow-wrap: anywhere; }
 .mk-now .mk-check { margin: -9px 0 0 -11px; }
