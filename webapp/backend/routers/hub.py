@@ -638,7 +638,7 @@ def _now_block() -> dict:
             "phase": s.get("phase"),
             "paused": bool(s.get("paused_at")),
             "remaining_sec": s.get("remaining_sec"),
-            "href": "/kaguya/foco",
+            "href": "/foco",
         }
 
     return {"focus": focus, "next": None}
@@ -1050,7 +1050,7 @@ def _action_choices(f: dict) -> list[dict]:
         from agents.kaguya.tools_focus import get_active_session
 
         if get_active_session():
-            return [{"kind": "open", "agent": "kaguya", "label": "Ver o foco em andamento", "href": "/kaguya/foco"}]
+            return [{"kind": "open", "agent": "kaguya", "label": "Ver o foco em andamento", "href": "/foco"}]
         return [pick(f"Começar {f['focus_min']} min", focus_min=f["focus_min"])]
     if f["do"] == "watch":
         # O nome do filme só vai para a busca externa depois deste toque.

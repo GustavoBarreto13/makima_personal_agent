@@ -27,7 +27,7 @@ export function ResumeRow({ item, go, refresh, hide, onDismiss }: {
 
   const run = async () => {
     if (!action) return go(item.href)
-    if (action.type === 'focus') return go('/kaguya/foco')
+    if (action.type === 'focus') return go('/foco')
     if (action.type === 'pages') return setAsking(true)
     const p = action.payload
     setBusy(true)

@@ -65,7 +65,7 @@ function Project({ id, go, hide, limit, date, refreshAll, onPick }: BlockProps &
       ]} />
       {!p.tasks.length && !p.notes.length && <p>Nada aberto aqui agora.</p>}
       {p.errors.length > 0 && <Failed text="As notas não carregaram agora." onRetry={refresh} />}
-      <Button size="sm" icon="focus" onClick={() => void startFocus(first?.task ?? null, both)}>Focar 15 min</Button>
+      <Button size="sm" icon="focus" onClick={() => void startFocus(first?.task ?? null, both, go)}>Focar 15 min</Button>
     </div>
   )
 }

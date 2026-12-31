@@ -27,11 +27,12 @@ export async function completeTask(id: number, refresh: () => void): Promise<voi
   }
 }
 
-/** Começa um foco de 15 min, numa tarefa ou livre. `remember: false` deixa a duração de costume como está. */
-export async function startFocus(taskId: number | null, refresh: () => void): Promise<void> {
+/** Começa um foco de 15 min, numa tarefa ou livre, e abre o relógio em tela inteira. `remember: false` deixa a duração de costume como está. */
+export async function startFocus(taskId: number | null, refresh: () => void, go: (href: string) => void): Promise<void> {
   try {
     const session = await kaguyaApi.focus.start({ task_id: taskId, focus_min: 15, break_min: 5, remember: false })
     saved('Foco de 15 min começou', () => kaguyaApi.focus.discard(session.id), refresh)
+    go('/foco')
   } catch (e) {
     failed(e, 'Não deu para começar agora.')
     // Já havia um foco aberto em outro lugar: recarrega para mostrá-lo aqui.
@@ -77,7 +78,7 @@ export function Lead({ step, date, go, refresh, hide, compact, onSwap, onTalk }:
   const [busy, setBusy] = useState(false)
   const title = hide ? 'Detalhes ocultos' : step.title
 
-  const start = () => { setBusy(true); void startFocus(step.task_id, refresh).finally(() => setBusy(false)) }
+  const start = () => { setBusy(true); void startFocus(step.task_id, refresh, go).finally(() => setBusy(false)) }
 
   return (
     <div className="mk-now" key={step.task_id}>

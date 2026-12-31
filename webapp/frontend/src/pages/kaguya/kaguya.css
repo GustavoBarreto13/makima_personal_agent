@@ -265,7 +265,8 @@
   border: 1px solid var(--ds-glass-border, var(--ds-line)); border-radius: var(--ds-r-lg); background: var(--ds-card); box-shadow: var(--ds-shadow-lg);
 }
 .kn-fw-info { display: flex; flex-direction: column; flex: 1; min-width: 74px; }
-.kn-fw > .kn-dial { width: 72px; }
+.kn-fw .kn-dial { width: 72px; }
+.kn-fw-open { display: flex; align-items: center; gap: var(--ds-space-3); flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 /* Com uma janela aberta, ele sai da frente: no celular, cobria os campos dela. */
 .ds-frame:has(.ds-ov:not([data-modeless])) .kn-fw { visibility: hidden; }
 /* Os avisos sobem para cima do timer: "O foco acabou" cobria justamente o Concluir. */
@@ -282,6 +283,8 @@
 .kn-dial-bg { fill: color-mix(in oklab, var(--ds-ink-1) 9%, var(--ds-card)); }
 .kn-dial-mark { stroke: var(--ds-ink-3); }
 .kn-dial text { fill: var(--ds-ink-2); font: 600 11px var(--ds-font-ui, inherit); }
+.kn-dial[data-giant] text { font-size: 6.6px; }
+.kn-dial[data-giant] .kn-dial-hand, .kn-dial[data-giant] .kn-dial-hub { stroke-width: 1.4; }
 .kn-dial-hand { stroke: var(--ds-ink-1); stroke-width: 2; }
 .kn-dial-hub { fill: var(--ds-card); stroke: var(--ds-ink-1); stroke-width: 2; }
 .kn-fw-info .ds-mono { color: var(--ds-ink-4); font-size: var(--ds-text-xs); text-transform: uppercase; letter-spacing: 0.1em; }

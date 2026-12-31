@@ -30,7 +30,7 @@ import { Frame, useOpenOut } from './Janela'
 export const WIDGET_KINDS: Record<WidgetKind, { title: string; agent: 'kaguya'; href: string }> = {
   dia: { title: 'Meu dia', agent: 'kaguya', href: '/' },
   agenda: { title: 'Agenda', agent: 'kaguya', href: '/kaguya/calendario' },
-  foco: { title: 'Foco', agent: 'kaguya', href: '/kaguya/foco' },
+  foco: { title: 'Foco', agent: 'kaguya', href: '/foco' },
   habitos: { title: 'Hábitos', agent: 'kaguya', href: '/kaguya/habitos' },
 }
 

@@ -59,23 +59,25 @@ export function SoundButton({ size = 16 }: { size?: number }) {
 }
 
 /** Trava o celular neste foco e avisa se a contagem para voltar não vai aparecer (spec 112). */
-async function lockPhone(session: FocusSession): Promise<void> {
+export async function lockPhone(session: FocusSession): Promise<void> {
   try {
     if (!await lockFocus(session)) toast('Os avisos da Makima estão desligados no Android. Se você sair, a contagem para voltar não aparece.', { duration: 10_000 })
   } catch { toast('Não deu para travar agora. O foco continua.', { tone: 'error' }) }
 }
 
 // Timer flutuante: o disco com o tempo que falta, a fase e a contagem; botões de som, pausar, concluir e desistir.
-export function FocusWidget({ session, onPause, onFinish, onCancel }: { session: FocusSession; onPause: () => void; onFinish: () => void; onCancel: () => void }) {
+export function FocusWidget({ session, onOpen, onPause, onFinish, onCancel }: { session: FocusSession; /** Abre o relógio em tela inteira. */ onOpen: () => void; onPause: () => void; onFinish: () => void; onCancel: () => void }) {
   const t = useFocusClock(session)
   return (
     <aside className="kn-fw" aria-label="Sessão de foco em andamento">
-      <TimeDial left={t.left} phase={t.phase} />
-      <div className="kn-fw-info">
-        <span className="ds-mono">{t.label}</span>
-        <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
-        <span className="kn-fw-task">{focusName(session)}</span>
-      </div>
+      <button type="button" className="kn-fw-open" title="Abrir o relógio grande" onClick={onOpen}>
+        <TimeDial left={t.left} phase={t.phase} />
+        <span className="kn-fw-info">
+          <span className="ds-mono">{t.label}</span>
+          <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
+          <span className="kn-fw-task">{focusName(session)}</span>
+        </span>
+      </button>
       <SoundButton />
       {isNativeApp() && t.phase === 'foco' && <IconButton icon="blocked" label="Travar o celular neste foco" size={16} onClick={() => void lockPhone(session)} />}
       <IconButton icon={session.paused_at ? 'play' : 'pause'} label={session.paused_at ? 'Retomar foco' : 'Pausar foco'} size={16} onClick={onPause} />

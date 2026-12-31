@@ -85,7 +85,7 @@ export function Janela() {
   return (
     <Routes>
       <Route path="registrar" element={<Frame agent="makima"><Registrar /></Frame>} />
-      <Route path="foco" element={<Frame agent="kaguya" title="Foco" out="/kaguya/foco"><Foco /></Frame>} />
+      <Route path="foco" element={<Frame agent="kaguya" title="Foco" out="/foco"><Foco /></Frame>} />
       <Route path="enviar" element={<Frame agent="makima" title="Enviar para a Makima"><Enviar /></Frame>} />
       <Route path="nota/:id?" element={<NotaPage />} />
       <Route path="conversa/:id?" element={<ConversaPage />} />

@@ -158,15 +158,15 @@ export function KaguyaShell() {
   // Abre o modal de nova tarefa, com valores iniciais opcionais.
   const newTask = useCallback((defaults?: NewTaskDefaults) => setDialog({ kind: 'new', defaults }), [])
 
-  // Atalhos do ícone do app (makima://kaguya/novo → /kaguya/novo · makima://kaguya/foco/iniciar → /kaguya/foco/iniciar):
+  // Atalhos do ícone do app (makima://kaguya/novo → /kaguya/novo · makima://kaguya/foco/iniciar → /foco):
   // abrem o formulário já pronto e trocam a URL (replace), para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    if (sub !== 'novo' && sub !== 'nova' && sub !== 'foco/iniciar') return
-    const abrirNova = sub !== 'foco/iniciar'
-    gotoSub(abrirNova ? 'hoje' : 'foco', true)
-    if (abrirNova) newTask()
-    else startFocus({})
-  }, [sub, gotoSub, newTask, startFocus])
+    // Iniciar foco vai direto ao relógio em tela inteira.
+    if (sub === 'foco/iniciar') navigate('/foco', { replace: true })
+    if (sub !== 'novo' && sub !== 'nova') return
+    gotoSub('hoje', true)
+    newTask()
+  }, [sub, gotoSub, newTask, navigate])
 
   // Contexto único: as telas leem daqui em vez de receber dezenas de props.
   const ctx = useMemo<KaguyaCtx>(() => ({
@@ -262,7 +262,7 @@ export function KaguyaShell() {
           { id: 'kaguya.inbox', label: 'Processar o Inbox', icon: 'inbox', keywords: 'gtd clarificar inbox zero', run: () => manage.inbox() },
           { id: 'kaguya.review', label: 'Revisão semanal', icon: 'weekly-review', keywords: 'gtd revisar semana', run: () => manage.review() },
           { id: 'kaguya.contexts', label: 'Locais (Onde @)', icon: 'place', keywords: 'contextos gtd casa', run: () => manage.contexts() },
-          { id: 'kaguya.focus', label: 'Iniciar foco', icon: 'timer', keywords: 'pomodoro concentrar', run: () => startFocus({}) },
+          { id: 'kaguya.focus', label: 'Iniciar foco', icon: 'timer', keywords: 'pomodoro concentrar', run: () => navigate('/foco') },
           { id: 'kaguya.settings', label: 'Ajustes da Kaguya', icon: 'prefs', keywords: 'preferencias agenda menu', run: () => goto({ view: 'settings' }) },
           { id: 'kaguya.today', label: 'Ir para o Meu Dia', icon: 'sun', run: () => goto({ view: 'today' }) },
           { id: 'kaguya.search', label: 'Buscar tarefas (inclui concluídas)', icon: 'search', keywords: 'procurar', run: () => setDialog({ kind: 'search', q: '' }) },
@@ -296,7 +296,7 @@ export function KaguyaShell() {
         {dialog?.kind === 'inbox-wizard' && <InboxWizard onClose={() => setDialog(null)} />}
         {dialog?.kind === 'weekly-review' && <WeeklyReviewModal onClose={() => setDialog(null)} />}
         {dialog?.kind === 'contexts' && <ContextsModal onClose={() => setDialog(null)} />}
-        {dialog?.kind === 'focus' && <FocusStartModal task={dialog.task} habitId={dialog.habitId} onClose={() => setDialog(null)} onStarted={() => { void loadActiveFocus() }} />}
+        {dialog?.kind === 'focus' && <FocusStartModal task={dialog.task} habitId={dialog.habitId} onClose={() => setDialog(null)} onStarted={() => navigate('/foco')} />}
         {dialog?.kind === 'focus-cancel' && activeFocus && (
           <FocusCancelModal
             sessionId={activeFocus.id}
@@ -305,7 +305,7 @@ export function KaguyaShell() {
             onCancelled={() => { if (activeFocus) toastFocusEnded('Foco encerrado.', activeFocus.id, null, (s) => { setActiveFocus(s); reload() }); setActiveFocus(null); reload() }}
           />
         )}
-        {activeFocus && <FocusWidget session={activeFocus} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
+        {activeFocus && <FocusWidget session={activeFocus} onOpen={() => navigate('/foco')} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
         {suggest && !activeFocus && (
           <aside className="kn-fw" aria-label="Registrar o que você fez">
             <Button size="sm" variant="primary" onClick={() => { setSuggest(undefined); navigate(suggest.href) }}>{suggest.label}</Button>

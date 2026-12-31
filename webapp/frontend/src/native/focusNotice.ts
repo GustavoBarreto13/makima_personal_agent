@@ -14,6 +14,7 @@ interface FocusNoticePlugin {
   sync(): Promise<void>
   clear(): Promise<void>
   style(o: { rainbow: boolean }): Promise<void>
+  screenOn(o: { on: boolean }): Promise<void>
   sounds(o: { end: 'foco' | 'pausa' }): Promise<void>
   lock(o: { session: Record<string, unknown> }): Promise<{ notices: boolean }>
   unlock(): Promise<void>
@@ -35,6 +36,10 @@ export async function clearFocusNotice(): Promise<void> {
 /** O widget usa as mesmas cores escolhidas na tela (spec 111). */
 export function styleFocusWidget(rainbow: boolean): void {
   if (here()) void FocusNotice.style({ rainbow }).catch(() => {})
+}
+/** Tela acesa enquanto o relógio do foco está aberto. Um app mais antigo não conhece o pedido e segue igual. */
+export function keepScreenOn(on: boolean): void {
+  if (here()) void FocusNotice.screenOn({ on }).catch(() => {})
 }
 /** Abre, no Android, a tela onde se troca o som de cada fim. */
 export function openFocusSounds(end: 'foco' | 'pausa'): void {

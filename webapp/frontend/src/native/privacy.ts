@@ -33,6 +33,7 @@ export const isSensitiveRoute = (pathname: string): boolean => SENSITIVE_SEGMENT
 /** Agente dono da rota, ou `null` (Central de Avisos, endereço antigo). O Hoje é da Makima. */
 export function routeAgent(pathname: string): AgentId | null {
   const first = `/${firstSegment(pathname)}`
+  if (first === '/foco') return 'kaguya' // o relógio em tela inteira mostra o nome da tarefa
   return AGENTS.find((a) => a.route.toLowerCase() === first)?.id ?? null
 }
 

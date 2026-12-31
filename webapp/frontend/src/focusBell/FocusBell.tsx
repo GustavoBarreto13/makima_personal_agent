@@ -1,5 +1,5 @@
 // O vigia do foco: um por janela, na raiz do site, para o sinal tocar em qualquer tela (spec 111).
-// No app Android ele não faz nada: quem toca lá é o alarme do sistema, que funciona até com o app fechado.
+// Também guarda o foco em andamento para o botão do topo. No app Android ele não toca: quem toca lá é o alarme do sistema, que funciona até com o app fechado.
 
 import { useCallback, useEffect, useState } from 'react'
 import { dismissToast, toast } from '../design'
@@ -7,6 +7,7 @@ import { isNativeApp } from '../native/nativeAuth'
 import { kaguyaApi } from '../pages/kaguya/api'
 import type { FocusSession } from '../pages/kaguya/types'
 import { endsOf, LATE_MS, onFocusMessage, playBell, prepareBell, ringOnce, stopBell } from './bell'
+import { setLiveFocus } from './live'
 import { timerPrefs, type End } from './prefs'
 
 const SAY: Record<End, string> = { foco: 'O foco acabou.', pausa: 'A pausa acabou.' }
@@ -33,19 +34,18 @@ export function FocusBell() {
   const [session, setSession] = useState<FocusSession | null>(null)
   const load = useCallback(async () => {
     // Sem resposta, valem as horas que já estavam marcadas.
-    try { setSession(await kaguyaApi.focus.active()) } catch { /* tenta de novo na próxima mudança */ }
+    try { const s = await kaguyaApi.focus.active(); setSession(s); setLiveFocus(s) } catch { /* tenta de novo na próxima mudança */ }
   }, [])
   const off = isNativeApp()
 
   useEffect(() => {
-    if (off) return
     const back = () => { if (document.visibilityState === 'visible') void load() }
     void load()
     document.addEventListener('visibilitychange', back)
     window.addEventListener('focus', back)
     const leave = onFocusMessage((m) => { if (m === 'changed') void load(); else dismissToast(shown) })
     return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); leave() }
-  }, [load, off])
+  }, [load])
 
   // Um cronômetro por fim. Um único `setTimeout` não é atrasado em aba escondida, ao contrário de um que se repete.
   useEffect(() => {

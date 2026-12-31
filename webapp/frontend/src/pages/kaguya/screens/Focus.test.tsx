@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../api', () => ({ kaguyaApi: api }))
 
+import { MemoryRouter } from 'react-router-dom'
+import { FocusScreen } from '../../../foco/FocusScreen'
 import { KaguyaShell } from '../KaguyaShell'
 
 const TODAY = todayISO()
@@ -66,6 +68,14 @@ const open = async (hash = '#foco') => {
   window.location.hash = hash
   const user = userEvent.setup()
   render(<ShellRouter base="/kaguya"><KaguyaShell /></ShellRouter>)
+  return user
+}
+
+/** O relógio em tela inteira, com a janela de alvo e duração aberta. */
+const openStart = async () => {
+  const user = userEvent.setup()
+  render(<MemoryRouter initialEntries={['/foco']}><FocusScreen /></MemoryRouter>)
+  await user.click(await screen.findByRole('button', { name: 'Mais opções' }))
   return user
 }
 
@@ -120,9 +130,8 @@ describe('Foco — overview', () => {
 })
 
 describe('Foco — sessão', () => {
-  it('“Iniciar foco” pergunta alvo e duração e inicia', async () => {
-    const user = await open()
-    await user.click(await screen.findByRole('button', { name: 'Iniciar foco' }))
+  it('“Mais opções” pergunta alvo e duração e inicia', async () => {
+    const user = await openStart()
     expect(await screen.findByRole('dialog', { name: 'Focar' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: '50 / 10' }))
     await user.click(screen.getByRole('button', { name: 'Iniciar' }))
@@ -131,8 +140,7 @@ describe('Foco — sessão', () => {
 
   it('já existe sessão ativa: confirma e reenvia com force', async () => {
     api.focus.start.mockRejectedValueOnce(new Error('já existe uma sessão ativa')).mockResolvedValue(ACTIVE())
-    const user = await open()
-    await user.click(await screen.findByRole('button', { name: 'Iniciar foco' }))
+    const user = await openStart()
     await user.click(await screen.findByRole('button', { name: 'Iniciar' }))
     const dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'Encerrar e iniciar' }))

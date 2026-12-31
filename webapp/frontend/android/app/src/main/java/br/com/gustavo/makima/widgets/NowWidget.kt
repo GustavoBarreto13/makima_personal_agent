@@ -110,7 +110,7 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
         // O Android reaproveita a imagem: sem limpar a tinta, o arco-íris sairia da cor de antes.
         if (rainbow) setInt(R.id.wg_ring, "setColorFilter", Color.TRANSPARENT) else tint(R.id.wg_ring) { if (pause) it.success else it.accent }
         setContentDescription(R.id.wg_row, when { ended -> "O foco acabou"; paused -> "Foco pausado"; else -> "$phase, termina às ${end.replace(":", " e ")}" })
-        setOnClickPendingIntent(R.id.wg_row, tap(Taps.open("makima://kaguya/foco")))
+        setOnClickPendingIntent(R.id.wg_row, tap(Taps.open("makima://foco")))
     }
     val finish = Taps.act(ActionKind.FOCUS_FINISH, f.id, data = JSONObject().put("task_id", f.taskId).put("title", if (private || f.private) "" else f.title))
     val stop = button(R.layout.widget_button, if (paused) "Retomar" else "Pausar", Taps.act(if (paused) ActionKind.FOCUS_RESUME else ActionKind.FOCUS_PAUSE, f.id))

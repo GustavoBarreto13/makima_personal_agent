@@ -18,7 +18,7 @@ export function StudyBlock({ target, onPick, refresh, ...props }: BlockProps & {
     <div className="mk-block">
       <div className="mk-acts-row">
         <Button size="sm" icon="cards" onClick={() => props.go('/kurisu/cards/leve')}>Revisar 5 cartões</Button>
-        <Button size="sm" icon="focus" onClick={() => void startFocus(null, refresh)}>Focar 15 min</Button>
+        <Button size="sm" icon="focus" onClick={() => void startFocus(null, refresh, props.go)}>Focar 15 min</Button>
         {/* Abre o Registrar já como nota: é só escrever e salvar. */}
         <Button size="sm" icon="help" onClick={() => quick.open({ kind: 'note' })}>Anotar dúvida</Button>
       </div>

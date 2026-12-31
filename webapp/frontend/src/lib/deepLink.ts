@@ -9,7 +9,7 @@
 //   makima://avisos/41            → /avisos/ler/41
 //   makima://frieren/registrar    → /frieren?registrar=1   (abre o registro do agente; no hub, o painel Registrar)
 //   makima://capturar/expense     → /?registrar=1&tipo=expense   (painel Registrar já na ação; blocos do painel rápido)
-//   makima://foco · makima://falar → /kaguya/foco · /?falar=1
+//   makima://foco · makima://falar → /foco · /?falar=1
 //
 // Nenhum link grava: os que registram só abrem o painel, para a pessoa conferir e salvar.
 //
@@ -59,7 +59,7 @@ export function parseDeepLink(link: string): string | null {
   // Palavras curtas dos blocos do painel rápido e dos atalhos (spec 100).
   const palavra = agente.toLowerCase()
   if (palavra === 'capturar' && resto.length < 2) return `/?registrar=1${resto[0] ? `&tipo=${resto[0]}` : ''}`
-  if (palavra === 'foco' && !resto.length) return '/kaguya/foco'
+  if (palavra === 'foco' && !resto.length) return '/foco'
   if (palavra === 'falar' && !resto.length) return '/?falar=1'
 
   const rota = ROUTES[palavra]

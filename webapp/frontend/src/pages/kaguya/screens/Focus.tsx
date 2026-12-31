@@ -3,6 +3,7 @@
 // é agregado aqui, a tela só desenha o que o backend já calculou.
 
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button, ErrorState, Heatmap, LoadingState, Page, SectionHeader, SegmentedControl } from '../../../design'
 import { addDaysISO, fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
@@ -29,6 +30,7 @@ export function periodStart(period: Period, today: string): string {
 
 export function Focus() {
   const k = useKaguya()
+  const navigate = useNavigate()
   const [tuning, setTuning] = useState(false) // ajustes do timer abertos
   const [period, setPeriod] = useState<Period>('month')
   // O mapa de calor é sempre do ano corrente, independente do período escolhido nos números.
@@ -48,7 +50,7 @@ export function Focus() {
     <Page wide className="kn-page">
       <div className="kn-quick">
         <SegmentedControl<Period> label="Período" value={period} onChange={setPeriod} options={PERIODS} />
-        <Button variant="primary" icon="play" onClick={() => k.startFocus({})}>Iniciar foco</Button>
+        <Button variant="primary" icon="play" onClick={() => navigate('/foco')}>Abrir o relógio</Button>
         <Button variant="ghost" icon="sliders" onClick={() => setTuning(true)}>Ajustes do timer</Button>
       </div>
       {tuning && <TimerSettings onClose={() => setTuning(false)} />}

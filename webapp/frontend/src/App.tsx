@@ -13,6 +13,7 @@ import Login         from './pages/Login'               // Tela de login com bot
 import { FrierenShell } from './pages/frieren/FrierenShell'  // Shell de livros (Frieren, no Design System desde a spec 073)
 import { VioletShell } from './pages/violet/VioletShell'     // Shell do diário Violet
 import { NamiShell }   from './pages/nami/NamiShell'         // Shell completo da seção de finanças (redesign)
+import { FocusScreen } from './foco/FocusScreen'
 import { KaguyaShell } from './pages/kaguya/KaguyaShell'      // Shell de tarefas e agenda (Kaguya, no Design System desde a spec 075)
 import { AkaneShell }  from './pages/akane/AkaneShell'         // Shell de filmes (cinemateca pessoal, spec 015; no Design System desde a spec 072)
 import { MarinShell }  from './pages/marin/MarinShell'         // Shell de animes (catálogo Marin, spec 021)
@@ -360,6 +361,8 @@ function App() {
         {/* Kurisu · Caderno — notas em Markdown (spec 080). */}
         <Route path="/kurisu/*" element={<Suspense fallback={null}><KurisuShell /></Suspense>} />
         <Route path="/yato/*" element={<YatoShell />} />
+        {/* O relógio do foco em tela inteira, sem menu. */}
+        <Route path="/foco" element={<FocusScreen />} />
         {/* Central de Avisos (spec 078) — /avisos/notificacoes, /avisos/newsletters, /avisos/notificacoes/ler/12… */}
         <Route path="/avisos/*" element={<AvisosShell />} />
 

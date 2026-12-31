@@ -24,7 +24,7 @@ describe('parseDeepLink', () => {
     ['makima://kurisu', '/kurisu'], // Caderno (spec 080)
     ['makima://capturar', '/?registrar=1'], // blocos do painel rápido (spec 100)
     ['makima://capturar/expense', '/?registrar=1&tipo=expense'],
-    ['makima://foco', '/kaguya/foco'],
+    ['makima://foco', '/foco'],
     ['makima://falar', '/?falar=1'],
   ])('%s → %s', (link, rota) => {
     expect(parseDeepLink(link)).toBe(rota)

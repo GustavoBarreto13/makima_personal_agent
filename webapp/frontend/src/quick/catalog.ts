@@ -25,7 +25,7 @@ export const ACTIONS: QuickAction[] = [
   { id: 'task', label: 'Tarefa', icon: 'task', keywords: 'afazer lembrete compromisso', kind: 'task', owner: 'kaguya' },
   { id: 'expense', label: 'Gasto', icon: 'expense', keywords: 'despesa compra pagamento dinheiro', kind: 'expense', owner: 'nami' },
   { id: 'note', label: 'Nota', icon: 'notebook', keywords: 'anotar ideia caderno', kind: 'note', owner: 'kurisu' },
-  { id: 'focus', label: 'Foco', icon: 'focus', keywords: 'pomodoro concentrar', href: '/kaguya/foco/iniciar' },
+  { id: 'focus', label: 'Foco', icon: 'focus', keywords: 'pomodoro concentrar', href: '/foco' },
   {
     id: 'watch', label: 'Assistir', icon: 'episode', keywords: 'filme série anime episódio cinema', choices: [
       { kind: 'open', label: 'Filme', href: '/akane?registrar=1' }, { kind: 'open', label: 'Série', href: '/mai?registrar=1' },

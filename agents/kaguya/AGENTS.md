@@ -557,6 +557,10 @@ a sessão substituída vira `outcome='cancelled'`, não abandonada).
 aparelho a partir de `started_at` e das durações. Nada novo é gravado. O sinal da pausa só toca se a sessão continuar aberta:
 "Concluir" no fim do foco encerra a sessão, e com ela a pausa.
 
+**Relógio em tela inteira (`/foco`).** Decisão do Gustavo em 2026-12-31, depois de usar o timer da spec 111: pequeno num canto ele não
+serve. O foco tem uma tela só dele, com o disco gigante, a um toque do topo de qualquer tela, e começar um foco no site leva a ela.
+Detalhes em `webapp/docs/FRONTEND.md`.
+
 **Trava do celular (spec 112).** Só no app Android e desligada por padrão. Quem sai do app e não volta em 15 segundos chega
 aqui por `leave_session(session_id, at)`: encerra como `cancelled`, motivo "Saí do app", na hora `at` da saída (ela pode
 chegar depois, sem internet). O Desfazer é o mesmo `reopen`. Não é tool do Hermes. A trava em si mora no `FocusLock.kt`.

@@ -315,7 +315,7 @@ def week(hide: set[str] | None = None) -> dict:
         from agents.kaguya.tools_focus import get_active_session
         session = None if "kaguya" in hide else get_active_session()
         if session:
-            pinned.insert(0, dict(id=f"focus-{session['id']}", agent="kaguya", href="/kaguya/foco",
+            pinned.insert(0, dict(id=f"focus-{session['id']}", agent="kaguya", href="/foco",
                                   title=session.get("task_title") or session.get("habit_name") or "Foco livre",
                                   action=dict(type="focus", label="Voltar ao foco", payload={})))
     # Ordem da agenda: dia e depois horário; itens sem horário vão para o fim do dia.

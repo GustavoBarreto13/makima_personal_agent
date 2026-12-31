@@ -23,7 +23,7 @@ export function CalmDay({ data, hide, go, refresh, focus }: {
   const start = () => {
     if (!step) return go(CARDS.href)
     setBusy(true)
-    void startFocus(step.task_id, refresh).finally(() => setBusy(false))
+    void startFocus(step.task_id, refresh, go).finally(() => setBusy(false))
   }
   return (
     <section className="mk-calm" aria-label="Baixa energia">

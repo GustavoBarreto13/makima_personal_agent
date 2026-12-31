@@ -11,6 +11,7 @@ import { NotificationBell } from './pages/avisos/components/NotificationBell'
 import { DEFAULT_PREFS, HUB_HASH, startPath, viewFromHash, type HomePrefs, type HubView } from './pages/makima/lib'
 import { QuickButton, useQuick } from './quick/QuickProvider'
 import { QuickSheet } from './quick/QuickSheet'
+import { FocusButton } from './foco/FocusButton'
 import { Handoff } from './handoff/Handoff'
 import { Incoming } from './incoming/Receive'
 import { ExportMenu } from './media/ExportMenu'
@@ -55,7 +56,7 @@ export function MobileBar({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(NOTE_FOR_LATER, note)
   }, [quick])
   return (
-    <ShellExtrasProvider extra={<><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /><Incoming /><ExportMenu /><PendingWrites /><Routines /></>} mobileNav={items}>
+    <ShellExtrasProvider extra={<><FocusButton /><QuickButton /><NotificationBell /></>} layers={<><QuickSheet /><SearchSheet /><DesktopPreferencesKey /><DesktopUpdate /><Handoff /><Incoming /><ExportMenu /><PendingWrites /><Routines /></>} mobileNav={items}>
       <DesktopKeys />
       {children}
     </ShellExtrasProvider>

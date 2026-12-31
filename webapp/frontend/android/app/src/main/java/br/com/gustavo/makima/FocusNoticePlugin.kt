@@ -43,6 +43,13 @@ class FocusNoticePlugin : Plugin() {
         call.resolve()
     }
 
+    /** Tela acesa com o relógio do foco aberto. Vale só para a página, sem mexer no que a trava pediu para a janela. */
+    @PluginMethod
+    fun screenOn(call: PluginCall) {
+        val on = call.getBoolean("on", false) ?: false
+        activity.runOnUiThread { bridge.webView.keepScreenOn = on; call.resolve() }
+    }
+
     /** Abre a tela do Android que troca o som do fim do foco (`end` = `foco`) ou da pausa (`pausa`). */
     @PluginMethod
     fun sounds(call: PluginCall) {
