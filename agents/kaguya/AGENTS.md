@@ -563,6 +563,13 @@ O tempo se escolhe girando o disco. Com o foco correndo, `set_duration(session_i
 o Desfazer ser só mandar o valor antigo. Não é tool do Hermes.
 Detalhes em `webapp/docs/FRONTEND.md`.
 
+**Cronômetro (`count_up`).** Pedido do Gustavo em 2026-12-31: um timer "ao contrário", para saber quanto tempo ele leva nas coisas. É uma
+sessão de foco comum, com as mesmas pausas e o mesmo Desfazer, mas sem fim: `_complete_if_reached` nunca a conclui, `set_duration` não a
+muda e `duration_planned_min` (720) é só o limite de 12 horas, quando vira `abandoned`. O nome é livre e opcional (atividade `free`).
+Concluída, conta como tempo de foco. Descartada ou esquecida, fica fora de estatística e histórico (`_NOT_DROPPED`), porque parar de medir
+não é desistir. `list_timed` diz quanto ele costuma levar (mediana), sem comparar com a vez anterior. Avisos comuns continuam chegando
+durante a contagem (`notifications/desktop._focusing`). O Hermes não liga o cronômetro.
+
 **Trava do celular (spec 112).** Só no app Android e desligada por padrão. Quem sai do app e não volta em 15 segundos chega
 aqui por `leave_session(session_id, at)`: encerra como `cancelled`, motivo "Saí do app", na hora `at` da saída (ela pode
 chegar depois, sem internet). O Desfazer é o mesmo `reopen`. Não é tool do Hermes. A trava em si mora no `FocusLock.kt`.

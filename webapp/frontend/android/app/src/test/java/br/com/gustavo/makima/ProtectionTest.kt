@@ -63,6 +63,9 @@ class ProtectionTest {
         assertEquals(35 * min, f.extend(25 * min).breakEndsAt)
         assertEquals(25 * min, f.extend(10 * min).endsAt) // nunca encurta
         assertEquals(p, FocusState.from(p.toJson()))
+        // Cronômetro: guardado no aparelho, continua contando para cima, desde a hora certa mesmo depois de uma pausa
+        val up = FocusState.from(FocusState(8, 0, "Banho", endsAt = 730 * min, minutes = 720, countUp = true).pause(20 * min).resume(25 * min).toJson())
+        assertEquals(true to 15 * min, up.countUp to up.since)
     }
 
     /** Errar aqui tira a árvore de quem não saiu, ou de quem já tinha chegado ao fim. */

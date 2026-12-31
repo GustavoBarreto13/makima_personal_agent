@@ -104,6 +104,31 @@ def test_trocar_o_tempo_do_foco_nunca_acaba_no_passado_e_o_desfazer_devolve():
     assert tools_focus.set_duration(id, 25)["status"] == "error"
 
 
+def test_cronometro_mede_sem_fim_e_o_esquecido_ou_descartado_some_da_conta():
+    def cronometrar(nome, minutos):
+        id = tools_focus.start_session(count_up=True, activity={"kind": "free", "ref": nome})["id"]
+        run_dml("UPDATE focus_sessions SET started_at = now() - %(m)s * INTERVAL '1 minute' WHERE id = %(id)s", {"id": id, "m": minutos})
+        return id
+
+    # Três horas depois continua aberto, e o tempo inteiro vale
+    id = cronometrar("Lavar louça", 180)
+    aberta = tools_focus.get_active_session()
+    assert aberta["count_up"] and aberta["elapsed_sec"] == pytest.approx(180 * 60, abs=5)
+    assert tools_focus.set_duration(id, 30)["phase"] == "foco"  # um aparelho com o app antigo não encerra o cronômetro
+    assert tools_focus.finish_session(id)["session"]["duration_focused_min"] == 180
+    for minutos in (20, 22):
+        tools_focus.finish_session(cronometrar("lavar louça", minutos))
+    # O dia fora do comum não muda a resposta
+    assert tools_focus.list_timed() == [{"name": "lavar louça", "minutes": 22, "times": 3}]
+    # Descartado e esquecido: não viram tempo nem desistência
+    tools_focus.cancel_session(cronometrar("Lavar louça", 5))
+    cronometrar("Lavar louça", 13 * 60)
+    assert tools_focus.get_active_session() is None
+    hoje = tools_focus.get_focus_stats("2000-01-01", today_sp().isoformat())["outcome"]
+    assert (hoje["completed"], hoje["cancelled"], hoje["abandoned"]) == (3, 0, 0)
+    assert tools_focus.list_timed()[0]["times"] == 3
+
+
 def test_foco_pausado_nao_conta_o_tempo_parado():
     id = tools_focus.start_session(focus_min=25)["id"]
     run_dml("UPDATE focus_sessions SET started_at = now() - INTERVAL '10 minutes' WHERE id = %(id)s", {"id": id})

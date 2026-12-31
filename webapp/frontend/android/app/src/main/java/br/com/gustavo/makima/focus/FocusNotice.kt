@@ -41,10 +41,14 @@ import org.json.JSONObject
  * @property breakEndsAt Quando a pausa que vem depois acaba. Nulo = sem pausa.
  * @property pausedAt Quando parou. Pausado, o que falta é `endsAt - pausedAt`.
  * @property minutes Minutos planejados, para o tamanho da árvore na tela travada. 0 = ainda não se sabe.
+ * @property countUp Cronômetro: conta para cima, sem som no fim. Aqui, `endsAt` é só o limite de 12 horas.
  */
-data class FocusState(val id: Int, val taskId: Int, val title: String, val endsAt: Long, val pausedAt: Long? = null, val private: Boolean = false, val breakEndsAt: Long? = null, val minutes: Int = 0) {
+data class FocusState(val id: Int, val taskId: Int, val title: String, val endsAt: Long, val pausedAt: Long? = null, val private: Boolean = false, val breakEndsAt: Long? = null, val minutes: Int = 0, val countUp: Boolean = false) {
     /** Quanto falta agora, sem ficar negativo. */
     fun left(now: Long): Long = maxOf(0, endsAt - (pausedAt ?: now))
+
+    /** Quando o cronômetro começou, já sem contar o tempo pausado. */
+    val since: Long get() = endsAt - minutes * 60_000L
 
     /** Muda a hora do fim. A pausa vem logo depois, então o fim dela anda junto. */
     fun until(ends: Long) = copy(endsAt = ends, breakEndsAt = breakEndsAt?.plus(ends - endsAt))
@@ -55,17 +59,17 @@ data class FocusState(val id: Int, val taskId: Int, val title: String, val endsA
     /** Mais tempo, contado de agora. Nunca encurta: com 10 minutos pela frente, pedir 5 mantém os 10. */
     fun extend(now: Long, minutes: Int = MORE) = resume(now).let { it.until(maxOf(it.endsAt, now + minutes * 60_000L)) }
 
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("task_id", taskId).put("title", title).put("ends", endsAt).put("paused", pausedAt ?: JSONObject.NULL).put("private", private).put("break_ends", breakEndsAt ?: JSONObject.NULL).put("minutes", minutes)
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("task_id", taskId).put("title", title).put("ends", endsAt).put("paused", pausedAt ?: JSONObject.NULL).put("private", private).put("break_ends", breakEndsAt ?: JSONObject.NULL).put("minutes", minutes).put("count_up", countUp)
 
     companion object {
         const val MORE = 5
 
-        fun from(o: JSONObject) = FocusState(o.getInt("id"), o.optInt("task_id"), o.optString("title", "Foco"), o.getLong("ends"), if (o.isNull("paused")) null else o.getLong("paused"), o.optBoolean("private"), if (o.isNull("break_ends")) null else o.getLong("break_ends"), o.optInt("minutes"))
+        fun from(o: JSONObject) = FocusState(o.getInt("id"), o.optInt("task_id"), o.optString("title", "Foco"), o.getLong("ends"), if (o.isNull("paused")) null else o.getLong("paused"), o.optBoolean("private"), if (o.isNull("break_ends")) null else o.getLong("break_ends"), o.optInt("minutes"), o.optBoolean("count_up"))
 
         /** O formato do servidor (`GET /api/widgets/focus`), ou nulo se não há foco. */
         fun fromServer(o: JSONObject?): FocusState? {
             val ends = instantMs(o?.optString("ends_at").orEmpty()) ?: return null
-            return FocusState(o!!.optInt("id"), o.optInt("task_id"), o.optString("title").ifBlank { "Foco" }, ends, if (o.isNull("paused_at")) null else instantMs(o.optString("paused_at")), o.optBoolean("private"), instantMs(o.optString("break_ends_at")), o.optInt("minutes"))
+            return FocusState(o!!.optInt("id"), o.optInt("task_id"), o.optString("title").ifBlank { "Foco" }, ends, if (o.isNull("paused_at")) null else instantMs(o.optString("paused_at")), o.optBoolean("private"), instantMs(o.optString("break_ends_at")), o.optInt("minutes"), o.optBoolean("count_up"))
         }
     }
 }
@@ -170,7 +174,11 @@ object FocusNotice {
     private fun draw(ctx: Context, f: FocusState) {
         val now = System.currentTimeMillis()
         val left = f.left(now)
-        if (left == 0L) return finished(ctx, f)
+        if (left == 0L) {
+            // Cronômetro esquecido por 12 horas: some sem tocar. O servidor o descarta.
+            if (f.countUp) NotificationManagerCompat.from(ctx).cancel(ID) else finished(ctx, f)
+            return
+        }
         for (id in listOf(ID_ENDED, ID_BREAK)) NotificationManagerCompat.from(ctx).cancel(id) // voltou a correr
         channel(ctx, RUNNING, "Foco em andamento", NotificationManager.IMPORTANCE_LOW)
         val paused = f.pausedAt != null
@@ -178,7 +186,9 @@ object FocusNotice {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .addAction(0, if (paused) "Retomar" else "Pausar", broadcast(ctx, if (paused) "resume" else "pause"))
             .addAction(0, "Concluir", broadcast(ctx, "finish"))
-        if (paused) b.setContentText("Pausado. Faltam ${minutes(left)}.").setShowWhen(false)
+        if (paused) b.setContentText(if (f.countUp) "Pausado com ${passed(f.pausedAt!! - f.since)}." else "Pausado. Faltam ${minutes(left)}.").setShowWhen(false)
+        // O cronômetro conta para cima, a partir da hora em que começou.
+        else if (f.countUp) b.setContentText("Contando desde as ${clockLabel(f.since).removePrefix("0")}").setWhen(f.since).setShowWhen(true).setUsesChronometer(true)
         // O cronômetro do Android conta para trás até `when`, e se corrige sozinho depois que o celular dorme.
         else b.setContentText("Termina às ${clockLabel(f.endsAt).removePrefix("0")}").setWhen(f.endsAt).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             // Android 16 ou mais novo: pede o lugar de destaque no topo da tela. Os outros ignoram este campo.
@@ -213,9 +223,9 @@ object FocusNotice {
 
     /** "Foco concluído · Desfazer", por um minuto. Quem saiu do app com a trava ligada tem mais tempo para decidir. */
     @SuppressLint("MissingPermission")
-    private fun done(ctx: Context, action: String, left: Boolean = false) {
+    private fun done(ctx: Context, action: String, left: Boolean = false, took: String? = null) {
         channel(ctx, RUNNING, "Foco em andamento", NotificationManager.IMPORTANCE_LOW)
-        val b = base(ctx, RUNNING).setContentTitle(if (left) "O foco parou aqui" else "Foco concluído").setSilent(true).setTimeoutAfter(if (left) UNDO_LEFT_MS else UNDO_MS).setAutoCancel(true)
+        val b = base(ctx, RUNNING).setContentTitle(if (left) "O foco parou aqui" else took?.let { "Levou $it" } ?: "Foco concluído").setSilent(true).setTimeoutAfter(if (left) UNDO_LEFT_MS else UNDO_MS).setAutoCancel(true)
             .setContentText(if (left) "Desfazer traz a árvore de volta de onde parou." else null)
             .addAction(0, "Desfazer", broadcast(ctx, "undo", action))
         NotificationManagerCompat.from(ctx).notify(ID_DONE, b.build())
@@ -268,12 +278,15 @@ object FocusNotice {
 
     private fun minutes(ms: Long) = ((ms + 59_999) / 60_000).let { if (it == 1L) "1 minuto" else "$it minutos" }
 
+    /** O que já passou, em minutos cheios, como no site: 12 min e 40 s ainda são 12. */
+    private fun passed(ms: Long) = if (ms < 60_000) "menos de 1 minuto" else minutes(ms - 59_999)
+
     // ── Alarmes dos fins ─────────────────────────────────────────────────────────────────────────────────
 
     private fun alarm(ctx: Context, f: FocusState) {
         for ((what, at) in listOf("end" to f.endsAt, "break" to f.breakEndsAt)) {
             cancelWake(ctx, what)
-            if (at != null && f.pausedAt == null && at > System.currentTimeMillis()) wakeAt(ctx, what, at)
+            if (at != null && !f.countUp && f.pausedAt == null && at > System.currentTimeMillis()) wakeAt(ctx, what, at)
         }
     }
 
@@ -322,7 +335,9 @@ object FocusNotice {
         prefs(ctx).edit().putString("last", f.toJson().toString()).putLong("last_at", System.currentTimeMillis()).commit()
         clear(ctx)
         val a = WidgetTap.act(ctx, kind, f.id, "", JSONObject().put("task_id", f.taskId).put("title", if (f.private) "" else f.title)) ?: return null
-        done(ctx, a.id, left = kind == ActionKind.FOCUS_LEAVE)
+        // O cronômetro existe para dizer isto: quanto tempo levou.
+        val took = if (f.countUp) passed((f.pausedAt ?: System.currentTimeMillis()) - f.since) else null
+        done(ctx, a.id, left = kind == ActionKind.FOCUS_LEAVE, took = took)
         return a.id
     }
 

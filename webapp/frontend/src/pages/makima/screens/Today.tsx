@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, ErrorState, Icon, IconButton, LoadingState, Page, Toggle, toast, type IconName } from '../../../design'
 import { getAgent, type AgentId } from '../../../design/core/agents'
+import { fmtMinutes } from '../../kaguya/lib/taskView'
 import { TimeDial } from '../../kaguya/components/TimeDial'
 import { readJSON } from '../../../design/core/ports'
 import { webStorage } from '../../../design/headless/web'
@@ -276,15 +277,18 @@ function DayLine({ talk, data, loadedAt, modes, go, refresh }: Props & { data: T
 // Foco em andamento no lugar do destaque; a contagem anda no aparelho (sem pedir ao servidor) e recarrega ao chegar a zero.
 function FocusLead({ focus, title, loadedAt, go, onZero }: { focus: FocusNow; title: string; loadedAt: number; go: (href: string) => void; onZero: () => void }) {
   const left = useFocusCountdown(focus.paused ? null : focus.remaining_sec, loadedAt, onZero)
-  const what = focus.paused ? 'Foco pausado' : focus.phase === 'pausa' ? 'Pausa' : 'Foco'
-  const time = left === null ? '' : left === 0 ? ' · terminando…' : ` · ${remaining(left)} restantes`
+  // O cronômetro usa a mesma contagem: o que saiu do restante é o que já passou.
+  const passed = focus.count_up && left !== null ? (focus.elapsed_sec ?? 0) + (focus.remaining_sec ?? 0) - left : null
+  const name = focus.count_up ? 'Cronômetro' : 'Foco'
+  const what = focus.paused ? `${name} pausado` : focus.phase === 'pausa' ? 'Pausa' : name
+  const time = left === null ? '' : passed !== null ? ` · ${passed < 60 ? remaining(passed) : fmtMinutes(Math.floor(passed / 60))}` : left === 0 ? ' · terminando…' : ` · ${remaining(left)} restantes`
   return (
     <div className="mk-now">
       <div className="mk-now-dial">
         <div><h3>{title}</h3><p>{what}{time}</p></div>
-        {left !== null && <TimeDial left={left / 60} phase={focus.phase === 'pausa' ? 'pausa' : 'foco'} />}
+        {left !== null && <TimeDial left={passed !== null ? (passed / 60) % 60 : left / 60} phase={focus.phase === 'pausa' ? 'pausa' : 'foco'} />}
       </div>
-      <Button variant="primary" block icon="focus" onClick={() => go(focus.href)}>Voltar ao foco</Button>
+      <Button variant="primary" block icon="focus" onClick={() => go(focus.href)}>{focus.count_up ? 'Voltar ao cronômetro' : 'Voltar ao foco'}</Button>
     </div>
   )
 }

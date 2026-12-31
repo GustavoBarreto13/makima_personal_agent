@@ -20,7 +20,7 @@ import { focusChanged } from '../../focusBell/bell'
 import { writeOrQueue } from '../../lib/offlineWrites'
 import { todayLocalISO } from '../violet/dateUtils'  // "hoje" no fuso local (helper canônico do projeto)
 import type { StatsPayload } from '../../design/core/stats'
-import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, TaskExperimentInfo, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, FocusActivity, TaskFocusSummary, CheckInBefore, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
+import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, TaskExperimentInfo, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, FocusActivity, TaskFocusSummary, TimedThing, CheckInBefore, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
 
 /** Avisa todas as janelas que o foco mudou: o sinal do fim é remarcado na hora (spec 111). */
 const told = <T,>(change: Promise<T>): Promise<T> => change.then((r) => { focusChanged(); return r })
@@ -503,10 +503,12 @@ export const kaguyaApi = {
   focus: {
     prefs: () => api.get<FocusPrefs>(`${BASE}/focus/prefs`),
     active: () => api.get<FocusSession | null>(`${BASE}/focus/active`),
-    start: (body: { task_id?: number | null; habit_id?: number | null; focus_min: number; break_min: number; force?: boolean; /** false = esta duração não vira o novo padrão. */ remember?: boolean; activity?: Pick<FocusActivity, 'kind' | 'ref'> | null }) =>
+    start: (body: { task_id?: number | null; habit_id?: number | null; focus_min?: number; break_min?: number; /** Cronômetro: conta para cima e ignora as durações. */ count_up?: boolean; force?: boolean; /** false = esta duração não vira o novo padrão. */ remember?: boolean; activity?: Pick<FocusActivity, 'kind' | 'ref'> | null }) =>
       told(api.post<FocusSession>(`${BASE}/focus/start`, body)),
     /** O que pode dar nome a um foco. */
     activities: () => api.get<FocusActivity[]>(`${BASE}/focus/activities`),
+    /** Quanto a pessoa costuma levar nas últimas coisas cronometradas. */
+    timed: () => api.get<TimedThing[]>(`${BASE}/focus/timed`),
     extend: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/extend`, {})),
     /** Troca a duração total do foco em andamento, em minutos. */
     setDuration: (id: number, focus_min: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/duration`, { focus_min })),

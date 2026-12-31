@@ -147,7 +147,7 @@ def _focus(today: date) -> list[str]:
     b, end = "/api/tasks/focus", today.isoformat()
     # Os quatro períodos da tela: 7 dias, 30 dias, este ano e tudo.
     starts = (_ago(today, 6), _ago(today, 29), f"{today.year}-01-01", "2000-01-01")
-    return [f"{b}/prefs", f"{b}/active", f"{b}/today", f"{b}/week", f"{b}/achievements", f"{b}/heatmap?year={today.year}",
+    return [f"{b}/prefs", f"{b}/active", f"{b}/today", f"{b}/week", f"{b}/achievements", f"{b}/timed", f"{b}/heatmap?year={today.year}",
             *(f"{b}/stats?start={s}&end={end}" for s in starts)]
 
 

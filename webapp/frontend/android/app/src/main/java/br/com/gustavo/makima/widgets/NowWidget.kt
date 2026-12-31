@@ -84,24 +84,28 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
     val ends = if (pause) f.breakEndsAt!! else f.endsAt
     val left = maxOf(0, ends - at)
     val ended = left == 0L
+    // Cronômetro: o fim é só o limite de 12 horas, e o que interessa é quanto já passou desde o começo.
+    val since = f.endsAt - f.minutes * 60_000L
+    val shown = if (f.countUp) maxOf(0, at - since) else left
     val end = clockLabel(ends).removePrefix("0")
-    val phase = when { ended -> "Acabou"; paused -> "Pausado"; pause -> "Pausa"; else -> "Foco" }
+    val phase = when { ended -> "Acabou"; paused -> "Pausado"; pause -> "Pausa"; f.countUp -> "Contando"; else -> "Foco" }
 
     /** O tempo em números, contado pelo próprio Android. */
     fun RemoteViews.count(label: String) = apply {
         val running = !paused && !ended
         show(R.id.wg_clock, running); show(R.id.wg_text, !running)
         // O relógio do Android conta a partir do tempo ligado do aparelho, não da hora do dia.
-        setChronometer(R.id.wg_clock, SystemClock.elapsedRealtime() + left, null, running)
-        setChronometerCountDown(R.id.wg_clock, true)
+        setChronometer(R.id.wg_clock, SystemClock.elapsedRealtime() + if (f.countUp) -shown else left, null, running)
+        setChronometerCountDown(R.id.wg_clock, !f.countUp)
         ink(R.id.wg_clock) { it.ink1 }
-        setTextViewText(R.id.wg_text, "%d:%02d".format(left / 60_000, left / 1000 % 60)); ink(R.id.wg_text) { it.ink1 }
+        setTextViewText(R.id.wg_text, if (shown < 3_600_000) "%d:%02d".format(shown / 60_000, shown / 1000 % 60) else "%d:%02d:%02d".format(shown / 3_600_000, shown / 60_000 % 60, shown / 1000 % 60)); ink(R.id.wg_text) { it.ink1 }
         setTextViewText(R.id.wg_label, label); ink(R.id.wg_label) { it.ink2 }
     }
 
     val narrow = g.cols <= 2
     val dial = piece(R.layout.widget_clock).apply {
-        val minutes = left / 60_000f
+        // No cronômetro o disco enche uma volta por hora.
+        val minutes = shown / 60_000f % if (f.countUp) DIAL_MIN else Float.MAX_VALUE
         // Estreito, o disco tem um miolo para o tempo caber nele: número por cima da cor não dá para ler.
         if (narrow) count(phase) else for (part in listOf(R.id.wg_clock, R.id.wg_text, R.id.wg_label)) show(part, false)
         setImageViewBitmap(R.id.wg_ring_track, dial(DIAL_MIN, false, narrow)); tint(R.id.wg_ring_track) { soft(it) }
@@ -109,12 +113,12 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
         setImageViewBitmap(R.id.wg_ring, dial(minutes, rainbow, narrow))
         // O Android reaproveita a imagem: sem limpar a tinta, o arco-íris sairia da cor de antes.
         if (rainbow) setInt(R.id.wg_ring, "setColorFilter", Color.TRANSPARENT) else tint(R.id.wg_ring) { if (pause) it.success else it.accent }
-        setContentDescription(R.id.wg_row, when { ended -> "O foco acabou"; paused -> "Foco pausado"; else -> "$phase, termina às ${end.replace(":", " e ")}" })
+        setContentDescription(R.id.wg_row, when { ended -> "O foco acabou"; paused -> if (f.countUp) "Cronômetro pausado" else "Foco pausado"; f.countUp -> "Cronômetro contando"; else -> "$phase, termina às ${end.replace(":", " e ")}" })
         setOnClickPendingIntent(R.id.wg_row, tap(Taps.open("makima://foco")))
     }
     val finish = Taps.act(ActionKind.FOCUS_FINISH, f.id, data = JSONObject().put("task_id", f.taskId).put("title", if (private || f.private) "" else f.title))
     val stop = button(R.layout.widget_button, if (paused) "Retomar" else "Pausar", Taps.act(if (paused) ActionKind.FOCUS_RESUME else ActionKind.FOCUS_PAUSE, f.id))
-    val conclude = button(R.layout.widget_button, "Concluir", finish, main = true, say = "Encerrar o foco")
+    val conclude = button(R.layout.widget_button, "Concluir", finish, main = true, say = if (f.countUp) "Concluir a contagem" else "Encerrar o foco")
     // Na pausa já não há foco para parar.
     val onlyConclude = ended || (pause && !paused)
     // Estreito: só o relógio e um botão.
@@ -124,7 +128,7 @@ private fun Pen.focus(f: FocusNow, g: Grid, private: Boolean, now: Long): Remote
         return line(R.layout.widget_focus, line(R.layout.widget_column, middle, line(R.layout.widget_line, if (onlyConclude) conclude else stop)))
     }
     val words = text(R.layout.widget_text, if (private) "Foco" else f.title, 14f, if (g.rows > 2) 2 else 1) { it.ink1 }
-    val time = piece(R.layout.widget_count).count(when { ended -> "Acabou às $end"; paused -> "Pausado"; pause -> "Pausa até $end"; else -> "até $end" })
+    val time = piece(R.layout.widget_count).count(when { ended -> "Acabou às $end"; paused -> "Pausado"; pause -> "Pausa até $end"; f.countUp -> "desde ${clockLabel(since).removePrefix("0")}"; else -> "até $end" })
     return line(R.layout.widget_focus, dial, line(R.layout.widget_column, words, time, line(R.layout.widget_line, *listOfNotNull(if (onlyConclude) null else stop, conclude).toTypedArray())))
 }
 

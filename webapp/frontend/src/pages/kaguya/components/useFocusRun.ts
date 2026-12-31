@@ -6,7 +6,7 @@ import { dismissToast, toast } from '../../../design'
 import { onFocusMessage } from '../../../focusBell/bell'
 import { kaguyaApi } from '../api'
 import type { FinishFocusResult, FocusSession } from '../types'
-import { toastFocusEnded, togglePause } from './FocusSession'
+import { endedText, toastFocusEnded, togglePause } from './FocusSession'
 
 /** Quanto tempo o aviso da mudança de tempo fica na tela. */
 const NOTE_MS = 6_000
@@ -55,6 +55,20 @@ export function useFocusRun() {
       notes.current.push(toast('Foco começou', { undo: () => void run(async () => { await kaguyaApi.focus.discard(s.id); setSession(null) }) }))
       onStarted?.(s)
     }),
+    /** Liga o cronômetro, que conta para cima. `name` = o que a pessoa vai fazer, se ela quiser dizer. */
+    startUp: (name: string, onStarted?: () => void) => run(async () => {
+      const s = await kaguyaApi.focus.start({ count_up: true, activity: name ? { kind: 'free', ref: name } : null })
+      setSession(s)
+      notes.current.push(toast('Cronômetro ligado', { undo: () => void run(async () => { await kaguyaApi.focus.discard(s.id); setSession(null) }) }))
+      onStarted?.()
+    }),
+    /** Joga fora a contagem do cronômetro. Não pergunta motivo: parar de medir não é desistir de nada. */
+    dropUp: (s: FocusSession, onBack?: () => void) => run(async () => {
+      await kaguyaApi.focus.cancel(s.id)
+      setSession(null)
+      clearNotes()
+      toastFocusEnded('Contagem descartada.', s.id, null, (old) => { setSession(old); onBack?.() })
+    }),
     pause: (s: FocusSession) => run(async () => { const next = await togglePause(s); if (next) setSession(next) }),
     /**
      * Troca a duração total do foco em andamento. Vários ajustes seguidos dividem um aviso só, para não cobrir o disco: o
@@ -83,7 +97,7 @@ export function useFocusRun() {
       const r = await kaguyaApi.focus.finish(s.id)
       setSession(null)
       clearNotes()
-      toastFocusEnded('Sessão concluída.', s.id, r.session.check_in_before, setSession)
+      toastFocusEnded(endedText(s, r.session.duration_focused_min), s.id, r.session.check_in_before, setSession)
       onDone?.(r)
     }),
     /** Depois que a pessoa desistiu, na janela que pergunta o motivo. */

@@ -13,8 +13,9 @@ describe('quando o sinal toca', () => {
     expect(endsOf(session(), min(26))).toEqual([{ end: 'pausa', at: min(30) }])
     expect(endsOf(session({ break_planned_min: 0 }), min(1))).toEqual([{ end: 'foco', at: min(25) }])
   })
-  it('pausado ou encerrado não toca', () => {
+  it('pausado, encerrado ou cronômetro não toca', () => {
     expect(endsOf(session({ paused_at: new Date(min(3)).toISOString() }), min(4))).toEqual([])
     expect(endsOf(session({ ended_at: new Date(min(3)).toISOString() }), min(4))).toEqual([])
+    expect(endsOf(session({ count_up: true }), min(4))).toEqual([])
   })
 })

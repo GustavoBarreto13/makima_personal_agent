@@ -358,6 +358,8 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
   some quando o bloco "Agora" já mostra o foco. Os dois leem `focusBell/live.ts`, publicado pelo `FocusBell`, para não haver uma busca por tela. `foco/screen.ts` cuida da tela cheia e de não deixar
   a tela apagar (Wake Lock no site, `screenOn` do plugin `FocusNotice` no Android). `TimeDial` com `giant` tem números menores, para a cor ocupar mais.
   O relógio abre no último tempo usado neste aparelho (`minutes` em `focusBell/prefs.ts`), guardado quando o foco começa.
+  A chave Timer / Cronômetro abre sempre em Timer. No cronômetro (`count_up`), `useFocusClock` devolve `up`, o disco enche uma volta por hora e
+  não gira; concluir deixa o tempo parado na tela ("Levou"), e o X descarta sem perguntar motivo.
   `foco/TurnDial.tsx` é esse disco girando (dedo, mouse e setas): soma o quanto o dedo andou, então passar do alto entra na segunda volta. Ele só
   informa o tempo; `useFocusRun.setDuration` grava ao soltar e junta ajustes seguidos num aviso só.
 - **Trava do foco (spec 112, só no app Android)**: a opção fica no `FocusStartModal` (`TimerPrefs.lock`) e há um cadeado no timer flutuante.

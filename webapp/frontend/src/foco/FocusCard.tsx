@@ -1,5 +1,5 @@
 // O botão grande do foco no Hoje: a faixa inteira é o toque, e abre o relógio em tela cheia (`/foco`).
-// Com um foco em andamento, mostra quanto falta no lugar do nome.
+// Com um foco em andamento, mostra o tempo no lugar do nome.
 
 import { Icon } from '../design'
 import { useLiveFocus } from '../focusBell/live'
@@ -23,7 +23,7 @@ function Idle({ onOpen }: { onOpen: () => void }) {
 
 function Counting({ session, onOpen }: { session: FocusSession; onOpen: () => void }) {
   const t = useFocusClock(session)
-  if (t.left === 0) return <Idle onOpen={onOpen} /> // acabou, e o servidor ainda vai confirmar
+  if (t.over) return <Idle onOpen={onOpen} /> // acabou, e o servidor ainda vai confirmar
   return <Card left={t.left} phase={t.phase} title={t.time} text={`${t.label} · abrir o relógio`} onOpen={onOpen} />
 }
 

@@ -260,14 +260,14 @@ fun litersLabel(ml: Int): String = java.text.DecimalFormat("0.##", java.text.Dec
 // ── Agora ─────────────────────────────────────────────────────────────────────────────────────────────
 
 data class Suggestion(val taskId: Int, val title: String, val firstStep: String?, val list: String?, val private: Boolean)
-data class FocusNow(val id: Int, val taskId: Int, val title: String, val minutes: Int, val startedAt: Long, val endsAt: Long, val pausedAt: Long?, val private: Boolean, val breakEndsAt: Long? = null)
+data class FocusNow(val id: Int, val taskId: Int, val title: String, val minutes: Int, val startedAt: Long, val endsAt: Long, val pausedAt: Long?, val private: Boolean, val breakEndsAt: Long? = null, val countUp: Boolean = false)
 data class NowPayload(val suggestions: List<Suggestion>, val focus: FocusNow?, val finished: Pair<Int, String>?)
 
 fun parseNow(o: JSONObject): NowPayload {
     val a = o.optJSONArray("suggestions") ?: JSONArray()
     val f = o.optJSONObject("focus")
     val focus = f?.let {
-        FocusNow(it.optInt("id"), it.optInt("task_id"), it.optString("title", "Foco"), it.optInt("minutes"), instantMs(it.optString("started_at")) ?: return@let null, instantMs(it.optString("ends_at")) ?: return@let null, it.optStringOrNull("paused_at")?.let(::instantMs), it.optBoolean("private"), it.optStringOrNull("break_ends_at")?.let(::instantMs))
+        FocusNow(it.optInt("id"), it.optInt("task_id"), it.optString("title", "Foco"), it.optInt("minutes"), instantMs(it.optString("started_at")) ?: return@let null, instantMs(it.optString("ends_at")) ?: return@let null, it.optStringOrNull("paused_at")?.let(::instantMs), it.optBoolean("private"), it.optStringOrNull("break_ends_at")?.let(::instantMs), it.optBoolean("count_up"))
     }
     return NowPayload(
         (0 until a.length()).map { i -> a.getJSONObject(i).let { Suggestion(it.getInt("task_id"), it.optString("title"), it.optStringOrNull("first_step"), it.optStringOrNull("list"), it.optBoolean("private")) } },

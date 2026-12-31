@@ -38,6 +38,7 @@ import logging
 import os
 import threading
 from datetime import date, datetime, timedelta
+from statistics import median
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -77,8 +78,12 @@ _SESSION_COLUMNS = """
     -- Lido pelo JSON da linha: num banco sem a coluna (ela nasce na primeira pausa) vem vazio, sem erro
     (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at,
     -- Atividade do foco (spec 100). O nome vem de quem é dono do item; apagado, fica vazio.
-    to_jsonb(fs)->>'activity_kind' AS activity_kind, to_jsonb(fs)->>'activity_ref' AS activity_ref
+    to_jsonb(fs)->>'activity_kind' AS activity_kind, to_jsonb(fs)->>'activity_ref' AS activity_ref,
+    COALESCE((to_jsonb(fs)->>'count_up')::boolean, FALSE) AS count_up
 """
+
+# Cronômetro descartado ou esquecido não é uma desistência: fica fora da floresta e das estatísticas.
+_NOT_DROPPED = "NOT (COALESCE((to_jsonb(fs)->>'count_up')::boolean, FALSE) AND COALESCE(fs.outcome, '') IN ('cancelled', 'abandoned'))"
 
 # Atividades que podem dar nome a um foco: como achar o nome e o que oferecer ao concluir (rótulo e endereço).
 _ACTIVITIES = {
@@ -87,8 +92,15 @@ _ACTIVITIES = {
     "deck": ("SELECT name FROM anki_decks WHERE id::text = %(id)s AND deleted_at IS NULL", "Abrir o baralho", "/kurisu/cards/baralho/{id}"),
 }
 
+# Nome escrito à mão pela pessoa: não existe em outro agente, então o próprio texto é a referência.
+_FREE = "free"
+
 # Uma sessão pausada há mais tempo que isto foi esquecida.
 _PAUSE_LIMIT = timedelta(hours=12)
+
+# O cronômetro (conta para cima) não tem fim marcado. Ele grava este limite no lugar da duração: assim todas as contas de
+# tempo continuam iguais às do foco, e um cronômetro esquecido não fica aberto para sempre.
+_COUNT_UP_MAX_MIN = 12 * 60
 
 
 def _today_sp() -> date:
@@ -101,6 +113,8 @@ def _activity(kind: Optional[str], ref: Optional[str]) -> Optional[dict]:
 
     Uma falha ao ler o outro agente deixa só o nome vazio: o relógio do foco não pode depender disso.
     """
+    if kind == _FREE:
+        return {"kind": kind, "ref": ref, "name": ref}
     if not kind or kind not in _ACTIVITIES:
         return None
     try:
@@ -180,6 +194,7 @@ def _serialize_session(row: dict) -> dict:
         "note": row.get("note"),
         "paused_at": row["paused_at"].isoformat() if row.get("paused_at") else None,
         "activity": _activity(row.get("activity_kind"), row.get("activity_ref")),
+        "count_up": bool(row.get("count_up")),
     }
 
 
@@ -208,6 +223,7 @@ def _derive_phase(row: dict) -> dict:
     session["phase"] = phase
     # max(0, ...) impede tempo restante negativo quando a sessão já passou do fim.
     session["remaining_sec"] = max(0, int(remaining_sec))
+    session["elapsed_sec"] = max(0, int(elapsed_sec))
     # Progresso 0..1 da copa da árvore (widget) — cresce durante o foco, congela na pausa.
     session["growth"] = max(0.0, min(1.0, elapsed_sec / focus_sec)) if focus_sec else 1.0
     return session
@@ -253,12 +269,15 @@ def _complete_if_reached(cur, row: dict, at: Optional[datetime] = None) -> bool:
 
     Args:
         cur: Cursor da transação corrente, com linhas em dicionário.
-        row: Sessão aberta (``id``, ``started_at``, ``duration_planned_min``, ``habit_id``, ``paused_at``).
+        row: Sessão aberta (``id``, ``started_at``, ``duration_planned_min``, ``habit_id``, ``paused_at``, ``count_up``).
         at: Instante de comparação. Sem ele, vale agora. Pausada, o relógio dela parou na hora da pausa.
 
     Returns:
         ``True`` se o foco tinha chegado ao fim e está concluído.
     """
+    # O cronômetro não tem fim para alcançar: só a pessoa sabe quando terminou.
+    if row.get("count_up"):
+        return False
     end = row["started_at"] + timedelta(minutes=row["duration_planned_min"])
     if (row.get("paused_at") or at or datetime.now(row["started_at"].tzinfo)) < end:
         return False
@@ -277,7 +296,8 @@ def _close_if_over(cur, row: dict) -> None:
 
     Correndo, ela vence quando passam o foco e a pausa planejados. Pausada, depois de 12 horas esquecida. Quem chegou ao
     fim do foco fica com ``completed`` (spec 112). A pausa esquecida antes disso fica com ``abandoned``, distinto de
-    ``cancelled``, que é a desistência da pessoa (spec 062).
+    ``cancelled``, que é a desistência da pessoa (spec 062). O cronômetro esquecido por 12 horas também: aquele tempo
+    não diz quanto a coisa levou.
 
     Args:
         cur: Cursor já aberto na transação corrente.
@@ -290,17 +310,18 @@ def _close_if_over(cur, row: dict) -> None:
     )
     if now < deadline or _complete_if_reached(cur, row):
         return
-    # Aqui só chega a pausa esquecida: o crédito vai até a hora em que ela parou.
+    # Aqui só chega o que foi esquecido: a pausa vai até a hora em que parou, e o cronômetro até o limite dele.
     cur.execute(
         "UPDATE focus_sessions SET ended_at = %s, outcome = 'abandoned' WHERE id = %s AND ended_at IS NULL",
-        (row["paused_at"], row["id"]),
+        (row["paused_at"] or deadline, row["id"]),
     )
 
 
 def _open_session(cur, session_id: Optional[int] = None) -> Optional[dict]:
     """Ler e segurar a sessão aberta (a de número ``session_id``, se vier), para encerrá-la nesta transação."""
     cur.execute(
-        "SELECT id, started_at, duration_planned_min, habit_id, (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at "
+        "SELECT id, started_at, duration_planned_min, habit_id, (to_jsonb(fs)->>'paused_at')::timestamptz AS paused_at, "
+        "COALESCE((to_jsonb(fs)->>'count_up')::boolean, FALSE) AS count_up "
         "FROM focus_sessions fs WHERE ended_at IS NULL AND (%(id)s::int IS NULL OR id = %(id)s) FOR UPDATE",
         {"id": session_id},
     )
@@ -348,6 +369,7 @@ def start_session(
     force: bool = False,
     remember: bool = True,
     activity: Optional[dict] = None,
+    count_up: bool = False,
 ) -> dict:
     """Inicia uma sessão de foco — de uma tarefa, de um hábito, ou avulsa (FR-001).
 
@@ -370,14 +392,19 @@ def start_session(
         break_min: Minutos de pausa planejados.
         force: Se ``True``, cancela a sessão ativa existente antes de iniciar.
         remember: Se ``False``, a duração vale só desta vez (os "15 minutos" do Hoje, spec 097).
-        activity: ``{"kind": "book"|"game"|"deck", "ref": id}`` para o foco levar o nome dela (spec 100).
+        activity: ``{"kind": "book"|"game"|"deck", "ref": id}`` para o foco levar o nome dela (spec 100), ou
+            ``{"kind": "free", "ref": "Arrumar a cozinha"}`` para um nome escrito na hora.
+        count_up: Se ``True``, é um cronômetro: conta para cima, sem fim marcado, para saber quanto tempo a coisa leva.
+            ``focus_min`` e ``break_min`` são ignorados.
 
     Returns:
         A sessão criada (com fase/tempo restante) ou
         ``{"status": "error", "message": "já existe uma sessão de foco ativa"}``.
     """
-    if activity and activity.get("kind") not in _ACTIVITIES:
+    if activity and activity.get("kind") not in (*_ACTIVITIES, _FREE):
         return {"status": "error", "message": "essa atividade não pode ser usada no foco"}
+    if count_up:
+        focus_min, break_min, remember = _COUNT_UP_MAX_MIN, 0, False
     with get_conn() as conn:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         # Só pode haver UMA sessão aberta por vez (índice único parcial no banco também garante).
@@ -410,6 +437,9 @@ def start_session(
             cur.execute("ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS activity_kind TEXT, ADD COLUMN IF NOT EXISTS activity_ref TEXT")
             cur.execute("UPDATE focus_sessions SET activity_kind = %s, activity_ref = %s WHERE id = %s",
                         (activity["kind"], str(activity["ref"]), new_id))
+        if count_up:
+            cur.execute("ALTER TABLE focus_sessions ADD COLUMN IF NOT EXISTS count_up BOOLEAN NOT NULL DEFAULT FALSE")
+            cur.execute("UPDATE focus_sessions SET count_up = TRUE WHERE id = %s", (new_id,))
 
         cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s", (new_id,))
         row = dict(cur.fetchone())
@@ -500,7 +530,7 @@ def set_duration(session_id: int, focus_min: int) -> dict:
     Args:
         session_id: Sessão aberta.
         focus_min: Duração total, em minutos. Menos do que já passou vira o próximo minuto cheio, para o foco nunca
-            acabar no passado.
+            acabar no passado. No cronômetro não muda nada: ele não tem duração.
 
     Returns:
         A sessão, ou erro se ela não está mais aberta.
@@ -511,7 +541,7 @@ def set_duration(session_id: int, focus_min: int) -> dict:
         cur.execute(
             "UPDATE focus_sessions fs SET duration_planned_min = GREATEST(%s, FLOOR(EXTRACT(EPOCH FROM "
             "COALESCE((to_jsonb(fs)->>'paused_at')::timestamptz, now()) - started_at) / 60)::int + 1) "
-            "WHERE id = %s AND ended_at IS NULL",
+            "WHERE id = %s AND ended_at IS NULL AND NOT COALESCE((to_jsonb(fs)->>'count_up')::boolean, FALSE)",
             (focus_min, session_id),
         )
         cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s AND fs.ended_at IS NULL", (session_id,))
@@ -705,7 +735,7 @@ def _query_sessions(
         (`date_local`, `hour_local`, `duration_focused_min`, `outcome`, ...).
     """
     # Monta o WHERE só com os filtros pedidos; valores sempre como parâmetros (nunca no texto do SQL).
-    where = []
+    where = [_NOT_DROPPED]
     params: dict = {}
     if start_date and end_date:
         where.append(
@@ -717,7 +747,7 @@ def _query_sessions(
     if task_id is not None:
         where.append("fs.task_id = %(task_id)s")
         params["task_id"] = task_id
-    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    where_sql = f"WHERE {' AND '.join(where)}"
 
     rows = run_select(
         f"""
@@ -806,6 +836,7 @@ def get_focus_history(date_str: Optional[str] = None) -> list[dict]:
         SELECT {_SESSION_COLUMNS}
         {_SESSION_JOIN}
         WHERE fs.ended_at IS NOT NULL
+          AND {_NOT_DROPPED}
           AND (fs.ended_at AT TIME ZONE 'America/Sao_Paulo')::date = %(day)s
         ORDER BY fs.started_at
         """,
@@ -943,3 +974,37 @@ def get_task_focus_summary(task_id: int) -> dict:
         "sessoes": len(completed),
         "last_session_at": last_session_at,
     }
+
+
+def list_timed(limit: int = 3) -> list[dict]:
+    """Dizer quanto tempo a pessoa costuma levar no que já cronometrou, do mais recente ao mais antigo
+
+    Serve só para informar: não compara com meta nem com a vez anterior.
+
+    Args:
+        limit: Quantas coisas diferentes devolver.
+
+    Returns:
+        ``[{"name": str, "minutes": int, "times": int}]``. ``minutes`` é a mediana (o valor do meio), para um dia fora do
+        comum não mudar a resposta. Cronômetro sem nome não entra, porque não dá para saber do que era. Menos de um
+            minuto também não: quase sempre é um toque sem querer, e puxaria o valor para baixo.
+    """
+    rows = run_select(
+        f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.outcome = 'completed' "
+        "AND COALESCE((to_jsonb(fs)->>'count_up')::boolean, FALSE) ORDER BY fs.ended_at DESC LIMIT 100",
+        {},
+    )
+    found: dict[str, dict] = {}
+    known: dict[tuple, Optional[str]] = {}  # o nome de um livro ou jogo mora em outro agente: pergunta uma vez só por item
+    for row in rows:
+        place = (row["activity_kind"], row["activity_ref"])
+        if place not in known:
+            known[place] = (_activity(*place) or {}).get("name")
+        name = row["task_title"] or row["habit_name"] or known[place]
+        minutes = _duration_focused_min(row, row["ended_at"])
+        if not name or minutes < 1:
+            continue
+        # "Lavar louça" e "lavar louça" são a mesma coisa. Vale a escrita mais recente.
+        item = found.setdefault(name.strip().casefold(), {"name": name.strip(), "all": []})
+        item["all"].append(minutes)
+    return [{"name": i["name"], "minutes": round(median(i["all"])), "times": len(i["all"])} for i in list(found.values())[:limit]]

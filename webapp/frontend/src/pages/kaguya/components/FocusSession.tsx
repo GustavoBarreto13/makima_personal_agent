@@ -9,6 +9,7 @@ import type { CheckInBefore, FocusActivity, FocusSession, Habit, Task } from '..
 import { lockFocus } from '../../../native/focusNotice'
 import { isNativeApp } from '../../../native/nativeAuth'
 import { setTimerPrefs, useTimerPrefs } from '../../../focusBell/prefs'
+import { fmtMinutes } from '../lib/taskView'
 import { FocusTree } from './FocusTree'
 import { TimeDial } from './TimeDial'
 
@@ -17,23 +18,40 @@ const reason = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 // Segundos → "MM:SS" (ex.: 90 → "01:30").
 export const clock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
-/** Nome do foco na tela. */
-export const focusName = (s: FocusSession) => s.task_title ?? s.habit_name ?? s.activity?.name ?? 'Foco avulso'
+/** O tempo do cronômetro. Passou de uma hora, mostra as horas: "1:05:00" se lê melhor que "65:00". */
+const upClock = (sec: number) => (sec < 3600 ? clock(sec) : `${Math.floor(sec / 3600)}:${clock(sec % 3600)}`)
 
-/** Fase e tempo restante (escrito e em minutos, para o disco), andando a cada segundo. Pausada, o relógio fica parado na hora da pausa. */
+/** Nome do foco na tela. */
+export const focusName = (s: FocusSession) => s.task_title ?? s.habit_name ?? s.activity?.name ?? (s.count_up ? 'Cronômetro' : 'Foco avulso')
+
+/** O que dizer quando a sessão termina. O cronômetro existe para responder isto: quanto levou. */
+export const endedText = (s: FocusSession, min: number) => (!s.count_up ? 'Sessão concluída.' : min < 1 ? 'Levou menos de 1 minuto.' : `Levou ${fmtMinutes(min)}.`)
+
+/**
+ * Fase e tempo (escrito e em minutos, para o disco), andando a cada segundo. Pausada, o relógio fica parado na hora da pausa.
+ * O foco mostra o que falta. O cronômetro mostra o que já passou, e o disco enche uma volta por hora.
+ */
 export function useFocusClock(session: FocusSession) {
   const [now, setNow] = useState(() => Date.now())
   // Atualiza "agora" a cada segundo; o tempo é recalculado a partir de `started_at`, nunca acumulado.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id) }, [])
   const at = session.paused_at ? new Date(session.paused_at).getTime() : now
   const elapsed = (at - new Date(session.started_at).getTime()) / 1000
+  if (session.count_up) {
+    // O relógio deste aparelho pode estar alguns segundos atrás do servidor: nunca mostra tempo negativo.
+    const sec = Math.max(0, elapsed)
+    const [label, time] = [session.paused_at ? 'Pausado' : 'Contando', upClock(sec)]
+    return { up: true, over: false, phase: 'foco' as const, label, left: (sec / 60) % 60, time, said: `${label}: ${time}`, elapsedMin: Math.floor(sec / 60) }
+  }
   const focusSec = session.duration_planned_min * 60
   const breakSec = session.break_planned_min * 60
   // Passou da duração do foco = está na pausa; o restante é contado até o fim da fase atual.
   const phase: 'foco' | 'pausa' = elapsed < focusSec ? 'foco' : 'pausa'
   const remaining = Math.max(0, phase === 'foco' ? focusSec - elapsed : focusSec + breakSec - elapsed)
   const label = session.paused_at ? 'Pausado' : phase === 'foco' ? 'Foco' : 'Pausa'
-  return { phase, label, left: remaining / 60, time: clock(remaining), elapsedMin: Math.max(0, Math.floor(elapsed / 60)) }
+  const time = clock(remaining)
+  // `over` = acabou, e o servidor ainda vai confirmar. `said` = o que o leitor de tela diz.
+  return { up: false, over: remaining === 0, phase, label, left: remaining / 60, time, said: `${label}: ${time} restantes`, elapsedMin: Math.max(0, Math.floor(elapsed / 60)) }
 }
 
 /** Pausa ou retoma no servidor. Vale para todos os aparelhos. Devolve a sessão nova, ou `null` se não deu. */
@@ -45,7 +63,7 @@ export async function togglePause(session: FocusSession): Promise<FocusSession |
 /** Aviso do fim do foco, com o Desfazer que faz a sessão voltar a correr. */
 export function toastFocusEnded(message: string, id: number, before: CheckInBefore | null | undefined, onBack: (s: FocusSession) => void): void {
   const back = () => void kaguyaApi.focus.reopen(id, before).then(
-    (s) => { onBack(s); toast('O foco voltou de onde parou.') },
+    (s) => { onBack(s); toast('Voltou de onde parou.') },
     (e) => toast(reason(e, 'Não deu para voltar ao foco agora.'), { tone: 'error', undo: back }),
   )
   toast(message, { tone: 'success', undo: back })
@@ -74,16 +92,16 @@ export function FocusWidget({ session, onOpen, onPause, onFinish, onCancel }: { 
         <TimeDial left={t.left} phase={t.phase} />
         <span className="kn-fw-info">
           <span className="ds-mono">{t.label}</span>
-          <b className="ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
+          <b className="ds-num" role="timer" aria-label={t.said}>{t.time}</b>
           <span className="kn-fw-task">{focusName(session)}</span>
         </span>
       </button>
-      <SoundButton />
-      {isNativeApp() && t.phase === 'foco' && <IconButton icon="blocked" label="Travar o celular neste foco" size={16} onClick={() => void lockPhone(session)} />}
+      {!t.up && <SoundButton />}
+      {isNativeApp() && !t.up && t.phase === 'foco' && <IconButton icon="blocked" label="Travar o celular neste foco" size={16} onClick={() => void lockPhone(session)} />}
       <IconButton icon={session.paused_at ? 'play' : 'pause'} label={session.paused_at ? 'Retomar foco' : 'Pausar foco'} size={16} onClick={onPause} />
       <IconButton icon="check" label="Concluir sessão" size={16} onClick={onFinish} />
       {/* Na pausa a árvore já é da pessoa: não há do que desistir. */}
-      {t.phase === 'foco' && <IconButton icon="close" label="Desistir da sessão" size={16} onClick={onCancel} />}
+      {t.phase === 'foco' && <IconButton icon="close" label={t.up ? 'Descartar a contagem' : 'Desistir da sessão'} size={16} onClick={onCancel} />}
     </aside>
   )
 }
@@ -92,13 +110,14 @@ export function FocusWidget({ session, onOpen, onPause, onFinish, onCancel }: { 
 const PRESETS = [{ label: '25 / 5', focus: 25, brk: 5 }, { label: '50 / 10', focus: 50, brk: 10 }]
 // A que o foco se liga: uma tarefa, um hábito ou nada (avulso).
 type Target = 'task' | 'habit' | 'activity' | 'none'
-const ACTIVITY: Record<FocusActivity['kind'], string> = { book: 'Leitura', game: 'Jogo', deck: 'Estudo' }
+const ACTIVITY: Record<Exclude<FocusActivity['kind'], 'free'>, string> = { book: 'Leitura', game: 'Jogo', deck: 'Estudo' }
 
 // Modal de iniciar: escolhe o alvo (se não veio de uma tarefa) e a duração (preset ou personalizada).
 export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: Task | null; habitId?: number | null; onClose: () => void; onStarted: () => void }) {
   const [focusMin, setFocusMin] = useState(25)
   const [breakMin, setBreakMin] = useState(5)
   const [custom, setCustom] = useState(false)
+  const [up, setUp] = useState(false) // cronômetro no lugar da duração
   const [starting, setStarting] = useState(false)
   const { lock } = useTimerPrefs()
   const [target, setTarget] = useState<Target>(task ? 'task' : habitId ? 'habit' : 'none')
@@ -129,10 +148,10 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
         task_id: target === 'task' ? (task?.id ?? null) : null,
         habit_id: target === 'habit' ? habit : null,
         ...(target === 'activity' && chosen && { activity: { kind: chosen.kind, ref: chosen.ref } }),
-        focus_min: focusMin, break_min: breakMin, force,
+        ...(up ? { count_up: true } : { focus_min: focusMin, break_min: breakMin }), force,
       })
-      setTimerPrefs({ minutes: focusMin }) // o relógio gigante abre neste tempo da próxima vez
-      if (lock && isNativeApp()) void lockPhone(session)
+      if (!up) setTimerPrefs({ minutes: focusMin }) // o relógio gigante abre neste tempo da próxima vez
+      if (lock && !up && isNativeApp()) void lockPhone(session)
       onStarted()
       onClose()
     } catch (e) {
@@ -187,18 +206,20 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
       <Field label="Duração">{() => (
         <div className="kn-chips" role="group" aria-label="Duração">
           {PRESETS.map((p) => (
-            <Chip key={p.label} on={!custom && focusMin === p.focus && breakMin === p.brk} aria-pressed={!custom && focusMin === p.focus && breakMin === p.brk} onClick={() => { setCustom(false); setFocusMin(p.focus); setBreakMin(p.brk) }}>{p.label}</Chip>
+            <Chip key={p.label} on={!up && !custom && focusMin === p.focus && breakMin === p.brk} aria-pressed={!up && !custom && focusMin === p.focus && breakMin === p.brk} onClick={() => { setUp(false); setCustom(false); setFocusMin(p.focus); setBreakMin(p.brk) }}>{p.label}</Chip>
           ))}
-          <Chip on={custom} aria-pressed={custom} onClick={() => setCustom(true)}>Personalizada</Chip>
+          <Chip on={!up && custom} aria-pressed={!up && custom} onClick={() => { setUp(false); setCustom(true) }}>Personalizada</Chip>
+          <Chip on={up} aria-pressed={up} onClick={() => setUp(true)}>Cronômetro</Chip>
         </div>
       )}</Field>
-      {custom && (
+      {up && <p className="ds-hint">Conta para cima até você concluir. No fim, mostra quanto tempo levou.</p>}
+      {custom && !up && (
         <div className="kn-props">
           <Field label="Foco (min)">{(c) => <Input {...c} type="number" min={1} value={focusMin} onChange={(e) => setFocusMin(Math.max(1, Number(e.target.value) || 1))} />}</Field>
           <Field label="Pausa (min)">{(c) => <Input {...c} type="number" min={0} value={breakMin} onChange={(e) => setBreakMin(Math.max(0, Number(e.target.value) || 0))} />}</Field>
         </div>
       )}
-      {isNativeApp() && (
+      {isNativeApp() && !up && (
         <div className="kn-sound">
           <span>Travar o celular<small className="kn-wrap">Se sair do app, você tem 15 segundos para voltar antes de perder esta árvore.</small></span>
           <Toggle checked={lock} onChange={(on) => setTimerPrefs({ lock: on })} label="Travar o celular" />

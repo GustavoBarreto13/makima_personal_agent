@@ -634,10 +634,12 @@ def _now_block() -> dict:
         focus = {
             "id": s["id"],
             "task_id": s.get("task_id"),
-            "title": s.get("task_title") or s.get("habit_name") or "Foco livre",
+            "title": s.get("task_title") or s.get("habit_name") or (s.get("activity") or {}).get("name") or ("Cronômetro" if s.get("count_up") else "Foco livre"),
             "phase": s.get("phase"),
             "paused": bool(s.get("paused_at")),
             "remaining_sec": s.get("remaining_sec"),
+            "elapsed_sec": s.get("elapsed_sec"),
+            "count_up": bool(s.get("count_up")),
             "href": "/foco",
         }
 

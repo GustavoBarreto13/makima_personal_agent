@@ -29,14 +29,17 @@ ACTION_LABELS = {
 
 
 def _focusing() -> bool:
-    """Dizer se há um foco em andamento agora (pausa e foco pausado não contam)"""
+    """Dizer se há um foco em andamento agora
+
+    Pausa, foco pausado e cronômetro não contam: medir quanto tempo uma coisa leva não é pedir silêncio.
+    """
     from agents.kaguya.tools_focus import get_active_session
 
     try:
         session = get_active_session()
     except Exception:  # noqa: BLE001 — sem essa resposta, avisar é melhor do que calar
         return False
-    return bool(session) and session["phase"] == "foco" and not session["paused_at"]
+    return bool(session) and session["phase"] == "foco" and not session["paused_at"] and not session["count_up"]
 
 
 def _to_item(row: dict) -> dict:

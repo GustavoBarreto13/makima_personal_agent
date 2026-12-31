@@ -31,7 +31,7 @@ import { DisplaySettings, Settings } from './screens/Settings'
 import { Stats } from './screens/Stats'
 import { onFocusMessage } from '../../focusBell/bell'
 import { syncFocusNotice } from '../../native/focusNotice'
-import { FocusCancelModal, FocusStartModal, FocusWidget, toastFocusEnded, togglePause } from './components/FocusSession'
+import { endedText, FocusCancelModal, FocusStartModal, FocusWidget, toastFocusEnded, togglePause } from './components/FocusSession'
 import { ContextsModal, GroupModal, ProjectModal, SmartListModal } from './components/OrganizeModals'
 import { InboxWizard, WeeklyReviewModal } from './components/ReviewFlows'
 import { Calendar } from './screens/Calendar'
@@ -149,8 +149,18 @@ export function KaguyaShell() {
       setActiveFocus(null)
       setSuggest(r.suggest)
       reload()
-      toastFocusEnded(r.session?.habit_checked_in ? 'Sessão concluída, com check-in do hábito.' : 'Sessão concluída.', activeFocus.id, r.session?.check_in_before, (s) => { setActiveFocus(s); setSuggest(undefined); reload() })
+      toastFocusEnded(r.session?.habit_checked_in && !activeFocus.count_up ? 'Sessão concluída, com check-in do hábito.' : endedText(activeFocus, r.session?.duration_focused_min ?? 0), activeFocus.id, r.session?.check_in_before, (s) => { setActiveFocus(s); setSuggest(undefined); reload() })
     } catch (e) { toast(e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não foi possível concluir a sessão.', { tone: 'error' }) }
+  }
+
+  // O cronômetro se descarta direto, com Desfazer; o foco pergunta antes o que atrapalhou.
+  const quitFocus = async () => {
+    if (!activeFocus?.count_up) { setDialog({ kind: 'focus-cancel' }); return }
+    try {
+      await kaguyaApi.focus.cancel(activeFocus.id)
+      setActiveFocus(null)
+      toastFocusEnded('Contagem descartada.', activeFocus.id, null, setActiveFocus)
+    } catch { toast('Não foi possível descartar agora.', { tone: 'error' }) }
   }
 
   // Conclui/reabre uma tarefa e recarrega.
@@ -305,7 +315,7 @@ export function KaguyaShell() {
             onCancelled={() => { if (activeFocus) toastFocusEnded('Foco encerrado.', activeFocus.id, null, (s) => { setActiveFocus(s); reload() }); setActiveFocus(null); reload() }}
           />
         )}
-        {activeFocus && <FocusWidget session={activeFocus} onOpen={() => navigate('/foco')} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => setDialog({ kind: 'focus-cancel' })} />}
+        {activeFocus && <FocusWidget session={activeFocus} onOpen={() => navigate('/foco')} onPause={() => void togglePause(activeFocus).then((s) => { if (s) setActiveFocus(s) })} onFinish={() => void finishFocus()} onCancel={() => void quitFocus()} />}
         {suggest && !activeFocus && (
           <aside className="kn-fw" aria-label="Registrar o que você fez">
             <Button size="sm" variant="primary" onClick={() => { setSuggest(undefined); navigate(suggest.href) }}>{suggest.label}</Button>

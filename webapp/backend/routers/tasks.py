@@ -122,7 +122,7 @@ from agents.kaguya.tools_review import (
 from agents.kaguya.tools import create_expense_reminder  # cross-agent (Nami) — spec 047, US4
 from agents.db import run_select  # checagem de duplicidade do lembrete (spec 047)
 from agents.kaguya.tools_focus import (
-    get_focus_prefs, get_active_session, list_activities, start_session, finish_session, cancel_session, discard_session, extend_session, pause_session, reopen_session, set_duration,
+    get_focus_prefs, get_active_session, list_activities, list_timed, start_session, finish_session, cancel_session, discard_session, extend_session, pause_session, reopen_session, set_duration,
     get_focus_today, get_focus_week, get_focus_history,
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
@@ -1884,8 +1884,8 @@ def clear_time_block_route(task_id: int, user: dict = Depends(require_user)) -> 
 # /{task_id} sozinho.
 
 class FocusActivity(BaseModel):
-    """Leitura, jogo ou baralho que dá nome ao foco (spec 100)."""
-    kind: Literal["book", "game", "deck"]
+    """Leitura, jogo ou baralho que dá nome ao foco (spec 100), ou um nome escrito na hora (`free`)."""
+    kind: Literal["book", "game", "deck", "free"]
     ref: str = Field(min_length=1, max_length=100)
 
 
@@ -1898,11 +1898,12 @@ class StartFocusBody(BaseModel):
     """Corpo para iniciar sessão de foco: tarefa ou hábito (opcionais), duração e pausa planejadas."""
     task_id: Optional[int] = None
     habit_id: Optional[int] = None  # spec 062 — "focar NO hábito X"
-    focus_min: int
-    break_min: int
+    focus_min: int = 25
+    break_min: int = 5
     force: bool = False
     remember: bool = True  # spec 097 — False: a duração não vira o novo padrão
     activity: Optional[FocusActivity] = None
+    count_up: bool = False  # cronômetro: conta para cima e ignora as durações
 
 
 class FinishFocusBody(BaseModel):
@@ -1948,11 +1949,17 @@ def focus_activities_route(user: dict = Depends(require_user)) -> list[dict]:
     return list_activities()
 
 
+@router.get("/focus/timed")
+def focus_timed_route(user: dict = Depends(require_user)) -> list[dict]:
+    """Quanto tempo a pessoa costuma levar nas últimas coisas que cronometrou."""
+    return list_timed()
+
+
 @router.post("/focus/start", status_code=201)
 def start_focus_route(body: StartFocusBody, user: dict = Depends(require_user)) -> dict:
     """Inicia uma sessão de foco (de uma tarefa, de um hábito, ou avulsa); 409 se já existe uma ativa."""
     result = start_session(body.task_id, body.habit_id, body.focus_min, body.break_min, body.force, body.remember,
-                           body.activity and body.activity.model_dump())
+                           body.activity and body.activity.model_dump(), body.count_up)
     if result.get("status") == "error":
         raise HTTPException(status_code=409, detail=result.get("message"))
     return result

@@ -98,7 +98,7 @@ from agents.kaguya.tools_review import (  # noqa: F401
 from agents.kaguya.tools_focus import (  # noqa: F401
     get_focus_prefs, get_active_session, start_session, finish_session, cancel_session, discard_session,
     get_focus_today, get_focus_week, get_focus_history,
-    get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
+    get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary, list_timed,
 )
 
 

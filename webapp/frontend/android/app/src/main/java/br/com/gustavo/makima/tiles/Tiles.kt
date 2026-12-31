@@ -54,13 +54,13 @@ class ExpenseTile : OpenTile() { override fun screen(ctx: Context) = CaptureActi
 class NoteTile : OpenTile() { override fun screen(ctx: Context) = CaptureActivity.intent(ctx, "nota", null, null) }
 class VoiceTile : OpenTile() { override fun screen(ctx: Context) = link("makima://falar") }
 
-/** Foco: aceso enquanto há um em andamento, com a hora em que termina. */
+/** Foco: aceso enquanto há um em andamento, com a hora em que termina. O cronômetro não tem fim: diz só que está contando. */
 class FocusTile : OpenTile() {
     override fun screen(ctx: Context) = link("makima://foco")
 
     override fun onStartListening() {
         val f = FocusNotice.current(this) ?: return paint(Tile.STATE_INACTIVE, null)
-        paint(Tile.STATE_ACTIVE, if (f.pausedAt != null) "Pausado" else "Até ${clockLabel(f.endsAt)}")
+        paint(Tile.STATE_ACTIVE, if (f.pausedAt != null) "Pausado" else if (f.countUp) "Contando" else "Até ${clockLabel(f.endsAt)}")
     }
 }
 

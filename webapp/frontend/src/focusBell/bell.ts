@@ -36,9 +36,9 @@ export const stopBell = () => tell('stop')
 
 // ── Quando ───────────────────────────────────────────────────────────────────
 
-/** Os fins que ainda vão chegar. Pausado não tem hora para acabar, então não há nenhum. */
+/** Os fins que ainda vão chegar. Pausado e cronômetro não têm hora para acabar, então não há nenhum. */
 export function endsOf(s: FocusSession, now: number): { end: End; at: number }[] {
-  if (s.paused_at || s.ended_at) return []
+  if (s.paused_at || s.ended_at || s.count_up) return []
   const focus = new Date(s.started_at).getTime() + s.duration_planned_min * 60_000
   const ends: { end: End; at: number }[] = [{ end: 'foco', at: focus }]
   if (s.break_planned_min > 0) ends.push({ end: 'pausa', at: focus + s.break_planned_min * 60_000 })

@@ -20,6 +20,9 @@ export interface FocusNow {
   /** Foco pausado: o tempo fica parado. */
   paused?: boolean
   remaining_sec: number | null
+  /** Cronômetro: conta para cima, a partir de `elapsed_sec`. */
+  count_up?: boolean
+  elapsed_sec?: number
   href: string
 }
 

@@ -378,6 +378,7 @@ def focus() -> Optional[dict]:
     Returns:
         `{id, task_id, title, started_at, ends_at, break_ends_at, paused_at, minutes}` ou `None`. Com as horas dos dois
         fins, o Android conta e toca sozinho, sem perguntar ao servidor. Sem pausa planejada, `break_ends_at` é nulo.
+        O cronômetro traz também `count_up`.
     """
     from agents.kaguya.tools_focus import get_active_session
     from webapp.backend.hub_week import private_ids
@@ -394,6 +395,9 @@ def focus() -> Optional[dict]:
     break_ends = ends + timedelta(minutes=int(s["break_planned_min"]))
     out = {"id": s["id"], "task_id": task_id, "title": PRIVATE_TITLE if private else title, "minutes": int(s["duration_planned_min"]),
            "started_at": started.isoformat(), "ends_at": ends.isoformat(), "break_ends_at": break_ends.isoformat() if break_ends > ends else None, "paused_at": paused.isoformat() if paused else None}
+    # Cronômetro: o aparelho conta para cima, a partir de `started_at`, e não toca no fim.
+    if s.get("count_up"):
+        out["count_up"] = True
     return {**out, "private": True} if private else out
 
 

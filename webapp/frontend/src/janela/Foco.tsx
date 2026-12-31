@@ -36,7 +36,7 @@ export function Foco({ discreet = false }: { discreet?: boolean }) {
     <Running session={session} busy={busy} discreet={discreet}
       onPause={() => void focus.pause(session)}
       onFinish={() => void focus.finish(session)}
-      onQuit={(min) => setQuitting(min + 1)} />
+      onQuit={(min) => (session.count_up ? void focus.dropUp(session) : setQuitting(min + 1))} />
     {quitting > 0 && <FocusCancelModal sessionId={session.id} elapsedMin={quitting - 1} onClose={() => setQuitting(0)} onCancelled={() => focus.cancelled(session)} />}
   </>
 }
@@ -47,15 +47,15 @@ function Running({ session, busy, discreet, onPause, onFinish, onQuit }: { sessi
     <div className="jn-focus">
       <TimeDial left={t.left} phase={t.phase} numbers />
       <div className="jn-time">
-        <b className="jn-clock ds-num" role="timer" aria-label={`${t.label}: ${t.time} restantes`}>{t.time}</b>
+        <b className="jn-clock ds-num" role="timer" aria-label={t.said}>{t.time}</b>
         <span>{t.label}</span>
-        <SoundButton />
+        {!t.up && <SoundButton />}
       </div>
       {!discreet && <p>{[focusName(session), session.project_title].filter(Boolean).join(' · ')}</p>}
       <div className="jn-row">
         <Button variant="primary" icon={session.paused_at ? 'play' : 'pause'} disabled={busy} onClick={onPause}>{session.paused_at ? 'Retomar' : 'Pausar'}</Button>
         <Button icon="check" disabled={busy} onClick={onFinish}>Concluir</Button>
-        {t.phase === 'foco' && <IconButton icon="close" label="Desistir" disabled={busy} onClick={() => onQuit(t.elapsedMin)} />}
+        {t.phase === 'foco' && <IconButton icon="close" label={t.up ? 'Descartar' : 'Desistir'} disabled={busy} onClick={() => onQuit(t.elapsedMin)} />}
       </div>
     </div>
   )

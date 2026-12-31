@@ -1077,7 +1077,8 @@ check-in do hábito; pausada e esquecida antes do fim, `abandoned` (spec 112). S
 |---|---|---|
 | `GET` | `/api/tasks/focus/prefs` | Preferência atual de duração (foco/pausa), lembrada entre sessões. |
 | `GET` | `/api/tasks/focus/active` | Sessão ativa (com `phase`/`remaining_sec`/`growth`), ou `null`. |
-| `POST` | `/api/tasks/focus/start` | Inicia uma sessão (`task_id?`, `habit_id?`, `focus_min`, `break_min`, `force?`, `remember?`); 409 se já existe uma ativa e `force` é falso. `remember: false` não muda a duração de costume. |
+| `POST` | `/api/tasks/focus/start` | Inicia uma sessão (`task_id?`, `habit_id?`, `focus_min`, `break_min`, `force?`, `remember?`); 409 se já existe uma ativa e `force` é falso. `remember: false` não muda a duração de costume. `count_up: true` liga o cronômetro: ignora as durações, e a resposta traz `elapsed_sec`. `activity: {kind: "free", ref: "texto"}` dá um nome livre. |
+| `GET` | `/api/tasks/focus/timed` | Até 3 coisas cronometradas por último: `[{name, minutes, times}]`, com `minutes` = mediana. Só entram as concluídas, com nome e de 1 minuto ou mais. |
 | `DELETE` | `/api/tasks/focus/{id}` | Descarta a sessão ativa, como se não tivesse começado (Desfazer do "Começar 15 min"). |
 | `POST` | `/api/tasks/focus/{id}/pause` · `/resume` | Pausa ou retoma em todos os aparelhos; devolve a sessão com `paused_at` (spec 093). |
 | `POST` | `/api/tasks/focus/{id}/reopen` | Desfaz a conclusão ou a desistência de até 10 min: o foco volta de onde parou. `{check_in_before?}` = o que `finish` devolveu, para restaurar o check-in do hábito. |

@@ -1,4 +1,4 @@
-// O atalho do foco no topo de toda tela: um toque abre o relógio grande. Com um foco em andamento, mostra quanto falta.
+// O atalho do foco no topo de toda tela: um toque abre o relógio grande. Com um foco em andamento, mostra o tempo.
 
 import { useNavigate } from 'react-router-dom'
 import { Button, IconButton } from '../design'
@@ -17,6 +17,6 @@ const Idle = ({ onOpen }: { onOpen: () => void }) => <IconButton icon="focus" la
 
 function Counting({ session, onOpen }: { session: FocusSession; onOpen: () => void }) {
   const t = useFocusClock(session)
-  if (t.left === 0) return <Idle onOpen={onOpen} /> // acabou, e o servidor ainda vai confirmar
-  return <Button size="sm" icon="focus" className="fo-pill ds-num" aria-label={`${t.label}: ${t.time} restantes. Abrir o relógio do foco`} title="Abrir o relógio do foco" onClick={onOpen}>{t.time}</Button>
+  if (t.over) return <Idle onOpen={onOpen} /> // acabou, e o servidor ainda vai confirmar
+  return <Button size="sm" icon="focus" className="fo-pill ds-num" aria-label={`${t.said}. Abrir o relógio do foco`} title="Abrir o relógio do foco" onClick={onOpen}>{t.time}</Button>
 }

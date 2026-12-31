@@ -22,7 +22,8 @@
 .fo-turn:focus-visible { outline: 3px solid var(--ds-accent); outline-offset: -2px; }
 .fo-turn > .kn-dial { width: 100%; }
 .fo-hint { margin: 0; color: var(--ds-ink-3); font-size: clamp(14px, 1.7dvh, 22px); text-wrap: balance; }
-.fo-side { container-type: inline-size; min-width: 0; display: grid; justify-items: center; gap: clamp(12px, 2.4dvh, 32px); text-align: center; }
+/* A coluna tem a largura da tela, e não a do conteúdo: um nome comprido corta em vez de empurrar tudo para fora. */
+.fo-side { container-type: inline-size; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: clamp(12px, 2.4dvh, 32px); text-align: center; }
 /* Cada algarismo ocupa perto de 0,6 da altura da letra: daí a largura da coluna dividida pelos algarismos. */
 .fo-clock { color: var(--ds-ink-1); font-size: min(calc(100cqw / (var(--fo-chars, 5) * 0.58)), 46dvh); line-height: 0.95; letter-spacing: -0.03em; white-space: nowrap; }
 .fo-label, .fo-name { margin: 0; color: var(--ds-ink-2); font-size: clamp(18px, 2.6dvh, 34px); overflow-wrap: anywhere; text-wrap: balance; }
@@ -31,14 +32,30 @@
 .fo-row .ds-btn { height: clamp(48px, 5dvh, 68px); padding-inline: clamp(20px, 2.4dvh, 34px); font-size: clamp(16px, 1.7dvh, 23px); }
 .fo-row .ds-chip { min-height: clamp(44px, 4.4dvh, 60px); padding-inline: clamp(16px, 2dvh, 28px); font-size: clamp(15px, 1.6dvh, 21px); }
 
+/* Cronômetro: a chave de cima, o nome do que a pessoa vai fazer e o que ela já mediu. */
+.fo-mode button { min-height: clamp(38px, 4.2dvh, 56px); padding-inline: clamp(18px, 2.2dvh, 32px); font-size: clamp(15px, 1.6dvh, 21px); }
+.fo-side .fo-what { width: min(100%, 24em); height: clamp(48px, 5dvh, 68px); font-size: clamp(16px, 1.7dvh, 23px); text-align: center; }
+.fo-past { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--ds-space-2); width: 100%; }
+.fo-past .fo-row { max-width: 100%; }
+.fo-past .ds-chip { max-width: 100%; gap: 0.5em; font-variant-numeric: tabular-nums; }
+.fo-past-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+/* Celular deitado ou muito baixo: fica o essencial, que é o tempo, o nome e o botão. */
+@media (max-height: 680px) { .fo-past { display: none; } }
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) { .fo-face:has(.fo-mode) .fo-clock { font-size: min(calc(100cqw / (var(--fo-chars, 5) * 0.58)), 26dvh); } }
+
 /* Em pé (celular, janela estreita): o disco em cima, da largura da tela, e o tempo embaixo. */
 @media (max-aspect-ratio: 1/1) {
   .fo-face { grid-template-columns: minmax(0, 1fr); align-content: space-evenly; justify-items: center; row-gap: var(--ds-space-3); padding: calc(52px + var(--ds-safe-top)) var(--ds-space-3) calc(var(--ds-space-4) + var(--ds-safe-bottom)); }
-  /* Os 290 px são o tempo e os botões: num celular baixinho, quem cede é o disco. */
-  .fo-face > .kn-dial, .fo-face > .fo-turn { width: min(100%, 56dvh, 100dvh - 290px); }
+  /* `--fo-below` é a altura do tempo e dos botões: num celular baixinho, quem cede é o disco. */
+  .fo-face > .kn-dial, .fo-face > .fo-turn { width: min(100%, 56dvh, 100dvh - var(--fo-below, 290px)); }
+  /* Parado há mais coisas embaixo: a chave, os atalhos e, no cronômetro, a lista do que já foi medido. */
+  .fo-face:has(.fo-mode) { --fo-below: calc(225px + 9dvh + min(30vw, 18dvh) + var(--fo-list, 0px)); }
+  .fo-face:has(.fo-past) { --fo-list: 168px; }
   .fo-side { width: 100%; gap: clamp(8px, 1.6dvh, 24px); }
   .fo-clock { font-size: min(calc(92cqw / (var(--fo-chars, 5) * 0.58)), 19dvh); }
 }
+
+@media (max-aspect-ratio: 1/1) and (max-height: 680px) { .fo-face:has(.fo-past) { --fo-list: 0px; } }
 
 @media (max-width: 360px) { .fo-row .ds-btn { padding-inline: 14px; } }
 

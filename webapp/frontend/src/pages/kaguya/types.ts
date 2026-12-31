@@ -964,6 +964,8 @@ export interface FocusSession {
   activity?: FocusActivity | null
   /** Hora em que foi pausada (null ou ausente = correndo). */
   paused_at?: string | null
+  /** Cronômetro: conta para cima, sem fim. `duration_planned_min` guarda só o limite de 12 horas. */
+  count_up?: boolean
   // Presentes só na sessão ATIVA (GET /focus/active):
   phase?: FocusPhase
   remaining_sec?: number
@@ -1103,7 +1105,10 @@ export interface TaskFocusSummary {
 // Resposta de POST /focus/{id}/finish — ecoa se o hábito vinculado foi marcado
 // automaticamente (spec 062), pro frontend confirmar sem precisar de uma 2ª chamada.
 /** Registro que combina com o que foi feito no foco ("Registrar leitura"). Só uma oferta. */
-export interface FocusActivity { kind: 'book' | 'game' | 'deck'; ref: string; name: string | null }
+export interface FocusActivity { kind: 'book' | 'game' | 'deck' | /** Nome escrito à mão. */ 'free'; ref: string; name: string | null }
+
+/** Quanto a pessoa costuma levar em algo que já cronometrou (GET /focus/timed). */
+export interface TimedThing { name: string; minutes: number; times: number }
 
 export interface FinishFocusResult {
   status: string
