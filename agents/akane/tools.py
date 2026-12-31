@@ -17,6 +17,7 @@ Usage:
 import hashlib      # Hash determinístico (estável entre processos) da paleta de pôster
 import os           # Lê variáveis de ambiente (TMDB_API_KEY, etc.)
 import re           # Remove pontuação na normalização de strings
+import re           # Reconhece o endereço de uma sessão do Letterboxd
 import time         # Backoff exponencial nas chamadas ao TMDB
 import unicodedata  # Remove acentos na normalização fuzzy
 import uuid         # Gera IDs únicos para cada filme/sessão/etc.
@@ -24,6 +25,7 @@ from datetime import datetime, date, timedelta  # Tipos de data — fuso São Pa
 from zoneinfo import ZoneInfo        # Fuso horário do Brasil
 
 import requests     # Chamadas HTTP ao TMDB e Letterboxd (já no requirements.txt)
+from psycopg2.extras import RealDictCursor  # Linhas do banco como dicionário (coluna → valor)
 
 # Helpers de banco compartilhados entre todos os agentes
 from agents.db import get_conn, run_select, run_dml
@@ -305,12 +307,13 @@ def _tmdb_get(path: str, params: dict | None = None, retries: int = 3) -> dict |
     return None
 
 
-def _tmdb_search(title: str, year: int | None = None) -> list[dict]:
+def _tmdb_search(title: str, year: int | None = None, limit: int = 6) -> list[dict]:
     """Busca filmes no TMDB por título (e opcionalmente ano).
 
     Args:
         title: Título do filme a buscar.
         year: Ano de lançamento para refinar a busca (opcional).
+        limit: Quantos resultados devolver (6 bastam para a tela de busca).
 
     Returns:
         Lista de resultados TMDB (dicts com id, title, release_date, poster_path, etc.),
@@ -323,8 +326,7 @@ def _tmdb_search(title: str, year: int | None = None) -> list[dict]:
     data = _tmdb_get("/search/movie", params=params)
     if not data:
         return []
-    # Retorna até 6 resultados para não sobrecarregar a UI de busca
-    return data.get("results", [])[:6]
+    return data.get("results", [])[:limit]
 
 
 def _tmdb_detail(tmdb_id: int) -> dict | None:
@@ -386,11 +388,48 @@ def _tmdb_detail(tmdb_id: int) -> dict | None:
     }
 
 
+def _best_tmdb_match(results: list[dict], title: str, year: int | None) -> dict:
+    """Escolhe, entre os resultados do TMDB, o que mais parece com o filme pedido.
+
+    O primeiro resultado da busca é o mais popular, não o mais parecido: pegar sempre ele
+    juntava remakes e continuações num filme só (ex.: "Parte 2" virava "Parte 1").
+
+    Args:
+        results: Resultados de `_tmdb_search` (lista não vazia).
+        title: Título procurado.
+        year: Ano procurado, se conhecido.
+
+    Returns:
+        O resultado escolhido.
+
+    Example:
+        >>> r = [{"id": 1, "title": "Oldboy", "release_date": "2003-11-21"},
+        ...      {"id": 2, "title": "Oldboy", "release_date": "2013-11-14"}]
+        >>> _best_tmdb_match(r, "Oldboy", 2013)["id"]
+        2
+    """
+    def _plain(text: str | None) -> str:
+        # Só letras e números: "Dawn – Part 2" e "Dawn - Part 2" são o mesmo título.
+        return re.sub(r"\W+", " ", _norm(text or "")).strip()
+
+    def _distance(item: dict) -> tuple[bool, int]:
+        # Primeiro critério: título igual (False vem antes de True na ordenação).
+        other_title = _plain(title) not in (_plain(item.get("title")), _plain(item.get("original_title")))
+        # Segundo critério: ano mais próximo; sem ano para comparar, fica no fim da fila.
+        released = (item.get("release_date") or "")[:4]
+        years_apart = abs(int(released) - year) if year and released.isdigit() else 99
+        # Com título igual, 1 ano de diferença não pesa (festival x estreia): decide a popularidade.
+        return other_title, years_apart if other_title else max(years_apart, 1)
+
+    # `min` mantém a ordem do TMDB (popularidade) quando há empate.
+    return min(results, key=_distance)
+
+
 def _enrich_movie_from_tmdb(title: str, year: int | None = None, tmdb_id: int | None = None) -> dict:
     """Enriquece um filme com metadados do TMDB.
 
     Tenta buscar pelo tmdb_id se fornecido; caso contrário, busca por título+ano
-    e usa o primeiro resultado.
+    e usa o resultado mais parecido (`_best_tmdb_match`).
 
     Em caso de falha (API fora, não encontrado), retorna dict vazio — o filme
     será criado sem metadados do TMDB, mas sem quebrar o fluxo (SC-005).
@@ -408,13 +447,13 @@ def _enrich_movie_from_tmdb(title: str, year: int | None = None, tmdb_id: int | 
         detail = _tmdb_detail(tmdb_id)
         return detail or {}
 
-    # Caso contrário, buscamos por texto e usamos o primeiro resultado
-    results = _tmdb_search(title, year)
+    # Caso contrário, buscamos por texto e ficamos com o resultado mais parecido
+    # A página inteira (20): título curto, como "Days", só aparece depois de vários parecidos.
+    results = _tmdb_search(title, year, limit=20)
     if not results:
         return {}
 
-    first = results[0]
-    detail = _tmdb_detail(first["id"])
+    detail = _tmdb_detail(_best_tmdb_match(results, title, year)["id"])
     return detail or {}
 
 
@@ -653,6 +692,7 @@ def add_movie(
     source: str = "manual",
     enrich_tmdb: bool = True,
     rating: float | None = None,
+    watchlist_added_at: datetime | None = None,
 ) -> dict:
     """Adiciona um filme ao catálogo (watchlist ou watched).
 
@@ -671,6 +711,8 @@ def add_movie(
             fornecidos (spec 050, FR-003: opção "sem enriquecimento externo").
         rating: Nota vinda do Letterboxd (ex.: ratings.csv sem sessão de diário
             correspondente) — grava com `rating_source='letterboxd'`.
+        watchlist_added_at: Quando o filme entrou no "Quero ver" (a importação do
+            Letterboxd sabe a data real); se omitido, vale agora.
 
     Returns:
         Dict com status "ok" e id do filme criado, ou "error" se já existe.
@@ -751,7 +793,7 @@ def add_movie(
             "poster_palette":  _poster_palette(final_title),
             "status":          status,
             # Só quem entra direto no "Quero ver" ganha a data de entrada (spec 072)
-            "watchlist_added_at": now if status == "watchlist" else None,
+            "watchlist_added_at": (watchlist_added_at or now) if status == "watchlist" else None,
             "rating":          rating,
             "rating_source":   "letterboxd" if rating is not None else None,
             "source":          source,
@@ -2394,6 +2436,131 @@ def delete_vault_item(vault_id: str) -> dict:
 # HELPERS DE SYNC (usados por scripts/sync_letterboxd.py) — Onda 2 / US2
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Endereço de uma sessão no feed do Letterboxd: letterboxd.com/<usuário>/film/<filme>/ (ou .../1/ na 2ª vez).
+# Ele identifica a SESSÃO; já letterboxd.com/film/<filme>/ e boxd.it/xxx não servem para isso.
+_LETTERBOXD_ENTRY_URL = re.compile(r"letterboxd\.com/[^/]+/film/[^/]+/(?:\d+/)?$")
+
+
+def _find_letterboxd_movie(
+    letterboxd_uri: str, tmdb_id: int | None, title: str, year: int | None,
+) -> str | None:
+    """Acha no catálogo o filme que veio do Letterboxd, sem consultar a internet.
+
+    Ordem: endereço do Letterboxd → tmdb_id → mesmo título com até 1 ano de diferença
+    (Letterboxd usa o ano do festival e o TMDB, o da estreia). Filmes apagados não contam:
+    antes a sessão podia ir parar num filme apagado e sumir do Diário.
+
+    Args:
+        letterboxd_uri: Endereço vindo do feed ou do CSV.
+        tmdb_id: ID do TMDB, quando o feed informa.
+        title: Título no Letterboxd.
+        year: Ano no Letterboxd.
+
+    Returns:
+        Id do filme, ou None se não estiver no catálogo.
+    """
+    rows = run_select(
+        "SELECT id FROM movies WHERE letterboxd_uri = %(uri)s AND deleted = FALSE",
+        {"uri": letterboxd_uri},
+    )
+    if not rows and tmdb_id:
+        rows = run_select(
+            "SELECT id FROM movies WHERE tmdb_id = %(tid)s AND deleted = FALSE", {"tid": tmdb_id},
+        )
+    if not rows and year is not None:
+        rows = run_select(
+            """
+            SELECT id FROM movies
+            WHERE normalizado = %(norm)s AND ABS(year - %(year)s) <= 1 AND deleted = FALSE
+              -- Dois IDs do TMDB conhecidos e diferentes são dois filmes, mesmo com título igual.
+              AND (%(tid)s::int IS NULL OR tmdb_id IS NULL OR tmdb_id = %(tid)s::int)
+            ORDER BY ABS(year - %(year)s) LIMIT 1
+            """,
+            {"norm": _norm(title), "year": year, "tid": tmdb_id},
+        )
+    return rows[0]["id"] if rows else None
+
+
+def _free_letterboxd_uri(letterboxd_uri: str) -> str | None:
+    """Devolve o endereço se nenhum filme (nem apagado) já o usa; senão None.
+
+    O banco não aceita o mesmo endereço em dois filmes, contando os apagados.
+    """
+    taken = run_select("SELECT 1 FROM movies WHERE letterboxd_uri = %(uri)s", {"uri": letterboxd_uri})
+    return None if taken else letterboxd_uri
+
+
+def sync_letterboxd_film(
+    title: str,
+    year: int | None,
+    letterboxd_uri: str,
+    watched: bool = False,
+    rating: float | None = None,
+    liked: bool = False,
+    watchlist_added_at: datetime | None = None,
+    enrich_tmdb: bool = True,
+) -> dict:
+    """Traz do Letterboxd o estado de um FILME (visto, nota, coração, Quero ver), sem criar sessão.
+
+    Usada pelos arquivos do export que não têm data de sessão (watched, ratings, likes e
+    watchlist). O que foi decidido na Akane é preservado: nota própria (`rating_source='own'`)
+    não muda, coração nunca é retirado e filme já visto não volta para o Quero ver.
+
+    Args:
+        title: Título no Letterboxd.
+        year: Ano no Letterboxd.
+        letterboxd_uri: Endereço do filme.
+        watched: True se o filme está marcado como visto.
+        rating: Nota atual no Letterboxd.
+        liked: True se tem coração no Letterboxd.
+        watchlist_added_at: Quando entrou no Quero ver (só para filmes de lá).
+        enrich_tmdb: Se False, não consulta o TMDB ao criar.
+
+    Returns:
+        Dict com status 'created' | 'updated' | 'skipped' e o id do filme.
+    """
+    movie_id = _find_letterboxd_movie(letterboxd_uri, None, title, year)
+    created = False
+    if not movie_id:
+        # Fora do catálogo: cria. Se o TMDB revelar que é um filme já cadastrado, add_movie
+        # devolve "merged" com o id dele e seguimos atualizando esse.
+        result = add_movie(
+            title=title, year=year, status="watched" if watched else "watchlist",
+            letterboxd_uri=_free_letterboxd_uri(letterboxd_uri), source="letterboxd_csv",
+            enrich_tmdb=enrich_tmdb, rating=rating, watchlist_added_at=watchlist_added_at,
+        )
+        if result["status"] not in ("ok", "merged"):
+            return result
+        movie_id, created = result["id"], result["status"] == "ok"
+
+    movie = run_select(
+        "SELECT status, rating, rating_source, liked, watchlist_added_at FROM movies WHERE id = %(id)s",
+        {"id": movie_id},
+    )[0]
+    # Junta só o que mudou, para rodar duas vezes sem alterar nada na segunda.
+    changes: dict = {}
+    if watched and movie["status"] != "watched":
+        changes["status"] = "watched"
+    if rating is not None and movie["rating_source"] != "own" and movie["rating"] != rating:
+        changes.update(rating=rating, rating_source="letterboxd")
+    if liked and not movie["liked"]:
+        changes["liked"] = True
+    if watchlist_added_at and movie["status"] == "watchlist":
+        current = movie["watchlist_added_at"]
+        # Vale a data mais antiga: a da importação é só o dia em que a Akane soube do filme.
+        if current is None or watchlist_added_at < current:
+            changes["watchlist_added_at"] = watchlist_added_at
+
+    if changes:
+        set_clause = ", ".join(f"{col} = %({col})s" for col in changes)
+        run_dml(
+            f"UPDATE movies SET {set_clause}, updated_at = %(now)s WHERE id = %(id)s",
+            {**changes, "now": _now(), "id": movie_id},
+        )
+        _touch_calendar()
+    return {"status": "created" if created else "updated" if changes else "skipped", "id": movie_id}
+
+
 def upsert_movie_from_letterboxd(
     title: str,
     year: int | None,
@@ -2405,193 +2572,167 @@ def upsert_movie_from_letterboxd(
     enrich_tmdb: bool = True,
     created_at: datetime | None = None,
     tags: list[str] | None = None,
+    tmdb_id: int | None = None,
+    rewatch: bool | None = None,
+    liked: bool = False,
+    refresh: bool = False,
 ) -> dict:
     """Cria ou atualiza um filme + sessão vindos do Letterboxd (RSS ou CSV).
 
-    Dedup de sessão por (letterboxd_uri, watched_date). Dedup de filme por
-    letterboxd_uri e, se não encontrar, por tmdb_id/título+ano (spec 050, FR-010) —
-    evita duplicar um filme cadastrado manualmente que a importação/sync reencontra
-    depois, anexando o letterboxd_uri ao registro existente em vez de criar outro.
-    rating_source = 'letterboxd' quando a nota vem do Letterboxd.
+    Uma sessão é "mesmo filme, mesmo dia". O endereço sozinho não basta: o feed, o export e o
+    registro feito na Akane usam endereços diferentes para a mesma sessão, e comparar só por
+    ele gravava tudo em dobro. Se a sessão já existe, ela é completada (nunca duplicada); se só
+    a data mudou no Letterboxd, a sessão muda de dia.
+
+    Limite conhecido: ver o mesmo filme duas vezes no mesmo dia conta uma sessão só.
 
     Args:
         title: Título do filme.
         year: Ano de lançamento.
-        letterboxd_uri: URL do filme no Letterboxd (chave de dedup).
+        letterboxd_uri: Endereço da sessão no Letterboxd.
         rating: Nota do Letterboxd (0.5–5.0, ou None se sem nota).
         review: Texto da review (pode ser None).
         watched_date: Data em que foi assistido.
         source: 'letterboxd_rss' ou 'letterboxd_csv'.
         enrich_tmdb: Se True, tenta buscar metadados do TMDB (com fallback gracioso).
-        created_at: Timestamp explícito da sessão (spec 050, FR-011) — usado pela
-            importação em lote para garantir que, dentro do mesmo `watched_date`, a
-            ordem das sessões reflita a ordem das linhas do export. Se omitido, usa
-            o instante atual (comportamento de sempre, para o sync RSS).
+        created_at: Timestamp explícito da sessão (spec 050, FR-011) — a importação em lote o
+            usa para manter, dentro do mesmo dia, a ordem das linhas do export. Se omitido, agora.
         tags: Etiquetas da sessão (coluna "Tags" do diary.csv).
+        tmdb_id: ID do TMDB que o feed informa — identifica o filme sem adivinhar pelo título.
+        rewatch: Marca de "revisto" do Letterboxd; None = deduzir pelas sessões anteriores.
+        liked: True se o filme tem coração no Letterboxd (nunca retira um coração da Akane).
+        refresh: True no export completo: a sessão que veio do Letterboxd recebe nota e
+            "revisto" atuais. False no feed, que roda sozinho e não pode desfazer uma edição.
 
     Returns:
-        Dict com status ('created'|'updated'|'skipped') e id do filme — quando o
-        filme é encontrado por tmdb_id/título+ano (fusão de identidade), o retorno é
-        'updated' sobre o registro existente, não 'created'.
+        Dict com status ('created' = filme novo | 'updated' | 'skipped') e id do filme.
     """
-    # ── Dedup de sessão: (letterboxd_uri, watched_date) ──────────────────────
-    # Se a sessão já existe, pula (idempotência — SC-003). Esta função NUNCA
-    # atualiza uma sessão já existente com review/tags — quem faz isso é
-    # `backfill_diary_review`, chamada só a partir de reviews.csv.
-    diary_exists = run_select(
-        """
-        SELECT id FROM diary_entries
-        WHERE letterboxd_uri = %(uri)s AND watched_date = %(date)s
-        """,
+    # ── Mesma sessão, já gravada por esta mesma fonte: nada a fazer ───────────
+    if not refresh and run_select(
+        "SELECT id FROM diary_entries WHERE letterboxd_uri = %(uri)s AND watched_date = %(date)s",
         {"uri": letterboxd_uri, "date": watched_date},
-    )
-    if diary_exists:
+    ):
         return {"status": "skipped", "id": None}
 
-    # ── Dedup de filme: letterboxd_uri, depois tmdb_id/título+ano (FR-010) ──────
-    movie_rows = run_select(
-        "SELECT id, times_watched, rating FROM movies WHERE letterboxd_uri = %(uri)s",
-        {"uri": letterboxd_uri},
-    )
+    # ── Qual é o filme? ───────────────────────────────────────────────────────
+    movie_id = _find_letterboxd_movie(letterboxd_uri, tmdb_id, title, year)
     movie_created = False
-    # Enriquecimento resolvido uma única vez — reaproveitado tanto para checar
-    # identidade via tmdb_id quanto para os campos do INSERT, se for filme novo.
-    meta: dict = _enrich_movie_from_tmdb(title, year) if (enrich_tmdb and not movie_rows) else {}
-
-    if not movie_rows:
-        # Não achou por letterboxd_uri — tenta achar por tmdb_id/título+ano antes de
-        # decidir que é um filme genuinamente novo (evita duplicar um cadastro manual)
-        existing_id = _resolve_movie_identity(None, meta.get("tmdb_id"), title, meta.get("year") or year)
-        if existing_id:
-            run_dml(
-                """
-                UPDATE movies
-                SET letterboxd_uri = COALESCE(letterboxd_uri, %(uri)s), updated_at = %(now)s
-                WHERE id = %(id)s
-                """,
-                {"id": existing_id, "uri": letterboxd_uri, "now": _now()},
-            )
-            movie_rows = run_select(
-                "SELECT id, times_watched, rating FROM movies WHERE id = %(id)s",
-                {"id": existing_id},
-            )
-
-    if not movie_rows:
-        # Filme genuinamente novo: cria no catálogo (com ou sem enriquecimento TMDB)
-        movie_id = str(uuid.uuid4())
-        now = _now()
-        run_dml(
-            """
-            INSERT INTO movies (
-                id, tmdb_id, imdb_id, letterboxd_uri, title, normalizado, year,
-                director, genres, runtime, original_language, countries, overview,
-                poster_url, backdrop_url,
-                poster_palette, status, rating, rating_source, source,
-                last_watched_date, times_watched, created_at, updated_at
-            ) VALUES (
-                %(id)s, %(tmdb_id)s, %(imdb_id)s, %(uri)s, %(title)s, %(norm)s,
-                %(year)s, %(director)s, %(genres)s, %(runtime)s,
-                %(original_language)s, %(countries)s, %(overview)s,
-                %(poster_url)s, %(backdrop_url)s, %(palette)s,
-                'watched', %(rating)s, %(rating_source)s, %(source)s,
-                %(watched_date)s, 1, %(now)s, %(now)s
-            )
-            """,
-            {
-                "id":            movie_id,
-                "tmdb_id":       meta.get("tmdb_id"),
-                "imdb_id":       meta.get("imdb_id"),
-                "uri":           letterboxd_uri,
-                "title":         title,
-                "norm":          _norm(title),
-                "year":          meta.get("year") or year,
-                "director":      meta.get("director") or [],
-                "genres":        meta.get("genres") or [],
-                "runtime":       meta.get("runtime"),
-                "original_language": meta.get("original_language"),
-                "countries":     meta.get("countries") or [],
-                "overview":      meta.get("overview"),
-                "poster_url":    meta.get("poster_url"),
-                "backdrop_url":  meta.get("backdrop_url"),
-                "palette":       _poster_palette(title),
-                "rating":        float(rating) if rating is not None else None,
-                "rating_source": "letterboxd" if rating is not None else None,
-                "source":        source,
-                "watched_date":  watched_date,
-                "now":           now,
-            },
+    if not movie_id:
+        # Cria no catálogo; se o TMDB revelar que já existe, add_movie devolve o id existente.
+        result = add_movie(
+            title=title, tmdb_id=tmdb_id, year=year, status="watched",
+            letterboxd_uri=_free_letterboxd_uri(letterboxd_uri), source=source,
+            enrich_tmdb=enrich_tmdb, rating=rating,
         )
-        movie_created = True
-    else:
-        # Filme já existe: atualiza rating e letterboxd_uri se necessário
-        movie_id = movie_rows[0]["id"]
-        now = _now()
-        if rating is not None:
-            run_dml(
+        if result["status"] not in ("ok", "merged"):
+            return result
+        movie_id, movie_created = result["id"], result["status"] == "ok"
+
+    now = _now()
+    with get_conn() as conn:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # ── A sessão já existe? Mesmo filme no mesmo dia (a manual tem preferência) ──
+            cur.execute(
                 """
-                UPDATE movies
-                SET rating = %(r)s, rating_source = 'letterboxd',
-                    times_watched = times_watched + 1,
-                    last_watched_date = GREATEST(COALESCE(last_watched_date, %(d)s), %(d)s),
-                    updated_at = %(now)s
-                WHERE id = %(id)s
+                SELECT id, rating, review, tags, rewatch, source, letterboxd_uri FROM diary_entries
+                WHERE movie_id = %s AND watched_date = %s
+                ORDER BY (source = 'manual') DESC, created_at LIMIT 1
                 """,
-                {"r": float(rating), "d": watched_date, "now": now, "id": movie_id},
+                (movie_id, watched_date),
             )
-        else:
-            run_dml(
+            existing = cur.fetchone()
+
+            # ── Ou é uma sessão conhecida cuja data foi corrigida no Letterboxd? ──
+            moved_id = None
+            if not existing and _LETTERBOXD_ENTRY_URL.search(letterboxd_uri):
+                cur.execute(
+                    "UPDATE diary_entries SET watched_date = %s WHERE movie_id = %s AND letterboxd_uri = %s RETURNING id",
+                    (watched_date, movie_id, letterboxd_uri),
+                )
+                moved_id = cur.fetchone()
+
+            changed = True
+            if existing:
+                # Completa só o que está vazio; o que você escreveu na Akane fica.
+                fields: dict = {
+                    k: v for k, v in (("rating", rating), ("review", review), ("tags", tags))
+                    if v and not existing[k]
+                }
+                # O endereço do feed identifica a sessão; guardá-lo faz as próximas rodadas a reconhecerem.
+                is_entry_url = bool(_LETTERBOXD_ENTRY_URL.search(letterboxd_uri))
+                linking = existing["letterboxd_uri"] != letterboxd_uri and (is_entry_url or not existing["letterboxd_uri"])
+                if linking:
+                    fields["letterboxd_uri"] = letterboxd_uri
+                # "Revisto" vale o do Letterboxd na 1ª vez que as duas pontas se encontram e no export.
+                if (linking or refresh) and rewatch is not None and bool(existing["rewatch"]) != rewatch:
+                    fields["rewatch"] = rewatch
+                if refresh and rating is not None and existing["source"] != "manual" and existing["rating"] != rating:
+                    fields["rating"] = rating
+                changed = bool(fields)
+                if fields:
+                    set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
+                    cur.execute(
+                        f"UPDATE diary_entries SET {set_clause} WHERE id = %(id)s",
+                        {**fields, "id": existing["id"]},
+                    )
+            elif not moved_id:
+                if rewatch is None:
+                    # Sem a marca do Letterboxd: é revisto se já havia alguma sessão do filme.
+                    cur.execute("SELECT 1 FROM diary_entries WHERE movie_id = %s LIMIT 1", (movie_id,))
+                    rewatch = cur.fetchone() is not None
+                cur.execute(
+                    """
+                    INSERT INTO diary_entries (
+                        id, movie_id, movie_title, watched_date, rating, rewatch,
+                        review, tags, letterboxd_uri, source, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (str(uuid.uuid4()), movie_id, title, watched_date, rating, rewatch,
+                     review, tags or None, letterboxd_uri, source, created_at or now),
+                )
+
+            # ── Estado do filme, recalculado a partir das sessões ──────────────
+            # Sessão nova = visto: sem isto o filme continuava no Quero ver depois de assistido.
+            # Sem novidade na sessão, o estado fica: você pode ter devolvido o filme ao Quero ver.
+            # A nota só muda se veio uma sessão nova e ela é a mais recente do filme.
+            cur.execute(
                 """
-                UPDATE movies
-                SET times_watched = times_watched + 1,
-                    last_watched_date = GREATEST(COALESCE(last_watched_date, %(d)s), %(d)s),
+                UPDATE movies m
+                SET status = CASE WHEN %(changed)s THEN 'watched' ELSE m.status END,
+                    liked = COALESCE(m.liked, FALSE) OR %(liked)s,
+                    times_watched = s.total,
+                    last_watched_date = s.last_date,
+                    rating = CASE WHEN %(new_rating)s THEN %(rating)s ELSE m.rating END,
+                    rating_source = CASE WHEN %(new_rating)s THEN 'letterboxd' ELSE m.rating_source END,
                     updated_at = %(now)s
-                WHERE id = %(id)s
+                FROM (SELECT COUNT(*) AS total, MAX(watched_date) AS last_date
+                        FROM diary_entries WHERE movie_id = %(id)s) s
+                WHERE m.id = %(id)s
+                  AND (%(changed)s OR (%(liked)s AND NOT COALESCE(m.liked, FALSE)))
                 """,
-                {"d": watched_date, "now": now, "id": movie_id},
+                {
+                    "id": movie_id, "liked": liked, "rating": rating, "now": now, "changed": changed,
+                    "new_rating": rating is not None and not existing and not moved_id and _is_latest(
+                        cur, movie_id, watched_date),
+                },
             )
+            changed = changed or cur.rowcount > 0
 
-    # ── Insere a sessão no diário ──────────────────────────────────────────────
-    # Verifica rewatch: TRUE se o filme já tinha sessão antes desta
-    existing_sessions = run_select(
-        "SELECT COUNT(*) AS cnt FROM diary_entries WHERE movie_id = %(id)s",
-        {"id": movie_id},
-    )
-    is_rewatch = int((existing_sessions[0] if existing_sessions else {}).get("cnt", 0)) > 0
-
-    diary_id = str(uuid.uuid4())
-    run_dml(
-        """
-        INSERT INTO diary_entries (
-            id, movie_id, movie_title, watched_date, rating, rewatch,
-            review, tags, letterboxd_uri, source, created_at
-        ) VALUES (
-            %(id)s, %(mid)s, %(title)s, %(date)s, %(rating)s, %(rewatch)s,
-            %(review)s, %(tags)s, %(uri)s, %(source)s, %(created_at)s
-        )
-        ON CONFLICT (letterboxd_uri, watched_date) WHERE letterboxd_uri IS NOT NULL
-        DO NOTHING
-        """,
-        {
-            "id":         diary_id,
-            "mid":        movie_id,
-            "title":      title,
-            "date":       watched_date,
-            "rating":     float(rating) if rating is not None else None,
-            "rewatch":    is_rewatch,
-            "review":     review,
-            "tags":       tags or None,
-            "uri":        letterboxd_uri,
-            "source":     source,
-            # Explícito (spec 050, FR-011) quando a importação em lote precisa
-            # garantir ordem entre sessões do mesmo dia; senão, agora mesmo.
-            "created_at": created_at or _now(),
-        },
-    )
-
+    if not changed:
+        return {"status": "skipped", "id": movie_id}
     if review:
         _push_note(movie_id)   # só com texto: importar o diário sem review não cria uma nota por filme
     _touch_calendar()
     return {"status": "created" if movie_created else "updated", "id": movie_id}
+
+
+def _is_latest(cur, movie_id: str, watched_date: date) -> bool:
+    """Diz se `watched_date` é a sessão mais recente do filme (nenhuma depois dela)."""
+    cur.execute(
+        "SELECT 1 FROM diary_entries WHERE movie_id = %s AND watched_date > %s LIMIT 1",
+        (movie_id, watched_date),
+    )
+    return cur.fetchone() is None
 
 
 def backfill_diary_review(
@@ -2599,6 +2740,8 @@ def backfill_diary_review(
     watched_date: date,
     review: str | None = None,
     tags: list[str] | None = None,
+    title: str = "",
+    year: int | None = None,
 ) -> dict:
     """Preenche review/tags de uma sessão do diário já existente (reviews.csv).
 
@@ -2614,6 +2757,9 @@ def backfill_diary_review(
         watched_date: Data da sessão a enriquecer.
         review: Texto da review vindo de reviews.csv.
         tags: Etiquetas da sessão vindas de reviews.csv.
+        title: Título do filme — acha a sessão pelo filme + dia quando ela foi gravada
+            com outro endereço (feed ou registro na Akane).
+        year: Ano do filme, para a mesma busca.
 
     Returns:
         Dict com status "updated" (algum campo foi preenchido), "skipped" (sessão
@@ -2627,6 +2773,18 @@ def backfill_diary_review(
         """,
         {"uri": letterboxd_uri, "date": watched_date},
     )
+    if not rows and title:
+        # `movie_title` guarda o nome da sessão no Letterboxd: acha também o filme que lá tem outro título.
+        rows = run_select(
+            """
+            SELECT d.id, d.movie_id, d.review, d.tags
+            FROM diary_entries d JOIN movies m ON m.id = d.movie_id
+            WHERE d.watched_date = %(date)s AND m.deleted = FALSE
+              AND (d.movie_id = %(id)s OR LOWER(d.movie_title) = LOWER(%(title)s))
+            ORDER BY (d.source = 'manual') DESC, d.created_at LIMIT 1
+            """,
+            {"id": _find_letterboxd_movie(letterboxd_uri, None, title, year), "date": watched_date, "title": title},
+        )
     if not rows:
         return {"status": "no_session", "id": None}
 

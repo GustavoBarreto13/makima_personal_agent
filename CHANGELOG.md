@@ -49,6 +49,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Busca da Kurisu acha a entrada certa:** um trecho que só repetia as palavras, ou que era apenas mais novo, passava na frente do mais parecido. Agora todos são comparados pela mesma medida, e a data só desempata resultados quase iguais.
 - **Futaba marca o dia certo:** o que você jogou à noite aparecia no dia seguinte, quando a sincronização rodava. Agora vale o dia em que a partida começou, na Steam e na Xbox.
 - **Uma revisão da semana só:** a Violet manda apenas a nova, escrita pelo Hermes. A antiga parou de sair.
+- **Akane conta igual ao Letterboxd:** o filme que você registrava na Akane entrava de novo quando a sincronização rodava. Agora mesmo filme no mesmo dia é uma sessão só, e o que você escreveu fica. Filme visto sai do Quero ver, "Revistos" segue a sua marca do Letterboxd, e corrigir a data lá muda a data aqui.
+- **Filmes trocados na importação (Akane):** remakes e continuações de mesmo nome não se misturam mais ("Parte 2" virava "Parte 1"). A importação também traz os corações e a data em que cada filme entrou no Quero ver.
+- **Meta de filmes (Akane):** ao passar da meta, o cartão do Início diz "batida" em vez de "faltam 0".
 
 ## [0.85.0] - 2026-12-26
 

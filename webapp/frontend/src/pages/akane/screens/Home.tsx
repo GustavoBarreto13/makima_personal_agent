@@ -97,7 +97,7 @@ export function Home() {
           label={filmsYear !== null ? `Filmes · ${year}` : 'Filmes vistos'}
           value={filmsYear ?? home.counts.films_watched}
           unit="vistos"
-          foot={filmsYear !== null ? <>Meta de {goal}: faltam <b>{Math.max(0, goal - filmsYear)}</b></> : undefined}
+          foot={filmsYear !== null ? <>Meta de {goal}: {filmsYear >= goal ? <b>batida</b> : <>faltam <b>{goal - filmsYear}</b></>}</> : undefined}
         />
         <StatCard
           icon="days"

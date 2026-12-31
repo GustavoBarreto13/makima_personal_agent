@@ -12,6 +12,8 @@ Scenarios cobertos:
     RSS-002: item sem data (letterboxd:watchedDate ausente) usa pubDate como fallback
     RSS-003: TMDB fora durante sync RSS → filme criado sem poster_url (gracioso)
     CSV-001: watchlist.csv não sobrescreve status 'watched' de filme já importado
+    DUP-001: sessão registrada na Akane + feed + export = uma sessão só (dezembro/2026)
+    DUP-002: data corrigida no Letterboxd muda a sessão de dia, sem criar outra
     CSV-002: ratings.csv é processado como fallback quando diary.csv está vazio
 """
 
@@ -33,7 +35,7 @@ if not os.environ.get("DATABASE_URL"):
     )
 
 from agents.db import get_conn, run_select  # noqa: E402
-from agents.akane.tools import upsert_movie_from_letterboxd  # noqa: E402
+from agents.akane.tools import _best_tmdb_match, add_movie, log_watch, upsert_movie_from_letterboxd  # noqa: E402
 from scripts.sync_letterboxd import run_sync, _fetch_rss  # noqa: E402
 from scripts.import_letterboxd_csv import run_import  # noqa: E402
 
@@ -369,6 +371,73 @@ def test_csv002_ratings_fallback():
     assert len(rows) == 1
     assert rows[0]["status"] == "watched"
     assert float(rows[0]["rating"]) == 4.5
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DUP: a mesma sessão vinda de fontes diferentes
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _sync(*items: str) -> dict:
+    """Roda o sync com um feed falso e o TMDB fora."""
+    with (
+        mock.patch("scripts.sync_letterboxd.requests.get", return_value=_mock_rss_response(_make_rss_feed(*items))),
+        mock.patch("agents.akane.tools._tmdb_get", return_value=None),
+        mock.patch.dict(os.environ, {"LETTERBOXD_USERNAME": "gustavo"}),
+    ):
+        return run_sync(enrich_tmdb=False)
+
+
+def test_dup001_akane_feed_e_export_viram_uma_sessao():
+    """DUP-001: o registro da Akane fica, o filme sai do Quero ver e o "revisto" é o do Letterboxd."""
+    movie = add_movie(title="Pavane", year=2026, enrich_tmdb=False)["id"]          # entra no Quero ver
+    log_watch(movie, watched_date="2026-07-28", rating=4.0, review="Minha resenha")
+    outro = add_movie(title="Marighella", year=2021, enrich_tmdb=False)["id"]      # visto só pelo Letterboxd
+    feed = (
+        _make_rss_item("Pavane", 2026, "https://letterboxd.com/gustavo/film/pavane-2026/", "4.0", "2026-07-28",
+                       "Watched on Tuesday July 28, 2026."),
+        # Ano diferente em 1 (festival x estreia) e texto automático no lugar da resenha.
+        _make_rss_item("Marighella", 2020, "https://letterboxd.com/gustavo/film/marighella/", "4.5", "2026-11-05",
+                       "Watched on Thursday November 5, 2026."),
+    )
+    _sync(*feed)
+    assert _sync(*feed)["skipped"] == 2                                            # rodar de novo não muda nada
+
+    with mock.patch("agents.akane.tools._tmdb_get", return_value=None), tempfile.TemporaryDirectory() as tmpdir:
+        _write_csv(Path(tmpdir), "diary.csv", [
+            {"Date": "2026-07-29", "Name": "Pavane", "Year": "2026", "Letterboxd URI": "https://boxd.it/aaa",
+             "Rating": "4", "Rewatch": "", "Tags": "", "Watched Date": "2026-07-28"},
+            {"Date": "2026-11-06", "Name": "Marighella", "Year": "2020", "Letterboxd URI": "https://boxd.it/bbb",
+             "Rating": "4.5", "Rewatch": "Yes", "Tags": "", "Watched Date": "2026-11-05"},
+        ])
+        run_import(tmpdir, enrich_tmdb=False)
+
+    sessoes = run_select("SELECT movie_id, review, rewatch, source FROM diary_entries ORDER BY watched_date")
+    assert sessoes == [
+        {"movie_id": movie, "review": "Minha resenha", "rewatch": False, "source": "manual"},
+        {"movie_id": outro, "review": None, "rewatch": True, "source": "letterboxd_rss"},
+    ]
+    filmes = run_select("SELECT status, times_watched FROM movies")
+    assert filmes == [{"status": "watched", "times_watched": 1}] * 2
+
+
+def test_dup002_data_corrigida_no_letterboxd_muda_a_sessao_de_dia():
+    """DUP-002: mesmo endereço de sessão com outra data = a data foi corrigida."""
+    url = "https://letterboxd.com/gustavo/film/captain-fantastic/1/"
+    _sync(_make_rss_item("Captain Fantastic", 2016, url, watched_date="2026-09-26"))
+    _sync(_make_rss_item("Captain Fantastic", 2016, url, watched_date="2026-09-25"))
+    assert run_select("SELECT watched_date FROM diary_entries") == [{"watched_date": date(2026, 9, 25)}]
+
+
+def test_tmdb_escolhe_o_filme_mais_parecido_e_nao_o_mais_popular():
+    """A busca por "Parte 2" trazia a Parte 1 primeiro e juntava os dois filmes."""
+    parte1 = {"id": 1, "title": "Harry Potter and the Deathly Hallows: Part 1", "release_date": "2010-11-17"}
+    parte2 = {"id": 2, "title": "Harry Potter and the Deathly Hallows: Part 2", "release_date": "2011-07-12"}
+    assert _best_tmdb_match([parte1, parte2], parte2["title"], 2011) is parte2
+    # O traço muda de um site para o outro ("–" e "-"), mas o título é o mesmo.
+    assert _best_tmdb_match([parte1, parte2], "Harry Potter and the Deathly Hallows – Part 2", 2011) is parte2
+    # Remake com o mesmo nome: decide pelo ano.
+    antigo, novo = {"id": 3, "title": "Oldboy", "release_date": "2003-11-21"}, {"id": 4, "title": "Oldboy", "release_date": "2013-11-14"}
+    assert _best_tmdb_match([antigo, novo], "Oldboy", 2013) is novo
 
 
 # ─────────────────────────────────────────────────────────────────────────────

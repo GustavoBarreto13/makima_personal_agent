@@ -3,7 +3,8 @@
 Busca o feed RSS público do usuário e ingere as entradas no catálogo de filmes
 da Akane (PostgreSQL), usando `upsert_movie_from_letterboxd` em tools.py.
 
-Dedup garantido: mesma URI + mesma data → skipped (SC-003).
+Dedup garantido: mesmo filme + mesmo dia = mesma sessão (SC-003), inclusive quando ela foi
+registrada antes na própria Akane.
 TMDB opcional: enriquece metadados quando TMDB_API_KEY está definido; se a API
 estiver fora, cria o filme só com os dados do Letterboxd (SC-005).
 
@@ -21,6 +22,7 @@ Usage:
 import argparse          # Argumentos de linha de comando (--yesterday, -v)
 import email.utils       # Parseia data RFC-822 do <pubDate> do RSS (fallback de watchedDate)
 import logging           # Sistema de logs estruturado
+import re                # Reconhece o texto automático "Watched on ..."
 import os                # Variáveis de ambiente (LETTERBOXD_USERNAME)
 import sys               # sys.stderr para logs, sys.exit para saída com erro
 import time              # Backoff exponencial entre tentativas de HTTP
@@ -59,8 +61,12 @@ _RETRY_BACKOFF = 2.0
 # como <letterboxd:filmTitle> e <letterboxd:memberRating>
 _LETTERBOXD_NS = {
     "letterboxd": "https://letterboxd.com",
+    "tmdb":       "https://themoviedb.org",   # ID do filme no TMDB: identifica sem adivinhar pelo título
     "dc":         "http://purl.org/dc/elements/1.1/",
 }
+
+# Sem resenha, o Letterboxd preenche a descrição com esta frase: não é texto do usuário.
+_AUTO_TEXT = re.compile(r"Watched on \w+ \w+ \d{1,2}, \d{4}\.?")
 
 # Fuso do usuário — garante comparações de data corretas
 _TZ = ZoneInfo("America/Sao_Paulo")
@@ -115,7 +121,8 @@ def _fetch_rss(username: str) -> list[dict]:
         username: Nome de usuário do Letterboxd.
 
     Returns:
-        Lista de dicts com keys: title, year, url, rating, watched_date, review.
+        Lista de dicts com keys: title, year, letterboxd_uri, rating, watched_date, review,
+        tmdb_id, rewatch, liked, is_tv.
         Lista vazia (não exceção) quando o feed responde mas genuinamente não
         tem itens de filme.
 
@@ -207,6 +214,13 @@ def _fetch_rss(username: str) -> list[dict]:
         # A <description> do RSS contém HTML com poster + review — extrai só texto
         description = item.findtext("description") or ""
         review = _strip_html(description)[:2000]  # Limita a 2000 chars (campo da tabela)
+        if _AUTO_TEXT.fullmatch(review):
+            review = ""
+
+        tmdb_text = item.findtext("tmdb:movieId", namespaces=_LETTERBOXD_NS) or ""
+        # "Yes"/"No"; ausente = None, e a Akane deduz pelas sessões anteriores.
+        rewatch_text = item.findtext("letterboxd:rewatch", namespaces=_LETTERBOXD_NS)
+        like_text = item.findtext("letterboxd:memberLike", namespaces=_LETTERBOXD_NS)
 
         entradas.append({
             "title":        film_title,
@@ -215,6 +229,11 @@ def _fetch_rss(username: str) -> list[dict]:
             "rating":       rating,
             "watched_date": watched_date,
             "review":       review or None,
+            "tmdb_id":      int(tmdb_text) if tmdb_text.isdigit() else None,
+            "rewatch":      rewatch_text == "Yes" if rewatch_text else None,
+            "liked":        like_text == "Yes",
+            # Série tem outro tipo de ID: procurar o título entre os FILMES do TMDB acharia o errado.
+            "is_tv":        item.find("tmdb:tvId", namespaces=_LETTERBOXD_NS) is not None,
         })
 
     log.info(f"RSS: {len(entradas)} entradas de filmes parseadas")
@@ -289,7 +308,10 @@ def run_sync(yesterday_only: bool = False, enrich_tmdb: bool = True) -> dict:
                 review=entrada["review"],
                 watched_date=entrada["watched_date"],
                 source="letterboxd_rss",
-                enrich_tmdb=enrich_tmdb,
+                enrich_tmdb=enrich_tmdb and not entrada["is_tv"],
+                tmdb_id=entrada["tmdb_id"],
+                rewatch=entrada["rewatch"],
+                liked=entrada["liked"],
             )
             status = result.get("status")
             if status == "created":

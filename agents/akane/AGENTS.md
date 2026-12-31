@@ -181,15 +181,20 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
 - Apenas filmes com `status='watched'` podem ser favoritos
 
 ### Idempotência (sync Letterboxd)
-- **Dedup de filme**: `letterboxd_uri` com índice parcial UNIQUE; se não encontrar, cai para
-  `_resolve_movie_identity()` (spec 050, FR-010) — `tmdb_id` e, por último, título
-  normalizado + ano. Encontrar um filme por qualquer uma dessas vias **funde** (anexa o
-  `letterboxd_uri` que faltava) em vez de criar um registro novo — evita duplicar um filme
-  cadastrado manualmente que a importação/sync reencontra depois. Usada tanto por `add_movie`
-  quanto por `upsert_movie_from_letterboxd`.
-- **Dedup de sessão**: `(letterboxd_uri, watched_date)` com índice parcial UNIQUE
-- Rodar o sync 2× não cria duplicatas (SC-003)
-- Importar o mesmo CSV 2× não cria duplicatas (SC-004)
+- **Sessão = mesmo filme no mesmo dia.** O feed (`letterboxd.com/<usuário>/film/...`), o export (`boxd.it/...`) e o
+  registro na Akane usam endereços diferentes para a mesma sessão; comparar só `(letterboxd_uri, watched_date)` gravava
+  tudo em dobro (corrigido em 31/12/2026). A sessão que já existe é **completada**, nunca duplicada nem sobrescrita.
+  Limite: ver o mesmo filme duas vezes no mesmo dia conta uma sessão.
+- **Data corrigida no Letterboxd**: mesmo endereço de sessão com outra data muda a sessão de dia.
+- **Qual filme** (`_find_letterboxd_movie`): endereço → `tmdb_id` (o feed informa `tmdb:movieId`) → mesmo título com até
+  1 ano de diferença. Filmes apagados não contam. Só depois busca no TMDB, onde `_best_tmdb_match` prefere título
+  igual e ano mais próximo (antes valia o mais popular, e a "Parte 2" virava "Parte 1").
+- **Sessão nova tira o filme do Quero ver** (`status='watched'`).
+- **"Revisto"** é o do Letterboxd, tanto no feed quanto no export; sem a marca, é deduzido pelas sessões anteriores.
+- **Feed** (automático, a cada 6 h) só acrescenta: não desfaz uma edição sua. **Export** (`import_letterboxd_csv.py`,
+  rodado por pedido) também atualiza nota e "revisto" das sessões que vieram do Letterboxd, corações
+  (`likes/films.csv`) e a data de entrada no Quero ver. Nota dada na Akane (`rating_source='own'`) nunca muda.
+- Nem o feed nem o export retiram filmes do Quero ver que foram tirados da lista no Letterboxd.
 - **Ordem no mesmo dia (spec 050, FR-011)**: `created_at` de `diary_entries` deixou de ser
   incidental — o importador CSV grava um valor explícito e incremental por linha lida, para
   que `ORDER BY watched_date DESC, created_at DESC` reflita a ordem real do export. A

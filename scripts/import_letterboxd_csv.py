@@ -1,24 +1,19 @@
 """Importador de histórico Letterboxd via arquivos CSV.
 
 Processa a exportação de dados do Letterboxd (Settings → Import & Export → Export Your Data).
-Os arquivos CSV exportados são: diary.csv, reviews.csv, watchlist.csv, ratings.csv, watched.csv.
+Os arquivos usados são: diary.csv, reviews.csv, watchlist.csv, ratings.csv, watched.csv e
+likes/films.csv.
 
-A importação é completamente idempotente: rodar o mesmo CSV múltiplas vezes
-não cria duplicatas (SC-004). Dedup por letterboxd_uri + (letterboxd_uri, watched_date).
+A importação é idempotente: rodar o mesmo CSV várias vezes não cria duplicatas (SC-004), nem
+repete o que já veio pelo feed ou foi registrado na Akane (sessão = mesmo filme no mesmo dia).
 
 Ordem de processamento:
-    1. diary.csv     — a ÚNICA fonte de sessões (diary_entries). Diário é estritamente
-                       o que vem daqui — nenhum outro arquivo cria sessão nova.
-    2. reviews.csv   — preenche review/tags nas sessões já criadas pelo diary.csv (por
-                       (letterboxd_uri, watched_date)); se não achar a sessão, não cria
-                       nada — só loga um aviso (não deveria acontecer: no Letterboxd toda
-                       review pressupõe uma sessão logada).
-    3. watchlist.csv — filmes marcados como "quero ver" (status=watchlist)
-    4. ratings.csv   — fallback de CATÁLOGO (não de diário): filmes só avaliados, sem
-                       sessão. Preenche só a nota do filme; nunca cria diary_entries (a
-                       data de publicação da nota não é uma data de assistência real).
-    5. watched.csv   — fallback de catálogo para filmes assistidos sem nenhuma outra
-                       informação — sem sessão, sem nota.
+    1. diary.csv       — a ÚNICA fonte de sessões (diary_entries): data, nota e "revisto".
+    2. reviews.csv     — preenche review/tags nas sessões já criadas; sem sessão, só avisa.
+    3. watchlist.csv   — filmes do "Quero ver", com a data em que entraram na lista.
+    4. ratings.csv     — nota do filme (a nota dada na Akane não é trocada).
+    5. watched.csv     — filmes vistos sem data: entram no catálogo, sem sessão.
+    6. likes/films.csv — corações.
 
 Usage:
     # Importa e chama diretamente:
@@ -37,18 +32,19 @@ import json         # Para saída JSON no stdout
 import logging      # Logs estruturados
 import os           # Variáveis de ambiente
 import sys          # sys.exit para código de saída
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path  # Manipulação de caminhos de forma segura
+from zoneinfo import ZoneInfo  # Fuso de São Paulo (datas do Quero ver)
 
 # Funções da camada de lógica da Akane — a lógica de negócio fica lá (FR-016)
 from agents.akane.tools import (
     upsert_movie_from_letterboxd,  # Cria/atualiza filme + sessão (idempotente) — só diary.csv
-    add_movie,                     # Adiciona filme ao catálogo (watchlist/ratings/watched)
+    sync_letterboxd_film,          # Estado do filme sem sessão (watchlist/ratings/watched/likes)
     backfill_diary_review,         # Preenche review/tags numa sessão já existente
 )
 
-# Helpers de banco — importados de agents.db diretamente (não de tools.py)
-from agents.db import run_select, run_dml  # Consultas SELECT/UPDATE ao PostgreSQL
+# Fuso do usuário
+_TZ = ZoneInfo("America/Sao_Paulo")
 
 # Logger do módulo
 log = logging.getLogger("import_letterboxd_csv")
@@ -201,6 +197,9 @@ def _process_diary(pasta: Path, enrich_tmdb: bool, contadores: dict, ts_base: da
                 enrich_tmdb=enrich_tmdb,
                 created_at=ts_base + timedelta(milliseconds=next(ts_seq)),
                 tags=_parse_tags(row.get("Tags")),
+                # No export a coluna vem "Yes" ou vazia; sem a coluna, a Akane deduz.
+                rewatch=row["Rewatch"] == "Yes" if "Rewatch" in row else None,
+                refresh=True,
             )
             _atualiza_contadores(contadores, result.get("status"), row.get("Name", ""))
         except Exception as exc:
@@ -243,6 +242,8 @@ def _process_reviews(pasta: Path, contadores: dict) -> None:
                 watched_date=watched_date,
                 review=row.get("Review") or None,
                 tags=_parse_tags(row.get("Tags")),
+                title=title,
+                year=int(row["Year"]) if row.get("Year", "").isdigit() else None,
             )
             status = result.get("status")
             if status == "updated":
@@ -262,182 +263,48 @@ def _process_reviews(pasta: Path, contadores: dict) -> None:
             contadores["erros"] += 1
 
 
-def _process_watchlist(pasta: Path, enrich_tmdb: bool, contadores: dict) -> None:
-    """Processa watchlist.csv — filmes marcados como 'quero ver'.
+def _process_films(pasta: Path, arquivo: str, enrich_tmdb: bool, contadores: dict, **estado) -> None:
+    """Processa um CSV de filmes (sem data de sessão) e traz o estado de cada um.
 
-    Colunas esperadas: Date, Name, Year, Letterboxd URI
-
-    Não cria sessão de diário; apenas adiciona à watchlist se o filme ainda não
-    estiver no catálogo (status='watched' tem precedência).
-
-    Args:
-        pasta: Pasta com os arquivos CSV.
-        enrich_tmdb: Se deve enriquecer com TMDB.
-        contadores: Dict de contadores atualizado in-place.
-    """
-    rows = _read_csv(pasta / "watchlist.csv")
-    for row in rows:
-        letterboxd_uri = row.get("Letterboxd URI") or ""
-        title = row.get("Name", "")
-        if not letterboxd_uri or not title:
-            contadores["pulados"] += 1
-            continue
-
-        try:
-            # Verifica se o filme já existe no catálogo (qualquer status)
-            existing = run_select(
-                "SELECT id, status FROM movies WHERE letterboxd_uri = %(uri)s",
-                {"uri": letterboxd_uri},
-            )
-            if existing:
-                # Já existe — não sobrescreve status 'watched' com 'watchlist'
-                log.debug(f"○ Watchlist — já existe: {title} (status={existing[0]['status']})")
-                contadores["pulados"] += 1
-                continue
-
-            # Filme novo — adiciona à watchlist via add_movie
-            # enrich_tmdb repassado explicitamente: sem isso, --no-tmdb não tinha
-            # efeito aqui e a watchlist sempre enriquecia via TMDB (bug, spec 050 FR-003)
-            result = add_movie(
-                title=title,
-                year=int(row["Year"]) if row.get("Year", "").isdigit() else None,
-                status="watchlist",
-                letterboxd_uri=letterboxd_uri,
-                source="letterboxd_csv",
-                enrich_tmdb=enrich_tmdb,
-            )
-            if result.get("status") == "ok":
-                log.info(f"✓ Watchlist: {title}")
-                contadores["criados"] += 1
-            else:
-                # Pode ser "error" se o dedup detectou o filme por outra via
-                log.debug(f"○ Watchlist — add_movie retornou error: {result.get('message', '?')} ({title})")
-                contadores["pulados"] += 1
-
-        except Exception as exc:
-            log.error(f"Erro ao processar '{title}' (watchlist.csv): {exc}", exc_info=True)
-            contadores["erros"] += 1
-
-
-def _process_ratings(pasta: Path, enrich_tmdb: bool, contadores: dict) -> None:
-    """Processa ratings.csv — fallback de CATÁLOGO para notas sem sessão no diário.
-
-    Colunas esperadas: Date, Name, Year, Letterboxd URI, Rating
-
-    O Letterboxd permite avaliar um filme sem logar uma sessão de diário (rating
-    rápido). Essa nota não implica uma data de assistência real — a coluna "Date"
-    aqui é a data em que a nota foi publicada, não quando o filme foi visto. Por
-    isso esta função NUNCA cria `diary_entries`: só grava a nota no catálogo
-    (`movies.rating`), preenchendo apenas o que ainda estava vazio (não sobrescreve
-    uma nota que já veio de uma sessão real via diary.csv).
+    Serve para watchlist.csv, ratings.csv, watched.csv e likes/films.csv. Nenhum deles cria
+    sessão no Diário: a coluna "Date" é o dia em que o filme foi marcado, não o dia em que
+    foi visto.
 
     Args:
         pasta: Pasta com os arquivos CSV.
+        arquivo: Caminho do CSV dentro da pasta.
         enrich_tmdb: Se deve enriquecer com TMDB (só quando o filme ainda não existe).
         contadores: Dict de contadores atualizado in-place.
+        **estado: O que o arquivo afirma sobre o filme (`watched=True`, `liked=True`).
     """
-    rows = _read_csv(pasta / "ratings.csv")
-    for row in rows:
+    # Filme visto que também está no Quero ver (quer rever): fica no Quero ver.
+    quero_ver = {(r.get("Name"), r.get("Year")) for r in _read_csv(pasta / "watchlist.csv")}
+    for row in _read_csv(pasta / arquivo):
         letterboxd_uri = row.get("Letterboxd URI") or ""
         title = row.get("Name", "")
         if not letterboxd_uri or not title:
             contadores["pulados"] += 1
             continue
 
-        rating = _parse_rating(row.get("Rating"))
+        campos = dict(estado)
+        if (title, row.get("Year")) in quero_ver:
+            campos["watched"] = False
+        if arquivo == "watchlist.csv" and (dia := _parse_date(row.get("Date"))):
+            # Meio-dia em São Paulo: longe da meia-noite, o dia não muda ao converter o fuso.
+            campos["watchlist_added_at"] = datetime.combine(dia, time(12), tzinfo=_TZ)
 
         try:
-            existing = run_select(
-                "SELECT id, rating FROM movies WHERE letterboxd_uri = %(uri)s",
-                {"uri": letterboxd_uri},
-            )
-            if existing:
-                # Já catalogado por outra via (diary/reviews/watchlist) — só
-                # preenche a nota se ainda estiver vazia; nunca sobrescreve.
-                if existing[0]["rating"] is None and rating is not None:
-                    run_dml(
-                        "UPDATE movies SET rating = %(r)s, rating_source = 'letterboxd' "
-                        "WHERE id = %(id)s",
-                        {"r": rating, "id": existing[0]["id"]},
-                    )
-                    contadores["atualizados"] += 1
-                    log.info(f"↻ Nota preenchida: {title}")
-                else:
-                    contadores["pulados"] += 1
-                continue
-
-            # Filme genuinamente novo, conhecido só pela nota — sem sessão.
-            result = add_movie(
+            result = sync_letterboxd_film(
                 title=title,
                 year=int(row["Year"]) if row.get("Year", "").isdigit() else None,
-                status="watched",
                 letterboxd_uri=letterboxd_uri,
-                source="letterboxd_csv",
+                rating=_parse_rating(row.get("Rating")),
                 enrich_tmdb=enrich_tmdb,
-                rating=rating,
+                **campos,
             )
-            if result.get("status") == "ok":
-                log.info(f"✓ Avaliado (sem sessão): {title}")
-                contadores["criados"] += 1
-            else:
-                log.debug(f"○ Ratings — add_movie retornou '{result.get('status')}': {title}")
-                contadores["pulados"] += 1
+            _atualiza_contadores(contadores, result.get("status"), title)
         except Exception as exc:
-            log.error(f"Erro ao processar '{title}' (ratings.csv): {exc}", exc_info=True)
-            contadores["erros"] += 1
-
-
-def _process_watched(pasta: Path, enrich_tmdb: bool, contadores: dict) -> None:
-    """Processa watched.csv — fallback para filmes assistidos sem data confiável.
-
-    Colunas esperadas: Name, Year, Letterboxd URI
-
-    Cobre filmes que não aparecem em diary/reviews/ratings (nunca logados com data).
-    Registra apenas o filme com status='watched' — sem criar sessão em
-    `diary_entries`, já que este arquivo não traz uma data de visualização
-    confiável (spec 050, FR-001, decidido no clarify de 2026-07-27).
-
-    Args:
-        pasta: Pasta com os arquivos CSV.
-        enrich_tmdb: Se deve enriquecer com TMDB.
-        contadores: Dict de contadores atualizado in-place.
-    """
-    rows = _read_csv(pasta / "watched.csv")
-    for row in rows:
-        letterboxd_uri = row.get("Letterboxd URI") or ""
-        title = row.get("Name", "")
-        if not letterboxd_uri or not title:
-            contadores["pulados"] += 1
-            continue
-
-        try:
-            # Já catalogado por qualquer via (diary/reviews/watchlist/ratings)? pula.
-            existing = run_select(
-                "SELECT id FROM movies WHERE letterboxd_uri = %(uri)s",
-                {"uri": letterboxd_uri},
-            )
-            if existing:
-                log.debug(f"○ Watched — já existe: {title}")
-                contadores["pulados"] += 1
-                continue
-
-            result = add_movie(
-                title=title,
-                year=int(row["Year"]) if row.get("Year", "").isdigit() else None,
-                status="watched",
-                letterboxd_uri=letterboxd_uri,
-                source="letterboxd_csv",
-                enrich_tmdb=enrich_tmdb,
-            )
-            if result.get("status") == "ok":
-                log.info(f"✓ Watched (sem sessão): {title}")
-                contadores["criados"] += 1
-            else:
-                log.debug(f"○ Watched — add_movie retornou '{result.get('status')}': {title}")
-                contadores["pulados"] += 1
-
-        except Exception as exc:
-            log.error(f"Erro ao processar '{title}' (watched.csv): {exc}", exc_info=True)
+            log.error(f"Erro ao processar '{title}' ({arquivo}): {exc}", exc_info=True)
             contadores["erros"] += 1
 
 
@@ -470,12 +337,12 @@ def _atualiza_contadores(contadores: dict, status: str | None, title: str) -> No
 def run_import(export_dir: str, enrich_tmdb: bool = True) -> dict:
     """Importa o histórico completo de uma exportação Letterboxd.
 
-    Processa os CSVs na ordem: diary → reviews → watchlist → ratings → watched.
+    Processa os CSVs na ordem: diary → reviews → watchlist → ratings → watched → likes.
     Completamente idempotente: rodar múltiplas vezes não cria duplicatas (SC-004).
 
     `diary.csv` é a ÚNICA fonte de sessões (`diary_entries`) — `reviews.csv` só
-    enriquece as sessões já criadas (review/tags); `ratings.csv`/`watched.csv` são
-    fallbacks de catálogo (nota/status), nunca criam sessão.
+    enriquece as sessões já criadas (review/tags); os demais trazem só o estado do filme
+    (nota, visto, coração, Quero ver) e nunca criam sessão.
 
     Dentro do mesmo `watched_date`, as sessões criadas pelo diary.csv recebem
     `created_at` incremental na ordem em que as linhas foram lidas do export
@@ -513,24 +380,23 @@ def run_import(export_dir: str, enrich_tmdb: bool = True) -> dict:
     ts_seq = itertools.count()
 
     # ── 1. diary.csv — única fonte de sessões ──────────────────────────────────
-    log.info("=== Fase 1/5: diary.csv ===")
+    log.info("=== Fase 1/6: diary.csv ===")
     _process_diary(pasta, enrich_tmdb, contadores, ts_base, ts_seq)
 
     # ── 2. reviews.csv — preenche review/tags nas sessões já criadas ─────────
-    log.info("=== Fase 2/5: reviews.csv ===")
+    log.info("=== Fase 2/6: reviews.csv ===")
     _process_reviews(pasta, contadores)
 
-    # ── 3. watchlist.csv — filmes para assistir ───────────────────────────────
-    log.info("=== Fase 3/5: watchlist.csv ===")
-    _process_watchlist(pasta, enrich_tmdb, contadores)
-
-    # ── 4. ratings.csv — fallback de catálogo (nota, sem sessão) ─────────────
-    log.info("=== Fase 4/5: ratings.csv (fallback de catálogo) ===")
-    _process_ratings(pasta, enrich_tmdb, contadores)
-
-    # ── 5. watched.csv — fallback final, sem sessão (FR-001) ─────────────────
-    log.info("=== Fase 5/5: watched.csv (fallback) ===")
-    _process_watched(pasta, enrich_tmdb, contadores)
+    # ── 3 a 6. Estado dos filmes, sem sessão ──────────────────────────────────
+    # O Quero ver vem antes: assim um filme novo de lá não é criado como "visto" por engano.
+    log.info("=== Fase 3/6: watchlist.csv ===")
+    _process_films(pasta, "watchlist.csv", enrich_tmdb, contadores)
+    log.info("=== Fase 4/6: ratings.csv (nota do filme) ===")
+    _process_films(pasta, "ratings.csv", enrich_tmdb, contadores, watched=True)
+    log.info("=== Fase 5/6: watched.csv (visto, sem data) ===")
+    _process_films(pasta, "watched.csv", enrich_tmdb, contadores, watched=True)
+    log.info("=== Fase 6/6: likes/films.csv (corações) ===")
+    _process_films(pasta, "likes/films.csv", enrich_tmdb, contadores, watched=True, liked=True)
 
     # Resumo final
     log.info(
