@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Importar fatura em Excel, PDF ou foto (Nami):** além de CSV e OFX. A Nami confere a soma com o total da fatura e, quando a leitura comum não basta, a IA lê. Parcelas das próximas faturas ficam de fora, e tudo continua passando por Pra conferir.
 - **Widgets de todos os agentes (spec 098):** escreva, conclua e veja o dia direto na tela inicial. Captura rápida, tarefas, agenda e Maomao são os principais; cada widget guarda os próprios filtros e nunca mostra diário ou saúde.
 - **Receber de outros apps (spec 099):** compartilhe um link, texto, foto ou PDF com a Makima e escolha para onde vai, com um destino sugerido. O que ficar para depois espera em Guardados.
 - **Câmera e galeria:** leia recibo, código de livro e documento, e mande fotos da galeria para o diário, as notas, o Chat e a Maomao. Saúde nunca passa pelo leitor do Google.

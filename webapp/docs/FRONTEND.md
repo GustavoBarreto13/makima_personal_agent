@@ -192,7 +192,7 @@ formulário faz gasto, entrada e transferência (para um cartão = pagar a fatur
 | `screens/Debts.tsx` · `components/Debt*.tsx` · `lib/debts.ts` | Minhas dívidas (US 10): passo de agora, ritmos, ajuda recolhida, comemoração (`cheer` no contexto) e as regras puras com testes. Pagamentos passam por `payDebt` do contexto (Desfazer `debt`). O passo de agora vem dos campos por dívida (`parte_mes_restante`, `proximo_vencimento`), não de `proximo_passo_mes`, que inclui parcela do mês seguinte |
 | `screens/Goals.tsx` · `components/Goal*.tsx` · `goalsApi.ts` | Metas (US 5): lista, detalhe, criação e "Separei" no Início |
 | `screens/Rules.tsx` · `components/TipSuggestionCard.tsx` · `rulesApi.ts` | Minhas regras, dicas e a sugestão da semana (US 12 e 13) |
-| `screens/Import.tsx` · `components/Boleto.tsx` · `entradasApi.ts` | Importar CSV/OFX e boletos na caixa (US 2, 9 e 11) |
+| `screens/Import.tsx` · `components/Boleto.tsx` · `entradasApi.ts` | Importar fatura ou extrato (Excel, PDF, CSV, OFX ou foto) e boletos na caixa (US 2, 9 e 11) |
 | `lib/guide.ts` · `components/Guide.tsx` | Todo o texto do passeio, do "Como funciona" e das palavras explicadas (`HelpTerm`). Mudou uma tela, mude o guia junto (FR-047) |
 | `screens/Notices.tsx` · `ritualApi.ts` | Aviso da semana e leitor de notificações do app (US 7) |
 | `lib/entry.ts`, `lib/submit.ts` | Rascunho, validação por campo, pedido à API, desfazer |

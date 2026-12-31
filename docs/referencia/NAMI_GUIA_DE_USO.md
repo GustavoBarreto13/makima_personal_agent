@@ -60,9 +60,9 @@ Juntou muita coisa? Com 10 ou mais esperando, aparece **Ignorar as mais antigas*
 
 ## Ligar o celular
 
-### Pelo app da Makima (recomendado)
+### Pelo app da Makima
 
-Precisa da versão nova do app Android.
+É só isto: não precisa instalar nem configurar nenhum outro app. Pede a versão nova do app Android.
 
 1. No app, abra **Nami → Mais → Avisos**.
 2. Em **Compras do banco**, toque em **Ligar**.
@@ -77,9 +77,9 @@ A opção está cinza? Abra **Configurações → Apps → Makima → menu ⋮ �
 
 > **Itaú (a confirmar):** a leitura foi feita com exemplos públicos. Ainda falta conferir com um aviso de verdade, de compra e de Pix. O que ela não entender aparece como "Não entendi bem".
 
-### Pelo MacroDroid (alternativa)
+### Plano B: MacroDroid
 
-Use se o leitor do app não funcionar no seu celular. O passo a passo está [no fim desta página](#macrodroid-passo-a-passo).
+**Você não precisa dele.** Só serve se a leitura do app não funcionar no seu celular. O passo a passo está [no fim desta página](#macrodroid-passo-a-passo).
 
 Os dois podem ficar ligados por uns dias. O mesmo aviso entra uma vez só; na dúvida, a Nami mostra os dois e você ignora um. Quando o app estiver funcionando bem, desligue o MacroDroid.
 
@@ -102,14 +102,19 @@ Depois do lembrete criado, o PDF fica em **Mais → Importar fatura → Boletos 
 
 Serve para trazer de uma vez o que já passou.
 
-1. No app ou no site do **Nubank** ou do **Itaú**, exporte a fatura ou o extrato em **CSV** ou **OFX**. São dois tipos de arquivo que os bancos oferecem; qualquer um serve.
+1. No app ou no site do banco, baixe a fatura ou o extrato:
+   - **Itaú:** fatura em **Excel (.xlsx)** a qualquer momento, ou em **PDF** depois que ela fecha.
+   - **Nubank:** **CSV** ou **OFX**. O PDF também serve.
+   - Só tem uma **foto** ou um print? Também dá para tentar.
 2. Na Nami, abra **Mais → Importar fatura** e toque em **Escolher o arquivo**.
 3. Diga de qual cartão ou conta ele é.
 4. Toque em **Ver o que vai entrar**. Se estiver bom, **Pôr em Pra conferir**.
 
-O que já estava na Nami não repete. **Desfazer** tira o arquivo inteiro.
+O que já estava na Nami não repete: dá para trazer o Excel agora e o PDF quando a fatura fechar. As parcelas das próximas faturas ficam de fora. **Desfazer** tira o arquivo inteiro.
 
-O caminho para exportar muda em cada banco, e a leitura ainda não foi testada com um arquivo real **(a confirmar)**.
+**Quem lê:** primeiro, regras fixas dentro da própria Makima. Se a soma de um PDF não bater com o total da fatura, se as colunas forem diferentes ou se for uma foto, a **IA do Google (Gemini)** lê o arquivo. Nesse caso ele vai inteiro para o Google, inclusive compras de farmácia. Se a tela pedir uma conferida, olhe os valores antes de aceitar.
+
+O Excel do Itaú já foi testado com uma fatura real. O PDF do Itaú e os arquivos do Nubank ainda não **(a confirmar)**.
 
 ## Linha rápida
 
@@ -225,6 +230,8 @@ Depois de recomeçar:
 ---
 
 ## MacroDroid, passo a passo
+
+> **Pule esta parte se o app da Makima mostra "Lendo".** Ela é só o plano B, para o caso de a leitura do app não funcionar.
 
 O MacroDroid é um app que repete tarefas no celular. Aqui ele manda o aviso do Nubank para a sua Makima. Dá para fazer um passo por vez e parar no meio.
 

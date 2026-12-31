@@ -9,7 +9,7 @@ Mesmo prefixo das outras rotas da Nami (`/api/finances`). Toda a regra e todo o 
     POST  /boletos/{id}/accept|ignore   "Criar lembrete" e "Ignorar"
     POST  /boletos/undo                 desfaz um dos dois
     GET   /boletos/{id}/pdf             o PDF guardado na Makima
-    POST  /importar                     prévia (gravar=false) ou importação de CSV/OFX
+    POST  /importar                     prévia (gravar=false) ou importação (CSV, OFX, Excel, PDF ou imagem)
     POST  /inbox/ignore-old             ignora as pendências de antes de uma data
 
 Usage:
@@ -127,11 +127,11 @@ def boleto_pdf_endpoint(boleto_id: str, user: dict = Depends(require_user)) -> R
 @router.post("/importar")
 def importar_endpoint(arquivo: UploadFile = File(...), account_id: str = Form(default="", max_length=100), card_id: str = Form(default="", max_length=100),
                       gravar: bool = Form(default=False), user: dict = Depends(require_user)) -> dict:
-    """Prévia ou importação de uma fatura ou extrato em CSV/OFX"""
+    """Prévia ou importação de uma fatura ou extrato (CSV, OFX, Excel, PDF ou imagem)"""
     # Lê só até o limite: um arquivo gigante não enche a memória.
     conteudo = arquivo.file.read(MAX_BYTES + 1)
     if len(conteudo) > MAX_BYTES:
-        raise HTTPException(413, "O arquivo passa de 2 MB. Exporte um período menor.")
+        raise HTTPException(413, "O arquivo passa de 5 MB. Exporte um período menor.")
     return _check_result(importar(conteudo, arquivo.filename or "arquivo", account_id=account_id, card_id=card_id, gravar=gravar))
 
 

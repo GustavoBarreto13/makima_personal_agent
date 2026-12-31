@@ -1,6 +1,7 @@
 """Leitura e conciliação das entradas da Nami, sem banco (spec 092, US 2, 9 e 11). Todos os dados são inventados."""
 
 import io
+import json
 import random
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -8,11 +9,11 @@ from decimal import Decimal
 
 import pytest
 
-from agents.nami import pdf_texto
+from agents.nami import fatura_ia, pdf_texto
 from agents.nami.bank_parse import APP_ITAU, parse_notification
 from agents.nami.boleto import _mod10, _mod11, achar_linha, e_de_saude, ler_boleto, ler_linha
 from agents.nami.email_parse import banco_do_remetente, campos_da_ia, ler_email
-from agents.nami.extrato import ArquivoInvalido, ler_arquivo
+from agents.nami.extrato import AVISO_IA, AVISO_SOMA, ArquivoInvalido, ler_arquivo, ler_com_aviso
 from agents.nami.pareamento import conciliar, conciliar_conjunto
 
 HOJE = date(2026, 12, 23)
@@ -136,6 +137,113 @@ def test_extrato_so_deixa_de_fora_o_que_e_certeza():
     for errado in (b"", b"%PDF-1.4", b"PK\x03\x04", b"oi", b"a;b\n1;2", b"date,title,amount\n", b"\xff\xfe\x00"):
         with pytest.raises(ArquivoInvalido):
             ler_arquivo(errado, cartao=True)
+
+
+def excel(*folhas) -> bytes:
+    """Escrever um Excel com as folhas pedidas; cada folha é uma lista de linhas."""
+    openpyxl = pytest.importorskip("openpyxl")
+    livro, saida = openpyxl.Workbook(), io.BytesIO()
+    livro.remove(livro.active)
+    for linhas in folhas:
+        folha = livro.create_sheet()
+        for linha in linhas:
+            folha.append(linha)
+    livro.save(saida)
+    return saida.getvalue()
+
+
+# A mesma fatura inventada, como sairia no Excel (ainda aberta) e no PDF (já fechada, com uma compra a mais).
+FATURA_EXCEL = [
+    ["Banco Inventado"], ["Vencimento", None, None, datetime(2027, 1, 10)], ["FULANO - final 1234"], ["data", "lançamento", None, "valor"],
+    [datetime(2026, 12, 5), "PAGAMENTO DEB AUTOMATICO", None, -900], ["12/12/2026", "PADARIA SOL", None, 10.0],
+    [datetime(2026, 8, 15), "LOJA AZUL 05/10", None, 100], ["21/12/2026", "LOJA VERDE", None, "-30,00"], ["Total nacional", None, None, 80],
+    ["Lançamentos internacionais"], ["data", "lançamento", "valor (US$)", "valor (R$)"], ["22/12/2026", "APP DE FORA", 2, 11.04],
+    ["Compras parceladas - próximas faturas"], ["data", "lançamento", None, "valor"], [datetime(2026, 8, 15), "LOJA AZUL 06/10", None, 100]]
+FATURA_PDF = """Vencimento: 10/01/2027
+Total desta fatura R$ 1.099,54
+Pagamentos efetuados
+05/12 PAGAMENTO DEB AUTOMATICO -900,00
+Lancamentos: compras e saques
+12/12 PADARIA SOL 10,00
+ALIMENTACAO .SAO PAULO
+15/08 LOJA AZUL 05/10 100,00
+21/12 LOJA VERDE 30,00-
+22/12 APP DE FORA 2,00 11,04
+02/01 CAFE CEDO 8,50
+Total dos lancamentos atuais 99,54
+Compras parceladas - proximas faturas
+15/08 LOJA AZUL 06/10 100,00
+Total para proximas faturas 500,00"""
+
+
+def test_fatura_em_excel_e_pdf_le_as_mesmas_compras_e_deixa_o_futuro_de_fora(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    def resumo(conteudo):
+        linhas, aviso = ler_com_aviso(conteudo, cartao=True)
+        return [(li["kind"], li["motivo"], li["data"], li["valor"] and float(li["valor"]), li["merchant"], li["parcela"]) for li in linhas], aviso
+    aberta = [("fora", "fatura", date(2026, 12, 5), 900.0, "PAGAMENTO DEB AUTOMATICO", 1), ("gasto", None, date(2026, 12, 12), 10.0, "PADARIA SOL", 1),
+              ("gasto", None, date(2026, 12, 15), 100.0, "LOJA AZUL", 5),       # a compra é de agosto, mas a 5ª parcela pesa em dezembro
+              ("estorno", None, date(2026, 12, 21), 30.0, "LOJA VERDE", 1), ("gasto", None, date(2026, 12, 22), 11.04, "APP DE FORA", 1)]
+    futura = ("fora", "futura", None, None, None, 1)
+    assert resumo(excel(FATURA_EXCEL, [["Só um aviso do banco"]])) == ([*aberta, futura], None)
+    pytest.importorskip("pypdf")
+    # 02/01 é do ano do vencimento; 12/12, do ano anterior.
+    assert resumo(pdf(FATURA_PDF)) == ([*aberta, ("gasto", None, date(2027, 1, 2), 8.5, "CAFE CEDO", 1), futura], None)
+    # Uma compra que o leitor perdeu não passa calada: a soma deixa de bater.
+    assert resumo(pdf(FATURA_PDF.replace("02/01 CAFE", "CAFE")))[1]
+    # Sem a IA, o extrato em PDF não é lido (as regras não sabem o sinal); e o Excel antigo ou quebrado diz o que fazer.
+    for errado, cartao in ((pdf(FATURA_PDF), False), (b"\xd0\xcf\x11\xe0" + b"\x00" * 50, True), (b"PK\x03\x04quebrado", True)):
+        with pytest.raises(ArquivoInvalido):
+            ler_arquivo(errado, cartao=cartao)
+
+
+def test_excel_do_itau_le_a_parcela_da_coluna_tira_a_cidade_e_confere_o_subtotal():
+    """O jeito do Excel real do Itaú, com dados inventados: parcela em coluna própria, cidade grudada e a fatura anterior no começo."""
+    def itau(subtotal):
+        return excel([["Importante: este arquivo é editável"], [None, "Fatura Aberta - Janeiro/2027", None, None, "Valor (parcial)"], [None, None, None, None, subtotal],
+                      [None, "Data", "Lançamento", "Parcelamento", "Valor", "Titularidade"], [None, None, "Valor da fatura anterior", None, 900],
+                      [None, datetime(2026, 12, 26), "BAR *SOLSAO PAULOBRA", None, 12.25, "Titular"], [None, datetime(2026, 12, 23), "PAGAMENTO COM SALDO", None, -950, "Titular"],
+                      [None, datetime(2026, 12, 14), "Credito LOJA AZULCURITIBABRA", None, -20, "Titular"],
+                      [None, datetime(2026, 12, 14), "parc  LOJA AZULCURITIBABRA", "Parcela 1 de 12", 10, "Titular"],
+                      [None, datetime(2025, 7, 10), "CELULAR        SAO PAULO     BRA", "Parcela 18 de 20", 50, "Titular"],
+                      [None, None, "Subtotal", None, subtotal], ["Mais informações:"]])
+    linhas, aviso = ler_com_aviso(itau(2.25), cartao=True)          # 900 + 12,25 - 950 - 20 + 10 + 50
+    assert aviso is None and ler_com_aviso(itau(12.25), cartao=True)[1] == AVISO_SOMA
+    assert [(li["kind"], li["motivo"], li["merchant"], li["parcela"], li["parcelas"], li["data"]) for li in linhas] == [
+        ("fora", "saldo", "Valor da fatura anterior", 1, 1, None), ("gasto", None, "BAR *SOL", 1, 1, date(2026, 12, 26)),
+        ("fora", "fatura", "PAGAMENTO COM SALDO", 1, 1, date(2026, 12, 23)), ("estorno", None, "Credito LOJA AZUL", 1, 1, date(2026, 12, 14)),
+        ("gasto", None, "LOJA AZUL", 1, 12, date(2026, 12, 14)), ("gasto", None, "CELULAR", 18, 20, date(2026, 12, 10))]
+
+
+def test_ia_so_entra_quando_as_regras_nao_bastam_e_a_soma_continua_sendo_conferida(monkeypatch):
+    pytest.importorskip("pypdf")
+    pedidos = []
+
+    def ia(total, *linhas):
+        """Trocar o Gemini por uma resposta pronta; cada linha é (dia, nome, valor, entrou, próxima fatura)."""
+        campos = ("data", "nome", "valor", "entrou", "proxima_fatura")
+        resposta = json.dumps({"linhas": [dict(zip(campos, li)) for li in linhas], "total_dos_lancamentos": total})
+        monkeypatch.setattr(fatura_ia, "_perguntar", lambda conteudo, mime, cartao: pedidos.append(mime) or resposta)
+
+    def le(conteudo, cartao=True):
+        linhas, aviso = ler_com_aviso(conteudo, cartao)
+        return [(li["kind"], float(li["valor"])) for li in linhas if li["data"]], aviso
+    monkeypatch.setenv("GEMINI_API_KEY", "de-mentira")
+    compras = [("2026-12-12", "PADARIA SOL", 10, False, False), ("2026-12-21", "LOJA VERDE", 30, True, False), ("2026-12-20", "MERCADO", 119.54, False, False),
+               ("2026-12-15", "LOJA AZUL 06/10", 100, False, True)]
+    ia(None, *compras)
+    # A soma das regras bateu: a fatura nem sai da Makima.
+    assert le(pdf(FATURA_PDF))[1] is None and pedidos == []
+    # As regras perderam uma compra: vale a IA, conferida com o total que está no papel (99,54).
+    furado = pdf(FATURA_PDF.replace("02/01 CAFE", "CAFE"))
+    assert le(furado) == ([("gasto", 10.0), ("estorno", 30.0), ("gasto", 119.54)], None)
+    ia(None, *compras[:2])
+    assert le(furado)[1] == AVISO_SOMA
+    # Planilha com colunas de nome desconhecido e foto: só a IA lê; sem total escrito, pede uma conferida.
+    assert le(excel([["Quando", "Onde", "Quanto"], ["12/12/2026", "PADARIA SOL", 10]]))[1] == AVISO_IA
+    assert le(b"\xff\xd8\xff foto")[1] == AVISO_IA and pedidos[-2:] == ["text/plain", "image/jpeg"]
+    # No extrato da conta, o que sai é gasto e o que entra é entrada.
+    assert le(pdf("Extrato"), cartao=False)[0] == [("gasto", 10.0), ("entrada", 30.0)]
 
 
 def gasto(id="a", valor="8.50", loja="Padaria Pão Quente", dia=23, card="c", source="email", status="pending", fontes=(), **mais):

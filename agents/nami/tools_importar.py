@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from agents.nami.extrato import ArquivoInvalido, ler_arquivo
+from agents.nami.extrato import ArquivoInvalido, ler_com_aviso
 from agents.nami.pareamento import JANELA_DIAS, _mesma_loja, _mesma_origem, casar_um_a_um, conciliar_conjunto
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _TZ, _touch_calendar
@@ -158,20 +158,21 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
     """Mostrar a prévia de um arquivo ou importá-lo (só a tela usa)
 
     Args:
-        conteudo: Bytes do CSV ou OFX.
+        conteudo: Bytes do CSV, OFX, Excel (.xlsx) ou PDF.
         nome: Nome do arquivo, só para mostrar.
         account_id: Conta de que é o extrato; ou
         card_id: cartão de que é a fatura.
         gravar: False só mostra o que aconteceria.
 
     Returns:
-        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "amostra", "undo_token"}``.
-        `fora_motivos` diz quantas ficaram de fora por fatura, propria, saldo, registrada ou ilegivel; `undo_token` só vem quando algo mudou.
+        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "amostra", "aviso", "undo_token"}``.
+        `fora_motivos` diz quantas ficaram de fora por fatura, propria, saldo, futura, registrada ou ilegivel; `aviso` pede uma
+        conferida quando a soma do PDF não bate; `undo_token` só vem quando algo mudou.
     """
     if bool(account_id) == bool(card_id):
         return erro("invalid", "Diga de qual conta ou de qual cartão é o arquivo.")
     try:
-        linhas = ler_arquivo(conteudo, cartao=bool(card_id))
+        linhas, aviso = ler_com_aviso(conteudo, cartao=bool(card_id))
     except ArquivoInvalido as exc:
         return erro("invalid", str(exc))
     amanha = _agora().date() + timedelta(days=1)
@@ -192,7 +193,7 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
     except _SoOlhar:
         pass
     return {"status": "ok", **{c: conta[c] for c in ("novas", "talvez", "ja_estavam")}, "fora": sum(motivos.values()),
-            "fora_motivos": {m: n for m, n in motivos.items() if n}, "amostra": amostra[:AMOSTRA], "undo_token": token}
+            "fora_motivos": {m: n for m, n in motivos.items() if n}, "amostra": amostra[:AMOSTRA], "aviso": aviso, "undo_token": token}
 
 
 def _desfazer_importacao(cur: Any, p: dict) -> tuple:

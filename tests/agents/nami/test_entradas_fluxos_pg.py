@@ -28,7 +28,7 @@ from agents.nami import (  # noqa: E402
 )
 from agents.nami.tools_plan import get_month_plan  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
-from tests.agents.nami.test_entradas_leitores import linha47, pdf  # noqa: E402
+from tests.agents.nami.test_entradas_leitores import FATURA_EXCEL, FATURA_PDF, excel, linha47, pdf  # noqa: E402
 from webapp.backend.deps import require_user  # noqa: E402
 from webapp.backend.main import app  # noqa: E402
 
@@ -292,6 +292,18 @@ def test_compra_parcelada_nem_some_nem_se_repete():
     for dia in (1, 5):
         inbox.receive_notification("com.nu.production", "Compra aprovada", "Compra de R$ 100,00 em 3x aprovada em Renner no cartão final 1234", f"2026-12-0{dia}T12:00:00-03:00")
     assert nums(fatura(["2026-12-05,Renner - Parcela 1/3,33.34"])) == nums(fatura(["2026-11-29,Renner - Parcela 1/3,33.34"])) == (0, 0, 1, 0)
+
+
+def test_fatura_aberta_em_excel_e_depois_fechada_em_pdf_so_traz_a_compra_nova():
+    def importa(conteudo, nome):
+        return imp.importar(conteudo, nome, card_id="cartao", gravar=True)
+    aberta = importa(excel(FATURA_EXCEL), "aberta.xlsx")
+    assert nums(aberta) == (4, 0, 0, 2) and aberta["fora_motivos"] == {"fatura": 1, "futura": 1} and aberta["aviso"] is None
+    assert nums(importa(excel(FATURA_EXCEL), "aberta.xlsx")) == (0, 0, 4, 2)
+    fechada = importa(pdf(FATURA_PDF), "fechada.pdf")
+    assert nums(fechada) == (1, 0, 4, 2)
+    ent.desfazer_entrada(fechada["undo_token"])
+    assert caixa()["total"] == 4
 
 
 def test_embaralhar_o_arquivo_nao_muda_o_que_a_pessoa_ve():
@@ -638,7 +650,7 @@ def test_rotas_exigem_login_e_dado_invalido_nunca_da_500(http):
              ("patch", "/boletos/x", {"valor": -1}, 422), ("patch", "/boletos/x", {}, 400), ("patch", "/boletos/x", {"valor": 5}, 404),
              ("post", "/boletos/a%00b/accept", None, 404), ("get", "/boletos/x/pdf", None, 404), ("get", "/boletos?status=x", None, 422)]
     assert [http.request(m, api + r, json=c).status_code for m, r, c, _ in casos] == [cod for *_, cod in casos]
-    for conteudo, dados, codigo in ((b"lixo", {"card_id": "cartao"}, 400), (csv_ok, {}, 400), (b"0" * (2 * 1024 * 1024 + 1), {"card_id": "cartao"}, 413)):
+    for conteudo, dados, codigo in ((b"lixo", {"card_id": "cartao"}, 400), (csv_ok, {}, 400), (b"0" * (5 * 1024 * 1024 + 1), {"card_id": "cartao"}, 413)):
         assert http.post(f"{api}/importar", files={"arquivo": ("f.csv", conteudo)}, data=dados).status_code == codigo
     app.dependency_overrides.pop(require_user)
     rotas = [("get", "/entradas"), ("get", "/boletos"), ("post", "/importar"), ("get", "/boletos/x/pdf"), ("post", "/boletos/x/accept"), ("post", "/inbox/ignore-old")]

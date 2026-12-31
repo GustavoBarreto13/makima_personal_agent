@@ -1,4 +1,4 @@
-// Importar a fatura do cartão ou o extrato da conta (CSV ou OFX). Um passo por vez: escolher o arquivo e de onde ele é,
+// Importar a fatura do cartão ou o extrato da conta (Excel, PDF, CSV, OFX ou foto). Um passo por vez: escolher o arquivo e de onde ele é,
 // ver o que vai acontecer e só então confirmar. Nada vira gasto aqui: tudo vai para "Pra conferir".
 
 import { useRef, useState } from 'react'
@@ -20,11 +20,15 @@ export const summary = (r: ImportResult) => [
 
 const OUT: Record<keyof ImportResult['fora_motivos'], [string, string]> = {
   fatura: ['pagamento da fatura', 'pagamentos da fatura'], propria: ['transferência sua', 'transferências suas'], saldo: ['linha de saldo', 'linhas de saldo'],
+  futura: ['parcela das próximas faturas', 'parcelas das próximas faturas'],
   registrada: ['transferência que já está na Nami', 'transferências que já estão na Nami'], ilegivel: ['linha que não entendi', 'linhas que não entendi'],
 }
 /** "2 pagamentos da fatura, 1 linha de saldo": por que cada linha não entrou. */
 export const leftOut = (r: Pick<ImportResult, 'fora_motivos'>) =>
   (Object.keys(OUT) as (keyof typeof OUT)[]).filter((k) => r.fora_motivos[k]).map((k) => plural(r.fora_motivos[k]!, ...OUT[k])).join(', ')
+
+/** Tipos que o seletor mostra. A extensão e o tipo vão juntos porque o celular costuma olhar só o tipo. */
+const ACCEPT = '.xlsx,.pdf,.csv,.ofx,.txt,.jpg,.jpeg,.png,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,text/csv,image/jpeg,image/png'
 
 export function Import() {
   const nami = useNami()
@@ -72,8 +76,9 @@ export function Import() {
     <Page>
       <SectionHeader title="Importar fatura ou extrato" />
       <div className="ds-card nm-pend nm-import">
-        <p className="nm-note">No app do banco, exporte a fatura ou o extrato em CSV ou OFX. Aqui nada vira gasto sozinho: você confere depois.</p>
-        <input ref={input} type="file" accept=".csv,.ofx,.txt,text/csv" hidden aria-label="Arquivo do banco" onChange={(e) => { setFile(e.target.files?.[0] ?? null); restart() }} />
+        <p className="nm-note">No app do banco, baixe a fatura ou o extrato. Serve Excel, PDF, CSV, OFX ou foto. Aqui nada vira gasto sozinho: você confere depois.</p>
+        <p className="nm-note">Quando a leitura comum não basta, a IA do Google lê o arquivo. Pode levar um minutinho.</p>
+        <input ref={input} type="file" accept={ACCEPT} hidden aria-label="Arquivo do banco" onChange={(e) => { setFile(e.target.files?.[0] ?? null); restart() }} />
         <Button icon="import" disabled={busy} onClick={() => input.current?.click()}>{file ? 'Trocar o arquivo' : 'Escolher o arquivo'}</Button>
         {file && <p className="nm-dup">{file.name}</p>}
         {file && options.length > 1 && (
@@ -105,6 +110,7 @@ export function Import() {
       {preview && (
         <section className="ds-card nm-pend nm-import" aria-label="O que vai entrar">
           <p className="nm-pend-top" role="status"><b>{nothing ? 'Tudo isso já estava na Nami.' : summary(preview)}</b></p>
+          {preview.aviso && !nothing && <p className="nm-dup">{preview.aviso}</p>}
           {preview.amostra.map((l, i) => (
             <p key={i} className="nm-pend-top nm-sample"><span>{l.nome ?? 'Sem nome'} <span className="nm-note">{fmtRelative(l.data, today)}</span></span><span className={l.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{l.kind === 'gasto' ? '' : '+ '}{nami.money(l.valor)}</span></p>
           ))}

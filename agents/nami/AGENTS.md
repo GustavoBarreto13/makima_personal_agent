@@ -47,7 +47,9 @@ nami_agent (Agent ADK — singleton)
     ├── tools_entradas.py     → conciliação de aviso, e-mail e arquivo; valor da conta só do mês (US 2)
     ├── tools_email.py / email_parse.py → e-mails financeiros do digest, bancos conhecidos sem IA (US 2)
     ├── tools_boletos.py / boleto.py / pdf_texto.py / drive_boletos.py → boletos do e-mail, lembrete e Drive opcional (US 11)
-    ├── tools_importar.py / extrato.py → importar CSV e OFX (US 9)
+    ├── tools_importar.py / extrato.py → importar Excel, PDF, CSV, OFX ou imagem (US 9)
+    ├── planilha.py / fatura_pdf.py → abrir o Excel num processo separado; ler o texto da fatura em PDF por regras
+    ├── fatura_ia.py          → IA (Gemini) lê o arquivo quando as regras não bastam
     ├── tools_ritual.py       → aviso da semana e "Pagou a luz?" com Paguei no celular (US 7)
     ├── tools_guide.py        → se o passeio do guia já apareceu (US 8, só webapp)
     ├── recomeco.py           → a regra única do "Recomeçar de hoje": o que venceu antes não é cobrado em lugar nenhum
@@ -255,6 +257,7 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - **Desfazer do plano e das regras:** o recibo guarda o que a ação escolheu; desfazer refaz o plano com as ações ainda vivas, em ordem (`refazer_plano`). Não remende recibos.
 - **Uma compra, uma pendência:** todo caminho passa por `registrar_movimento`. Certo = só comprovante; dúvida = pergunta; compras iguais de verdade continuam separadas.
 - **Boleto:** saúde é por permissão. Só empresa conhecida, sem sinal de saúde, sai para o Drive; dúvida vale como saúde. O lembrete nasce com `tasks.privada`, que nunca vai ao Google Agenda.
+- **Importar com IA:** regras fixas leem primeiro; o Gemini só entra se a soma do PDF não bate, se as colunas são desconhecidas ou se é imagem. Aí o arquivo vai **inteiro**, até com nome de farmácia: exceção à regra de saúde decidida pelo Gustavo em 2026-12-31, só para fatura e extrato. Chave `GEMINI_API_KEY`; modelo em `NAMI_FATURA_MODEL`.
 - **Saúde fora da Makima:** `sigilo.py` decide, num lugar só, o que sai sem nome (push, Telegram, resumos) e quais e-mails não vão a nenhuma IA. Texto novo que saia da Makima com nome de loja, cobrador ou categoria passa por `nome_publico`/`categoria_publica`.
 - **Drive opcional:** `scripts/authorize_drive.py` e as variáveis `GOOGLE_DRIVE_BOLETOS_*`. Sem elas, o PDF fica na Makima.
 - **Dica:** só de nota que se declara de finanças (pasta, título, tema ou etiqueta) e sem nenhum sinal de saúde na nota inteira.

@@ -33,8 +33,10 @@ export interface ImportResult {
   ja_estavam: number
   /** Linhas que não entram, e quantas por motivo: nada some sem dizer. */
   fora: number
-  fora_motivos: Partial<Record<'fatura' | 'propria' | 'saldo' | 'registrada' | 'ilegivel', number>>
+  fora_motivos: Partial<Record<'fatura' | 'propria' | 'saldo' | 'futura' | 'registrada' | 'ilegivel', number>>
   amostra: { nome: string | null; valor: number; data: string; kind: 'gasto' | 'entrada' | 'estorno' }[]
+  /** Vem quando a leitura merece uma conferida: a soma não bateu, ou a IA leu sem um total para comparar. */
+  aviso: string | null
   undo_token: string | null
 }
 

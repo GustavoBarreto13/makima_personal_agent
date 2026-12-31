@@ -229,7 +229,7 @@ no ar:** a rota `github` (proxy com assinatura + `github_filtro.py` + rota no He
 numa descrição de tarefa) e rodar `bash scripts/hermes_webhooks.sh` com os 3 segredos (o de `leitura` igual ao do `.env`); (4) criar o webhook no repositório do GitHub
 (comando acima) e a notificação + os monitores no Uptime Kuma (tarefa #764); (5) copiar a skill `alertas-infra` e a `digest-lucy` para o volume (`docker cp`, ver "Skills vivem no volume");
 (6) testar: botão Test do Kuma, queda e volta de um monitor, "Redeliver" de um `workflow_run` com falha. **Não testado de ponta a ponta:** o Kuma real, o `github` real, o `leitura`
-só com URL (sem texto) e o dedup do mesmo link. Fora da Fase 6: o celular/MacroDroid (#729 e spec 086), cortar a sombra (#727) e reparear o WhatsApp.
+só com URL (sem texto) e o dedup do mesmo link. Fora da Fase 6: o envio de leituras pelo celular (#729; a leitura do banco é do próprio app, #931, sem MacroDroid), cortar a sombra (#727) e reparear o WhatsApp.
 
 ## Desvio do plan.md original: sem `hermes/Dockerfile`
 

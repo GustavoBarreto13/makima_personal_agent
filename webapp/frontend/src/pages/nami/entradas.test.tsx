@@ -27,7 +27,7 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const BOLETO = { id: 'b1', cobrador: 'Condomínio Sol', valor: 287.45, vencimento: '2026-12-28', saude: 'nao', conta_fixa: null, tem_pdf: true, aviso: null }
 const entradas = (patch: object) => ent.get.mockResolvedValue({ boletos: [], boletos_total: 0, drive_ligado: true, contas: [], ...patch })
-const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 3, fora_motivos: { fatura: 2, ilegivel: 1 }, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], undo_token: null }
+const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 3, fora_motivos: { fatura: 2, ilegivel: 1 }, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], aviso: 'A soma não bate.', undo_token: null }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => { resetApi(api); Object.values(ent).forEach((f) => f.mockReset()); ent.savedBoletos.mockResolvedValue({ items: [] }); entradas({}); window.location.hash = '' })
@@ -75,6 +75,7 @@ it('importar: só grava depois da prévia, erro do servidor não grava e o arqui
   await screen.findByText('Não achei lançamentos neste arquivo.')
   expect(screen.queryByRole('button', { name: 'Pôr em Pra conferir' })).toBeNull()
   await click('Ver o que vai entrar')
+  await screen.findByText('A soma não bate.')      // leitura duvidosa avisa antes de gravar
   await screen.findByRole('button', { name: 'Pôr em Pra conferir' })
   expect(ent.importar.mock.calls.every(([, , gravar]) => gravar === false)).toBe(true)
   await click('Pôr em Pra conferir')

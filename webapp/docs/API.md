@@ -438,7 +438,7 @@ Router `webapp/backend/routers/nami_entradas.py`. Corpo e resposta: docstring e 
 | `POST` | `/api/finances/boletos/{boleto_id}/accept` | "Criar lembrete": guarda o PDF e lembra; se é conta fixa, só atualiza o valor do mês. |
 | `POST` | `/api/finances/boletos/{boleto_id}/ignore` | Tirar o boleto da caixa. |
 | `GET` | `/api/finances/boletos/{boleto_id}/pdf` | Baixar o PDF guardado na Makima. |
-| `POST` | `/api/finances/importar` | Prévia ou importação de uma fatura ou extrato em CSV/OFX. |
+| `POST` | `/api/finances/importar` | Prévia ou importação de uma fatura ou extrato em Excel (.xlsx), PDF, CSV, OFX ou imagem (até 5 MB). `aviso` vem preenchido quando a leitura merece uma conferida. |
 | `POST` | `/api/finances/inbox/ignore-old` | Ignorar de uma vez as pendências antigas. |
 
 ### Minhas regras e dicas (spec 092, US 12 e 13)

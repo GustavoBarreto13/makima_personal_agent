@@ -24,6 +24,7 @@ python-dateutil     # aritmética de recorrência RRULE (RFC 5545) — motor da 
 apscheduler         # agendador de jobs recorrentes (container makima-scheduler) — ver scheduler/
 firebase-admin      # envio de push (FCM) para o app Android — canal "push" de scheduler/notify_channels.py
 pypdf==7.4.2        # só extrai o TEXTO de boletos em PDF (agents/nami/pdf_texto.py, spec 092), sem extras
+openpyxl==3.1.5     # lê a fatura em Excel .xlsx, só os valores (agents/nami/planilha.py, spec 092)
 nh3                 # sanitizador de HTML (newsletters/avisos da Central de Avisos) — notifications/sanitize.py (spec 078)
 
 # Web interface (webapp/)
