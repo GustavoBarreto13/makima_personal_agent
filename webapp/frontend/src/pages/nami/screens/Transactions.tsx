@@ -81,7 +81,7 @@ export function Transactions() {
   )
 }
 
-/** Uma transferência é sempre um par: mostra de onde veio, para onde foi e apaga as duas pontas juntas. */
+/** Transferência: mostra de onde veio e para onde foi. Ajuste de saldo e pagamento de fatura antiga têm uma ponta só. */
 function TransferInfo({ tx, siblings, onClose }: { tx: Transaction; siblings: Transaction[]; onClose: () => void }) {
   const nami = useNami()
   // Convenção da Nami: a ponta de origem tem valor negativo e a de destino, positivo.
@@ -103,7 +103,7 @@ function TransferInfo({ tx, siblings, onClose }: { tx: Transaction; siblings: Tr
     >
       <p><b>{nami.money(Math.abs(tx.valor))}</b> em {tx.data.slice(8)}/{tx.data.slice(5, 7)}/{tx.data.slice(0, 4)}</p>
       <p className="nm-note">{from && to ? `${from.conta} → ${to.conta}` : tx.name}</p>
-      <p className="ds-hint">{WORDS.transferencia.text} Excluir apaga as duas pontas.</p>
+      <p className="ds-hint">{WORDS.transferencia.text}{siblings.length > 1 && ' Excluir apaga as duas pontas.'}</p>
     </Modal>
   )
 }

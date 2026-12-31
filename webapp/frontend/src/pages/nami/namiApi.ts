@@ -134,6 +134,9 @@ export const namiApi = {
   /** Apaga a transferência (ou o pagamento de fatura) inteira: as duas pontas de uma vez. */
   deleteTransfer: (transferId: string): Promise<{ status: string; deleted: number }> =>
     api.del(`/api/finances/transfers/${transferId}`),
+  /** Desfaz a exclusão: volta com os lados que tinha (ajuste de saldo e pagamento importado podem ter um só). */
+  restoreTransfer: (transferId: string): Promise<{ status: string }> =>
+    api.post(`/api/finances/transfers/${transferId}/restore`, {}),
 
   // ── Contas ───────────────────────────────────────────────────────────────────
 

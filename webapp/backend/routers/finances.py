@@ -49,6 +49,7 @@ from agents.nami.tools import (
     skip_subscription_cycle, # Pula o ciclo sem lançar despesa (spec 044)
     create_transfer,       # Par atômico débito/crédito entre contas (spec 043)
     delete_transfer,       # Apaga as duas pontas de uma transferência (spec 071)
+    restore_transfer,      # Traz de volta uma transferência apagada, com os lados que tinha
     suggest_entry,         # Autocompletar lançamento a partir do histórico (spec 071)
     _today_date,           # Hoje no fuso America/Sao_Paulo (spec 040) — nunca date.today() (UTC do servidor)
 )
@@ -1312,6 +1313,15 @@ def delete_transfer_endpoint(
 ) -> dict:
     """Apagar uma transferência (ou pagamento de fatura) inteira: as duas pontas de uma vez (spec 071)."""
     return _check_result(delete_transfer(transfer_id))
+
+
+@router.post("/transfers/{transfer_id}/restore")
+def restore_transfer_endpoint(
+    transfer_id: str,
+    user: dict = Depends(require_user),
+) -> dict:
+    """Trazer de volta uma transferência apagada, com os lados que ela tinha: é o Desfazer da exclusão."""
+    return _check_result(restore_transfer(transfer_id))
 
 
 # ═════════════════════════════════════════════════════════════════════════════

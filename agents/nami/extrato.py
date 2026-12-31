@@ -48,6 +48,7 @@ _PROPRIA = re.compile(
     r"|^(?:aplicacao|resgate)(?: (?:cdb|poup\w*|fundo\w*|automatic\w*|invest\w*|tesouro|lci|lca))?$|\b(?:transf|aplic|resg)\w*\b.*\bpoupanca\b")
 _TOTAL = re.compile(r"^(?:sub)?total\b")
 _SALDO = re.compile(r"^saldo\b|\bsaldo (?:do dia|anterior|final|em conta|total)\b|\bvalor da fatura anterior\b")
+_FATURA_ANTERIOR = re.compile(r"\bvalor da fatura anterior\b")
 _PARCELA = re.compile(r"\s*[-–(]?\s*(?:parcela\s+)?\b(\d{1,2})\s*(?:/|de)\s*(\d{1,2})\)?\s*$", re.I)
 
 # O Excel do Itaú gruda no nome a cidade (até 13 letras) e o país: "PADARIA SOLSAO PAULOBRA". Só sai a cidade que está nesta lista.
@@ -345,7 +346,9 @@ def _montar(brutas: list[tuple], futuras: int, cartao: bool, ofx: bool) -> list[
         nome = " ".join(re.sub(r"[\x00-\x1f]", " ", bruto_nome).split())
         if dia is None or not valor:
             # Cabeçalho repetido, total ou linha estranha: não vira gasto, mas a prévia diz que existiu.
-            linhas.append({"ref": None, "kind": "fora", "motivo": "saldo" if _SALDO.search(_norm(nome)) else "ilegivel", "data": None, "valor": None, "merchant": nome[:MAX_LOJA] or None,
+            # O valor da fatura anterior fica guardado: é ele que diz qual pagamento quitou uma fatura já fechada.
+            anterior = abs(valor) if valor and _FATURA_ANTERIOR.search(_norm(nome)) else None
+            linhas.append({"ref": None, "kind": "fora", "motivo": "saldo" if _SALDO.search(_norm(nome)) else "ilegivel", "data": None, "valor": anterior, "merchant": nome[:MAX_LOJA] or None,
                            "parcela": 1, "parcelas": 1, "forma": None})
             continue
         # Na fatura em CSV, Excel ou PDF a compra é positiva; no resto, o que sai é negativo. Aqui, positivo é sempre o que saiu.

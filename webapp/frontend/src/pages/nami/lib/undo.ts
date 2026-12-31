@@ -39,6 +39,7 @@ export type UndoAction =
   | { type: 'tx-edited'; id: string; body: Body<'updateTransaction', 1> }          // editou: volta os dados antigos
   | { type: 'tx-deleted'; id: string; body: Body<'createTransaction'> }            // excluiu: recria
   | { type: 'transfer-deleted'; id: string; body: Body<'createTransfer'> }
+  | { type: 'transfer-removed'; id: string }                // excluiu uma de um lado só: volta a mesma
   | { type: 'installment'; id: string }                    // compra parcelada: apaga o grupo
   | { type: 'installment-deleted'; id: string; body: Body<'createInstallment'> }
   | { type: 'subscription-edited'; id: string; body: Body<'updateSubscription', 1> }   // editou: volta os dados antigos
@@ -52,7 +53,7 @@ export type UndoAction =
 /** O corpo que uma função da API recebe (o argumento de número `N`). */
 type Body<K extends keyof typeof namiApi, N extends number = 0> = Parameters<(typeof namiApi)[K]>[N]
 
-export type UndoApi = Pick<typeof namiApi, 'restoreInbox' | 'updateInbox' | 'undoPaySubscription' | 'updateSubscription' | 'deleteTransfer' | 'undoSetup' | 'undoDebt'
+export type UndoApi = Pick<typeof namiApi, 'restoreInbox' | 'updateInbox' | 'undoPaySubscription' | 'updateSubscription' | 'deleteTransfer' | 'restoreTransfer' | 'undoSetup' | 'undoDebt'
   | 'deleteTransaction' | 'updateTransaction' | 'createTransaction' | 'createTransfer' | 'deleteInstallment' | 'createInstallment' | 'createSubscription'
   | 'createBudget' | 'addShoppingItems' | 'deleteLoan' | 'updateLoan' | 'updateCard'> & LookApi
 
@@ -118,6 +119,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'pay': await api.undoPaySubscription(a.id, a.transactionId); return true
     case 'skip': await api.updateSubscription(a.id, { next_billing: a.due }); return true
     case 'transfer': await api.deleteTransfer(a.id); return true
+    case 'transfer-removed': await api.restoreTransfer(a.id); return true
     case 'setup': await api.undoSetup(a.token); return true
     case 'debt': await api.undoDebt(a.token); return true
     case 'goal': return (await goalsApi.undo(a.token)).changed

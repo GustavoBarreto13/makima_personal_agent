@@ -118,6 +118,8 @@ Serve para trazer de uma vez o que já passou.
 
 O que já estava na Nami não repete: dá para trazer o Excel agora e o PDF quando a fatura fechar. Uma compra "4 de 6" entra com a 4, a 5 e a 6, e o limite do cartão já desconta todas. **Desfazer** tira o arquivo inteiro.
 
+**Pagamentos da fatura:** entram junto, saindo da conta ligada ao cartão, e não contam como gasto. Se você pagou uma fatura de antes de usar a Nami, só o saldo da conta muda. A prévia mostra tudo antes de gravar.
+
 **Quem lê:** primeiro, regras fixas dentro da própria Makima. Se a soma de um PDF não bater com o total da fatura, se as colunas forem diferentes ou se for uma foto, a **IA do Google (Gemini)** lê o arquivo. Nesse caso ele vai inteiro para o Google, inclusive compras de farmácia. Se a tela pedir uma conferida, olhe os valores antes de aceitar.
 
 O Excel do Itaú já foi testado com uma fatura real. O PDF do Itaú e os arquivos do Nubank ainda não **(a confirmar)**.

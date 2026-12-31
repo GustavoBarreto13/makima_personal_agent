@@ -849,6 +849,28 @@ def delete_transfer(transfer_id: str) -> dict:
         return {"status": "error", "message": str(e)}
 
 
+def restore_transfer(transfer_id: str) -> dict:
+    """Trazer de volta uma transferência apagada, com todos os lados que ela tinha.
+
+    É o Desfazer do que não dá para recriar: um ajuste de saldo ou um pagamento importado, que podem ter um lado só.
+
+    Args:
+        transfer_id: ID que liga os lados (campo `transfer_id`).
+
+    Returns:
+        {"status": "ok"} ou {"status": "error", "message": ...}. Repetir não muda nada.
+    """
+    try:
+        # A última exclusão marcou todos os lados juntos, então todos voltam juntos.
+        run_dml("UPDATE transactions SET deleted = FALSE, updated_at = NOW() WHERE transfer_id = %(id)s AND deleted = TRUE", {"id": transfer_id})
+        if not run_select("SELECT 1 FROM transactions WHERE transfer_id = %(id)s AND deleted = FALSE LIMIT 1", {"id": transfer_id}):
+            return {"status": "error", "message": f"Transferência não encontrada: {transfer_id}"}
+        _touch_calendar()
+        return {"status": "ok"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
 def get_spending_summary(period: str = "month", group_by: str = "categoria") -> dict:
     """Retorna um resumo dos gastos agrupados por categoria, conta ou tipo.
 

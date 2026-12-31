@@ -204,7 +204,7 @@ O coração do domínio financeiro: todo gasto, receita ou transferência é uma
 | `loan_due` | DATE | SIM | — | Vencimento da parcela de empréstimo quitada; evita contar em dobro no plano do mês (spec 092). |
 | `personal_loan_id` | TEXT | SIM | — | Liga a uma dívida com pessoa (`personal_loans.id`) quando paga com lançamento (spec 092). |
 | `personal_loan_due` | DATE | SIM | — | Vencimento quitado da dívida com pessoa (spec 092). |
-| `transfer_id` | TEXT | SIM | — | Liga as duas pontas de uma transferência ou pagamento de fatura (spec 043/071). As duas são criadas e apagadas juntas. |
+| `transfer_id` | TEXT | SIM | — | Liga as duas pontas de uma transferência ou pagamento de fatura (spec 043/071). As duas são criadas e apagadas juntas. Têm um lado só o ajuste de saldo (`source='ajuste_saldo'`) e, às vezes, o pagamento importado (`source='importacao_fatura'`). |
 | `source` | TEXT | SIM | — | Origem do registro (ex.: "telegram"). |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Quando foi criada. |
 | `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Última atualização. |

@@ -33,7 +33,9 @@ export interface ImportResult {
   ja_estavam: number
   /** Linhas que não entram, e quantas por motivo: nada some sem dizer. */
   fora: number
-  fora_motivos: Partial<Record<'fatura' | 'propria' | 'saldo' | 'futura' | 'registrada' | 'ilegivel', number>>
+  fora_motivos: Partial<Record<'fatura' | 'no_saldo' | 'propria' | 'saldo' | 'futura' | 'registrada' | 'ilegivel', number>>
+  /** Pagamentos da fatura: entram direto, como transferência. `conta`: de onde saiu; `abateu`: quanto a dívida do cartão caiu. */
+  pagamentos: { quantos: number; total: number; conta: string | null; abateu: number }
   amostra: { nome: string | null; valor: number; data: string; kind: 'gasto' | 'entrada' | 'estorno' }[]
   /** Vem quando a leitura merece uma conferida: a soma não bateu, ou a IA leu sem um total para comparar. */
   aviso: string | null

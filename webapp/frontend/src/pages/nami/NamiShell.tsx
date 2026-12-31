@@ -177,12 +177,13 @@ export function NamiShell() {
     return true
   }, [sources, categories, defaultSource, today, save])
 
-  // Excluir com confirmação e Desfazer. Transferência tem duas pontas: apaga as duas e o Desfazer recria o par.
+  // Excluir com confirmação e Desfazer. Transferência costuma ter duas pontas: apaga todas de uma vez, e o Desfazer as traz de volta.
   const remove = useCallback(async (tx: Transaction, siblings: Transaction[] = []): Promise<boolean> => {
     const isTransfer = tx.tipo === 'Transferencia'
+    const pair = siblings.length > 1
     const ok = await confirm({
-      title: isTransfer ? 'Excluir esta transferência?' : 'Excluir este lançamento?',
-      body: isTransfer ? 'As duas pontas somem e os saldos voltam ao que eram. Você poderá desfazer logo depois.' : 'Ele sai das contas e dos resumos. Você poderá desfazer logo depois.',
+      title: isTransfer && pair ? 'Excluir esta transferência?' : 'Excluir este lançamento?',
+      body: isTransfer ? `${pair ? 'As duas pontas somem' : 'Ele some'} e o saldo volta ao que era. Você poderá desfazer logo depois.` : 'Ele sai das contas e dos resumos. Você poderá desfazer logo depois.',
       confirmLabel: 'Excluir',
       danger: true,
     })
@@ -192,13 +193,14 @@ export function NamiShell() {
         await namiApi.deleteTransfer(tx.transfer_id)
         const from = siblings.find((s) => s.valor < 0)
         const to = siblings.find((s) => s.valor > 0)
-        if (from && to) {
+        // Só o par de valores iguais pode ser recriado; ajuste de saldo e pagamento importado voltam pelo mesmo registro.
+        if (from && to && from.valor === -to.valor) {
           offerUndo('Transferência excluída', {
             type: 'transfer-deleted',
             id: tx.transfer_id,
             body: { from_account: from.conta, valor: Math.abs(from.valor), data: from.data, ...(to.card_id ? { to_card: to.conta } : { to_account: to.conta }) },
           })
-        } else { noUndo(); toast('Transferência excluída') }
+        } else offerUndo(`Excluído: ${tx.name}`, { type: 'transfer-removed', id: tx.transfer_id })
       } else {
         await namiApi.deleteTransaction(tx.id)
         // Compra paga com dinheiro de meta volta pelo mesmo registro: recriada, ela perderia a ligação e pesaria no livre.

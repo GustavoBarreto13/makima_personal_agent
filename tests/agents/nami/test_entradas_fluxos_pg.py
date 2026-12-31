@@ -145,6 +145,12 @@ def nums(r):
     return r["novas"], r["talvez"], r["ja_estavam"], r["fora"]
 
 
+def pagos():
+    """Os dois lados dos pagamentos de fatura: (dia, de quem é o lado, valor)."""
+    return [(str(r["data"])[5:], r["conta"], float(r["valor"])) for r in run_select(
+        "SELECT data, conta, valor FROM transactions WHERE deleted = FALSE AND tipo = 'Transferencia' AND name LIKE 'Pagamento%%' ORDER BY data, valor")]
+
+
 def digita(id="digitado"):
     run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, card_id, data) "
             "VALUES (%(i)s, 'Padaria Sol', 8.5, 'Despesa', 'Comer Fora', 'Nubank', 'cartao', %(d)s)", {"i": id, "d": HOJE})
@@ -260,8 +266,9 @@ def test_origem_so_e_sugerida_quando_da_para_saber():
 
 def test_importar_mostra_antes_grava_uma_vez_e_nao_lanca_nada():
     previa = fatura(FATURA, gravar=False)
-    assert nums(previa) == (6, 0, 0, 1) and previa["fora_motivos"] == {"fatura": 1} and previa["undo_token"] is None and caixa()["total"] == 0
-    assert nums(fatura(FATURA)) == (6, 0, 0, 1) and nums(fatura(FATURA)) == (0, 0, 6, 1)
+    assert nums(previa) == (6, 0, 0, 0) and previa["pagamentos"]["quantos"] == 1 and previa["undo_token"] is None and caixa()["total"] == 0
+    assert pagos() == []
+    assert nums(fatura(FATURA)) == (6, 0, 0, 0) and nums(fatura(FATURA)) == (0, 0, 6, 1)
     assert {(i["merchant"], i["kind"], i["valor"], i["installments"]) for i in caixa()["items"]} == {
         ("Padaria Sol", "gasto", 8.5, 1), ("Mercado Bom", "gasto", 120.0, 1), ("Renner", "gasto", 300.0, 3), ("Notebook", "gasto", 2500.0, 10),
         ("Loja X", "estorno", 30.0, 1)}
@@ -338,12 +345,47 @@ def test_fatura_aberta_em_excel_e_depois_fechada_em_pdf_so_traz_a_compra_nova():
     def importa(conteudo, nome):
         return imp.importar(conteudo, nome, card_id="cartao", gravar=True)
     aberta = importa(excel(FATURA_EXCEL), "aberta.xlsx")
-    assert nums(aberta) == (4, 0, 0, 2) and aberta["fora_motivos"] == {"fatura": 1, "futura": 1} and aberta["aviso"] is None
+    assert nums(aberta) == (4, 0, 0, 1) and aberta["fora_motivos"] == {"futura": 1} and aberta["aviso"] is None
     assert nums(importa(excel(FATURA_EXCEL), "aberta.xlsx")) == (0, 0, 4, 2)
     fechada = importa(pdf(FATURA_PDF), "fechada.pdf")
     assert nums(fechada) == (1, 0, 4, 2)
     ent.desfazer_entrada(fechada["undo_token"])
     assert caixa()["total"] == 4
+
+
+def test_pagamento_da_fatura_sai_da_conta_e_so_abate_o_que_a_nami_conhece():
+    """Bug de 31/12/2026: a importação ignorava os pagamentos, e a dívida e o saldo ficavam maiores do que eram."""
+    def itau():
+        return excel([["Data", "Lançamento", "Parcelamento", "Valor"], [None, "Valor da fatura anterior", None, 900],
+                      ["02/12/2026", "BAR DO SOL", None, 4.9], ["04/12/2026", "PAGAMENTO COM SALDO", None, -50], ["05/12/2026", "PAGAMENTO COM SALDO", None, -850],
+                      ["06/12/2026", "PAGAMENTO COM SALDO", None, -100], ["15/12/2026", "LOJA AZUL", None, 400]])
+    def importa(gravar=True):
+        return imp.importar(itau(), "f.xlsx", card_id="cartao", gravar=gravar)
+    # 50 + 850 pagaram a fatura de antes da Nami; os 100 adiantaram a de agora, mesmo antes do vencimento.
+    r = importa()
+    assert (r["pagamentos"], r["fora_motivos"]) == ({"quantos": 3, "total": 1000.0, "conta": "Itau", "abateu": 100.0}, {"saldo": 1})
+    esperado = [("12-04", "Itau", -50.0), ("12-05", "Itau", -850.0), ("12-06", "Itau", -100.0), ("12-06", "Nubank", 100.0)]
+    assert pagos() == esperado and despesas() == []
+    # De novo, pelo mesmo arquivo ou pelo extrato da conta, nada se repete.
+    assert (importa()["pagamentos"]["quantos"], pagos()) == (0, esperado)
+    extrato = b"05/12/2026;PAGTO FATURA CARTAO NUBANK;-850,00\n06/12/2026;PAGTO FATURA CARTAO NUBANK;-100,00\n07/12/2026;PAGTO FATURA CARTAO SANTANDER;-70,00\n"
+    r2 = imp.importar(extrato, "e.csv", account_id="conta", gravar=True)
+    assert (r2["pagamentos"]["quantos"], r2["fora_motivos"], pagos()) == (0, {"fatura": 1, "registrada": 2}, esperado)
+    # A fatura seguinte paga compras que ainda esperam em Pra conferir: abate por inteiro.
+    seguinte = fatura(["2027-01-08,Pagamento recebido,-304.90"])
+    assert seguinte["pagamentos"]["abateu"] == 304.9
+    for token in (seguinte["undo_token"], r["undo_token"]):
+        ent.desfazer_entrada(token)
+    assert pagos() == [] and caixa()["total"] == 0
+    # O dono já acertou o saldo depois dos pagamentos: a conta não desconta outra vez, mas a dívida ainda cai.
+    run_dml("INSERT INTO transactions (id, name, valor, tipo, categoria, conta, account_id, data, source, transfer_id) "
+            "VALUES ('a', 'Ajuste de saldo', -900, 'Transferencia', 'Transferencia', 'Itau', 'conta', '2026-12-31', 'ajuste_saldo', 'aj')")
+    r = importa()
+    assert (pagos(), r["fora_motivos"]) == ([("12-06", "Nubank", 100.0)], {"saldo": 1, "no_saldo": 2})
+    # Excluir o ajuste, que tem um lado só, também se desfaz.
+    tools.delete_transfer("aj")
+    assert tools.restore_transfer("aj")["status"] == tools.restore_transfer("aj")["status"] == "ok"
+    assert run_select("SELECT deleted FROM transactions WHERE id = 'a'")[0]["deleted"] is False and tools.restore_transfer("x")["status"] == "error"
 
 
 def test_embaralhar_o_arquivo_nao_muda_o_que_a_pessoa_ve():

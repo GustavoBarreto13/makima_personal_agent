@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Any
 
 from agents.nami.extrato import ArquivoInvalido, ler_com_aviso
+from agents.nami.pagamentos_fatura import desfazer_pagamentos, registrar_pagamentos
 from agents.nami.pareamento import JANELA_DIAS, _mesma_loja, _mesma_origem, casar_um_a_um, conciliar_conjunto
 from agents.nami.schema import com_banco, erro
 from agents.nami.tools import _TZ, _touch_calendar
@@ -173,9 +174,10 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
         gravar: False só mostra o que aconteceria.
 
     Returns:
-        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "amostra", "aviso", "undo_token"}``.
-        `fora_motivos` diz quantas ficaram de fora por fatura, propria, saldo, futura, registrada ou ilegivel; `aviso` pede uma
-        conferida quando a soma do PDF não bate; `undo_token` só vem quando algo mudou.
+        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "pagamentos", "amostra", "aviso", "undo_token"}``.
+        `fora_motivos` diz quantas ficaram de fora por fatura (pagamento sem cartão conhecido), no_saldo, propria, saldo, futura, registrada ou ilegivel; `aviso` pede uma
+        conferida quando a soma do PDF não bate; `pagamentos` resume os da fatura, que entram direto como transferência
+        (``{"quantos", "total", "conta", "abateu"}``, ver `pagamentos_fatura.py`); `undo_token` só vem quando algo mudou.
     """
     if bool(account_id) == bool(card_id):
         return erro("invalid", "Diga de qual conta ou de qual cartão é o arquivo.")
@@ -193,19 +195,20 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
             if _origem_ativa(cur, *origem) is None:
                 return erro("invalid", "Não achei essa conta ou esse cartão.")
             conta, motivos, amostra = _passar_linhas(cur, linhas, origem, lote)
+            pagamentos, transferencias = registrar_pagamentos(cur, linhas, origem, motivos)
             if not gravar:
                 raise _SoOlhar
             cur.execute("SELECT 1 FROM nami_comprovantes WHERE batch_id = %s LIMIT 1", (lote,))
-            if cur.fetchone():
-                token = guardar_undo(cur, "importacao", {"lote": lote, "nome": _texto_limpo(nome)[:80]})
+            if cur.fetchone() or transferencias:
+                token = guardar_undo(cur, "importacao", {"lote": lote, "nome": _texto_limpo(nome)[:80], "pagamentos": transferencias})
     except _SoOlhar:
         pass
     return {"status": "ok", **{c: conta[c] for c in ("novas", "talvez", "ja_estavam")}, "fora": sum(motivos.values()),
-            "fora_motivos": {m: n for m, n in motivos.items() if n}, "amostra": amostra[:AMOSTRA], "aviso": aviso, "undo_token": token}
+            "fora_motivos": {m: n for m, n in motivos.items() if n}, "pagamentos": pagamentos, "amostra": amostra[:AMOSTRA], "aviso": aviso, "undo_token": token}
 
 
 def _desfazer_importacao(cur: Any, p: dict) -> tuple:
-    """Tirar tudo o que o arquivo trouxe, numa transação só: pendências, lançamentos já confirmados e comprovantes
+    """Tirar tudo o que o arquivo trouxe, numa transação só: pendências, lançamentos já confirmados, pagamentos da fatura e comprovantes
 
     Trava as mesmas linhas que o "Tá certo" trava. Se um aceite está no meio, espera ele terminar e o desfaz junto; se
     chega depois, ele não acha mais a pendência. Nunca sobra um gasto sem dono.
@@ -226,6 +229,7 @@ def _desfazer_importacao(cur: Any, p: dict) -> tuple:
     cur.execute("DELETE FROM nami_comprovantes WHERE batch_id = %s", (p["lote"],))
     cur.execute("UPDATE nami_inbox SET talvez_de = NULL WHERE talvez_de->>'id' = ANY(%s)", (saem,))
     cur.execute("DELETE FROM nami_inbox WHERE id = ANY(%s)", (saem,))
+    desfazer_pagamentos(cur, p.get("pagamentos", []))        # recibo de antes desta regra não tem a lista
     mensagem = "Importação desfeita." + (f" Mantive {len(ficam)} que também chegaram por outro caminho." if ficam else "")
     return True, mensagem, lambda: reabrir_lembretes(lembretes)
 

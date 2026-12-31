@@ -208,6 +208,7 @@ Todos os endpoints de finanças exigem autenticação. A maior parte chama as to
 |---|---|---|---|
 | `POST` | `/api/finances/transfers` | Registra transferência atômica (`tipo='Transferencia'`, origem negativa e destino positivo; excluída de receita/despesa nos relatórios). `to_card` em vez de `to_account` = pagar a fatura do cartão (spec 071). | Body: `CreateTransferBody` |
 | `DELETE` | `/api/finances/transfers/{transfer_id}` | Apaga as DUAS pontas (transferência ou pagamento de fatura) — spec 071. | — |
+| `POST` | `/api/finances/transfers/{transfer_id}/restore` | Desfaz a exclusão: volta com os lados que tinha. Repetir não muda nada. | — |
 
 ### Resumo e análises
 
@@ -438,7 +439,7 @@ Router `webapp/backend/routers/nami_entradas.py`. Corpo e resposta: docstring e 
 | `POST` | `/api/finances/boletos/{boleto_id}/accept` | "Criar lembrete": guarda o PDF e lembra; se é conta fixa, só atualiza o valor do mês. |
 | `POST` | `/api/finances/boletos/{boleto_id}/ignore` | Tirar o boleto da caixa. |
 | `GET` | `/api/finances/boletos/{boleto_id}/pdf` | Baixar o PDF guardado na Makima. |
-| `POST` | `/api/finances/importar` | Prévia ou importação de uma fatura ou extrato em Excel (.xlsx), PDF, CSV, OFX ou imagem (até 5 MB). `aviso` vem preenchido quando a leitura merece uma conferida. |
+| `POST` | `/api/finances/importar` | Prévia ou importação de uma fatura ou extrato em Excel (.xlsx), PDF, CSV, OFX ou imagem (até 5 MB). `aviso` vem preenchido quando a leitura merece uma conferida; `pagamentos` resume os da fatura, que entram direto como transferência. |
 | `POST` | `/api/finances/inbox/ignore-old` | Ignorar de uma vez as pendências antigas. |
 
 ### Minhas regras e dicas (spec 092, US 12 e 13)

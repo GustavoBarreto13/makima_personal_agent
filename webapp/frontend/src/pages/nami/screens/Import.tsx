@@ -19,13 +19,23 @@ export const summary = (r: ImportResult) => [
 ].filter(Boolean).join(', ')
 
 const OUT: Record<keyof ImportResult['fora_motivos'], [string, string]> = {
-  fatura: ['pagamento da fatura', 'pagamentos da fatura'], propria: ['transferência sua', 'transferências suas'], saldo: ['linha de saldo', 'linhas de saldo'],
+  fatura: ['pagamento de fatura sem cartão na Nami', 'pagamentos de fatura sem cartão na Nami'],
+  no_saldo: ['pagamento que já estava no seu saldo', 'pagamentos que já estavam no seu saldo'], propria: ['transferência sua', 'transferências suas'], saldo: ['linha de saldo', 'linhas de saldo'],
   futura: ['parcela das próximas faturas', 'parcelas das próximas faturas'],
   registrada: ['transferência que já está na Nami', 'transferências que já estão na Nami'], ilegivel: ['linha que não entendi', 'linhas que não entendi'],
 }
 /** "2 pagamentos da fatura, 1 linha de saldo": por que cada linha não entrou. */
 export const leftOut = (r: Pick<ImportResult, 'fora_motivos'>) =>
   (Object.keys(OUT) as (keyof typeof OUT)[]).filter((k) => r.fora_motivos[k]).map((k) => plural(r.fora_motivos[k]!, ...OUT[k])).join(', ')
+
+/** O que acontece com os pagamentos da fatura; null quando o arquivo não traz nenhum novo. */
+export const payments = ({ pagamentos: p }: Pick<ImportResult, 'pagamentos'>, money: (v: number) => string) => {
+  if (p.quantos === 0) return null
+  const from = p.conta ? `, saindo de ${p.conta}` : ''
+  // Fatura de antes da Nami: o dinheiro saiu da conta, mas a dívida que ele pagou nunca esteve aqui.
+  const old = p.abateu < p.total ? ` ${p.abateu > 0 ? `Só ${money(p.abateu)} abatem a dívida do cartão` : 'A dívida do cartão não muda'}: o resto pagou uma fatura de antes da Nami.` : ''
+  return `${plural(p.quantos, 'pagamento da fatura', 'pagamentos da fatura')}: ${money(p.total)}${from}. Não conta como gasto.${p.abateu > 0 ? old : old.replace('o resto pagou', 'ele pagou')}`
+}
 
 /** Tipos que o seletor mostra. A extensão e o tipo vão juntos porque o celular costuma olhar só o tipo. */
 const ACCEPT = '.xlsx,.pdf,.csv,.ofx,.txt,.jpg,.jpeg,.png,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,text/csv,image/jpeg,image/png'
@@ -59,18 +69,21 @@ export function Import() {
       const cut = from.indexOf(':')
       const r = await entradasApi.importar(file, { [from.slice(0, cut)]: from.slice(cut + 1) }, gravar)
       if (!gravar) { setPreview(r); return }
-      setDone(r.novas + r.talvez > 0 ? `Pronto: ${summary(r)}. Confira quando der.` : 'Tudo isso já estava na Nami.')
+      const paid = r.pagamentos.quantos > 0 ? plural(r.pagamentos.quantos, 'pagamento registrado', 'pagamentos registrados') : ''
+      setDone(r.novas + r.talvez > 0 ? `Pronto: ${summary(r)}${paid && `, ${paid}`}. Confira quando der.` : paid ? `Pronto: ${paid}.` : 'Tudo isso já estava na Nami.')
       setPreview(null)
       setFile(null)
       if (input.current) input.current.value = ''
-      if (r.undo_token) nami.offerUndo(`Importado: ${summary(r)}`, { type: 'entrada', token: r.undo_token })
+      if (r.undo_token) nami.offerUndo(`Importado: ${r.novas + r.talvez > 0 || !paid ? summary(r) : paid}`, { type: 'entrada', token: r.undo_token })
       nami.reload()
     } catch (e) {
       setNote(friendly(e, 'Não consegui ler o arquivo agora. Nada foi gravado: confira a internet e tente de novo.'))
     } finally { setBusy(false) }
   }
 
-  const nothing = preview !== null && preview.novas + preview.talvez === 0
+  const noNew = preview !== null && preview.novas + preview.talvez === 0
+  const paying = preview && payments(preview, nami.money)
+  const nothing = noNew && !paying
 
   return (
     <Page>
@@ -109,15 +122,16 @@ export function Import() {
 
       {preview && (
         <section className="ds-card nm-pend nm-import" aria-label="O que vai entrar">
-          <p className="nm-pend-top" role="status"><b>{nothing ? 'Tudo isso já estava na Nami.' : summary(preview)}</b></p>
+          <p className="nm-pend-top" role="status"><b>{noNew ? (paying ? 'Nenhuma compra nova.' : 'Tudo isso já estava na Nami.') : summary(preview)}</b></p>
           {preview.aviso && !nothing && <p className="nm-dup">{preview.aviso}</p>}
           {preview.amostra.map((l, i) => (
             <p key={i} className="nm-pend-top nm-sample"><span>{l.nome ?? 'Sem nome'} <span className="nm-note">{fmtRelative(l.data, today)}</span></span><span className={l.kind === 'gasto' ? 'nm-amt' : 'nm-amt nm-in'}>{l.kind === 'gasto' ? '' : '+ '}{nami.money(l.valor)}</span></p>
           ))}
           {preview.novas + preview.talvez > preview.amostra.length && <p className="nm-note">e mais {preview.novas + preview.talvez - preview.amostra.length}</p>}
+          {paying && <p className="nm-dup">{paying}</p>}
           {preview.fora > 0 && <p className="nm-note">{plural(preview.fora, 'linha fica de fora', 'linhas ficam de fora')}: {leftOut(preview)}.</p>}
           <div className="nm-two">
-            {!nothing && <Button variant="primary" disabled={busy} onClick={() => void send(true)}>{busy ? 'Importando…' : 'Pôr em Pra conferir'}</Button>}
+            {!nothing && <Button variant="primary" disabled={busy} onClick={() => void send(true)}>{busy ? 'Importando…' : noNew ? 'Registrar' : 'Pôr em Pra conferir'}</Button>}
             <Button disabled={busy} onClick={() => { setFile(null); if (input.current) input.current.value = ''; restart() }}>{nothing ? 'Escolher outro' : 'Cancelar'}</Button>
           </div>
         </section>

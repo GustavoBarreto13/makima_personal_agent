@@ -48,6 +48,7 @@ nami_agent (Agent ADK — singleton)
     ├── tools_email.py / email_parse.py → e-mails financeiros do digest, bancos conhecidos sem IA (US 2)
     ├── tools_boletos.py / boleto.py / pdf_texto.py / drive_boletos.py → boletos do e-mail, lembrete e Drive opcional (US 11)
     ├── tools_importar.py / extrato.py → importar Excel, PDF, CSV, OFX ou imagem (US 9)
+    ├── pagamentos_fatura.py  → pagamentos da fatura que vêm no arquivo: saem da conta e abatem o cartão
     ├── planilha.py / fatura_pdf.py → abrir o Excel num processo separado; ler o texto da fatura em PDF por regras
     ├── fatura_ia.py          → IA (Gemini) lê o arquivo quando as regras não bastam
     ├── tools_ritual.py       → aviso da semana e "Pagou a luz?" com Paguei no celular (US 7)
@@ -265,6 +266,11 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - **Uma compra, uma pendência:** todo caminho passa por `registrar_movimento`. Certo = só comprovante; dúvida = pergunta; compras iguais de verdade continuam separadas.
 - **Boleto:** saúde é por permissão. Só empresa conhecida, sem sinal de saúde, sai para o Drive; dúvida vale como saúde. O lembrete nasce com `tasks.privada`, que nunca vai ao Google Agenda.
 - **Importar com IA:** regras fixas leem primeiro; o Gemini só entra se a soma do PDF não bate, se as colunas são desconhecidas ou se é imagem. Aí o arquivo vai **inteiro**, até com nome de farmácia: exceção à regra de saúde decidida pelo Gustavo em 2026-12-31, só para fatura e extrato. Chave `GEMINI_API_KEY`; modelo em `NAMI_FATURA_MODEL`.
+- **Pagamento da fatura no arquivo (`pagamentos_fatura.py`):** entra direto como transferência (`source='importacao_fatura'`), sem passar por "Pra conferir"; a prévia avisa e o Desfazer da importação tira. Pode ter **um lado só**:
+  o do cartão só vale para compras que a Nami conhece (usa o "Valor da fatura anterior" do Excel ou, sem ele, o vencimento); o da conta não entra se o pagamento é de antes de `accounts.data_inicio` ou de um ajuste de saldo.
+  Limite conhecido: importar **depois** uma fatura mais antiga traz as compras dela, mas não completa o lado do cartão de um pagamento já registrado.
+- **Ajuste de saldo:** transferência de um lado só, na conta, com `source='ajuste_saldo'`. Diz que o saldo daquele dia está certo, com tudo o que veio antes. Ainda não há tela para isso.
+- **Excluir transferência:** `restore_transfer` traz de volta os mesmos lados; é o Desfazer do que tem um lado só.
 - **Saúde fora da Makima:** `sigilo.py` decide, num lugar só, o que sai sem nome (push, Telegram, resumos) e quais e-mails não vão a nenhuma IA. Texto novo que saia da Makima com nome de loja, cobrador ou categoria passa por `nome_publico`/`categoria_publica`.
 - **Drive opcional:** `scripts/authorize_drive.py` e as variáveis `GOOGLE_DRIVE_BOLETOS_*`. Sem elas, o PDF fica na Makima.
 - **Dica:** só de nota que se declara de finanças (pasta, título, tema ou etiqueta) e sem nenhum sinal de saúde na nota inteira.
