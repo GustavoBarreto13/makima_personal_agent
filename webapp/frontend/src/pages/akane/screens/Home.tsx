@@ -1,7 +1,7 @@
 // Início: a cinemateca de relance, com os blocos de sempre.
 //   Hero (saudação, última sessão, citação) → 2 cartões de número → logar em uma linha →
 //   [Favoritos + Atividade recente | Diário e Notas] → Quero ver em destaque.
-// Dados: home + heatmap (mini-gráfico) + diário (painel) + estatísticas do ano (filmes no ano) em paralelo; só o
+// Dados: home + heatmap (mini-gráfico) + diário (painel) + estatísticas do ano (sessões e filmes) em paralelo; só o
 // `home` é essencial: se os outros falham, o resto da tela continua de pé.
 
 import { useState } from 'react'
@@ -38,15 +38,18 @@ export function Home() {
       akaneApi.diary(30).catch(() => ({ entries: [] as DiaryEntry[] })),
       akaneApi.statsPayload(year).catch(() => null),
     ])
-    const filmsYear = stats ? stats.kpis.find((k) => k.key === 'films')?.value ?? null : null
-    return { home, days: heat.days ?? [], diary: diary.entries ?? [], filmsYear }
+    // Números do ano. Sem as estatísticas fica `null`, e o cartão mostra só o total de sessões.
+    const kpi = (key: string) => stats?.kpis.find((k) => k.key === key)?.value ?? 0
+    // Filme novo = visto pela primeira vez: são as sessões que não estão marcadas como "revisto".
+    const yearStats = stats && { sessions: kpi('sessions'), newFilms: kpi('sessions') - kpi('rewatches'), films: kpi('films') }
+    return { home, days: heat.days ?? [], diary: diary.entries ?? [], yearStats }
   }, [akane.rev, year])
 
   if (state.status === 'loading') return <Page><LoadingState variant="stat" count={4} /></Page>
   if (state.status === 'error') return <Page><ErrorState onRetry={retry} /></Page>
 
   // Conta nova (nada logado nem guardado) vê o convite para começar, em vez de uma tela cheia de zeros.
-  const { home, days, diary, filmsYear } = state.data
+  const { home, days, diary, yearStats } = state.data
   if (home.counts.films_watched === 0 && home.counts.diary === 0 && home.counts.watchlist === 0) {
     return (
       <Page>
@@ -94,10 +97,16 @@ export function Home() {
       <div className="ax-stats">
         <StatCard
           icon="movie"
-          label={filmsYear !== null ? `Filmes · ${year}` : 'Filmes vistos'}
-          value={filmsYear ?? home.counts.films_watched}
-          unit="vistos"
-          foot={filmsYear !== null ? <>Meta de {goal}: {filmsYear >= goal ? <b>batida</b> : <>faltam <b>{goal - filmsYear}</b></>}</> : undefined}
+          label={yearStats ? `Em ${year}` : 'Desde o começo'}
+          value={
+            // Os dois números lado a lado: quantas vezes assistiu e quantos filmes foram novidade.
+            <span className="ax-stat-pair">
+              <span>{yearStats ? yearStats.sessions : home.counts.diary}<small>sessões</small></span>
+              {yearStats && <span>{yearStats.newFilms}<small>filmes novos</small></span>}
+            </span>
+          }
+          // A meta conta filmes diferentes (novos + revistos), por isso o número aparece junto dela.
+          foot={yearStats ? <>{yearStats.films} filmes diferentes · meta de {goal}: {yearStats.films >= goal ? <b>batida</b> : <>faltam <b>{goal - yearStats.films}</b></>}</> : undefined}
         />
         <StatCard
           icon="days"

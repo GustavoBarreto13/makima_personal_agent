@@ -64,7 +64,7 @@ beforeEach(() => {
   api.watchlist.mockResolvedValue({ status: 'ok', movies: [MOVIE('m2', 'Paprika', { status: 'watchlist', rating: null })] })
   api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dRec', 'Perfect Blue', { rating: 5 })] })
   api.reorderDiary.mockResolvedValue({ status: 'ok' })
-  api.statsPayload.mockResolvedValue({ status: 'ok', kpis: [{ key: 'films', value: 12 }] })
+  api.statsPayload.mockResolvedValue({ status: 'ok', kpis: [{ key: 'films', value: 12 }, { key: 'sessions', value: 345 }, { key: 'rewatches', value: 7 }] })
   window.location.hash = ''
 })
 afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
@@ -87,10 +87,11 @@ describe('Início', () => {
     expect(screen.getByRole('button', { name: 'Abrir diário' })).toBeTruthy()
   })
 
-  it('cartões de número: filmes no ano com a meta (60) e sessões da semana contra a anterior', async () => {
+  it('cartões de número: sessões e filmes novos do ano, meta (60) e sessões da semana contra a anterior', async () => {
     await open()
-    expect(screen.getByText(/Filmes · \d{4}/)).toBeTruthy()
-    expect(screen.getByText(/Meta de 60/)).toBeTruthy()
+    expect(screen.getByText('345')).toBeTruthy()                    // sessões do ano
+    expect(screen.getByText('338')).toBeTruthy()                    // filmes novos: 345 sessões − 7 revistos
+    expect(screen.getByText(/meta de 60/)).toBeTruthy()
     expect(screen.getByText('48')).toBeTruthy()                     // faltam 60 − 12
     expect(screen.getByText('↑ 200%')).toBeTruthy()                 // 3 sessões vs 1 na semana anterior
   })
@@ -98,14 +99,14 @@ describe('Início', () => {
   it('a meta anual vem da preferência', async () => {
     localStorage.setItem('ds:prefs:akane', JSON.stringify({ art: 'noir', layout: 'grid', yearlyGoal: 100 }))
     await open()
-    expect(screen.getByText(/Meta de 100/)).toBeTruthy()
+    expect(screen.getByText(/meta de 100/)).toBeTruthy()
     expect(screen.getByText('88')).toBeTruthy()
   })
 
   it('preferência salva antes da meta existir cai no padrão de 60 (sem NaN)', async () => {
     localStorage.setItem('ds:prefs:akane', JSON.stringify({ art: 'noir', layout: 'grid' }))
     await open()
-    expect(screen.getByText(/Meta de 60/)).toBeTruthy()
+    expect(screen.getByText(/meta de 60/)).toBeTruthy()
   })
 
   it('blocos de sempre: favoritos e atividade recente em pôsteres, painel Diário/Notas e Quero ver em destaque', async () => {
