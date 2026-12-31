@@ -3,6 +3,7 @@
 
 import { Icon } from '../design'
 import { useLiveFocus } from '../focusBell/live'
+import { useTimerPrefs } from '../focusBell/prefs'
 import { useFocusClock } from '../pages/kaguya/components/FocusSession'
 import { TimeDial } from '../pages/kaguya/components/TimeDial'
 import type { FocusSession } from '../pages/kaguya/types'
@@ -14,8 +15,11 @@ export function FocusCard({ go }: { go: (href: string) => void }) {
   return session ? <Counting key={session.id} session={session} onOpen={open} /> : <Idle onOpen={open} />
 }
 
-// Parado, o disco aparece com 25 minutos: é só o desenho, para reconhecer o relógio de longe.
-const Idle = ({ onOpen }: { onOpen: () => void }) => <Card left={25} phase="foco" title="Foco" text="Abrir o relógio gigante" onOpen={onOpen} />
+// Parado, o disco mostra o último tempo usado: o mesmo em que o relógio gigante vai abrir.
+function Idle({ onOpen }: { onOpen: () => void }) {
+  const { minutes } = useTimerPrefs()
+  return <Card left={minutes} phase="foco" title="Foco" text="Abrir o relógio gigante" onOpen={onOpen} />
+}
 
 function Counting({ session, onOpen }: { session: FocusSession; onOpen: () => void }) {
   const t = useFocusClock(session)

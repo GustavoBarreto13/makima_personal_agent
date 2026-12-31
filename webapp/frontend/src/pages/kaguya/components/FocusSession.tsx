@@ -131,6 +131,7 @@ export function FocusStartModal({ task, habitId, onClose, onStarted }: { task?: 
         ...(target === 'activity' && chosen && { activity: { kind: chosen.kind, ref: chosen.ref } }),
         focus_min: focusMin, break_min: breakMin, force,
       })
+      setTimerPrefs({ minutes: focusMin }) // o relógio gigante abre neste tempo da próxima vez
       if (lock && isNativeApp()) void lockPhone(session)
       onStarted()
       onClose()

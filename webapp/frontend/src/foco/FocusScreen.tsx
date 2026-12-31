@@ -29,10 +29,12 @@ export function FocusScreen() {
   const navigate = useNavigate()
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const full = useFullScreen()
-  const { lock } = useTimerPrefs()
+  const { lock, minutes } = useTimerPrefs()
   const focus = useFocusRun()
   const { session, busy } = focus
-  const [choice, setChoice] = useState(25)
+  // O relógio abre no último tempo usado. O que a pessoa gira só passa a valer como "último" quando o foco começa.
+  const [turned, setTurned] = useState<number>()
+  const choice = turned ?? minutes
   const [more, setMore] = useState(false)
   const [quitting, setQuitting] = useState<number | null>(null) // minutos focados, enquanto pergunta o motivo
   const [suggest, setSuggest] = useState<{ label: string; href: string }>()
@@ -62,21 +64,21 @@ export function FocusScreen() {
           ) : session === undefined ? (
             <main className="fo-wait">{focus.failed ? <ErrorState onRetry={() => void focus.load()} /> : <LoadingState variant="stat" count={1} />}</main>
           ) : (
-            <Face time={`${choice}:00`} dial={<TurnDial left={choice} disabled={busy} tap onTurn={(min) => setChoice(Math.round(min))} />}>
+            <Face time={`${choice}:00`} dial={<TurnDial left={choice} disabled={busy} tap onTurn={(min) => setTurned(Math.round(min))} />}>
               <p className="fo-hint">Gire o relógio para escolher o tempo.</p>
               <div className="fo-row" role="group" aria-label="Quanto tempo?">
-                {CHOICES.map((c) => <Chip key={c} on={c === choice} aria-pressed={c === choice} onClick={() => setChoice(c)}>{c} min</Chip>)}
+                {CHOICES.map((c) => <Chip key={c} on={c === choice} aria-pressed={c === choice} onClick={() => setTurned(c)}>{c} min</Chip>)}
                 {isNativeApp() && <Chip on={lock} aria-pressed={lock} onClick={() => setTimerPrefs({ lock: !lock })}>Travar o celular</Chip>}
               </div>
               <div className="fo-row">
                 <Button variant="primary" icon="play" disabled={busy}
-                  onClick={() => { setSuggest(undefined); void focus.start(choice, pauseFor(choice), (s) => { if (isNativeApp() && timerPrefs().lock) void lockPhone(s) }) }}>Começar</Button>
+                  onClick={() => { setSuggest(undefined); void focus.start(choice, pauseFor(choice), (s) => { setTimerPrefs({ minutes: choice }); setTurned(undefined); if (isNativeApp() && timerPrefs().lock) void lockPhone(s) }) }}>Começar</Button>
                 <Button variant="ghost" onClick={() => setMore(true)}>Mais opções</Button>
               </div>
               {suggest && <Button size="sm" onClick={() => navigate(suggest.href)}>{suggest.label}</Button>}
             </Face>
           )}
-          {more && <FocusStartModal onClose={() => setMore(false)} onStarted={() => { setSuggest(undefined); void focus.load() }} />}
+          {more && <FocusStartModal onClose={() => setMore(false)} onStarted={() => { setSuggest(undefined); setTurned(undefined); void focus.load() }} />}
           {session && quitting !== null && <FocusCancelModal sessionId={session.id} elapsedMin={quitting} onClose={() => setQuitting(null)} onCancelled={() => { setQuitting(null); focus.cancelled(session) }} />}
           <ToastHost />
           <ConfirmHost />

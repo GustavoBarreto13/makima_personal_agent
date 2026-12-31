@@ -1,16 +1,16 @@
-// Preferências do timer do foco, guardadas só neste aparelho: cores, som ligado, áudio próprio (spec 111) e a trava do
-// celular (spec 112).
+// Preferências do timer do foco, guardadas só neste aparelho: cores, som ligado, áudio próprio (spec 111), a trava do
+// celular (spec 112) e o último tempo escolhido.
 
 import { useSyncExternalStore } from 'react'
 
 /** Qual fim: o do foco ou o da pausa. */
 export type End = 'foco' | 'pausa'
-export interface TimerPrefs { sound: boolean; rainbow: boolean; /** Travar o celular ao começar um foco. */ lock: boolean }
+export interface TimerPrefs { sound: boolean; rainbow: boolean; /** Travar o celular ao começar um foco. */ lock: boolean; /** Minutos do último foco começado: é onde o relógio abre. */ minutes: number }
 
 const PLACE = 'makima-foco-timer'
 /** Avisa esta mesma janela: o evento `storage` do navegador só chega às outras. */
 const CHANGED = 'makima:foco-timer'
-const DEFAULT: TimerPrefs = { sound: true, rainbow: true, lock: false }
+const DEFAULT: TimerPrefs = { sound: true, rainbow: true, lock: false, minutes: 25 }
 
 let raw: string | null = null
 let current = DEFAULT
