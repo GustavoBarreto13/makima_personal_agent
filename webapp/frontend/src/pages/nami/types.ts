@@ -65,7 +65,7 @@ export interface Card {
   grad?: string | null   // CSS gradient string para o plástico
   // Calculados por get_card_debt_summary (spec 042) — presentes em GET /cards:
   divida_atual?: number     // dívida no ciclo de faturamento atual
-  utilizacao_pct?: number   // 0-100, dívida/limite
+  utilizacao_pct?: number   // 0-100, limite usado: dívida + parcelas a vencer
   taxa_juros_mensal?: number
 }
 
@@ -97,6 +97,7 @@ export interface Subscription {
   color?: string
   icon_url?: string
   next_billing_day?: number  // dia do mês (1–28)
+  dia_util?: number | null   // 5 = quinto dia útil: a data muda a cada mês e vem pronta do servidor
   // Campos da spec 044 (Contas Fixas) — mesma tabela reaproveitada:
   kind?: RecurringKind                  // default 'assinatura' (compat. com dados antigos)
   auto_lancar?: boolean                 // indicador para o job de lançamento automático (spec 048, futuro)
@@ -334,6 +335,7 @@ export interface InboxItem {
   merchant: string | null
   forma: 'credito' | 'debito' | 'pix' | 'boleto' | null
   installments: number
+  parcela_inicial?: number      // 4 = a Nami conheceu a compra na 4ª parcela
   occurred_at: string           // instante com fuso
   data: string                  // AAAA-MM-DD, já no dia de São Paulo
   categoria: string
@@ -402,7 +404,7 @@ export interface SetupInfo {
 
 /** Corpo do POST /setup. Passo pulado vai como `null` ou lista vazia. */
 export interface SetupBody {
-  renda: { valor: number; dia: number } | null
+  renda: { valor: number; dia: number } | { valor: number; dia_util: number } | null
   saldo: number | null
   contas: { name: string; categoria: string; valor: number; dia: number; aproximado: boolean }[]
   cartoes: { name: string; last4: string; due_day: number }[]
@@ -439,6 +441,7 @@ export interface CardInvoices {
   card: {
     id: string; name: string; limite: number; closing_day: number; due_day: number
     divida_atual: number; limite_disponivel: number
+    parcelas_a_vencer?: number    // já ocupam o limite, mas ainda não são dívida
   }
   invoices: Invoice[]
 }

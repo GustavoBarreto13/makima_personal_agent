@@ -12,6 +12,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Salário no quinto dia útil (Nami):** no começo e em Recorrentes, escolha Dia fixo ou Dia útil. A data muda sozinha a cada mês, contando o sábado e pulando domingo e feriado nacional. Editar um recorrente agora tem Desfazer.
 - **Importar fatura em Excel, PDF ou foto (Nami):** além de CSV e OFX. A Nami confere a soma com o total da fatura e, quando a leitura comum não basta, a IA lê. Parcelas das próximas faturas ficam de fora, e tudo continua passando por Pra conferir.
 - **Widgets de todos os agentes (spec 098):** escreva, conclua e veja o dia direto na tela inicial. Captura rápida, tarefas, agenda e Maomao são os principais; cada widget guarda os próprios filtros e nunca mostra diário ou saúde.
 - **Receber de outros apps (spec 099):** compartilhe um link, texto, foto ou PDF com a Makima e escolha para onde vai, com um destino sugerido. O que ficar para depois espera em Guardados.
@@ -38,6 +39,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
+- **Limite do cartão e parcelas da fatura (Nami):** uma compra "4 de 6" importada agora traz também a 5 e a 6, sem repetir na fatura seguinte. O limite disponível desconta as parcelas que ainda vão ser cobradas, como no banco.
 - **Foco no celular:** pausado, o widget e o aviso somavam a pausa ao tempo que faltava. O aviso do fim do foco saía sem som.
 - **Filtros da Kaguya:** as regras avançadas não se perdem ao fechar nem ao sair da tela; "Só no Meu Dia" traz só o de hoje; Quadro e Calendário dizem quais filtros estão ligados; as contagens não misturam subtarefas com tarefas; e o filtro de Lista não some mais ao voltar para a tela.
 - **Avisos:** filtrar por agente não esconde mais o que está esperando você daquele agente.

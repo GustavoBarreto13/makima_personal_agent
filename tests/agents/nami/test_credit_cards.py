@@ -97,6 +97,8 @@ def test_get_card_debt_summary_calcula_utilizacao(mock_project, mock_select):
           "closing_day": 3, "due_day": 10}],
         # Saldo calculado via account_id
         [{"saldo": 2400.0}],
+        # Parcelas que ainda vão ser cobradas: ocupam o limite, mas não são dívida
+        [{"total": 600.0}],
     ]
 
     from agents.nami.tools_credit_cards import get_card_debt_summary
@@ -104,7 +106,7 @@ def test_get_card_debt_summary_calcula_utilizacao(mock_project, mock_select):
 
     assert result["status"] == "ok"
     assert result["total_divida"] == pytest.approx(2400.0)
-    assert result["cards"][0]["utilizacao_pct"] == pytest.approx(48.0)
+    assert result["cards"][0]["utilizacao_pct"] == pytest.approx(60.0)
 
 
 @patch("agents.nami.tools_credit_cards.create_transaction")

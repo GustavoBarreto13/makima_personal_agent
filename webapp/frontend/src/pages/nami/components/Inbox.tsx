@@ -307,7 +307,7 @@ export function Inbox({ inbox, today }: { inbox: Keep<InboxData>; today: string 
     const another = i.kind === 'entrada' ? 'É outra entrada' : i.kind === 'estorno' ? 'É outro estorno' : 'É outro gasto'
     const [yes, no] = i.kind === 'entrada' ? ['É esse', 'É outro'] : ['É essa', 'É outra']
     const name = nameOf(i)
-    const meta = [i.kind === 'entrada' && 'Entrada', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && `em ${i.installments}x`, fmtRelative(i.data, today)].filter(Boolean).join(' · ')
+    const meta = [i.kind === 'entrada' && 'Entrada', i.origem_nome, i.forma && FORMA[i.forma], i.installments > 1 && ((i.parcela_inicial ?? 1) > 1 ? `parcela ${i.parcela_inicial} de ${i.installments}, e as próximas` : `em ${i.installments}x`), fmtRelative(i.data, today)].filter(Boolean).join(' · ')
     const formOpen = panel?.id === i.id && panel.kind === 'form'
     const catOpen = panel?.id === i.id && panel.kind === 'category'
     const showAll = catOpen && !!panel.all

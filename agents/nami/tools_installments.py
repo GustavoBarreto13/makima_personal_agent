@@ -58,6 +58,7 @@ def create_installment_on_cursor(
     first_due: str,
     notes: str = "",
     source: str = "telegram",
+    parcela_inicial: int = 1,
 ) -> tuple[str, list[str]]:
     """Gravar o grupo e as parcelas num cursor já aberto (sem commit: quem chama decide).
 
@@ -73,9 +74,11 @@ def create_installment_on_cursor(
         account_id: Conta de origem, ou None se for cartão.
         card_id: Cartão de origem, ou None se for conta.
         categoria: Categoria válida.
-        first_due: Data da 1ª parcela (AAAA-MM-DD).
+        first_due: Data da parcela `parcela_inicial` (AAAA-MM-DD); quase sempre, a 1ª.
         notes: Observações.
         source: De onde veio o registro.
+        parcela_inicial: Primeira parcela a gravar. Na compra que a Nami conheceu no meio ("4 de 6"), as anteriores já
+            foram pagas em faturas antigas e não viram lançamento.
 
     Returns:
         ``(group_id, ids das parcelas em ordem)``.
@@ -94,7 +97,9 @@ def create_installment_on_cursor(
         {
             "id": group_id, "name": name, "total_valor": float(total_valor), "num_parcelas": int(num_parcelas),
             "valor_parcela": valor_parcela, "conta": origem_nome, "account_id": account_id, "card_id": card_id,
-            "categoria": categoria, "first_due": first_due, "notes": notes or None,
+            "categoria": categoria, "notes": notes or None,
+            # O grupo guarda sempre o dia da 1ª parcela, mesmo que ela não tenha sido gravada
+            "first_due": parcela_date(first_date, 1 - parcela_inicial).isoformat(),
         },
     )
     # account_id/card_id de cada parcela espelham a origem do grupo
@@ -106,7 +111,7 @@ def create_installment_on_cursor(
                 %(card_id)s, %(data)s, %(source)s, %(notes)s, NULL, %(group_id)s, NOW(), FALSE)
     """
     tx_ids: list[str] = []
-    for i in range(num_parcelas):
+    for i in range(parcela_inicial - 1, num_parcelas):
         rotulo = f"{i + 1}/{num_parcelas}"
         tx_ids.append(str(uuid.uuid4()))
         cur.execute(sql_tx, {
@@ -114,7 +119,7 @@ def create_installment_on_cursor(
             # Os centavos que sobram da divisão ficam na 1ª parcela
             "valor": primeira_parcela if i == 0 else valor_parcela,
             "categoria": categoria, "conta": origem_nome, "account_id": account_id, "card_id": card_id,
-            "data": parcela_date(first_date, i).isoformat(), "source": source,
+            "data": parcela_date(first_date, i + 1 - parcela_inicial).isoformat(), "source": source,
             "notes": f"Parcela {rotulo}" + (f" — {notes}" if notes else ""), "group_id": group_id,
         })
     return group_id, tx_ids
@@ -225,7 +230,9 @@ def list_installments(status: str = "ativo") -> dict:
         SELECT
             ig.id, ig.name, ig.total_valor, ig.num_parcelas, ig.valor_parcela,
             ig.conta, ig.account_id, ig.card_id, ig.categoria, ig.first_due::text AS first_due, ig.notes,
-            COUNT(t.id) FILTER (WHERE t.data <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE) AS parcelas_pagas,
+            -- Compra conhecida no meio: as parcelas sem lançamento são as antigas, já pagas
+            COUNT(t.id) FILTER (WHERE t.data <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE)
+              + GREATEST(ig.num_parcelas - COUNT(t.id), 0) AS parcelas_pagas,
             COUNT(t.id) FILTER (WHERE t.data > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE) AS parcelas_pendentes
         FROM installment_groups ig
         LEFT JOIN transactions t ON t.installment_group_id = ig.id
@@ -316,7 +323,8 @@ def get_installment_detail(group_id: str) -> dict:
     group_rows = run_select(
         """
         SELECT id, name, total_valor, num_parcelas, valor_parcela, conta,
-               account_id, card_id, categoria, first_due::text AS first_due, notes
+               account_id, card_id, categoria, first_due::text AS first_due, notes,
+               GREATEST(num_parcelas - (SELECT COUNT(*) FROM transactions t WHERE t.installment_group_id = installment_groups.id), 0) AS antes
         FROM installment_groups
         WHERE id = %(id)s AND deleted = FALSE
         """,
@@ -325,7 +333,9 @@ def get_installment_detail(group_id: str) -> dict:
     if not group_rows:
         return {"status": "error", "message": f"Grupo de parcelas não encontrado: {group_id}"}
 
-    group = group_rows[0]
+    group = dict(group_rows[0])
+    # Parcelas pagas antes de a Nami conhecer a compra: não têm lançamento, mas contam na numeração.
+    antes = int(group.pop("antes", 0) or 0)
 
     # Parcelas individuais em ordem cronológica — numero é a posição (1-based) na
     # linha do tempo, não depende do parse do nome "(N/M)".
@@ -347,7 +357,7 @@ def get_installment_detail(group_id: str) -> dict:
         pdate = date.fromisoformat(row["data"])
         parcelas.append({
             "id": row["id"],
-            "numero": i + 1,
+            "numero": antes + i + 1,
             "data": row["data"],
             "valor": float(row["valor"]),
             "pago": bool(row["pago"]),
@@ -358,7 +368,7 @@ def get_installment_detail(group_id: str) -> dict:
         "status": "ok",
         "group": group,
         "parcelas": parcelas,
-        "parcelas_pagas": sum(1 for p in parcelas if p["pago"]),
+        "parcelas_pagas": antes + sum(1 for p in parcelas if p["pago"]),
         "parcelas_pendentes": sum(1 for p in parcelas if not p["pago"]),
     }
 
@@ -381,7 +391,8 @@ def get_card_installments(card_id: str) -> dict:
     sql = """
         SELECT
             ig.id, ig.name, ig.valor_parcela, ig.num_parcelas,
-            COUNT(t.id) FILTER (WHERE t.data <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE) AS parcelas_pagas,
+            COUNT(t.id) FILTER (WHERE t.data <= (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE)
+              + GREATEST(ig.num_parcelas - COUNT(t.id), 0) AS parcelas_pagas,
             COUNT(t.id) FILTER (WHERE t.data > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AND t.deleted = FALSE) AS parcelas_pendentes,
             MAX(t.data) FILTER (WHERE t.deleted = FALSE) AS last_date
         FROM installment_groups ig

@@ -142,6 +142,7 @@ def _item(row: dict) -> dict:
         "id": row["id"], "kind": row["kind"], "source": row["source"],
         "valor": None if row["valor"] is None else float(row["valor"]),
         "merchant": row["merchant"], "forma": row["forma"], "installments": row["installments"],
+        "parcela_inicial": row.get("parcela_inicial", 1),
         "occurred_at": row["occurred_at"].astimezone(_TZ).isoformat(), "data": row["data"].isoformat(),
         "categoria": row["categoria"], "categoria_origem": row["categoria_origem"],
         "account_id": row["account_id"], "card_id": row["card_id"],
@@ -332,7 +333,8 @@ def inserir_pendencia(cur: Any, lido: dict, *, source: str, app: str | None, tit
 
     Args:
         cur: Cursor da transação.
-        lido: Campos lidos (`kind`, `valor`, `merchant`, `forma`, `installments`, `card_last4`).
+        lido: Campos lidos (`kind`, `valor`, `merchant`, `forma`, `installments`, `card_last4` e, na compra conhecida no
+            meio, `parcela_inicial`).
         source: banco, email ou import.
         app: Pacote do banco, quando conhecido.
         titulo: Título original (só dado).
@@ -354,14 +356,14 @@ def inserir_pendencia(cur: Any, lido: dict, *, source: str, app: str | None, tit
     cur.execute(
         """INSERT INTO nami_inbox (id, kind, source, app_package, raw_title, raw_text, fingerprint, valor, merchant,
                   merchant_norm, forma, installments, card_last4, occurred_at, has_quando, data, categoria, categoria_origem,
-                  account_id, card_id, talvez_de)
+                  account_id, card_id, talvez_de, parcela_inicial)
            VALUES (%(id)s, %(kind)s, %(source)s, %(app)s, %(titulo)s, %(texto)s, %(fp)s, %(valor)s, %(merchant)s,
                   %(norm)s, %(forma)s, %(installments)s, %(card_last4)s, %(quando)s, %(tem)s, %(data)s, %(cat)s, %(cat_origem)s,
-                  %(account_id)s, %(card_id)s, %(talvez)s)""",
+                  %(account_id)s, %(card_id)s, %(talvez)s, %(inicial)s)""",
         {**lido, "id": novo, "source": source, "app": app, "titulo": _texto_limpo(titulo)[:MAX_TITULO],
          "texto": _texto_limpo(texto)[:MAX_TEXTO], "fp": fingerprint, "norm": norm, "quando": ocorreu, "tem": tem_hora, "data": data,
          "cat": categoria, "cat_origem": categoria_origem, "account_id": account_id, "card_id": card_id,
-         "talvez": psycopg2.extras.Json(talvez) if talvez else None})
+         "talvez": psycopg2.extras.Json(talvez) if talvez else None, "inicial": lido.get("parcela_inicial", 1)})
     return novo
 
 
@@ -407,8 +409,9 @@ def _efeito(rows: list[dict], year: int, month: int, hoje: date, since: date | N
             # venceu antes do recomeço não estava reservada: tirá-la soltaria a parcela de outro empréstimo.
             loan_pendente += loan["valor"]
         demais, primeira = split_installments(valor, r["installments"])
-        for i in range(r["installments"]):
-            dia = parcela_date(r["data"], i)
+        inicial = r.get("parcela_inicial", 1)       # compra conhecida no meio: `data` é o dia desta parcela
+        for i in range(inicial - 1, r["installments"]):
+            dia = parcela_date(r["data"], i + 1 - inicial)
             if (dia.year, dia.month) == (year, month):
                 inbox += primeira if i == 0 else demais
     return {
@@ -422,7 +425,8 @@ def _efeito(rows: list[dict], year: int, month: int, hoje: date, since: date | N
 def _grupos_parcelados(cur: Any) -> list[dict]:
     """Buscar compras parceladas ativas no cartão junto com suas parcelas ainda não apagadas."""
     cur.execute(
-        """SELECT id, name, card_id, total_valor, num_parcelas, first_due
+        """SELECT id, name, card_id, total_valor, num_parcelas, first_due, valor_parcela,
+                  GREATEST(num_parcelas - (SELECT COUNT(*) FROM transactions t WHERE t.installment_group_id = installment_groups.id), 0) AS antes
              FROM installment_groups
             WHERE deleted = FALSE AND card_id IS NOT NULL
             ORDER BY first_due DESC, id"""
@@ -713,7 +717,9 @@ def _conferir_estorno_parcelado(cur: Any, row: dict, group_id: str, card_id: str
     if row["kind"] != "estorno" or row["valor"] is None or not card_id:
         return erro("invalid", "Só dá para cancelar parcelas com um estorno no cartão.")
     cur.execute(
-        "SELECT id, name, card_id, total_valor, num_parcelas, deleted FROM installment_groups WHERE id = %s FOR UPDATE",
+        "SELECT id, name, card_id, total_valor, num_parcelas, valor_parcela, deleted, "
+        "GREATEST(num_parcelas - (SELECT COUNT(*) FROM transactions t WHERE t.installment_group_id = installment_groups.id), 0) AS antes "
+        "FROM installment_groups WHERE id = %s FOR UPDATE",
         (group_id,),
     )
     grupo = cur.fetchone()
@@ -811,7 +817,9 @@ def _lancar(
             return conferido
         cobradas, futuras = conferido["cobradas"], conferido["futuras"]
         canceladas = [p["id"] for p in futuras]
-        valor_cobrado = round(sum(float(p["valor"]) for p in cobradas), 2)
+        # O banco devolve também as parcelas pagas antes de a Nami conhecer a compra.
+        antigas = conferido["grupo"]["antes"] * float(conferido["grupo"]["valor_parcela"])
+        valor_cobrado = round(sum(float(p["valor"]) for p in cobradas) + antigas, 2)
         # Cancela (apagado lógico) as parcelas futuras e o grupo na mesma transação do estorno.
         cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = ANY(%s)", (canceladas,))
         cur.execute("UPDATE installment_groups SET deleted = TRUE WHERE id = %s", (inst_refund_id,))
@@ -836,7 +844,7 @@ def _lancar(
         group_id, tx_ids = create_installment_on_cursor(
             cur, name=nome, total_valor=float(row["valor"]), num_parcelas=row["installments"], origem_nome=origem,
             account_id=account_id, card_id=card_id, categoria=row["categoria"], first_due=row["data"].isoformat(),
-            source="banco")
+            source="banco", parcela_inicial=row["parcela_inicial"])
         tx_id = tx_ids[0]
     else:
         categoria = row["categoria"]

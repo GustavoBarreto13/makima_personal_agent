@@ -8,7 +8,7 @@ import { Button, CollectionBody, CollectionLayout, CountUp, EmptyState, Icon, Ic
 import { cx } from '../../../design/ui/primitives'
 import { RecurringForm } from '../components/RecurringForm'
 import { useNami } from '../context'
-import { dueDay, KIND_ONE, kindOf, makeRecurringSchema, summarize } from '../lib/recurring'
+import { dueText, KIND_ONE, kindOf, makeRecurringSchema, summarize } from '../lib/recurring'
 import { useLoad } from '../lib/useLoad'
 import { namiApi } from '../namiApi'
 import type { RecurringStatusItem } from '../types'
@@ -41,7 +41,7 @@ export function Recurring() {
         <span className="ds-lead"><Icon name={kind === 'renda' ? 'income' : kind === 'assinatura' ? 'recurring' : 'invoice'} size={18} /></span>
         <span className="ds-t">
           <b>{it.name}</b>
-          <span>{KIND_ONE[kind]} · dia {dueDay(it)}{it.conta ? ` · ${it.conta}` : ''}{it.ciclo === 'anual' ? ' · anual' : ''}</span>
+          <span>{KIND_ONE[kind]} · {dueText(it)}{it.conta ? ` · ${it.conta}` : ''}{it.ciclo === 'anual' ? ' · anual' : ''}</span>
         </span>
         <StatusChip status={CHIP[it.cycle_status]} label={label} />
         {/* atrasada ganha cor de alerta; renda ganha cor de entrada */}

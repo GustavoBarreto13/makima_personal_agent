@@ -30,6 +30,7 @@ describe('cada ação da Nami volta do jeito certo', () => {
     [{ type: 'transfer-deleted', id: 'p1', body }, 'createTransfer', [body]],
     [{ type: 'installment', id: 'g1' }, 'deleteInstallment', ['g1']],
     [{ type: 'installment-deleted', id: 'g1', body }, 'createInstallment', [body]],
+    [{ type: 'subscription-edited', id: 's1', body }, 'updateSubscription', ['s1', body]],
     [{ type: 'subscription-deleted', id: 's1', body }, 'createSubscription', [body]],
     [{ type: 'budget-deleted', body }, 'createBudget', [body]],
     [{ type: 'shopping-item-deleted', listId: 'l1', name: 'Arroz' }, 'addShoppingItems', ['l1', 'Arroz']],

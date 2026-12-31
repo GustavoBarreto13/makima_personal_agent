@@ -106,6 +106,21 @@ describe('Recorrentes', () => {
     })
   })
 
+  it('salário passa ao quinto dia útil: a data fica com o servidor e o Desfazer volta ao dia fixo', async () => {
+    const user = open('#recorrentes')
+    await user.click(await screen.findByRole('button', { name: 'Editar Salário' }))
+    const d = await dialog('Editar Salário')
+    await user.click(within(d).getByRole('button', { name: 'Dia útil' }))
+    expect(await within(d).findByText(/quinta-feira, 7 de janeiro/)).toBeTruthy()
+    await user.click(within(d).getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.updateSubscription).toHaveBeenCalledTimes(1))
+    expect(api.updateSubscription.mock.calls[0][1]).toMatchObject({ dia_util: 5 })
+    expect(api.updateSubscription.mock.calls[0][1]).not.toHaveProperty('next_billing')
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.updateSubscription).toHaveBeenCalledTimes(2))
+    expect(api.updateSubscription.mock.calls[1][1]).toMatchObject({ dia_util: 0, next_billing_day: 5 })
+  })
+
   it('entrada recorrente só aceita conta (não cartão) e vira kind "renda"', async () => {
     const user = open('#recorrentes')
     await user.click(await screen.findByRole('button', { name: 'Novo recorrente' }))

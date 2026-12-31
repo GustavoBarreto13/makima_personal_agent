@@ -8,17 +8,25 @@ import { useHotkeys } from '../../../design/headless/useHotkeys'
 import { Button, CancelButton, Field, Input, Modal, MoneyInput, NumberInput, SegmentedControl, SettingRow, Select, Toggle } from '../../../design'
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { useNami } from '../context'
-import { dueDay, KIND_ONE, kindOf, nextBillingDate } from '../lib/recurring'
+import { changeFrom, dueDay, KIND_ONE, kindOf, MAX_BUSINESS_DAY, nextBillingDate } from '../lib/recurring'
 import { namiApi } from '../namiApi'
 import type { RecurringKind, RecurringStatusItem } from '../types'
+import { BusinessDayHint, DayRule } from './BusinessDay'
 
 // Rascunho do formulário (tudo que a pessoa pode editar). `valor` é null enquanto o campo está vazio; `auto` = lançar a despesa sozinho no vencimento.
-interface Draft { name: string; kind: RecurringKind; valor: number | null; day: number; ciclo: 'mensal' | 'anual'; conta: string; categoria: string; auto: boolean }
+// `util` = cai num dia útil (`nth`), e não num dia fixo (`day`); os dois ficam guardados ao trocar de um para o outro.
+interface Draft { name: string; kind: RecurringKind; valor: number | null; day: number; util: boolean; nth: number; ciclo: 'mensal' | 'anual'; conta: string; categoria: string; auto: boolean }
 // Mensagem de erro por campo (campo ausente = sem erro).
 type Errors = Partial<Record<'name' | 'valor' | 'day' | 'conta', string>>
 
 // Categoria sugerida ao trocar o tipo (só vale para recorrente novo; editar mantém a categoria gravada).
 const DEFAULT_CATEGORY: Record<RecurringKind, string> = { assinatura: 'Assinaturas', conta_fixa: 'Moradia', renda: 'Receita' }
+
+/** Como o recorrente estava, para o Desfazer da edição e o da remoção. */
+const before = (item: RecurringStatusItem) => ({
+  name: item.name, valor: item.valor_cadastrado ?? item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), auto_lancar: item.auto_lancar,
+  next_billing: item.next_billing, ...(item.dia_util ? { dia_util: item.dia_util } : { dia_util: 0, next_billing_day: dueDay(item) }),
+})
 
 // `item = null` cria um recorrente novo; com item, edita (e libera "Remover").
 export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | null; onClose: () => void }) {
@@ -29,6 +37,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
     const kind = item ? kindOf(item) : 'conta_fixa'
     return {
       name: item?.name ?? '', kind, valor: item?.valor_cadastrado ?? item?.valor ?? null, day: item ? dueDay(item) : Number(today.slice(8)),
+      util: Boolean(item?.dia_util), nth: item?.dia_util ?? 5,
       ciclo: (item?.ciclo as 'mensal' | 'anual') ?? 'mensal', conta: item?.conta ?? nami.defaultSource?.name ?? '',
       categoria: item?.categoria ?? DEFAULT_CATEGORY[kind], auto: item?.auto_lancar ?? kind === 'assinatura',
     }
@@ -54,20 +63,24 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
     const e: Errors = {}
     if (!d.name.trim()) e.name = 'Dê um nome (ex.: Luz, Netflix, Salário).'
     if (d.valor === null || !(d.valor > 0)) e.valor = 'Informe o valor.'
-    if (!Number.isInteger(d.day) || d.day < 1 || d.day > 31) e.day = 'Dia de 1 a 31.'
+    if (d.util) { if (!Number.isInteger(d.nth) || d.nth < 1 || d.nth > MAX_BUSINESS_DAY) e.day = `De 1 a ${MAX_BUSINESS_DAY}.` }
+    else if (!Number.isInteger(d.day) || d.day < 1 || d.day > 31) e.day = 'Dia de 1 a 31.'
     if (!d.conta) e.conta = d.kind === 'renda' ? 'Escolha a conta que recebe.' : 'Escolha a conta ou o cartão.'
     if (Object.keys(e).length) { setErrors(e); return }
     setSaving(true)
     try {
-      const body = { name: d.name.trim(), valor: d.valor as number, ciclo: d.ciclo, conta: d.conta, kind: d.kind, auto_lancar: d.auto, next_billing_day: d.day }
+      const body = { name: d.name.trim(), valor: d.valor as number, ciclo: d.ciclo, conta: d.conta, kind: d.kind, auto_lancar: d.auto }
+      // No dia útil, a data de cada mês é conta do servidor.
+      const fixed = (from: string) => ({ next_billing_day: d.day, next_billing: nextBillingDate(d.day, from) })
       if (item) {
-        await namiApi.updateSubscription(item.id, { ...body, ...(d.day !== dueDay(item) ? { next_billing: nextBillingDate(d.day, today) } : {}) })
+        const ruleChanged = d.util ? d.nth !== item.dia_util : Boolean(item.dia_util) || d.day !== dueDay(item)
+        const when = !ruleChanged ? {} : d.util ? { dia_util: d.nth } : { ...fixed(changeFrom(item.next_billing, today)), dia_util: 0 }
+        await namiApi.updateSubscription(item.id, { ...body, ...when })
       } else {
-        await namiApi.createSubscription({ ...body, categoria: d.categoria, next_billing: nextBillingDate(d.day, today) })
+        await namiApi.createSubscription({ ...body, categoria: d.categoria, ...(d.util ? { dia_util: d.nth } : fixed(today)) })
       }
-      nami.noUndo()
-      toast(item ? 'Recorrente atualizado' : `${KIND_ONE[d.kind]} cadastrada: ${d.name.trim()}`, { tone: 'success' })
-      
+      if (item) nami.offerUndo(`Editado: ${item.name}`, { type: 'subscription-edited', id: item.id, body: before(item) })
+      else { nami.noUndo(); toast(`${KIND_ONE[d.kind]} cadastrada: ${d.name.trim()}`, { tone: 'success' }) }
       nami.reload()
       kept.done()
       onClose()
@@ -90,10 +103,7 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
       nami.offerUndo(`Removido: ${item.name}`, {
         type: 'subscription-deleted',
         id: item.id,
-        body: {
-          name: item.name, valor: item.valor_cadastrado ?? item.valor, ciclo: item.ciclo, conta: item.conta, kind: kindOf(item), categoria: item.categoria,
-          auto_lancar: item.auto_lancar, next_billing: item.next_billing, next_billing_day: dueDay(item),
-        },
+        body: { ...before(item), categoria: item.categoria },
       })
       
       kept.done()
@@ -126,11 +136,14 @@ export function RecurringForm({ item, onClose }: { item: RecurringStatusItem | n
         options={[{ value: 'conta_fixa', label: 'Conta fixa', icon: 'invoice' }, { value: 'assinatura', label: 'Assinatura', icon: 'recurring' }, { value: 'renda', label: 'Entrada', icon: 'income' }]}
       />
       <Field label="Nome" error={errors.name}>{(a) => <Input {...a} data-autofocus="" value={d.name} placeholder={d.kind === 'renda' ? 'Ex.: Salário' : d.kind === 'assinatura' ? 'Ex.: Netflix' : 'Ex.: Luz'} autoComplete="off" onChange={(e) => set({ name: e.target.value })} />}</Field>
+      <DayRule util={Boolean(d.util)} onChange={(util) => set({ util })} />
       <div className="ds-cols2" style={{ gap: 12 }}>
         <Field label={d.kind === 'conta_fixa' ? 'Valor esperado' : 'Valor'} hint={d.kind === 'conta_fixa' ? 'Você confirma o valor real quando pagar.' : undefined} error={errors.valor}>
           {(a) => <MoneyInput {...a} value={d.valor} onChange={(valor) => set({ valor })} />}
         </Field>
-        <Field label="Dia do mês" error={errors.day}>{(a) => <NumberInput {...a} min={1} max={31} value={d.day} onChange={(e) => set({ day: Number(e.target.value) })} />}</Field>
+        {d.util
+          ? <Field label="Qual dia útil" hint={<BusinessDayHint n={d.nth} />} error={errors.day}>{(a) => <NumberInput {...a} min={1} max={MAX_BUSINESS_DAY} value={d.nth} onChange={(e) => set({ nth: Number(e.target.value) })} />}</Field>
+          : <Field label="Dia do mês" error={errors.day}>{(a) => <NumberInput {...a} min={1} max={31} value={d.day} onChange={(e) => set({ day: Number(e.target.value) })} />}</Field>}
       </div>
       <div className="ds-cols2" style={{ gap: 12 }}>
         <Field label={d.kind === 'renda' ? 'Cai em' : 'Paga com'} error={errors.conta}>

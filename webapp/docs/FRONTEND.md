@@ -200,7 +200,7 @@ formulário faz gasto, entrada e transferência (para um cartão = pagar a fatur
 | `lib/undo.ts`, `lib/setup.ts`, `lib/pay.ts` | Pilha de Desfazer, regras do começo e do pagamento |
 | `lib/txSchema.ts`, `lib/recurring.ts` | Esquemas de coleção (lançamentos, recorrentes) e regras puras (próximo vencimento, resumo) |
 | `lib/useLoad.ts` | Estados carregando/erro/dados de cada tela |
-| `components/` | `NavMenu`, `SetupWizard`, `Inbox`, `InboxForm`, `NextDue`, `MonthDetails`, `EntryCapture`, `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `AccountForm`, `LoanForms`, `TxRow` |
+| `components/` | `NavMenu`, `SetupWizard`, `Inbox`, `InboxForm`, `NextDue`, `MonthDetails`, `EntryCapture`, `EntryForm`, `PayModal`, `CardForm`, `RecurringForm`, `BusinessDay` (dia fixo ou dia útil), `AccountForm`, `LoanForms`, `TxRow` |
 | `nami.css` | Só o que o DS não tem (barra do mês, valores, linhas de ação), com tokens `--ds-*` |
 | `testApi.ts` | API simulada para os testes de tela |
 

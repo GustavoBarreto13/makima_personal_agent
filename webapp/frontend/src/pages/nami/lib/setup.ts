@@ -1,6 +1,7 @@
 // Regras do assistente de começo, sem tela: o rascunho, a conferência de cada passo e o corpo que vai ao servidor.
 
 import type { SetupBody, SetupInfo } from '../types'
+import { MAX_BUSINESS_DAY } from './recurring'
 
 export interface BillDraft { key: string; name: string; categoria: string; on: boolean; custom: boolean; valor: number | null; dia: string; aproximado: boolean }
 export interface CardDraft { name: string; last4: string; due: string }
@@ -10,6 +11,9 @@ export interface SetupDraft {
   step: number
   renda: number | null
   rendaDia: string
+  /** true = cai num dia útil (`rendaUtil`), e não num dia fixo (`rendaDia`). Os dois ficam guardados ao trocar. */
+  rendaNoUtil: boolean
+  rendaUtil: string
   saldo: number | null
   bills: BillDraft[]
   cards: CardDraft[]
@@ -17,10 +21,11 @@ export interface SetupDraft {
 }
 
 export const EMPTY_CARD: CardDraft = { name: '', last4: '', due: '' }
-export const EMPTY_DRAFT: SetupDraft = { step: 0, renda: null, rendaDia: '', saldo: null, bills: [], cards: [EMPTY_CARD], skipped: [false, false, false] }
+export const EMPTY_DRAFT: SetupDraft = { step: 0, renda: null, rendaDia: '', rendaNoUtil: false, rendaUtil: '5', saldo: null, bills: [], cards: [EMPTY_CARD], skipped: [false, false, false] }
 
 /** Só algarismos, com tamanho máximo ("dia 5" → "5"). */
 export const digits = (text: string, max: number) => text.replace(/\D/g, '').slice(0, max)
+const validBusinessDay = (d: string) => Number(d) >= 1 && Number(d) <= MAX_BUSINESS_DAY
 const validDay = (d: string) => Number(d) >= 1 && Number(d) <= 31
 
 /** Junta as sugestões do servidor ao rascunho, sem mexer no que já foi escolhido. */
@@ -36,7 +41,8 @@ export function stepErrors(d: SetupDraft, step: number): Record<string, string> 
   const e: Record<string, string> = {}
   if (step === 0) {
     if (d.renda === null || !(d.renda > 0)) e.renda = 'Ponha um valor aproximado, ou toque em “Pular por agora”.'
-    if (!validDay(d.rendaDia)) e.rendaDia = 'Um dia de 1 a 31.'
+    if (d.rendaNoUtil) { if (!validBusinessDay(d.rendaUtil)) e.rendaUtil = `De 1 a ${MAX_BUSINESS_DAY}.` }
+    else if (!validDay(d.rendaDia)) e.rendaDia = 'Um dia de 1 a 31.'
   }
   if (step === 1) {
     const chosen = d.bills.filter((b) => b.on)
@@ -62,7 +68,7 @@ export function stepErrors(d: SetupDraft, step: number): Record<string, string> 
 export function toBody(d: SetupDraft): SetupBody | null {
   const [noIncome, noBills, noCards] = d.skipped
   const body: SetupBody = {
-    renda: noIncome || d.renda === null ? null : { valor: d.renda, dia: Number(d.rendaDia) },
+    renda: noIncome || d.renda === null ? null : { valor: d.renda, ...(d.rendaNoUtil ? { dia_util: Number(d.rendaUtil) } : { dia: Number(d.rendaDia) }) },
     saldo: d.saldo,
     contas: noBills ? [] : d.bills.filter((b) => b.on).map((b) => ({ name: b.name.trim(), categoria: b.categoria, valor: b.valor as number, dia: Number(b.dia), aproximado: b.aproximado })),
     cartoes: noCards ? [] : d.cards.map((c) => ({ name: c.name.trim(), last4: c.last4, due_day: Number(c.due) })),

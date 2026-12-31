@@ -21,6 +21,7 @@ import psycopg2.extras  # Para ler linhas como dicionário
 import psycopg2  # Para reconhecer falha de banco e responder com texto amigável
 
 from agents.db import run_select, run_dml, get_conn
+from agents.nami.dia_util import MAXIMO, dia_util_do_mes, proximo_dia_util
 from agents.nami.recomeco import antes_do_recomeco
 from agents.nami.schema import ensure_schema, sem_erro_cru
 
@@ -1031,6 +1032,12 @@ def delete_subscription(id: str) -> dict:
         return {"status": "error", "message": str(e)}
 
 
+def _no_dia_util(vencimento: str, n: int) -> str:
+    """Trocar o dia de um vencimento (texto ISO) pelo n-ésimo dia útil do mesmo mês"""
+    mes = date.fromisoformat(vencimento)
+    return dia_util_do_mes(mes.year, mes.month, n).isoformat()
+
+
 def create_subscription(
     name: str,
     valor: float,
@@ -1041,6 +1048,7 @@ def create_subscription(
     notes: str = "",
     kind: str = "assinatura",
     auto_lancar: bool | None = None,
+    dia_util: int | None = None,
 ) -> dict:
     """Cadastra uma nova recorrência: assinatura OU conta fixa (spec 044).
 
@@ -1059,6 +1067,9 @@ def create_subscription(
                        confirmar com mark_subscription_paid grava uma Receita, não Despesa).
         auto_lancar  — Se None, usa o padrão por kind (assinatura=True; conta_fixa e renda=False
                        — FR-002). Contas fixas e rendas exigem confirmação manual do valor real.
+        dia_util     — Para o que cai num dia útil, e não num dia fixo: 5 = "quinto dia útil" (1 a 15).
+                       A data de cada mês é calculada aqui: conta o sábado e pula domingo e feriado nacional.
+                       Nesse caso, mande next_billing vazio ("").
 
     Retorna "status": "ok" com o ID criado, ou "status": "error" se algo for inválido.
     """
@@ -1072,6 +1083,17 @@ def create_subscription(
     # Padrão por kind (FR-002) quando o chamador não decidiu explicitamente
     if auto_lancar is None:
         auto_lancar = kind == "assinatura"
+
+    # "Quinto dia útil": a data vem da regra. Se veio um vencimento, dele só vale o mês.
+    if dia_util:
+        if not 1 <= dia_util <= MAXIMO:
+            return {"status": "error", "message": f"O dia útil precisa ser entre 1 e {MAXIMO}."}
+        if not ensure_schema():
+            return {"status": "error", "message": "Não consegui salvar agora. Tente de novo em um minuto."}
+        try:
+            next_billing = _no_dia_util(next_billing, dia_util) if next_billing else proximo_dia_util(dia_util, _today_date()).isoformat()
+        except ValueError:
+            return {"status": "error", "message": f"next_billing inválido: '{next_billing}'. Use o formato AAAA-MM-DD."}
 
     # Valida o formato da data antes de mandar ao banco — erro amigável em vez
     # de exceção do PostgreSQL (ex.: "2026-13-45" seria rejeitado só no INSERT)
@@ -1105,9 +1127,9 @@ def create_subscription(
 
     # Monta a query de inserção na tabela de assinaturas
     # status 'ativa' é o valor inicial — pode ser alterado depois via update_subscription
-    sql = """
-        INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, conta, account_id, card_id, categoria, status, notes, kind, auto_lancar, created_at)
-        VALUES (%(id)s, %(name)s, %(valor)s, %(ciclo)s, %(next_billing)s, %(conta)s, %(account_id)s, %(card_id)s, %(categoria)s, 'ativa', %(notes)s, %(kind)s, %(auto_lancar)s, NOW())
+    sql = f"""
+        INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, conta, account_id, card_id, categoria, status, notes, kind, auto_lancar, created_at{", dia_util" if dia_util else ""})
+        VALUES (%(id)s, %(name)s, %(valor)s, %(ciclo)s, %(next_billing)s, %(conta)s, %(account_id)s, %(card_id)s, %(categoria)s, 'ativa', %(notes)s, %(kind)s, %(auto_lancar)s, NOW(){", %(dia_util)s" if dia_util else ""})
     """
 
     params = {
@@ -1123,6 +1145,7 @@ def create_subscription(
         "notes":        notes or None,  # None = NULL no banco
         "kind":         kind,
         "auto_lancar":  auto_lancar,
+        "dia_util":     dia_util or None,
     }
 
     try:
@@ -1130,7 +1153,7 @@ def create_subscription(
         # Retorna confirmação com um resumo legível da assinatura criada
         label = {"conta_fixa": "Conta fixa", "renda": "Renda"}.get(kind, "Assinatura")
         _touch_calendar()
-        return {"status": "ok", "id": sub_id, "message": f"{label} criada: {name} R${float(valor):.2f}/{ciclo}"}
+        return {"status": "ok", "id": sub_id, "next_billing": next_billing, "message": f"{label} criada: {name} R${float(valor):.2f}/{ciclo}"}
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
@@ -1163,8 +1186,11 @@ def list_subscriptions(status: str = "ativa", kind: str = "") -> dict:
         where.append("kind = %(kind)s")
         params["kind"] = kind
 
+    # Banco ainda sem a coluna nova: a lista continua abrindo, só sem a regra do dia útil.
+    coluna_dia_util = "dia_util" if ensure_schema() else "NULL::integer AS dia_util"
+
     sql = f"""
-        SELECT id, name, valor, ciclo, next_billing::text AS next_billing,
+        SELECT id, name, valor, ciclo, next_billing::text AS next_billing, {coluna_dia_util},
                conta, categoria, status, notes,
                COALESCE(kind, 'assinatura') AS kind,
                COALESCE(auto_lancar, TRUE)  AS auto_lancar
@@ -1194,6 +1220,32 @@ def list_subscriptions(status: str = "ativa", kind: str = "") -> dict:
         return {"status": "error", "message": str(e)}
 
 
+def _vencimento_ao_mudar(antes: dict, dia_util: int, ciclo: str, pedido: str) -> str:
+    """Dizer o próximo vencimento quando a regra do dia muda, sem trocar de ciclo
+
+    Quem já recebeu o salário de janeiro tem o próximo em fevereiro, e ele continua em fevereiro: só o dia muda.
+
+    Args:
+        antes: `next_billing` (texto ISO ou None) da recorrência antes da mudança.
+        dia_util: Regra nova; 0 = dia fixo.
+        ciclo: "mensal" ou "anual".
+        pedido: Vencimento informado por quem chamou, ou vazio. No dia útil, dele só vale o mês.
+
+    Raises:
+        ValueError: Quando `pedido` não é uma data.
+    """
+    if not dia_util:
+        return date.fromisoformat(pedido).isoformat() if pedido else ""
+    if pedido:
+        return _no_dia_util(pedido, dia_util)
+    hoje, gravado = _today_date(), antes["next_billing"]
+    if not gravado:
+        return proximo_dia_util(dia_util, hoje).isoformat()
+    # Meses esquecidos não voltam: um vencimento mensal antigo passa para o mês de hoje.
+    base = gravado if ciclo == "anual" else max(gravado, hoje.replace(day=1).isoformat())
+    return _no_dia_util(base, dia_util)
+
+
 def update_subscription(
     id: str,
     name: str = "",
@@ -1205,6 +1257,7 @@ def update_subscription(
     notes: str = "",
     kind: str = "",
     auto_lancar: bool | None = None,
+    dia_util: int | None = None,
 ) -> dict:
     """Atualiza campos de uma assinatura ou conta fixa existente.
 
@@ -1217,8 +1270,11 @@ def update_subscription(
         status       — Novo status: "ativa", "pausada" ou "cancelada"
         kind         — "assinatura", "conta_fixa" ou "renda" — permite reclassificar
         auto_lancar  — Liga/desliga o lançamento automático (spec 044/048)
+        dia_util     — 5 = passa a cair no quinto dia útil (1 a 15); a data é calculada aqui, não mande next_billing.
+                       0 = volta a ser dia fixo; mande junto next_billing com a próxima data.
 
-    Retorna "status": "ok" se atualizado, "status": "error" se não encontrada ou inválida.
+    Retorna "status": "ok" se atualizado, "status": "error" se não encontrada ou inválida. Ao mudar o dia útil, traz
+    `next_billing` (a próxima data) e `desfazer`: os argumentos para chamar esta mesma função e voltar ao que era.
     """
     # Lista de cláusulas SET — começa com updated_at para registrar quando foi alterado
     sets = ["updated_at = NOW()"]
@@ -1242,6 +1298,28 @@ def update_subscription(
             return {"status": "error", "message": "ciclo deve ser 'mensal' ou 'anual'"}
         sets.append("ciclo = %(ciclo)s")
         params["ciclo"] = ciclo
+
+    desfazer = None
+    if dia_util is not None:
+        if not 0 <= dia_util <= MAXIMO:
+            return {"status": "error", "message": f"O dia útil precisa ser entre 1 e {MAXIMO} (0 volta ao dia fixo)."}
+        if not ensure_schema():
+            return {"status": "error", "message": "Não consegui salvar agora. Tente de novo em um minuto."}
+        atual = run_select("SELECT next_billing::text AS next_billing, ciclo, dia_util FROM subscriptions WHERE id = %(id)s", {"id": id})
+        if not atual:
+            return {"status": "error", "message": f"Assinatura não encontrada: {id}"}
+        antes = atual[0]
+        try:
+            next_billing = _vencimento_ao_mudar(antes, dia_util, ciclo or antes["ciclo"], next_billing)
+        except ValueError:
+            return {"status": "error", "message": f"next_billing inválido: '{next_billing}'. Use o formato AAAA-MM-DD."}
+        desfazer = {"id": id, "dia_util": antes["dia_util"] or 0, "next_billing": antes["next_billing"] or ""}
+        sets.append("dia_util = %(dia_util)s")
+        params["dia_util"] = dia_util or None
+        # O dia fixo guardado sai quando a regra passa a ser outra; na volta, vale o dia da data informada.
+        if dia_util or next_billing:
+            sets.append("next_billing_day = %(dia_fixo)s")
+            params["dia_fixo"] = None if dia_util else date.fromisoformat(next_billing).day
 
     if next_billing:
         sets.append("next_billing = %(next_billing)s")
@@ -1306,7 +1384,8 @@ def update_subscription(
             return {"status": "error", "message": f"Assinatura não encontrada: {id}"}
 
         _touch_calendar()
-        return {"status": "ok", "message": "Assinatura atualizada"}
+        resposta = {"status": "ok", "message": "Assinatura atualizada"}
+        return {**resposta, "next_billing": next_billing, "desfazer": desfazer} if desfazer else resposta
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
@@ -1354,9 +1433,9 @@ def _cycle_due_date(sub: dict, today: date) -> date | None:
     """Vencimento do ciclo corrente de uma recorrência, ou None se ela não vence este mês.
 
     Usa `next_billing_day` (dia do mês, estável entre rolagens); sem ele, cai no dia do
-    `next_billing` (compat. com recorrências criadas antes do campo existir). Recorrência
-    anual só vence no mês de cobrança. Função pura — `_cycle_status` e o plano do mês usam a
-    mesma regra.
+    `next_billing` (compat. com recorrências criadas antes do campo existir). Com `dia_util`, a
+    data é o n-ésimo dia útil do mês e muda de um mês para o outro. Recorrência anual só vence no
+    mês de cobrança. Função pura — `_cycle_status` e o plano do mês usam a mesma regra.
     """
     from calendar import monthrange
 
@@ -1373,16 +1452,19 @@ def _cycle_due_date(sub: dict, today: date) -> date | None:
         if today.month != billing_month:
             return None
 
+    if sub.get("dia_util"):
+        return dia_util_do_mes(today.year, today.month, sub["dia_util"])
     return date(today.year, today.month, min(day, monthrange(today.year, today.month)[1]))
 
 
-def _roll_billing_date(current: date, ciclo: str, anchor_day: int | None = None) -> date:
+def _roll_billing_date(current: date, ciclo: str, anchor_day: int | None = None, dia_util: int | None = None) -> date:
     """Próximo vencimento de uma recorrência — função pura, sem banco.
 
     Mensal avança 1 mês e anual 1 ano. O dia vem de `anchor_day` (dia de cobrança original,
     estável entre rolagens) e é ajustado ao último dia do mês quando ele não existe
     (31 → 30 em abril, 28/29 em fevereiro). Como a âncora nunca é sobrescrita, a conta do
     dia 31 volta ao 31 nos meses que têm — antes ela derivava para o dia 28 para sempre.
+    Com `dia_util` (5 = quinto dia útil), a data é calculada de novo em cada mês.
     """
     from calendar import monthrange
 
@@ -1392,7 +1474,14 @@ def _roll_billing_date(current: date, ciclo: str, anchor_day: int | None = None)
     else:
         year = current.year + (1 if current.month == 12 else 0)
         month = 1 if current.month == 12 else current.month + 1
+    if dia_util:
+        return dia_util_do_mes(year, month, dia_util)
     return date(year, month, min(day, monthrange(year, month)[1]))
+
+
+def _ciclo_seguinte(sub: dict, vence: date) -> date:
+    """Vencimento seguinte a `vence`, pela regra da recorrência (dia fixo ou dia útil)"""
+    return _roll_billing_date(vence, sub["ciclo"], sub.get("next_billing_day"), sub.get("dia_util"))
 
 
 def valores_esperados(dia: date) -> dict[str, float]:
@@ -1573,7 +1662,7 @@ def _ultimo_vencido(sub: dict, vence: date, dia: date) -> date | None:
     """Andar do vencimento gravado até o último que já passou em `dia`; None se nem o gravado chegou"""
     if vence > dia:
         return None
-    while (seguinte := _roll_billing_date(vence, sub["ciclo"], sub.get("next_billing_day"))) <= dia:
+    while (seguinte := _ciclo_seguinte(sub, vence)) <= dia:
         vence = seguinte
     return vence
 
@@ -1597,7 +1686,7 @@ def vencimento_a_lancar(sub: dict, hoje: date) -> date | None:
 def _pula_quitados(sub: dict, vence: date, quitados: set[date]) -> date:
     """Andar a partir de um vencimento até o primeiro ciclo cujo mês não está em `quitados`"""
     while vence.replace(day=1) in quitados:
-        vence = _roll_billing_date(vence, sub["ciclo"], sub.get("next_billing_day"))
+        vence = _ciclo_seguinte(sub, vence)
     return vence
 
 
@@ -1629,9 +1718,9 @@ def ciclo_e_proximo(sub: dict, dia: date, pagos: set[tuple[str, date]], quitados
     proximo = gravado or _today_date()
     # Vencimento que já chegou sempre anda; sem isso, o job lançaria a mesma conta todo dia.
     if gravado is None or gravado <= dia or gravado.replace(day=1) in ocupados:
-        proximo = _roll_billing_date(proximo, sub["ciclo"], sub.get("next_billing_day"))
+        proximo = _ciclo_seguinte(sub, proximo)
     while pago and proximo <= pago:
-        proximo = _roll_billing_date(proximo, sub["ciclo"], sub.get("next_billing_day"))
+        proximo = _ciclo_seguinte(sub, proximo)
     return pago, _pula_quitados(sub, proximo, ocupados)
 
 
@@ -1670,7 +1759,7 @@ def advance_billing_on_cursor(cur, sub: dict, transaction_id: str, dia: date, gu
                         {"token": transaction_id, "payload": json.dumps({"subscription_id": sub["id"], "parado": True})})
             return
     else:
-        depois = _roll_billing_date(antes or _today_date(), sub["ciclo"], sub.get("next_billing_day"))
+        depois = _ciclo_seguinte(sub, antes or _today_date())
     cur.execute(
         "UPDATE subscriptions SET next_billing = %(next_billing)s, updated_at = NOW() WHERE id = %(id)s",
         {"next_billing": depois.isoformat(), "id": sub["id"]},
@@ -1840,13 +1929,14 @@ def undo_payment_on_cursor(cur, id: str, transaction_id: str, guarda_desfazer: b
         False se o pagamento não existe; True se foi desfeito agora ou já estava.
     """
     # Trava a recorrência: dois "Desfazer" ao mesmo tempo entram um de cada vez.
-    cur.execute("SELECT next_billing, ciclo, next_billing_day FROM subscriptions WHERE id = %s FOR UPDATE", (id,))
+    cur.execute("SELECT next_billing, ciclo, next_billing_day{} FROM subscriptions WHERE id = %s FOR UPDATE".format(
+        ", dia_util" if guarda_desfazer else ", NULL"), (id,))
     sub = cur.fetchone()
     cur.execute("SELECT deleted, subscription_due FROM transactions WHERE id = %s AND subscription_id = %s", (transaction_id, id))
     tx = cur.fetchone()
     if sub is None or tx is None:
         return False
-    vence, ciclo, dia_fixo = sub
+    vence, ciclo, dia_fixo, dia_util = sub
     cur.execute("UPDATE transactions SET deleted = TRUE, updated_at = NOW() WHERE id = %s AND deleted = FALSE",
                 (transaction_id,))
     registros = []
@@ -1866,10 +1956,10 @@ def undo_payment_on_cursor(cur, id: str, transaction_id: str, guarda_desfazer: b
         if volta and len(registros) > 1:
             # Há pagamentos depois deste, e eles continuam valendo: o próximo é o primeiro ciclo que ficou aberto.
             _, quitados = _meses_pagos(cur, id)
-            conta, inicio = {"ciclo": ciclo, "next_billing_day": dia_fixo}, date.fromisoformat(volta)
+            conta, inicio = {"ciclo": ciclo, "next_billing_day": dia_fixo, "dia_util": dia_util}, date.fromisoformat(volta)
             # Meses esquecidos antes de um pagamento que continua valendo não voltam.
             while tx[1] and any(inicio.replace(day=1) <= mes < tx[1].replace(day=1) for mes in quitados):
-                inicio = _roll_billing_date(inicio, ciclo, dia_fixo)
+                inicio = _ciclo_seguinte(conta, inicio)
             proximo = _pula_quitados(conta, inicio, quitados).isoformat()
         for token, dados in registros[1:]:
             cur.execute("UPDATE nami_undo SET payload = %s WHERE token = %s",

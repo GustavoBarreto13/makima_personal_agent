@@ -114,7 +114,7 @@ function CardDetail({ card, onBack, onEdit }: { card: Card; onBack: () => void; 
         title={card.name}
         icon="card"
         hue={25}
-        subtitle={`Limite ${nami.money(info.limite)} · disponível ${nami.money(info.limite_disponivel)} · fecha dia ${info.closing_day}, vence dia ${info.due_day}`}
+        subtitle={`Limite ${nami.money(info.limite)} · disponível ${nami.money(info.limite_disponivel)}${info.parcelas_a_vencer ? ` (já sem ${nami.money(info.parcelas_a_vencer)} de parcelas a vencer)` : ''} · fecha dia ${info.closing_day}, vence dia ${info.due_day}`}
         chips={<>{current && <StatusChip status={STATUS[current.status].status} label={`Fatura ${STATUS[current.status].label.toLowerCase()}`} />}<Word id="fatura" ask="O que é a fatura?" /></>}
         actions={
           <>

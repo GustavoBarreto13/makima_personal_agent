@@ -114,6 +114,23 @@ def _card_debt(card_id: str, ler: Leitor | None = None) -> float:
     return max(0.0, float(rows[0]["saldo"]) if rows else 0.0)
 
 
+def _parcelas_a_vencer(card_id: str) -> float:
+    """Somar as parcelas do cartão que ainda vão ser cobradas
+
+    O banco segura o limite pela compra inteira, e não só pela parcela do mês. Não é dívida de hoje: por isso fica fora
+    de `_card_debt` e só entra na conta do limite.
+    """
+    rows = run_select(
+        """
+        SELECT COALESCE(SUM(valor), 0.0) AS total FROM transactions
+         WHERE card_id = %(card_id)s AND deleted = FALSE AND tipo = 'Despesa'
+           AND installment_group_id IS NOT NULL AND data > %(today)s
+        """,
+        {"card_id": card_id, "today": _today()},
+    )
+    return float(rows[0]["total"]) if rows else 0.0
+
+
 # ─── Faturas (derivadas — sem tabela nova) ────────────────────────────────────
 
 def build_invoices(
@@ -374,6 +391,8 @@ def faturas_do_cartao(ler: Leitor, card_id: str, months: int = 3) -> dict:
 
         divida = _card_debt(card_id) if ler is run_select else _card_debt(card_id, ler)
         limite = float(card["limite"] or 0)
+        # Mesma regra de `_parcelas_a_vencer`, com as linhas que já estão na mão: a parcela futura já ocupa o limite.
+        a_vencer = sum(float(r["valor"]) for r in rows if r["tipo"] == "Despesa" and r["installment_group_id"] and r["data"] > today)
         return {
             "status": "ok",
             "card": {
@@ -381,7 +400,8 @@ def faturas_do_cartao(ler: Leitor, card_id: str, months: int = 3) -> dict:
                 "taxa_juros_mensal": float(taxa_cartao) if taxa_cartao is not None else None,
                 "closing_day": int(card["closing_day"]), "due_day": int(card["due_day"]),
                 "divida_atual": round(divida, 2),
-                "limite_disponivel": round(max(0.0, limite - divida), 2),
+                "parcelas_a_vencer": round(a_vencer, 2),
+                "limite_disponivel": round(max(0.0, limite - divida - a_vencer), 2),
             },
             "invoices": invoices,
         }
@@ -601,7 +621,8 @@ def get_card_debt_summary() -> dict:
     só o ciclo corrente — fatura fechada e não paga continua devida (spec 071).
 
     Returns:
-        Dicionário com lista de cartões, dívida e utilização de cada um, e totais.
+        Dicionário com lista de cartões, dívida e utilização de cada um, e totais. `parcelas_a_vencer` não é dívida de
+        hoje, mas ocupa o limite: entra em `limite_disponivel` e em `utilizacao_pct`.
     """
     # Busca cartões com nome da conta via JOIN em accounts
     sql_cards = """
@@ -618,21 +639,27 @@ def get_card_debt_summary() -> dict:
         result = []
         total_divida = 0.0
         total_limite = 0.0
+        total_usado = 0.0
 
         for card in cards:
             divida = _card_debt(card["id"])
+            a_vencer = _parcelas_a_vencer(card["id"])
+            usado = divida + a_vencer
 
             # Evita divisão por zero em cartão sem limite cadastrado
-            utilizacao = divida / card["limite"] * 100 if card["limite"] > 0 else 0.0
+            utilizacao = usado / card["limite"] * 100 if card["limite"] > 0 else 0.0
             result.append({
                 **card,
                 "divida_atual": round(divida, 2),
+                "parcelas_a_vencer": round(a_vencer, 2),
+                "limite_disponivel": round(max(0.0, float(card["limite"] or 0) - usado), 2),
                 "utilizacao_pct": round(utilizacao, 1),
             })
             total_divida += divida
+            total_usado += usado
             total_limite += card["limite"]
 
-        util_total = total_divida / total_limite * 100 if total_limite > 0 else 0.0
+        util_total = total_usado / total_limite * 100 if total_limite > 0 else 0.0
 
         return {
             "status": "ok",

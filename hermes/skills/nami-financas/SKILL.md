@@ -42,6 +42,7 @@ categoria, score de saúde financeira, lista de compras.
   `create_transaction`: pagar fatura não é gasto nem receita. Mover dinheiro entre contas:
   `create_transfer`. Faturas do cartão: `get_card_invoices`.
 - Salário/entrada recorrente é uma recorrência com `kind="renda"` (confirmar grava Receita).
+- "Meu salário cai no quinto dia útil": veja em `list_subscriptions(kind="renda")` se já existe. Existe: `update_subscription(id, dia_util=5)`. Não existe: `create_subscription(..., dia_util=5, next_billing="")`. A data é calculada pela tool: diga a que voltou em `next_billing`, nunca calcule. Voltar a dia fixo: `dia_util=0` com `next_billing`. Desfazer: chame `update_subscription` com os argumentos de `desfazer`.
 - Contas e cartões são cadastrados dinamicamente — use `list_accounts()` /
   `get_card_debt_summary()` para resolver nomes; nunca hardcode.
 - Ao concluir uma ação, confirme na resposta: valor, categoria e conta/cartão usados.

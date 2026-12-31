@@ -31,6 +31,7 @@ Domínio financeiro da Makima (PostgreSQL próprio, webapp em `/nami`). As tools
   `nami_create_transaction`: pagar fatura não é gasto nem receita. Mover dinheiro entre contas:
   `nami_create_transfer`. Faturas: `nami_get_card_invoices`.
 - Salário ou entrada recorrente é uma recorrência com `kind="renda"`.
+- "Cai no quinto dia útil": `dia_util=5` em `nami_update_subscription` (ou em `nami_create_subscription`, com `next_billing=""`). A tool calcula a data e a devolve em `next_billing`; `dia_util=0` com `next_billing` volta ao dia fixo; `desfazer` traz os argumentos para voltar atrás.
 - Contas e cartões são cadastrados dinamicamente: resolva nomes com `nami_list_accounts()` e
   `nami_get_card_debt_summary()`.
 - Ao concluir, confirme: valor, categoria e conta ou cartão usados.

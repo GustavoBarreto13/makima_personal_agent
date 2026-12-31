@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultState, runCollection } from '../../../design/core/collection'
-import { dueDay, kindOf, makeRecurringSchema, monthlyValue, nextBillingDate, summarize } from './recurring'
+import { changeFrom, dueDay, kindOf, makeRecurringSchema, monthlyValue, nextBillingDate, summarize } from './recurring'
 import type { RecurringStatusItem } from '../types'
 
 const TODAY = '2026-10-15'
@@ -18,6 +18,13 @@ describe('próxima data de cobrança', () => {
     [5, '2026-12-20', '2027-01-05'],      // virada de ano
   ])('dia %i a partir de %s → %s', (day, today, esperado) => {
     expect(nextBillingDate(day, today)).toBe(esperado)
+  })
+})
+
+describe('trocar o dia', () => {
+  it('mês já pago não volta: conta a partir do mês do próximo vencimento', () => {
+    expect(nextBillingDate(20, changeFrom('2027-02-05', '2027-01-10'))).toBe('2027-02-20')
+    expect(nextBillingDate(20, changeFrom('2027-01-08', '2027-01-10'))).toBe('2027-01-20')
   })
 })
 

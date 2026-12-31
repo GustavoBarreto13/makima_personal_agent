@@ -236,6 +236,17 @@ describe('Próximo vencimento, detalhes e recomeço', () => {
 })
 
 describe('Começo em 3 passos', () => {
+  it('salário no quinto dia útil: já vem o 5 e vai ao servidor sem dia fixo', async () => {
+    plan({ needs_setup: true })
+    const user = userEvent.setup(); mount()
+    await user.type(await screen.findByLabelText('Valor'), '5000')
+    await user.click(screen.getByRole('button', { name: 'Dia útil' }))
+    await user.click(screen.getByRole('button', { name: 'Continuar' }))
+    await user.click(await button('Pular por agora')); await user.click(await button('Pular por agora'))
+    await waitFor(() => expect(api.saveSetup).toHaveBeenCalledTimes(1))
+    expect(api.saveSetup.mock.calls[0][0].renda).toEqual({ valor: 5000, dia_util: 5 })
+  })
+
   it('guarda o que foi digitado ao voltar e ao falhar, e grava tudo uma vez só', async () => {
     plan({ needs_setup: true })
     const user = userEvent.setup(); mount()

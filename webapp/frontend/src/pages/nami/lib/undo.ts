@@ -41,6 +41,7 @@ export type UndoAction =
   | { type: 'transfer-deleted'; id: string; body: Body<'createTransfer'> }
   | { type: 'installment'; id: string }                    // compra parcelada: apaga o grupo
   | { type: 'installment-deleted'; id: string; body: Body<'createInstallment'> }
+  | { type: 'subscription-edited'; id: string; body: Body<'updateSubscription', 1> }   // editou: volta os dados antigos
   | { type: 'subscription-deleted'; id: string; body: Body<'createSubscription'> }
   | { type: 'budget-deleted'; body: Body<'createBudget'> }
   | { type: 'loan-created'; id: string }                   // cadastrou empréstimo: apaga
@@ -131,6 +132,7 @@ export async function runUndo(a: UndoAction, api: UndoApi, key?: string): Promis
     case 'transfer-deleted': return { from: a.id, to: (await api.createTransfer(a.body)).transfer_id }
     case 'installment': await api.deleteInstallment(a.id); return true
     case 'installment-deleted': return { from: a.id, to: (await api.createInstallment(a.body)).group_id }
+    case 'subscription-edited': await api.updateSubscription(a.id, a.body); return true
     case 'subscription-deleted': await api.createSubscription(a.body); return { from: a.id, to: '' }   // o servidor não diz o id novo
     case 'loan-created': await api.deleteLoan(a.id); return true
     case 'loan-edited': await api.updateLoan(a.id, a.body); return true

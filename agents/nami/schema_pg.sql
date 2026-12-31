@@ -202,6 +202,8 @@ ALTER TABLE credit_cards  ADD COLUMN IF NOT EXISTS grad             TEXT;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS color            TEXT;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS icon_url         TEXT;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS next_billing_day INTEGER;      -- dia do mês, estável entre ciclos
+-- 5 = "quinto dia útil": a data é calculada em cada mês. NULL = vale o dia fixo acima.
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS dia_util         INTEGER;
 
 -- ─── Nami sem esforço (spec 092) ─────────────────────────────────────────────────────────────
 -- Caixa "Pra conferir": movimentação que chegou de fora e espera o "Tá certo" do dono.
@@ -479,6 +481,8 @@ CREATE INDEX IF NOT EXISTS idx_nami_comprovantes_batch ON nami_comprovantes(batc
 
 -- "Talvez seja o mesmo que...": {kind: inbox|transaction, id}. É só a pergunta; nada é juntado sozinho.
 ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS talvez_de JSONB;
+-- Compra parcelada que a Nami conheceu no meio: 4 quer dizer que `data` é o dia da 4ª parcela e as 3 primeiras ficaram para trás.
+ALTER TABLE nami_inbox ADD COLUMN IF NOT EXISTS parcela_inicial INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS idx_nami_inbox_data ON nami_inbox(data);
 
 -- Valor que a conta fixa vai ter SÓ naquele mês (a conta de luz que chegou). O valor cadastrado não muda.

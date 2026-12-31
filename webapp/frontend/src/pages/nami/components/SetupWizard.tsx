@@ -9,6 +9,7 @@ import { friendly } from '../lib/errors'
 import { readSession, writeSession } from '../lib/session'
 import { digits, EMPTY_CARD, EMPTY_DRAFT, stepErrors, toBody, withSuggestions, type BillDraft, type CardDraft, type SetupDraft } from '../lib/setup'
 import { namiApi } from '../namiApi'
+import { BusinessDayHint, DayRule } from './BusinessDay'
 
 const KEY = 'nami:comeco'
 const STEPS = [
@@ -102,7 +103,10 @@ export function SetupWizard({ onDone, onClose }: { onDone: (saved: boolean) => v
         {d.step === 0 && (
           <>
             <Field label="Valor" error={errors.renda}>{(a) => <MoneyInput {...a} value={d.renda} onChange={(renda) => set({ renda })} />}</Field>
-            {day('Dia em que cai', d.rendaDia, errors.rendaDia, (rendaDia) => set({ rendaDia }))}
+            <DayRule util={d.rendaNoUtil} onChange={(rendaNoUtil) => set({ rendaNoUtil })} />
+            {d.rendaNoUtil
+              ? <Field label="Qual dia útil" hint={<BusinessDayHint n={Number(d.rendaUtil)} />} error={errors.rendaUtil}>{(a) => <Input {...a} inputMode="numeric" value={d.rendaUtil} placeholder="Ex.: 5" autoComplete="off" onChange={(e) => set({ rendaUtil: digits(e.target.value, 2) })} />}</Field>
+              : day('Dia em que cai', d.rendaDia, errors.rendaDia, (rendaDia) => set({ rendaDia }))}
             <Field label="Quanto tem na conta hoje (opcional)" hint="Se não souber, deixe vazio. A Nami conta a partir de hoje.">{(a) => <MoneyInput {...a} value={d.saldo} onChange={(saldo) => set({ saldo })} />}</Field>
           </>
         )}

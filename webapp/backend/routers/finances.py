@@ -17,7 +17,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
 # BaseModel é a base para todos os modelos Pydantic (validação de body da requisição)
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # Optional permite que campos sejam None além do tipo normal (ex.: Optional[float] = None)
 from typing import Optional
@@ -95,6 +95,7 @@ from agents.nami.tools_plan import get_month_plan
 from agents.nami.tools_inbox import (
     MAX_IDS, accept_inbox, get_inbox_item, ignore_inbox, list_inbox, restore_inbox, top_categories, update_inbox_item,
 )
+from agents.nami.dia_util import MAXIMO, proximo_dia_util
 from agents.nami.tools_setup import finish_setup, get_setup, restart_tracking, skip_setup, undo_setup
 from agents.nami.tools_stats import get_stats_payload
 
@@ -438,6 +439,7 @@ class CreateSubscriptionBody(BaseModel):
     # Campos da spec 044 (Contas Fixas)
     kind: str = "assinatura"             # "assinatura", "conta_fixa" ou "renda"
     auto_lancar: Optional[bool] = None   # None = usa o padrão por kind (assinatura=True, conta_fixa=False)
+    dia_util: Optional[int] = None       # 5 = cai no quinto dia útil; a data é calculada no servidor
 
 
 class UpdateSubscriptionBody(BaseModel):
@@ -460,6 +462,7 @@ class UpdateSubscriptionBody(BaseModel):
     # Campos da spec 044 (Contas Fixas)
     kind: str = ""                       # "assinatura", "conta_fixa" ou "renda" (vazio = não altera)
     auto_lancar: Optional[bool] = None    # None = não altera
+    dia_util: Optional[int] = None        # 5 = passa ao quinto dia útil; 0 = volta ao dia fixo; None = não altera
 
 
 class MarkSubscriptionPaidBody(BaseModel):
@@ -508,9 +511,17 @@ class InboxPatchBody(BaseModel):
 
 
 class SetupRendaBody(BaseModel):
-    """Renda mensal informada no começo."""
+    """Renda mensal informada no começo: cai num dia fixo ou num dia útil."""
     valor: float
-    dia: int
+    dia: Optional[int] = None        # Dia do mês
+    dia_util: Optional[int] = None   # 5 = quinto dia útil (vale no lugar de `dia`)
+
+    @model_validator(mode="after")
+    def _precisa_de_um_dia(self) -> "SetupRendaBody":
+        """Recusar a renda que não diz quando cai"""
+        if self.dia is None and self.dia_util is None:
+            raise ValueError("Diga o dia em que cai.")
+        return self
 
 
 class SetupContaBody(BaseModel):
@@ -755,6 +766,15 @@ def setup_get_endpoint(user: dict = Depends(require_user)) -> dict:
 def setup_post_endpoint(body: SetupBody, user: dict = Depends(require_user)) -> dict:
     """Gravar as respostas do começo de uma vez: ou entra tudo, ou nada."""
     return _check_result(finish_setup(**body.model_dump()))
+
+
+@router.get("/business-day")
+def business_day_endpoint(
+    n: int = Query(ge=1, le=MAXIMO, description="Qual dia útil: 5 = quinto"),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Dizer em que data cai o próximo n-ésimo dia útil, para a tela mostrar antes de salvar."""
+    return {"status": "ok", "data": proximo_dia_util(n, _today_date()).isoformat()}
 
 
 @router.post("/setup/skip")
@@ -1991,7 +2011,7 @@ def create_subscription_endpoint(
     """
     # Se next_billing não foi informado, usa o 1º dia do mês seguinte como padrão.
     # A tool create_subscription exige esse campo no formato YYYY-MM-DD.
-    if body.next_billing:
+    if body.next_billing or body.dia_util:
         next_billing = body.next_billing
     else:
         # Avança para o primeiro dia do mês seguinte somando dias suficientes
@@ -2010,6 +2030,7 @@ def create_subscription_endpoint(
         categoria=body.categoria,
         kind=body.kind,
         auto_lancar=body.auto_lancar,
+        dia_util=body.dia_util,
     )
     _check_result(result)
 
@@ -2076,6 +2097,8 @@ def update_subscription_endpoint(
         kwargs["kind"] = body.kind
     if body.auto_lancar is not None:
         kwargs["auto_lancar"] = body.auto_lancar
+    if body.dia_util is not None:
+        kwargs["dia_util"] = body.dia_util
 
     # Chama a tool de atualização com os kwargs montados acima
     result = update_subscription(**kwargs)

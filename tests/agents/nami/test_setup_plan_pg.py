@@ -1584,3 +1584,47 @@ def test_livre_semana_mes_passado_campos_novos_nulos(hoje):
     assert futuro["status"] == "ok" and futuro["is_current"] is False
     for campo in ("livre_semana", "semanas_restantes", "reservado_metas_semana", "livre_por_dia"):
         assert futuro[campo] is None
+
+
+# ─── Salário no quinto dia útil ──────────────────────────────────────────────
+
+def test_quinto_dia_util_do_comeco_ao_segundo_mes(hoje):
+    """A data muda de um mês para o outro, o salário vale uma vez só e o Desfazer devolve a data certa."""
+    assert setup.finish_setup(renda={"valor": 3000, "dia_util": 16})["code"] == "invalid"
+    setup.finish_setup(renda={"valor": 3000, "dia_util": 5})
+    id = run_select("SELECT id FROM subscriptions")[0]["id"]
+    assert _vence(id) == date(2027, 1, 7)                                  # dia 1 é feriado, 3 é domingo; o sábado conta
+    hoje(2027, 1, 6)
+    pendencia = _entra("3.000,00")                                         # o banco avisa um dia antes
+    inbox.accept_inbox([pendencia], recurrence_ids={pendencia: id})
+    assert _vence(id) == date(2027, 2, 5) and _renda() == (3000.0, 0.0, 3000.0)
+    hoje(2027, 1, 9)
+    assert _status() == "paga" and _renda() == (3000.0, 0.0, 3000.0)       # passou o dia 7 e ele não é cobrado de novo
+    hoje(2027, 2, 5)
+    fevereiro = tools.mark_subscription_paid(id, 3000)["transaction_id"]
+    assert _vence(id) == date(2027, 3, 5)
+    inbox.restore_inbox([pendencia])                                       # desfaz janeiro: fevereiro continua pago
+    assert _vence(id) == date(2027, 1, 7)
+    tools.undo_subscription_payment(id, fevereiro)
+    assert _vence(id) == date(2027, 1, 7)
+
+
+def test_trocar_para_dia_util_mantem_o_ciclo_e_desfaz(hoje):
+    hoje(2027, 1, 6)
+    _salario("2027-02-10", 10)                                             # janeiro já foi recebido
+    r = tools.update_subscription("r", dia_util=5)
+    assert r["next_billing"] == "2027-02-05" and _vence("r") == date(2027, 2, 5)
+    assert tools.list_subscriptions()["subscriptions"][0]["dia_util"] == 5
+    assert tools.update_subscription(**r["desfazer"])["status"] == "ok"
+    linha = run_select("SELECT next_billing::text AS v, next_billing_day AS d, dia_util AS u FROM subscriptions")[0]
+    assert linha == {"v": "2027-02-10", "d": 10, "u": None}
+
+
+def test_job_lanca_no_dia_util_e_nao_repete(hoje, monkeypatch):
+    hoje(2027, 1, 2)
+    _conta("2027-01-05", 5, auto=True)
+    tools.update_subscription("r", dia_util=5)
+    assert _roda_job(monkeypatch, 2027, 1, 6)["launched"] == 0
+    hoje(2027, 1, 7)
+    assert [_roda_job(monkeypatch, 2027, 1, 7)["launched"] for _ in range(2)] == [1, 0]
+    assert _vence("r") == date(2027, 2, 5)

@@ -60,6 +60,9 @@ export const namiApi = {
   saveSetup: (body: SetupBody): Promise<{ undo_token: string; tracking_since: string }> =>
     api.post('/api/finances/setup', body),
 
+  /** A próxima data do n-ésimo dia útil (AAAA-MM-DD). */
+  getBusinessDay: (n: number): Promise<{ data: string }> => api.get(`/api/finances/business-day?n=${n}`),
+
   /** Não mostrar o assistente de novo. */
   skipSetup: (): Promise<{ undo_token: string }> => api.post('/api/finances/setup/skip', {}),
 
@@ -213,7 +216,7 @@ export const namiApi = {
     name: string; valor: number; ciclo: string;
     next_billing?: string; next_billing_day?: number; categoria?: string;
     color?: string; icon_url?: string; conta?: string;
-    kind?: RecurringKind; auto_lancar?: boolean;
+    kind?: RecurringKind; auto_lancar?: boolean; dia_util?: number;   // 5 = quinto dia útil; 0 = dia fixo
   }): Promise<{ status: string }> =>
     api.post('/api/finances/subscriptions', body),
 
@@ -221,7 +224,7 @@ export const namiApi = {
     name?: string; valor?: number; ciclo?: string; next_billing?: string;
     conta?: string; status?: string; notes?: string;
     color?: string; icon_url?: string; next_billing_day?: number;
-    kind?: RecurringKind; auto_lancar?: boolean;
+    kind?: RecurringKind; auto_lancar?: boolean; dia_util?: number;   // 5 = quinto dia útil; 0 = dia fixo
   }): Promise<{ status: string }> =>
     api.patch(`/api/finances/subscriptions/${id}`, body),
 

@@ -334,3 +334,16 @@ def test_plan_payment_conversions_pula_origem_anterior_a_data_inicio_ou_sem_cont
     ])
     assert antigo["create_origin"] is False and "data_inicio" in antigo["reason"]
     assert sem_conta["create_origin"] is False and "sem conta" in sem_conta["reason"]
+
+
+@pytest.mark.parametrize("ano, mes, esperado", [
+    (2027, 1, "2027-01-07"),       # dia 1 é feriado; o sábado, dia 2, conta
+    (2026, 9, "2026-09-04"),       # o quinto é um sábado: vale a sexta, que tem banco
+    (2027, 5, "2027-05-07"),       # feriado no sábado não conta
+    (2030, 3, "2030-03-08"),       # Carnaval em março: segunda e terça sem banco
+    (2026, 4, "2026-04-07"),       # Sexta-feira Santa no dia 3
+])
+def test_quinto_dia_util(ano, mes, esperado):
+    from agents.nami.dia_util import dia_util_do_mes
+    assert dia_util_do_mes(ano, mes, 5).isoformat() == esperado
+    assert dia_util_do_mes(2026, 8, 1).isoformat() == "2026-08-03"     # agosto começa no sábado: nunca volta a julho

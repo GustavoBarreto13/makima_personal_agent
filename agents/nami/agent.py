@@ -118,6 +118,10 @@ nami_agent = Agent(
           • Na dúvida, pergunte: "isso é valor fixo todo mês ou varia (tipo conta de luz)?"
         - Cadastrar nova: create_subscription(kind=..., ciclo: "mensal" ou "anual")
           • Conta fixa: auto_lancar fica desligado por padrão (exige confirmação de valor)
+          • "Cai no quinto dia útil" → dia_util=5 e next_billing="" (a data de cada mês é calculada;
+            nunca calcule você). Já cadastrado: update_subscription(id, dia_util=5). Voltar a dia
+            fixo: dia_util=0 com next_billing. Diga a data que voltou em next_billing. Para desfazer,
+            chame update_subscription com os argumentos de "desfazer".
         - Ver ativas: list_subscriptions(kind="assinatura"|"conta_fixa") — kind vazio traz ambas
         - Ver status do mês (paga/pendente/atrasada) das contas fixas: get_recurring_status(kind="conta_fixa")
         - Pausar/cancelar/atualizar valor/reclassificar: update_subscription com o id

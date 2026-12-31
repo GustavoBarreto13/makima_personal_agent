@@ -244,6 +244,7 @@ Assinaturas recorrentes (Netflix, Spotify, etc.).
 | `kind` | TEXT | SIM | `'assinatura'` | `assinatura` \| `conta_fixa` \| `renda` (spec 044/071). `renda` é entrada recorrente (salário): confirmar grava `Receita` e fica fora do custo fixo. Sem CHECK: não exigiu migração. |
 | `auto_lancar` | BOOLEAN | SIM | `TRUE` | Lança sozinho no vencimento (padrão: só assinatura; conta fixa e renda pedem confirmação do valor — spec 044/048). |
 | `next_billing_day` | INTEGER | SIM | — | Dia do mês da cobrança. É a âncora do vencimento: dia 31 volta ao 31 nos meses que têm (só existe em bancos que rodaram a migração do webapp). |
+| `dia_util` | INTEGER | SIM | — | `5` = cai no quinto dia útil (1 a 15): a data é calculada em cada mês e vale no lugar de `next_billing_day`. NULL = dia fixo. |
 | `notes` | TEXT | SIM | — | Anotações. |
 | `created_at` | TIMESTAMPTZ | SIM | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | SIM | `NOW()` | Atualização. |
@@ -432,6 +433,7 @@ banco antigo, por `agents/nami/schema.py` (`ensure_schema`) no primeiro uso.
 | `card_last4` | TEXT | SIM | — | Final do cartão citado no aviso. |
 | `occurred_at` | TIMESTAMPTZ | NÃO | — | Hora da compra. |
 | `has_quando` | BOOLEAN | NÃO | `FALSE` | A hora veio do celular (e não da chegada). |
+| `parcela_inicial` | INTEGER | NÃO | `1` | Parcela em que a Nami conheceu a compra; `data` é o dia dela. 4 = a fatura trouxe "4 de 6". |
 | `data` | DATE | NÃO | — | Dia da compra em `America/Sao_Paulo`. |
 | `categoria` | TEXT | NÃO | `'Inbox'` | Categoria sugerida ou escolhida. |
 | `categoria_origem` | TEXT | NÃO | `'nenhuma'` | `regra` \| `parecido` \| `lista` \| `nenhuma`. |

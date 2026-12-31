@@ -31,6 +31,19 @@ export function nextBillingDate(day: number, today: string): string {
   return isoDate(new Date(y, m, clamp(y, m)))
 }
 
+/** Até qual dia útil dá para escolher (o servidor usa o mesmo limite). */
+export const MAX_BUSINESS_DAY = 15
+
+/** Como o dia aparece na lista: "dia 5" ou "5º dia útil". */
+export const dueText = (s: { dia_util?: number | null; next_billing_day?: number; next_billing?: string }): string =>
+  s.dia_util ? `${s.dia_util}º dia útil` : `dia ${dueDay(s)}`
+
+/** De quando contar ao trocar o dia: se este mês já foi pago, o próximo vencimento está adiante, e ele não volta. */
+export const changeFrom = (next: string | undefined, today: string): string => {
+  const month = `${next?.slice(0, 7) ?? ''}-01`
+  return next && month > today ? month : today
+}
+
 /** Valor mensal equivalente (anual divide por 12) — base do "custo fixo" e da "renda mensal". */
 export const monthlyValue = (s: { valor: number; ciclo: string }): number => (s.ciclo === 'anual' ? s.valor / 12 : s.valor)
 

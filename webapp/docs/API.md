@@ -243,7 +243,7 @@ Formato de base: `specs/092-nami-sem-esforco/contracts/api.md` (congelado). O qu
 
 Regras que completam o contrato:
 
-- Em compra parcelada, `valor` é o **total**; do "livre" sai só a parcela do mês.
+- Em compra parcelada, `valor` é o **total**; do "livre" sai só a parcela do mês. `parcela_inicial` maior que 1 é compra conhecida no meio: confirmar cria desta parcela em diante.
 - Sem `card_id` nem `account_id`, o aceite volta em `failed`; a tela pede o cartão ou a conta e envia por `PATCH`.
 - As respostas trazem `status: "ok"`. Erros: 400 ou 422 inválido, 404 não existe, 409 conflito, 503 sem banco.
 - `PATCH` aceita `null` em `valor`, `merchant`, `account_id` e `card_id`, para desfazer uma edição reenviando os valores antigos.
@@ -355,7 +355,7 @@ dezembro, e janeiro já o mostra em `renda_recebida`. Saldo das contas, extrato 
 | `POST` | `/api/finances/cards` | Registra cartão (devolve 201). | Body: `RegisterCreditCardBody` |
 | `PATCH` | `/api/finances/cards/{card_id}` | Atualiza campos do cartão (limite, taxa, dias, campos visuais) — spec 043. Conta vinculada não é editável. | Body: `UpdateCardBody` |
 | `POST` | `/api/finances/cards/{card_id}/payment` | Paga a fatura: **transferência** da conta vinculada (ou `from_account`) para o cartão — debita a conta e abate a dívida, sem virar receita/despesa (devolve 201, com `transfer_id`). | Body: `CardPaymentBody` (`valor`, `data`, `from_account`) |
-| `GET` | `/api/finances/cards/{card_id}/invoices` | Faturas derivadas: atual, anteriores em aberto e próximas (total, pago, restante, vencimento, status, compras) — spec 071. Spec 092 (FR-053/054): faturas atrasadas trazem `dias_atraso` e `custo_atraso` (sempre marcado `estimativa: true`); faturas parceladas trazem `status: "parcelada"` e `parcelamento`. | `?months=0-12` (faturas futuras, padrão 3) |
+| `GET` | `/api/finances/cards/{card_id}/invoices` | Faturas derivadas: atual, anteriores em aberto e próximas (total, pago, restante, vencimento, status, compras) — spec 071. `card.limite_disponivel` já desconta `card.parcelas_a_vencer`. Spec 092 (FR-053/054): faturas atrasadas trazem `dias_atraso` e `custo_atraso` (sempre marcado `estimativa: true`); faturas parceladas trazem `status: "parcelada"` e `parcelamento`. | `?months=0-12` (faturas futuras, padrão 3) |
 | `POST` | `/api/finances/cards/{card_id}/invoices/{invoice_id}/installment-plan` | Registra parcelamento de fatura (devolve 201 + `undo_token`): tira a fatura do atraso sem debitar conta nem inflar o "livre" atual e espalha as parcelas nas faturas e no "livre" dos meses seguintes (FR-054). | Body: `InvoiceInstallmentPlanBody` (`num_parcelas`, `valor_parcela`, `taxa_juros_mensal?`, `first_due?`) |
 | `DELETE` | `/api/finances/cards/{card_id}` | Encerra o cartão. | — |
 
@@ -481,9 +481,10 @@ Router `webapp/backend/routers/nami_ritual.py`. Corpo e resposta: docstring e mo
 
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
+| `GET` | `/api/finances/business-day?n=5` | Próxima data do n-ésimo dia útil (1 a 15), para a tela mostrar antes de salvar. | — |
 | `GET` | `/api/finances/subscriptions` | Lista recorrências (assinaturas e/ou contas fixas) com campos visuais enriquecidos. `kind` filtra por tipo (spec 044) — vazio traz ambos. Doc corrigida: os valores de status têm gênero feminino (`ativa`/`pausada`/`cancelada`, não `ativo`/`pausado`/`cancelado`); `todas` (sem filtro de status) — bug corrigido: antes retornava lista vazia porque a tool comparava o literal `'todas'` com a coluna `status`. | `?status=ativa\|pausada\|cancelada\|todas&kind=assinatura\|conta_fixa` |
-| `POST` | `/api/finances/subscriptions` | Cria assinatura ou conta fixa (devolve 201); `kind`/`auto_lancar` decidem o comportamento (spec 044). | Body: `CreateSubscriptionBody` |
-| `PATCH` | `/api/finances/subscriptions/{sub_id}` | Atualiza recorrência (pausar, reativar, valor, campos visuais — spec 043; `kind`/`auto_lancar` — spec 044). Categoria não é editável. | Body: `UpdateSubscriptionBody` |
+| `POST` | `/api/finances/subscriptions` | Cria assinatura ou conta fixa (devolve 201); `kind`/`auto_lancar` decidem o comportamento (spec 044). `dia_util: 5` = quinto dia útil: a data é calculada aqui. | Body: `CreateSubscriptionBody` |
+| `PATCH` | `/api/finances/subscriptions/{sub_id}` | Atualiza recorrência (pausar, reativar, valor, campos visuais — spec 043; `kind`/`auto_lancar` — spec 044). `dia_util`: 5 = quinto dia útil, 0 = volta ao dia fixo. Categoria não é editável. | Body: `UpdateSubscriptionBody` |
 | `DELETE` | `/api/finances/subscriptions/{sub_id}` | Soft-delete da recorrência. | — |
 
 ### Contas Fixas (spec 044)

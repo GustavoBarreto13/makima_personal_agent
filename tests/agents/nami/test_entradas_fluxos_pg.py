@@ -24,7 +24,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from agents.db import run_dml, run_select  # noqa: E402
 from agents.kaguya import gcal, gcal_sync, tools as kaguya, tools_tasks, tools_templates  # noqa: E402
 from agents.nami import (  # noqa: E402
-    drive_boletos, schema, tools, tools_boletos as bol, tools_email, tools_entradas as ent, tools_importar as imp, tools_inbox as inbox, tools_ritual,
+    drive_boletos, schema, tools, tools_boletos as bol, tools_credit_cards as credit_cards, tools_email, tools_entradas as ent, tools_importar as imp, tools_inbox as inbox,
+    tools_installments as installments, tools_ritual,
 )
 from agents.nami.tools_plan import get_month_plan  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
@@ -262,7 +263,7 @@ def test_importar_mostra_antes_grava_uma_vez_e_nao_lanca_nada():
     assert nums(previa) == (6, 0, 0, 1) and previa["fora_motivos"] == {"fatura": 1} and previa["undo_token"] is None and caixa()["total"] == 0
     assert nums(fatura(FATURA)) == (6, 0, 0, 1) and nums(fatura(FATURA)) == (0, 0, 6, 1)
     assert {(i["merchant"], i["kind"], i["valor"], i["installments"]) for i in caixa()["items"]} == {
-        ("Padaria Sol", "gasto", 8.5, 1), ("Mercado Bom", "gasto", 120.0, 1), ("Renner", "gasto", 300.0, 3), ("Notebook (4 de 10)", "gasto", 250.0, 1),
+        ("Padaria Sol", "gasto", 8.5, 1), ("Mercado Bom", "gasto", 120.0, 1), ("Renner", "gasto", 300.0, 3), ("Notebook", "gasto", 2500.0, 10),
         ("Loja X", "estorno", 30.0, 1)}
     assert despesas() == []
     for errado in ({}, {"account_id": "conta", "card_id": "cartao"}, {"card_id": "nao-existe"}):
@@ -292,6 +293,45 @@ def test_compra_parcelada_nem_some_nem_se_repete():
     for dia in (1, 5):
         inbox.receive_notification("com.nu.production", "Compra aprovada", "Compra de R$ 100,00 em 3x aprovada em Renner no cartão final 1234", f"2026-12-0{dia}T12:00:00-03:00")
     assert nums(fatura(["2026-12-05,Renner - Parcela 1/3,33.34"])) == nums(fatura(["2026-11-29,Renner - Parcela 1/3,33.34"])) == (0, 0, 1, 0)
+
+
+def test_compra_conhecida_no_meio_traz_as_parcelas_que_faltam_uma_vez_so(monkeypatch):
+    """Bug de 31/12/2026: "4 de 6" virava um gasto solto, a 5 e a 6 sumiam e o limite do cartão parecia maior."""
+    def parcelas():
+        return [(r["name"], float(r["valor"]), str(r["data"])) for r in run_select(
+            "SELECT name, valor, data FROM transactions WHERE deleted = FALSE AND tipo = 'Despesa' ORDER BY data, name")]
+    monkeypatch.setattr(credit_cards, "_today_date", lambda: HOJE)
+    run_dml("UPDATE credit_cards SET limite = 1000, taxa_juros_mensal = 0")
+    r = fatura(["2026-12-10,Renner - Parcela 4/6,100.00", "2026-12-09,Loja Azul - Parcela 3/3,50.00"])
+    renner = next(i for i in caixa()["items"] if i["merchant"] == "Renner")
+    assert (renner["valor"], renner["installments"], renner["parcela_inicial"], caixa()["total_valor"]) == (600.0, 6, 4, 150.0)
+    aceite = inbox.accept_inbox([i["id"] for i in caixa()["items"]])
+    tres = [("Renner (4/6)", 100.0, "2026-12-10"), ("Renner (5/6)", 100.0, "2027-01-10"), ("Renner (6/6)", 100.0, "2027-02-10")]
+    assert parcelas() == [("Loja Azul (3 de 3)", 50.0, "2026-12-09"), *tres]
+    # O limite segura as duas que faltam, mas elas ainda não são dívida.
+    cartao = credit_cards.get_card_debt_summary()["cards"][0]
+    assert (cartao["divida_atual"], cartao["parcelas_a_vencer"], cartao["limite_disponivel"]) == (150.0, 200.0, 650.0)
+    assert credit_cards.get_card_invoices("cartao")["card"]["limite_disponivel"] == 650.0
+    grupo = installments.list_installments()["installments"][0]
+    # A soma não depende do dia em que o teste roda: esta lista usa o relógio do banco.
+    assert (grupo["parcelas_pagas"] + grupo["parcelas_pendentes"], grupo["first_due"]) == (6, "2026-09-10")
+    assert [p["numero"] for p in installments.get_installment_detail(grupo["id"])["parcelas"]] == [4, 5, 6]
+    # A fatura seguinte traz a 5, que já existe. Uma fatura antiga traz só a parcela dela.
+    assert nums(fatura(["2027-01-10,Renner - Parcela 5/6,100.00"])) == (0, 0, 1, 0)
+    assert nums(fatura(["2026-11-10,Renner - Parcela 3/6,100.00"]))[0] == 1
+    assert [(i["merchant"], i["valor"], i["installments"]) for i in caixa()["items"]] == [("Renner (3 de 6)", 100.0, 1)]
+    # Estorno da compra inteira: cancela a 5 e a 6 e devolve as quatro já pagas, inclusive as que a Nami não viu.
+    fatura(["2026-12-20,Renner,-600.00"])
+    estorno = next(i for i in caixa()["items"] if i["kind"] == "estorno")
+    opcao = estorno["maybe_installment_refund"][0]
+    assert (opcao["parcelas_cobradas"], opcao["valor_cobrado"], opcao["valor_futuro"]) == (4, 400.0, 200.0)
+    feito = inbox.accept_inbox([estorno["id"]], installment_refund_ids={estorno["id"]: opcao["id"]})
+    assert [float(t["valor"]) for t in run_select("SELECT valor FROM transactions WHERE tipo = 'Receita' AND deleted = FALSE")] == [400.0]
+    inbox.restore_inbox(feito["undo_ids"])
+    assert parcelas()[1:] == tres
+    # Desfazer o "Tá certo" tira as três de uma vez.
+    inbox.restore_inbox(aceite["undo_ids"])
+    assert parcelas() == [] and r["undo_token"]
 
 
 def test_fatura_aberta_em_excel_e_depois_fechada_em_pdf_so_traz_a_compra_nova():

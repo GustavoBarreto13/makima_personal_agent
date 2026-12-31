@@ -375,8 +375,9 @@ def parear_estorno_parcelado(itens: list[dict], grupos: list[dict]) -> dict[str,
                 "total_valor": round(float(g["total_valor"]), 2),
                 "num_parcelas": int(g["num_parcelas"]),
                 "first_due": g["first_due"],
-                "parcelas_cobradas": len(cobradas),
-                "valor_cobrado": round(sum(float(p["valor"]) for p in cobradas), 2),
+                # `antes`: parcelas pagas antes de a Nami conhecer a compra; não têm lançamento, mas o banco as devolve.
+                "parcelas_cobradas": len(cobradas) + g.get("antes", 0),
+                "valor_cobrado": round(sum(float(p["valor"]) for p in cobradas) + g.get("antes", 0) * float(g.get("valor_parcela") or 0), 2),
                 "parcelas_futuras": len(futuras),
                 "valor_futuro": round(sum(float(p["valor"]) for p in futuras), 2),
             })

@@ -52,6 +52,7 @@ nami_agent (Agent ADK — singleton)
     ├── fatura_ia.py          → IA (Gemini) lê o arquivo quando as regras não bastam
     ├── tools_ritual.py       → aviso da semana e "Pagou a luz?" com Paguei no celular (US 7)
     ├── tools_guide.py        → se o passeio do guia já apareceu (US 8, só webapp)
+    ├── dia_util.py           → em que data cai o n-ésimo dia útil do mês (função pura, feriados nacionais e dias sem banco)
     ├── recomeco.py           → a regra única do "Recomeçar de hoje": o que venceu antes não é cobrado em lugar nenhum
     ├── sigilo.py             → o que é de saúde sai sem nome da Makima, ou não sai
     ├── arrivals.py           → par entre MacroDroid e leitor do app: uma compra, uma pendência (US 1)
@@ -226,6 +227,9 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
 - **Mês quitado** é o de `transactions.subscription_due`, gravado em `advance_billing_on_cursor`; sem ele, vale `data`. Toda consulta nova que
   pergunte "este mês foi pago?" usa `COALESCE(subscription_due, data)`. Para "quanto gastei no mês", continua `data`.
 - **Renda ligada a recorrência** conta no "livre" do mês do vencimento (só em `get_month_plan`). Saldo, extrato e relatórios usam `data`.
+- **Dia fixo ou dia útil:** `subscriptions.dia_util` (5 = quinto dia útil) vale no lugar de `next_billing_day`. Conta: segunda a sábado, sem feriado nacional, Carnaval nem Corpus
+  Christi; se cair no sábado, vale o último dia de banco antes. A data sai sempre de `_cycle_due_date` e `_ciclo_seguinte`; `SELECT` novo que chame uma delas precisa trazer a coluna. Trocar a regra mantém o
+  ciclo (mês já recebido não volta) e devolve `desfazer`.
 - **Avançar o vencimento tem uma regra só:** `ciclo_e_proximo` em `tools.py`, usada por "Paguei", "É esse", "Pular" e pelo job
   `process_recurring_charges`. O pagamento quita o vencimento deste mês, se já chegou; antes disso, o mais perto entre ele e o do
   mês anterior ainda em aberto (empate: o anterior, até 31 dias). O mês seguinte só vale a até 7 dias e se o deste mês não estiver em aberto.
@@ -238,6 +242,9 @@ e a ignoram; o saldo da conta e a dívida do cartão a somam.
   marcado em `nami_inbox.burst_notified`) e as demais ficam em silêncio. Na Central, cada uma tem a sua linha. Os botões chamam `accept_inbox`, `ignore_inbox` e `restore_inbox` por `/api/push/action`, sem `force_ids`.
 - `undo_ids` são recibos opacos: passar a `restore_inbox` sem mudar. Edição se desfaz com os argumentos de `desfazer`.
 - Compra parcelada: `valor` é o **total**; do "livre" sai só a parcela do mês.
+- **Compra conhecida no meio ("4 de 6" na fatura):** `nami_inbox.parcela_inicial = 4` e `data` é o dia da 4ª. Confirmar cria a 4, a 5 e a 6; as anteriores não têm lançamento, mas
+  contam como pagas (`num_parcelas` menos as linhas do grupo). A última parcela, ou a de uma fatura mais antiga que a compra já conhecida, entra sozinha.
+- **Limite do cartão:** `limite_disponivel = limite - divida_atual - parcelas_a_vencer`. Parcela futura ocupa o limite, mas não é dívida de hoje.
 - No mês de um começo ou recomeço depois do dia 1, `get_month_plan` devolve `base: "estimativa"` (a parte do mês que falta).
 - **"Livre esta semana" (`get_month_plan`, US 4):** no mês corrente, `semanas_restantes = max(ceil(dias_restantes / 7), 1)` e `reservado_metas_semana` é o que falta separar nesta semana (conta exata no topo de `tools_goals.py`). Com `livre >= 0`, `livre_semana = round(max(livre * min(7, dias_restantes) / dias_restantes - reservado_metas_semana, 0.0), 2)` — fecha com `livre_por_dia` sem saltos entre dias e nunca fica negativo com `estourou = False`. No mês estourado (`livre < 0`), `livre_semana` devolve o próprio `livre` inteiro do mês, sem dividir. `livre` é arredondado em 2 casas (sem `-0.0`) antes de avaliar `estourou`. Fora do mês corrente, todos os campos novos vêm `None`.
 

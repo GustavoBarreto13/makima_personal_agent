@@ -25,6 +25,7 @@ from typing import Any
 import psycopg2.errors
 import psycopg2.extras
 
+from agents.nami.dia_util import MAXIMO, proximo_dia_util
 from agents.nami.schema import com_banco, ensure_schema, erro
 from agents.nami.tools import (
     _invalidate_accounts_cache, _invalidate_cards_cache, _match_category, _today_date, _touch_calendar,
@@ -193,13 +194,17 @@ def _conferir(renda: dict | None, saldo: float | None, contas: list[dict], carto
         raise ValueError("São itens demais para o começo. Cadastre os outros depois.")
     recorrencias = []
     if renda:
-        recorrencias.append(("Renda", "Receita", _dinheiro(renda["valor"]), _dia(renda["dia"]), "renda", None))
+        # Salário no quinto dia útil não tem dia fixo: o dia de cada mês é calculado.
+        util = renda.get("dia_util")
+        if util and not 1 <= int(util) <= MAXIMO:
+            raise ValueError(f"O dia útil precisa ser entre 1 e {MAXIMO}.")
+        recorrencias.append(("Renda", "Receita", _dinheiro(renda["valor"]), None if util else _dia(renda["dia"]), "renda", None, util))
     for c in contas:
         categoria = _match_category(str(c["categoria"] or ""))
         if not categoria:
             raise ValueError(f"Não conheço a categoria de {_nome(c['name'])}.")
         nota = "Valor aproximado: corrija quando a conta chegar." if c.get("aproximado") else None
-        recorrencias.append((_nome(c["name"]), categoria, _dinheiro(c["valor"]), _dia(c["dia"]), "conta_fixa", nota))
+        recorrencias.append((_nome(c["name"]), categoria, _dinheiro(c["valor"]), _dia(c["dia"]), "conta_fixa", nota, None))
     plasticos = []
     for c in cartoes:
         final = str(c.get("last4") or "").strip()
@@ -215,7 +220,7 @@ def finish_setup(renda: dict | None = None, saldo: float | None = None, contas: 
     """Gravar as respostas do assistente de uma vez: ou entra tudo, ou nada
 
     Args:
-        renda: ``{valor, dia}`` ou None.
+        renda: ``{valor, dia}`` ou ``{valor, dia_util}`` (5 = quinto dia útil), ou None.
         saldo: Quanto há na conta hoje, ou None.
         contas: Lista de ``{name, categoria, valor, dia, aproximado}``.
         cartoes: Lista de ``{name, last4, due_day}``; o fechamento é estimado em 7 dias antes do vencimento.
@@ -267,17 +272,17 @@ def finish_setup(renda: dict | None = None, saldo: float | None = None, contas: 
             cur.execute("UPDATE accounts SET balance_inicial = %s WHERE id = %s", (novo, conta["id"]))
             mudancas[f"saldo:{conta['id']}"] = {"antes": _texto(conta["balance_inicial"]), "depois": str(novo)}
 
-        for nome, categoria, valor, dia, kind, nota in recorrencias:
+        for nome, categoria, valor, dia, kind, nota, util in recorrencias:
             # Próximo vencimento: neste mês se o dia ainda não passou, senão no mês que vem.
-            vence = _clamp_day(hoje.year, hoje.month, dia)
+            vence = proximo_dia_util(util, hoje) if util else _clamp_day(hoje.year, hoje.month, dia)
             if vence < hoje:
                 vence = _clamp_day(*_add_months(hoje.year, hoje.month, 1), dia)
             criados["subscriptions"].append(str(uuid.uuid4()))
             cur.execute(
                 """INSERT INTO subscriptions (id, name, valor, ciclo, next_billing, next_billing_day, conta, account_id,
-                          categoria, status, notes, kind, auto_lancar)
-                   VALUES (%s, %s, %s, 'mensal', %s, %s, %s, %s, %s, 'ativa', %s, %s, FALSE)""",
-                (criados["subscriptions"][-1], nome, valor, vence, dia, conta["name"], conta["id"], categoria, nota, kind))
+                          categoria, status, notes, kind, auto_lancar, dia_util)
+                   VALUES (%s, %s, %s, 'mensal', %s, %s, %s, %s, %s, 'ativa', %s, %s, FALSE, %s)""",
+                (criados["subscriptions"][-1], nome, valor, vence, dia, conta["name"], conta["id"], categoria, nota, kind, util))
         for nome, final, vence_dia in plasticos:
             criados["credit_cards"].append(str(uuid.uuid4()))
             cur.execute(

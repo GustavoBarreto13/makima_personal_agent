@@ -63,7 +63,11 @@ def _casar_parcelas(linhas: list[dict], n: int, origem: tuple, candidatos: Candi
             if c["installments"] != li["parcelas"] or abs(c["valor"] - total) > folga or not _mesma_loja(c["merchant"], li["merchant"]):
                 continue
             # Alguns bancos repetem a data da compra em todas as parcelas; outros usam o mês de cada uma.
-            da_compra, da_parcela = abs((li["data"] - c["data"]).days), abs((li["data"] - parcela_date(c["data"], n - 1)).days)
+            inicial = c.get("parcela_inicial", 1)
+            da_compra, da_parcela = abs((li["data"] - c["data"]).days), abs((li["data"] - parcela_date(c["data"], n - inicial)).days)
+            if inicial > 1:
+                # A 2ª parcela às vezes entra com o dia da compra, um mês antes do dela; aí a seguinte parece um mês adiantada.
+                da_parcela = min(da_parcela, abs((li["data"] - parcela_date(c["data"], n - inicial + 1)).days))
             if da_compra <= JANELA_DIAS or da_parcela <= FOLGA_DA_PARCELA:
                 # Entre duas compras possíveis, vale a de data mais perto.
                 opcoes.setdefault(pos, []).append((c["status"] == "ignored", min(da_compra, da_parcela), str(c["data"]), str(c.get("occurred_at")), str(c["id"])))
@@ -101,9 +105,10 @@ def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tu
         return conta, motivos, amostra
     chave = origem[0] or origem[1]
     refs = {f"{chave}:{li['ref']}" for li in uteis}
-    # Compra parcelada pode ter começado até 4 anos antes da parcela que está no arquivo.
-    antes = timedelta(days=1500 if any(li["parcelas"] > 1 for li in uteis) else 0)
-    candidatos = carregar_candidatos(cur, uteis[0]["data"] - antes, uteis[-1]["data"], refs)
+    # Compra parcelada pode ter começado até 4 anos antes da parcela que está no arquivo. Numa fatura antiga é o contrário: a
+    # Nami pode ter conhecido a compra numa parcela mais nova, então a busca olha também para a frente.
+    folga = timedelta(days=1500 if any(li["parcelas"] > 1 for li in uteis) else 0)
+    candidatos = carregar_candidatos(cur, uteis[0]["data"] - folga, uteis[-1]["data"] + folga, refs)
 
     transferidas = _transferencias(cur, origem, uteis)
     motivos["registrada"] += len(transferidas)
@@ -143,12 +148,15 @@ def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tu
         desta = [li for li in restam if li["parcelas"] > 1 and li["parcela"] == n]
         donas = _casar_parcelas(desta, n, origem, candidatos)
         for pos, li in enumerate(desta):
-            if pos in donas:
-                gravar(li, movimento(li), "certo", donas[pos], parcela=n)
-            elif n == 1:
-                gravar(li, movimento(li, valor=li["valor"] * li["parcelas"], installments=li["parcelas"]), "novo", None, parcela=1)
+            dona = donas.get(pos)
+            if dona and n >= dona.get("parcela_inicial", 1):
+                gravar(li, movimento(li), "certo", dona, parcela=n)
+            elif dona is None and n < li["parcelas"]:
+                # Compra nova para a Nami. No meio ("4 de 6"), nascem a 4, a 5 e a 6: as que faltam ainda ocupam o limite, e as
+                # de antes já foram pagas em faturas antigas.
+                gravar(li, movimento(li, valor=li["valor"] * li["parcelas"], installments=li["parcelas"], parcela_inicial=n), "novo", None, parcela=n)
             else:
-                # Não conheço a compra: entra só a parcela que foi cobrada, sem inventar as outras.
+                # Última parcela, ou uma fatura mais antiga de uma compra que já conheço: entra só o que foi cobrado.
                 gravar(li, movimento(li, merchant=f"{li['merchant'] or 'Compra'} ({n} de {li['parcelas']})"), "novo", None)
     return conta, motivos, amostra
 

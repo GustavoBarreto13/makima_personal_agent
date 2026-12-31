@@ -109,7 +109,7 @@ def process() -> dict:
     rows = run_select(
         """
         SELECT id, name, categoria, valor, ciclo, next_billing::text AS next_billing,
-               COALESCE(kind, 'assinatura') AS kind, COALESCE(auto_lancar, TRUE) AS auto_lancar, next_billing_day,
+               COALESCE(kind, 'assinatura') AS kind, COALESCE(auto_lancar, TRUE) AS auto_lancar, next_billing_day, dia_util,
                (SELECT ARRAY_AGG(DISTINCT DATE_TRUNC('month', t.subscription_due)::date) FROM transactions t
                  WHERE t.subscription_id = subscriptions.id AND t.deleted = FALSE AND t.subscription_due IS NOT NULL) AS quitados
           FROM subscriptions

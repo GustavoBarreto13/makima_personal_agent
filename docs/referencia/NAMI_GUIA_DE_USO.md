@@ -25,11 +25,17 @@ Leia só a parte de que precisar. No app, o mesmo guia está em **Como funciona*
 
 ## Primeiros passos
 
-1. **Quanto entra por mês?** Pode ser aproximado.
+1. **Quanto entra por mês?** Pode ser aproximado. Diga também quando cai: **Dia fixo** (todo dia 5) ou **Dia útil** (quinto dia útil).
 2. **Quais contas são fixas?** Toque nas suas e ponha um valor aproximado.
 3. **Qual cartão você usa?** Nome, final e dia do vencimento.
 
 Dá para **Pular por agora** em qualquer passo. No fim, um passeio de 5 passos curtos mostra a tela. Ele também pode ser pulado e só aparece sozinho uma vez.
+
+### Salário no quinto dia útil
+
+Escolha **Dia útil** e deixe o 5. A tela já mostra a próxima data, e a Nami calcula as seguintes sozinha. O sábado conta; domingo, feriado nacional, Carnaval e Corpus Christi, não. Se o quinto dia útil for um sábado, ela mostra a sexta, porque o banco não abre. Feriado só da sua cidade não entra.
+
+Já cadastrou com dia fixo? Em **Mais › Recorrentes**, toque no lápis do salário e troque. Tem **Desfazer**. No chat, basta dizer "meu salário cai no quinto dia útil".
 
 ### O número do Início
 
@@ -110,7 +116,7 @@ Serve para trazer de uma vez o que já passou.
 3. Diga de qual cartão ou conta ele é.
 4. Toque em **Ver o que vai entrar**. Se estiver bom, **Pôr em Pra conferir**.
 
-O que já estava na Nami não repete: dá para trazer o Excel agora e o PDF quando a fatura fechar. As parcelas das próximas faturas ficam de fora. **Desfazer** tira o arquivo inteiro.
+O que já estava na Nami não repete: dá para trazer o Excel agora e o PDF quando a fatura fechar. Uma compra "4 de 6" entra com a 4, a 5 e a 6, e o limite do cartão já desconta todas. **Desfazer** tira o arquivo inteiro.
 
 **Quem lê:** primeiro, regras fixas dentro da própria Makima. Se a soma de um PDF não bater com o total da fatura, se as colunas forem diferentes ou se for uma foto, a **IA do Google (Gemini)** lê o arquivo. Nesse caso ele vai inteiro para o Google, inclusive compras de farmácia. Se a tela pedir uma conferida, olhe os valores antes de aceitar.
 
