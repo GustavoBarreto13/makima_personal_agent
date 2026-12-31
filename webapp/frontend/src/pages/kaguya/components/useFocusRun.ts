@@ -8,9 +8,12 @@ import { kaguyaApi } from '../api'
 import type { FinishFocusResult, FocusSession } from '../types'
 import { toastFocusEnded, togglePause } from './FocusSession'
 
+/** Quanto tempo o aviso da mudança de tempo fica na tela. */
+const NOTE_MS = 6_000
 /** De quanto em quanto tempo confere se outro aparelho mudou a sessão. */
 const REFRESH_MS = 15_000
-const why = (e: unknown) => (e instanceof Error && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não deu certo agora. Tente de novo.')
+// `TypeError` é o navegador sem internet, e a mensagem dele vem em inglês.
+const why = (e: unknown) => (e instanceof Error && !(e instanceof TypeError) && !/^HTTP \d+$/.test(e.message) ? e.message : 'Não deu certo agora. Tente de novo.')
 
 export function useFocusRun() {
   /** `undefined` = ainda carregando; `null` = nenhum foco em andamento. */
@@ -18,8 +21,11 @@ export function useFocusRun() {
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  /** O aviso "Foco começou". Some quando o foco termina: o Desfazer dele já não serviria. */
-  const started = useRef(0)
+  /** Avisos do foco em andamento ("Foco começou", mudança de tempo). Somem quando ele termina: o Desfazer deles já não serviria. */
+  const notes = useRef<number[]>([])
+  /** O aviso da mudança de tempo que está na tela, com a duração de antes dela e a hora em que ele some. */
+  const resized = useRef<{ note: number; from: number; until: number } | null>(null)
+  const clearNotes = () => { notes.current.forEach(dismissToast); notes.current = [] }
 
   const load = useCallback(async () => {
     try { setSession(await kaguyaApi.focus.active()); setFailed(false) } catch { setFailed(true) }
@@ -46,19 +52,41 @@ export function useFocusRun() {
     start: (focus: number, pause: number, onStarted?: (s: FocusSession) => void) => run(async () => {
       const s = await kaguyaApi.focus.start({ focus_min: focus, break_min: pause, remember: false })
       setSession(s)
-      started.current = toast('Foco começou', { undo: () => void run(async () => { await kaguyaApi.focus.discard(s.id); setSession(null) }) })
+      notes.current.push(toast('Foco começou', { undo: () => void run(async () => { await kaguyaApi.focus.discard(s.id); setSession(null) }) }))
       onStarted?.(s)
     }),
     pause: (s: FocusSession) => run(async () => { const next = await togglePause(s); if (next) setSession(next) }),
+    /**
+     * Troca a duração total do foco em andamento. Vários ajustes seguidos dividem um aviso só, para não cobrir o disco: o
+     * Desfazer volta ao tempo de antes do primeiro. Se ele falhar, continua na tela para tentar de novo.
+     */
+    setDuration: (s: FocusSession, min: number) => run(async () => {
+      const next = await kaguyaApi.focus.setDuration(s.id, min)
+      const shown = resized.current && Date.now() < resized.current.until ? resized.current : null
+      const from = shown?.from ?? s.duration_planned_min
+      setSession(next)
+      if (shown) dismissToast(shown.note)
+      const forget = () => { resized.current = null }
+      const back = () => {
+        forget()
+        void kaguyaApi.focus.setDuration(s.id, from).then(
+          (old) => { setSession(old); toast('O tempo voltou ao que era.') },
+          (e) => { notes.current.push(toast(why(e), { tone: 'error', undo: back })) },
+        )
+      }
+      const note = toast('Tempo do foco alterado', { duration: NOTE_MS, undo: back, onClose: forget })
+      resized.current = { note, from, until: Date.now() + NOTE_MS }
+      notes.current.push(note)
+    }),
     /** `onDone` recebe a resposta, que pode sugerir registrar o que foi feito. */
     finish: (s: FocusSession, onDone?: (r: FinishFocusResult) => void) => run(async () => {
       const r = await kaguyaApi.focus.finish(s.id)
       setSession(null)
-      dismissToast(started.current)
+      clearNotes()
       toastFocusEnded('Sessão concluída.', s.id, r.session.check_in_before, setSession)
       onDone?.(r)
     }),
     /** Depois que a pessoa desistiu, na janela que pergunta o motivo. */
-    cancelled: (s: FocusSession) => { dismissToast(started.current); toastFocusEnded('Foco encerrado.', s.id, null, setSession); setSession(null) },
+    cancelled: (s: FocusSession) => { clearNotes(); toastFocusEnded('Foco encerrado.', s.id, null, setSession); setSession(null) },
   }
 }

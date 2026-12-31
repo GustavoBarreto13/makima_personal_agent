@@ -32,3 +32,9 @@ export function slicePath({ from, to }: Slice, radius: number): string {
   if (to - from >= DIAL_MIN) return `M${p(0)} ${arc(DIAL_MIN / 2, false)} ${arc(DIAL_MIN, false)} Z`
   return `M100 100 L${p(from)} ${arc(to, to - from > DIAL_MIN / 2)} Z`
 }
+
+/** Em que minuto da volta (0 a 60) está um ponto, contado do centro do disco para a direita e para baixo. */
+export const minuteAt = (dx: number, dy: number): number => ((Math.atan2(dx, -dy) / (2 * Math.PI) + 1) % 1) * DIAL_MIN
+
+/** Quantos minutos o dedo girou de um ponto ao outro: positivo no sentido horário. Passar pelo alto não faz o tempo pular de 60 para 0. */
+export const turned = (from: number, to: number): number => ((to - from + DIAL_MIN * 1.5) % DIAL_MIN) - DIAL_MIN / 2

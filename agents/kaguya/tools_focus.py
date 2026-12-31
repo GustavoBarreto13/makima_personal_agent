@@ -492,6 +492,37 @@ def extend_session(session_id: int, minutes: int = 5) -> dict:
     return session
 
 
+def set_duration(session_id: int, focus_min: int) -> dict:
+    """Trocar a duração do foco em andamento, para mais ou para menos (girar o disco do relógio).
+
+    Recebe o total do foco, e não quanto falta: assim o Desfazer é mandar de volta o total antigo. Pausado, continua pausado.
+
+    Args:
+        session_id: Sessão aberta.
+        focus_min: Duração total, em minutos. Menos do que já passou vira o próximo minuto cheio, para o foco nunca
+            acabar no passado.
+
+    Returns:
+        A sessão, ou erro se ela não está mais aberta.
+    """
+    with get_conn() as conn:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        # `paused_at` lido por JSON porque a coluna só nasce na primeira pausa. Pausado, o relógio parou naquela hora.
+        cur.execute(
+            "UPDATE focus_sessions fs SET duration_planned_min = GREATEST(%s, FLOOR(EXTRACT(EPOCH FROM "
+            "COALESCE((to_jsonb(fs)->>'paused_at')::timestamptz, now()) - started_at) / 60)::int + 1) "
+            "WHERE id = %s AND ended_at IS NULL",
+            (focus_min, session_id),
+        )
+        cur.execute(f"SELECT {_SESSION_COLUMNS} {_SESSION_JOIN} WHERE fs.id = %s AND fs.ended_at IS NULL", (session_id,))
+        row = cur.fetchone()
+        if row is None:
+            return {"status": "error", "message": "sessão não encontrada ou já encerrada"}
+        session = _derive_phase(dict(row))
+    _tell_phones("paused" if session["paused_at"] else "running", session)
+    return session
+
+
 def finish_session(session_id: int, note: Optional[str] = None) -> dict:
     """Conclui a sessão ativa — antecipadamente ou no fim natural (FR-005).
 

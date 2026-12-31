@@ -558,7 +558,9 @@ aparelho a partir de `started_at` e das durações. Nada novo é gravado. O sina
 "Concluir" no fim do foco encerra a sessão, e com ela a pausa.
 
 **Relógio em tela inteira (`/foco`).** Decisão do Gustavo em 2026-12-31, depois de usar o timer da spec 111: pequeno num canto ele não
-serve. O foco tem uma tela só dele, com o disco gigante, a um toque do topo de qualquer tela, e começar um foco no site leva a ela.
+serve. O foco tem uma tela só dele, com o disco gigante, a um toque do botão grande no alto do Hoje (pedido dele no mesmo dia) ou do topo de qualquer tela, e começar um foco no site leva a ela.
+O tempo se escolhe girando o disco. Com o foco correndo, `set_duration(session_id, focus_min)` troca a duração total; recebe o total, e não quanto falta, para
+o Desfazer ser só mandar o valor antigo. Não é tool do Hermes.
 Detalhes em `webapp/docs/FRONTEND.md`.
 
 **Trava do celular (spec 112).** Só no app Android e desligada por padrão. Quem sai do app e não volta em 15 segundos chega
@@ -971,7 +973,7 @@ Requisito global em `AGENTS.md` § Acessibilidade cognitiva. Avaliação das fea
 `specs/088-digest-organizador/plan.md` § 4. Resumo:
 
 - **Funcionam, proteger:** captura de tarefas (416 criadas), conclusão (217), estados que não cobram, evento nunca atrasa, lembretes push, Tiny Experiments.
-- **Não servem como estão:** Foco/Pomodoro (2 sessões desde jul/2026; **fora de cena por decisão do usuário em 17/dez/2026**: não cobrar nem mencionar, nada apagado), Hábitos ("força" e frequência-alvo viram régua de fracasso; 1 check-in), Metas (0).
+- **Não servem como estão:** Foco/Pomodoro (2 sessões desde jul/2026; **fora de cena por decisão do usuário em 17/dez/2026**: não cobrar nem mencionar, nada apagado; **voltou a pedido dele em 31/dez/2026**, com relógio gigante e botão no Hoje, e segue sem cobrança), Hábitos ("força" e frequência-alvo viram régua de fracasso; 1 check-in), Metas (0).
 - **Atrapalham:** vencidas acumuladas em vermelho, prazos tratados como promessa (44% no prazo), 1 de 245 tarefas com estimativa (capacidade sempre 0) e excesso de estrutura (15 listas, 52 colunas, 25 tags).
 - **Regra para mudanças futuras:** não criar contador de sequência, cobrança de atraso nem comparação com o ideal; preferir propor com aprovação e desfazer.
 - **Próximo passo planejado:** digest organizador (spec 088), ainda sem código; o digest atual (seção abaixo) continua valendo.

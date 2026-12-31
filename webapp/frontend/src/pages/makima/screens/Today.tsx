@@ -11,6 +11,7 @@ import { TimeDial } from '../../kaguya/components/TimeDial'
 import { readJSON } from '../../../design/core/ports'
 import { webStorage } from '../../../design/headless/web'
 import { AgentPortrait } from '../../../design/ui/AgentPortrait'
+import { FocusCard } from '../../../foco/FocusCard'
 import { CaptureForm } from '../../../quick/CaptureForm'
 import { onCaptured } from '../../../quick/actions'
 import { isProtected, useHiddenAgents } from '../../../native/protection'
@@ -66,12 +67,16 @@ export function Today({ modes, go, talk }: Props) {
   const [editing, setEditing] = useState<string>()
   const back = modes.modes.find((m) => m.id === (prefs.modeBefore ?? 'dia')) ?? modes.modes[0]
 
+  // Foco em andamento: a linha do dia já o mostra grande em "Agora". O botão do topo só aparece se aquele bloco não estiver à vista.
+  const focusShown = state.status === 'ok' && !!state.data.now.focus && (light || blockList(mode.blocks).some((b) => b.id === 'agora' && b.mode === 'open'))
+
   // A captura fica sempre no MESMO lugar da árvore (nunca remonta quando o painel termina de carregar):
   // assim o que o usuário já digitou não se perde, e ela segue disponível se o painel falhar.
   return (
     <Page>
       <div className="mk-stack mk-today">
         <ModePicker modes={modes} onEdit={setEditing} />
+        {!focusShown && <FocusCard go={go} />}
         <section className="mk-cap" aria-label="Registrar"><CaptureForm inline name="hoje" onLeave={go} /></section>
         {state.status === 'loading' && <LoadingState variant="row" count={4} label="Carregando seu dia…" />}
         {state.status === 'error' && <>

@@ -354,8 +354,11 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
   toca: quem toca é o `FocusNotice.kt`, nos canais `foco_sinal` e `pausa_sinal`. Cores e sons (`TimerSettings.tsx`) ficam só no aparelho.
 - **Relógio em tela inteira**: `src/foco/FocusScreen.tsx`, na rota `/foco`, fora dos shells. Sessão e ações vêm de `useFocusRun.ts`, também
   usado por `/janela/foco`. Começar um foco em qualquer tela navega para lá. O `FocusButton`, nos extras do topo (`MobileBar.tsx`), leva a ela e mostra o
-  tempo; ele lê `focusBell/live.ts`, publicado pelo `FocusBell`, para não haver uma busca por tela. `foco/screen.ts` cuida da tela cheia e de não deixar
+  tempo; o `FocusCard` é o botão grande no alto do Hoje, que
+  some quando o bloco "Agora" já mostra o foco. Os dois leem `focusBell/live.ts`, publicado pelo `FocusBell`, para não haver uma busca por tela. `foco/screen.ts` cuida da tela cheia e de não deixar
   a tela apagar (Wake Lock no site, `screenOn` do plugin `FocusNotice` no Android). `TimeDial` com `giant` tem números menores, para a cor ocupar mais.
+  `foco/TurnDial.tsx` é esse disco girando (dedo, mouse e setas): soma o quanto o dedo andou, então passar do alto entra na segunda volta. Ele só
+  informa o tempo; `useFocusRun.setDuration` grava ao soltar e junta ajustes seguidos num aviso só.
 - **Trava do foco (spec 112, só no app Android)**: a opção fica no `FocusStartModal` (`TimerPrefs.lock`) e há um cadeado no timer flutuante.
   Quem decide é o `focus/FocusLock.kt`: fixa a tela (`startLockTask`), mantém acesa, escurece após 1 minuto sem toque, conta os 15 segundos
   de quem saiu e encerra pelo passo `leave`. `src/focusLock/FocusLock.tsx`, na raiz do `App`, só desenha o que o Android conta (`lockState`

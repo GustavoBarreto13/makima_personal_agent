@@ -14,7 +14,14 @@
   flex: 1; min-height: 0; overflow: auto; box-sizing: border-box; display: grid; align-items: center; column-gap: clamp(16px, 3vw, 88px);
   grid-template-columns: min(56vw, 100dvh - 2 * var(--fo-pad)) minmax(0, 1fr); padding: var(--fo-pad) clamp(16px, 4vw, 96px) var(--fo-pad) var(--fo-pad);
 }
-.fo-face > .kn-dial { width: 100%; }
+.fo-face > .kn-dial, .fo-face > .fo-turn { width: 100%; }
+/* `touch-action`: o dedo gira o disco em vez de rolar a página. */
+.fo-turn { aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.fo-turn:active { cursor: grabbing; }
+.fo-turn[aria-disabled] { cursor: default; }
+.fo-turn:focus-visible { outline: 3px solid var(--ds-accent); outline-offset: -2px; }
+.fo-turn > .kn-dial { width: 100%; }
+.fo-hint { margin: 0; color: var(--ds-ink-3); font-size: clamp(14px, 1.7dvh, 22px); text-wrap: balance; }
 .fo-side { container-type: inline-size; min-width: 0; display: grid; justify-items: center; gap: clamp(12px, 2.4dvh, 32px); text-align: center; }
 /* Cada algarismo ocupa perto de 0,6 da altura da letra: daí a largura da coluna dividida pelos algarismos. */
 .fo-clock { color: var(--ds-ink-1); font-size: min(calc(100cqw / (var(--fo-chars, 5) * 0.58)), 46dvh); line-height: 0.95; letter-spacing: -0.03em; white-space: nowrap; }
@@ -28,7 +35,7 @@
 @media (max-aspect-ratio: 1/1) {
   .fo-face { grid-template-columns: minmax(0, 1fr); align-content: space-evenly; justify-items: center; row-gap: var(--ds-space-3); padding: calc(52px + var(--ds-safe-top)) var(--ds-space-3) calc(var(--ds-space-4) + var(--ds-safe-bottom)); }
   /* Os 290 px são o tempo e os botões: num celular baixinho, quem cede é o disco. */
-  .fo-face > .kn-dial { width: min(100%, 56dvh, 100dvh - 290px); }
+  .fo-face > .kn-dial, .fo-face > .fo-turn { width: min(100%, 56dvh, 100dvh - 290px); }
   .fo-side { width: 100%; gap: clamp(8px, 1.6dvh, 24px); }
   .fo-clock { font-size: min(calc(92cqw / (var(--fo-chars, 5) * 0.58)), 19dvh); }
 }
@@ -39,3 +46,16 @@
 .ds-frame .fo-app .ds-toasts { inset: auto var(--ds-space-4) calc(var(--ds-space-4) + var(--ds-safe-bottom)) auto; }
 /* No celular os botões ficam embaixo, então o aviso desce do topo. */
 @media (max-aspect-ratio: 1/1) { .ds-frame .fo-app .ds-toasts { inset: calc(60px + var(--ds-safe-top)) var(--ds-space-3) auto; } }
+
+/* O botão grande no Hoje: a faixa inteira é a área de toque. */
+.fo-card {
+  display: flex; align-items: center; gap: var(--ds-space-4); width: 100%; margin: 0; padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-3) var(--ds-space-3);
+  border: 1px solid var(--ds-line); border-radius: var(--ds-r-lg); background: var(--ds-card); color: var(--ds-ink-1); font: inherit; text-align: start; cursor: pointer;
+}
+.fo-card:hover { border-color: var(--ds-accent); }
+.fo-card:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+.fo-card > .kn-dial { width: 88px; }
+.fo-card > span { flex: 1; min-width: 0; }
+.fo-card b { display: block; font: 800 30px/1.1 var(--ds-font-display); }
+.fo-card small { display: block; margin-top: 4px; color: var(--ds-ink-2); font-size: var(--ds-text-md); }
+.fo-card > svg:last-child { flex: none; color: var(--ds-ink-3); }

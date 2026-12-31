@@ -89,6 +89,21 @@ def test_desfazer_do_aviso_vale_uma_vez(action):
     assert run_select(estado) == antes
 
 
+def test_trocar_o_tempo_do_foco_nunca_acaba_no_passado_e_o_desfazer_devolve():
+    id = tools_focus.start_session(focus_min=25)["id"]
+    run_dml("UPDATE focus_sessions SET started_at = now() - INTERVAL '10 minutes 30 seconds' WHERE id = %(id)s", {"id": id})
+    assert tools_focus.set_duration(id, 40)["remaining_sec"] == pytest.approx(29.5 * 60, abs=5)
+    # Menos do que já passou: vira o próximo minuto cheio, e o foco continua aberto
+    curto = tools_focus.set_duration(id, 3)
+    assert (curto["duration_planned_min"], curto["phase"]) == (11, "foco")
+    # Desfazer é mandar a duração antiga. Pausado, continua pausado
+    tools_focus.pause_session(id, True)
+    voltou = tools_focus.set_duration(id, 25)
+    assert voltou["paused_at"] and voltou["remaining_sec"] == pytest.approx(14.5 * 60, abs=5)
+    tools_focus.discard_session(id)
+    assert tools_focus.set_duration(id, 25)["status"] == "error"
+
+
 def test_foco_pausado_nao_conta_o_tempo_parado():
     id = tools_focus.start_session(focus_min=25)["id"]
     run_dml("UPDATE focus_sessions SET started_at = now() - INTERVAL '10 minutes' WHERE id = %(id)s", {"id": id})

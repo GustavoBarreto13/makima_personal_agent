@@ -1,7 +1,7 @@
 // O relógio do foco em tela inteira, no endereço `/foco`: o disco ocupa tudo e o tempo aparece em números gigantes.
 // Serve para ficar aberto na tela enquanto a pessoa trabalha. Um toque começa; o resto fica escondido até ela querer.
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import '../design'
 import { Button, Chip, ConfirmHost, ErrorState, IconButton, LoadingState, OverlayRootContext, ToastHost } from '../design'
@@ -11,16 +11,18 @@ import { webStorage } from '../design/headless/web'
 import { setTimerPrefs, timerPrefs, useTimerPrefs } from '../focusBell/prefs'
 import { isNativeApp } from '../native/nativeAuth'
 import { FocusCancelModal, focusName, FocusStartModal, lockPhone, SoundButton, useFocusClock } from '../pages/kaguya/components/FocusSession'
-import { TimeDial } from '../pages/kaguya/components/TimeDial'
 import { useFocusRun } from '../pages/kaguya/components/useFocusRun'
 import type { FocusSession } from '../pages/kaguya/types'
 import { DEFAULT_PREFS, type HomePrefs } from '../pages/makima/lib'
 import { useFullScreen, useScreenOn } from './screen'
+import { TurnDial } from './TurnDial'
 import '../pages/kaguya/kaguya.css'
 import './foco.css'
 
-/** Foco e pausa, em minutos. Outros tempos ficam em "Mais opções". */
-const CHOICES = [[15, 5], [25, 5], [50, 10]] as const
+/** Atalhos, em minutos. Qualquer outro tempo sai girando o disco. */
+const CHOICES = [15, 25, 50]
+/** Foco longo pede pausa maior. */
+const pauseFor = (min: number) => (min >= 50 ? 10 : 5)
 
 export function FocusScreen() {
   useTheme() // claro ou escuro, como no resto do site
@@ -30,7 +32,7 @@ export function FocusScreen() {
   const { lock } = useTimerPrefs()
   const focus = useFocusRun()
   const { session, busy } = focus
-  const [choice, setChoice] = useState<(typeof CHOICES)[number]>(CHOICES[1])
+  const [choice, setChoice] = useState(25)
   const [more, setMore] = useState(false)
   const [quitting, setQuitting] = useState<number | null>(null) // minutos focados, enquanto pergunta o motivo
   const [suggest, setSuggest] = useState<{ label: string; href: string }>()
@@ -55,19 +57,20 @@ export function FocusScreen() {
             {full.can && <IconButton icon={full.on ? 'zen-exit' : 'zen'} label={full.on ? 'Sair da tela cheia' : 'Tela cheia'} size={20} onClick={full.toggle} />}
           </header>
           {session ? (
-            <Running session={session} busy={busy} onPause={() => void focus.pause(session)}
+            <Running key={session.id} session={session} busy={busy} onDuration={(min) => focus.setDuration(session, min)} onPause={() => void focus.pause(session)}
               onFinish={() => void focus.finish(session, (r) => setSuggest(r.suggest))} onQuit={setQuitting} />
           ) : session === undefined ? (
             <main className="fo-wait">{focus.failed ? <ErrorState onRetry={() => void focus.load()} /> : <LoadingState variant="stat" count={1} />}</main>
           ) : (
-            <Face left={choice[0]} phase="foco" time={`${choice[0]}:00`}>
+            <Face time={`${choice}:00`} dial={<TurnDial left={choice} disabled={busy} tap onTurn={(min) => setChoice(Math.round(min))} />}>
+              <p className="fo-hint">Gire o relógio para escolher o tempo.</p>
               <div className="fo-row" role="group" aria-label="Quanto tempo?">
-                {CHOICES.map((c) => <Chip key={c[0]} on={c === choice} aria-pressed={c === choice} onClick={() => setChoice(c)}>{c[0]} min</Chip>)}
+                {CHOICES.map((c) => <Chip key={c} on={c === choice} aria-pressed={c === choice} onClick={() => setChoice(c)}>{c} min</Chip>)}
                 {isNativeApp() && <Chip on={lock} aria-pressed={lock} onClick={() => setTimerPrefs({ lock: !lock })}>Travar o celular</Chip>}
               </div>
               <div className="fo-row">
                 <Button variant="primary" icon="play" disabled={busy}
-                  onClick={() => { setSuggest(undefined); void focus.start(choice[0], choice[1], (s) => { if (isNativeApp() && timerPrefs().lock) void lockPhone(s) }) }}>Começar</Button>
+                  onClick={() => { setSuggest(undefined); void focus.start(choice, pauseFor(choice), (s) => { if (isNativeApp() && timerPrefs().lock) void lockPhone(s) }) }}>Começar</Button>
                 <Button variant="ghost" onClick={() => setMore(true)}>Mais opções</Button>
               </div>
               {suggest && <Button size="sm" onClick={() => navigate(suggest.href)}>{suggest.label}</Button>}
@@ -83,12 +86,25 @@ export function FocusScreen() {
   )
 }
 
-function Running({ session, busy, onPause, onFinish, onQuit }: { session: FocusSession; busy: boolean; onPause: () => void; onFinish: () => void; onQuit: (min: number) => void }) {
-  const t = useFocusClock(session)
+function Running({ session, busy, onDuration, onPause, onFinish, onQuit }: { session: FocusSession; busy: boolean; onDuration: (min: number) => Promise<void>; onPause: () => void; onFinish: () => void; onQuit: (min: number) => void }) {
+  // Duração total enquanto a pessoa gira o disco. O relógio já mostra como vai ficar; só grava quando ela solta.
+  const [draft, setDraft] = useState<number>()
+  const planned = draft ?? session.duration_planned_min
+  const t = useFocusClock({ ...session, duration_planned_min: planned })
+  const elapsed = planned - t.left // minutos que já passaram; só vale antes da pausa
+  // O valor de agora, para quem solta o disco logo depois do último movimento.
+  const last = useRef<number | undefined>(undefined)
+  const turn = (left: number) => { last.current = Math.max(Math.floor(elapsed) + 1, Math.round(elapsed + left)); setDraft(last.current) }
+  const drop = () => {
+    const min = last.current
+    last.current = undefined
+    if (min === undefined || min === session.duration_planned_min) { setDraft(undefined); return }
+    void onDuration(min).finally(() => setDraft(undefined))
+  }
   // Quem pediu para o Hoje esconder os detalhes não quer o nome da tarefa em letra grande.
   const [hide] = useState(() => readJSON<HomePrefs>(webStorage, 'ds:prefs:makima', DEFAULT_PREFS).discreet)
   return (
-    <Face left={t.left} phase={t.phase} time={t.time} label={t.label} name={hide || !(session.task_id || session.habit_id || session.activity) ? undefined : focusName(session)}>
+    <Face dial={<TurnDial left={t.left} phase={t.phase} disabled={busy || t.phase === 'pausa'} onTurn={turn} onDone={drop} />} time={t.time} label={t.label} name={hide || !(session.task_id || session.habit_id || session.activity) ? undefined : focusName(session)}>
       <div className="fo-row">
         <Button variant="primary" icon={session.paused_at ? 'play' : 'pause'} disabled={busy} onClick={onPause}>{session.paused_at ? 'Retomar' : 'Pausar'}</Button>
         <Button icon="check" disabled={busy} onClick={onFinish}>Concluir</Button>
@@ -101,10 +117,10 @@ function Running({ session, busy, onPause, onFinish, onQuit }: { session: FocusS
 }
 
 /** O disco de um lado e o tempo do outro; em pé, um embaixo do outro. Sem `label`, o foco ainda não começou. */
-function Face({ left, phase, time, label, name, children }: { left: number; phase: 'foco' | 'pausa'; time: string; label?: string; name?: string; children: ReactNode }) {
+function Face({ dial, time, label, name, children }: { dial: ReactNode; time: string; label?: string; name?: string; children: ReactNode }) {
   return (
     <main className="fo-face">
-      <TimeDial left={left} phase={phase} numbers giant />
+      {dial}
       <div className="fo-side">
         {label && <p className="fo-label">{label}</p>}
         {/* A letra encolhe quando o tempo tem mais algarismos (120:00), para nunca passar da coluna. */}

@@ -1824,6 +1824,8 @@ Exige autenticação. Só **lê** dados: SQL direto via `run_select` ou tools j�
 | `GET` | `/api/hub/study?folder=` · `/api/hub/notebooks` | Um caderno num bloco só, e a lista de cadernos. |
 
 Foco com atividade (spec 100): `GET /api/tasks/focus/activities` lista o que dá para focar e `POST /api/tasks/focus/{id}/extend` soma 5 minutos.
+`POST /api/tasks/focus/{id}/duration` (`{focus_min}`, 1 a 1440) troca a duração total do foco em andamento, pausado ou não. Menos do que já passou vira o próximo
+minuto cheio. O Desfazer manda a duração anterior.
 
 ## Chat com o Hermes (`/api/chat/*`)
 

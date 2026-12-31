@@ -16,7 +16,8 @@ export function TimeDial({ left, phase, numbers = false, giant = false }: { left
   const plain = phase === 'pausa' ? 'var(--ds-success)' : rainbow ? undefined : 'var(--ds-accent)'
   const shown = Math.min(DIAL_MIN, Math.max(0, left))
   const m = giant ? GIANT : SMALL
-  const [x, y] = at(shown, m.radius)
+  // No relógio gigante o ponteiro acompanha o dedo na segunda volta; o disco continua cheio.
+  const [x, y] = at(giant ? Math.max(0, left) : shown, m.radius)
   return (
     <svg className="kn-dial" data-giant={giant || undefined} viewBox={numbers ? '0 0 200 200' : '22 22 156 156'} aria-hidden="true">
       <circle className="kn-dial-bg" cx="100" cy="100" r={m.radius} />

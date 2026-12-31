@@ -508,6 +508,8 @@ export const kaguyaApi = {
     /** O que pode dar nome a um foco. */
     activities: () => api.get<FocusActivity[]>(`${BASE}/focus/activities`),
     extend: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/extend`, {})),
+    /** Troca a duração total do foco em andamento, em minutos. */
+    setDuration: (id: number, focus_min: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/duration`, { focus_min })),
     /** Desfaz o começo: a sessão some, como se não tivesse sido iniciada. */
     discard: (id: number) => told(api.del<MutationResult>(`${BASE}/focus/${id}`)),
     pause: (id: number) => told(api.post<FocusSession>(`${BASE}/focus/${id}/pause`, {})),

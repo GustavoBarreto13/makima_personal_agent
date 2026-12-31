@@ -122,7 +122,7 @@ from agents.kaguya.tools_review import (
 from agents.kaguya.tools import create_expense_reminder  # cross-agent (Nami) — spec 047, US4
 from agents.db import run_select  # checagem de duplicidade do lembrete (spec 047)
 from agents.kaguya.tools_focus import (
-    get_focus_prefs, get_active_session, list_activities, start_session, finish_session, cancel_session, discard_session, extend_session, pause_session, reopen_session,
+    get_focus_prefs, get_active_session, list_activities, start_session, finish_session, cancel_session, discard_session, extend_session, pause_session, reopen_session, set_duration,
     get_focus_today, get_focus_week, get_focus_history,
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
@@ -1889,6 +1889,11 @@ class FocusActivity(BaseModel):
     ref: str = Field(min_length=1, max_length=100)
 
 
+class FocusDurationBody(BaseModel):
+    """Nova duração total do foco em andamento, em minutos (até um dia)."""
+    focus_min: int = Field(ge=1, le=1440)
+
+
 class StartFocusBody(BaseModel):
     """Corpo para iniciar sessão de foco: tarefa ou hábito (opcionais), duração e pausa planejadas."""
     task_id: Optional[int] = None
@@ -1981,6 +1986,12 @@ def resume_focus_route(session_id: int, user: dict = Depends(require_user)) -> d
 def extend_focus_route(session_id: int, user: dict = Depends(require_user)) -> dict:
     """Mais 5 minutos de foco, contados de agora."""
     return _check_result(extend_session(session_id))
+
+
+@router.post("/focus/{session_id}/duration")
+def set_focus_duration_route(session_id: int, body: FocusDurationBody, user: dict = Depends(require_user)) -> dict:
+    """Troca a duração do foco em andamento. O Desfazer manda a duração anterior."""
+    return _check_result(set_duration(session_id, body.focus_min))
 
 
 @router.post("/focus/{session_id}/reopen")
