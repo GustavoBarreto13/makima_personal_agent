@@ -19,7 +19,7 @@ const onChange = vi.fn()
 
 const ctx = (locations: WatchLocation[]): AkaneCtx => ({
   rev: 0, reload, today: '2026-10-04', route: { view: 'home' }, goto: vi.fn(), locations, prefs: { art: 'noir', layout: 'grid', yearlyGoal: 60 },
-  setPrefs: vi.fn(), openLog: vi.fn(), save: vi.fn(), quickLog: vi.fn(),
+  setPrefs: vi.fn(), openLog: vi.fn(), openAdd: vi.fn(), save: vi.fn(), quickLog: vi.fn(),
 })
 
 function Harness({ initial = null, initialQuery = '', locations = LOCS, known }: { initial?: string | null; initialQuery?: string; locations?: WatchLocation[]; known?: WatchLocation[] }) {

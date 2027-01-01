@@ -636,22 +636,24 @@ def search_movie(q: str) -> list[dict]:
     Returns:
         Lista de até 6 resultados TMDB com tmdb_id, title, year, poster_url,
         director, local_id (id em `movies` se o filme já estiver catalogado,
-        senão None) e in_catalog (atalho booleano equivalente a local_id is
+        senão None), in_catalog (atalho booleano equivalente a local_id is
         not None) — permite ao caller oferecer "registrar reassistida" em vez
-        de tentar recriar o filme (FR-006).
+        de tentar recriar o filme (FR-006) — e local_status ('watchlist',
+        'watched' ou None), para dizer se ele já está no Quero ver ou já foi visto.
     """
     # Busca no TMDB e transforma para o shape esperado pela UI
     results = _tmdb_search(q)
 
     # Consulta em lote (evita N+1) quais desses tmdb_ids já estão no catálogo
     tmdb_ids = [r["id"] for r in results if r.get("id") is not None]
-    existing_by_tmdb_id: dict[int, str] = {}
+    # tmdb_id → linha do catálogo (id e situação do filme)
+    existing_by_tmdb_id: dict[int, dict] = {}
     if tmdb_ids:
         existing_rows = run_select(
-            "SELECT id, tmdb_id FROM movies WHERE tmdb_id = ANY(%(ids)s) AND deleted = FALSE",
+            "SELECT id, tmdb_id, status FROM movies WHERE tmdb_id = ANY(%(ids)s) AND deleted = FALSE",
             {"ids": tmdb_ids},
         )
-        existing_by_tmdb_id = {row["tmdb_id"]: row["id"] for row in existing_rows}
+        existing_by_tmdb_id = {row["tmdb_id"]: row for row in existing_rows}
 
     formatted = []
     for r in results:
@@ -667,7 +669,9 @@ def search_movie(q: str) -> list[dict]:
         # URL do pôster (None se não houver)
         poster_url = f"{_TMDB_IMG_POSTER}{r['poster_path']}" if r.get("poster_path") else None
 
-        local_id = existing_by_tmdb_id.get(r.get("id"))
+        # Linha do catálogo deste resultado; dict vazio quando o filme ainda não está lá
+        local = existing_by_tmdb_id.get(r.get("id")) or {}
+        local_id = local.get("id")
 
         formatted.append({
             "tmdb_id":    r.get("id"),
@@ -679,6 +683,7 @@ def search_movie(q: str) -> list[dict]:
             "director":   [],
             "local_id":   local_id,
             "in_catalog": local_id is not None,
+            "local_status": local.get("status"),
         })
     return formatted
 

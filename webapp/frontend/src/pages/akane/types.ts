@@ -159,4 +159,6 @@ export interface TmdbResult {
   director: string[]
   local_id: string | null
   in_catalog: boolean
+  /** Situação do filme que já está no catálogo; vazio quando ele ainda não está. */
+  local_status?: MovieStatus | null
 }

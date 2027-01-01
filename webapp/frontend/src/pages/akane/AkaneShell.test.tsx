@@ -13,7 +13,7 @@ import { __resetToasts } from '../../design/headless/toast'
 const api = vi.hoisted(() => ({
   home: vi.fn(), heatmap: vi.fn(), watchLocations: vi.fn(), tmdbSearch: vi.fn(), add: vi.fn(), logWatch: vi.fn(), like: vi.fn(),
   createWatchLocation: vi.fn(), deleteDiary: vi.fn(), delete: vi.fn(), list: vi.fn(), watchlist: vi.fn(), diary: vi.fn(),
-  reorderDiary: vi.fn(), setFavorites: vi.fn(), updateDiaryEntry: vi.fn(), syncLetterboxd: vi.fn(), statsPayload: vi.fn(),
+  reorderDiary: vi.fn(), setFavorites: vi.fn(), updateDiaryEntry: vi.fn(), syncLetterboxd: vi.fn(), statsPayload: vi.fn(), detail: vi.fn(),
 }))
 vi.mock('./akaneApi', () => ({ akaneApi: api }))
 vi.mock('../komi/komiApi', () => ({ komiApi: { search: vi.fn(async () => ({ matches: [] })), create: vi.fn() } }))
@@ -331,6 +331,45 @@ describe('Filmes e Quero ver', () => {
     render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
     expect(await screen.findByText('Paprika')).toBeTruthy()
     expect(screen.queryByText('Duna')).toBeNull()
+  })
+
+  // Abre o Quero ver, clica em "Adicionar filme", busca e escolhe o resultado.
+  const addFilm = async () => {
+    window.location.hash = '#quero-ver'
+    const user = userEvent.setup()
+    render(<ShellRouter base="/akane"><AkaneShell /></ShellRouter>)
+    await user.click(await screen.findByRole('button', { name: 'Adicionar filme' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Adicionar ao Quero ver' })
+    await user.type(within(dialog).getByLabelText('Filme'), 'perfect')
+    await user.click(await within(dialog).findByRole('button', { name: /Perfect Blue/ }))
+    return user
+  }
+
+  it('com a lista vazia, guarda o filme no Quero ver; o Desfazer tira só ele, e continua valendo se falhar', async () => {
+    api.watchlist.mockResolvedValue({ status: 'ok', movies: [] })
+    api.delete.mockRejectedValueOnce(new Error('offline'))
+    const user = await addFilm()
+    await waitFor(() => expect(api.add).toHaveBeenCalledWith({ tmdb_id: 1, title: 'Perfect Blue', status: 'watchlist', year: 1997 }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await screen.findByText('Não foi possível desfazer.')
+    await user.click(screen.getByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.delete.mock.calls).toEqual([['m-new'], ['m-new']]))
+  })
+
+  it('filme que já existe não é criado nem pode ser apagado pelo Desfazer: abre a ficha', async () => {
+    api.detail.mockResolvedValue({ status: 'ok', movie: MOVIE('m1', 'Perfect Blue'), diary: [], people: [], vault: [] })
+    // 1) a busca já sabe que ele está no catálogo
+    api.tmdbSearch.mockResolvedValue({ status: 'ok', results: [RESULT({ local_id: 'm1', in_catalog: true, local_status: 'watched' })] })
+    await addFilm()
+    await waitFor(() => expect(api.detail).toHaveBeenCalledWith('m1'))
+    expect(api.add).not.toHaveBeenCalled()
+    cleanup(); api.detail.mockClear()
+    // 2) só o servidor reconhece (filme antigo, sem ligação com o TMDB): responde "merged"
+    api.tmdbSearch.mockResolvedValue({ status: 'ok', results: [RESULT()] })
+    api.add.mockResolvedValue({ status: 'merged', id: 'm1' })
+    await addFilm()
+    await waitFor(() => expect(api.detail).toHaveBeenCalledWith('m1'))
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).toBeNull()
   })
 
   it('abre direto na tela pedida pelo hash', async () => {

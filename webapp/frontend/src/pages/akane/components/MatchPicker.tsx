@@ -1,35 +1,20 @@
 // "Trocar filme": o catálogo ligou o filme ao título errado do TMDB. Busca de novo e aplica o candidato certo
 // (só os dados de catálogo mudam; nota, sessões e etiquetas ficam).
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Icon, Img, Input, Modal } from '../../../design'
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { useFilmSearch } from '../lib/useFilmSearch'
 import type { Movie, TmdbResult } from '../types'
 
 export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => void }) {
   const akane = useAkane()
   // Começa pesquisando o título atual: na maioria das vezes o candidato certo está logo ali na lista.
   const [query, setQuery] = useState(movie.title)
-  const [results, setResults] = useState<TmdbResult[]>([])
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
-
-  useEffect(() => {
-    // Menos de 2 letras não busca (evita resposta enorme e chamadas inúteis à API do TMDB).
-    const q = query.trim()
-    if (q.length < 2) { setResults([]); setState('ok'); return }
-    // `live` descarta respostas atrasadas: se o usuário digitou de novo, a resposta da busca antiga é ignorada.
-    let live = true
-    setState('loading')
-    // Debounce de 300 ms: só busca quando a pessoa para de digitar, em vez de uma chamada por tecla.
-    const t = setTimeout(() => {
-      akaneApi.tmdbSearch(q).then((r) => { if (live) { setResults(r.results); setState('ok') } }).catch(() => { if (live) setState('error') })
-    }, 300)
-    // Limpeza do efeito: cancela o timer e invalida a busca em andamento ao digitar de novo ou fechar o modal.
-    return () => { live = false; clearTimeout(t) }
-  }, [query])
+  const { results, state } = useFilmSearch(query)
 
   const apply = async (r: TmdbResult) => {
     // Trocar reescreve os dados de catálogo, então pede confirmação dizendo o que muda e o que fica.

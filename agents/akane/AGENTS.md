@@ -233,7 +233,7 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
 ## Correções de bugs conhecidos (spec 049)
 
 - **`search_movie(q)`**: além de buscar no TMDB, agora consulta `movies` em lote por
-  `tmdb_id` e inclui `local_id`/`in_catalog` em cada resultado — permite ao frontend
+  `tmdb_id` e inclui `local_id`/`in_catalog`/`local_status` em cada resultado — permite ao frontend
   ("Logar filme") registrar uma reassistida em vez de tentar recriar um filme já
   catalogado (que sempre falhava por violar o dedup de `add_movie`).
 - **`_poster_palette(title)`**: usa `hashlib.md5` (não o `hash()` nativo do Python, que é

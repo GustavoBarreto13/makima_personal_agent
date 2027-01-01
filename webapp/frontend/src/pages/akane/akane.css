@@ -19,6 +19,9 @@
   border-radius: var(--ds-r-xs);
 }
 
+/* Filme sem pôster: o ícone fica no meio da miniatura, e não no canto. */
+.ax-mini:not(:has(img)) { display: grid; place-items: center; }
+
 /* Botão que parece o texto da linha (título + detalhe), sem ser um segundo botão dentro da linha. */
 .ax-link {
   flex: 1;

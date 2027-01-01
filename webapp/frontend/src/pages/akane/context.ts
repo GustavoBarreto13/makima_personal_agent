@@ -33,6 +33,8 @@ export interface AkaneCtx {
   prefs: AkanePrefs
   setPrefs: (patch: Partial<AkanePrefs>) => void
   openLog: (open?: OpenLog) => void
+  /** Abre a busca que guarda um filme no Quero ver. */
+  openAdd: () => void
   /** Grava a sessão com aviso e "Desfazer". Lança erro com mensagem pronta para o usuário. */
   save: (draft: LogDraft) => Promise<void>
   /** Linha rápida: salva direto se reconheceu o filme com certeza; senão abre o formulário preenchido. */

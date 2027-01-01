@@ -46,6 +46,8 @@ function MovieCollection({ mode }: { mode: 'films' | 'watchlist' }) {
         view={layout}
         onView={(v) => akane.setPrefs({ layout: v })}
         searchPlaceholder={mode === 'films' ? 'Buscar por título, diretor ou gênero' : 'Buscar no Quero ver'}
+        // Só no Quero ver, e só com filmes na lista: vazia, o convite do meio da tela já traz o mesmo botão.
+        extra={mode === 'watchlist' && movies.length > 0 && <Button variant="primary" size="sm" icon="add" onClick={akane.openAdd}>Adicionar filme</Button>}
       >
         <CollectionBody
           c={c}
@@ -61,7 +63,7 @@ function MovieCollection({ mode }: { mode: 'films' | 'watchlist' }) {
             mode === 'films' ? (
               <EmptyState icon="movie" title="Nenhum filme ainda" hint="Logue o primeiro filme que você viu ou guarde um no Quero ver." action={<Button variant="primary" icon="add" onClick={() => akane.openLog()}>Logar filme</Button>} />
             ) : (
-              <EmptyState icon="watchlist" title="Nada guardado para ver depois" hint="Quando alguém recomendar um filme, guarde aqui. Ele sai da lista no dia em que você logar a sessão." />
+              <EmptyState icon="watchlist" title="Nada guardado para ver depois" hint="Quando alguém recomendar um filme, guarde aqui. Ele sai da lista no dia em que você logar a sessão." action={<Button variant="primary" icon="add" onClick={akane.openAdd}>Adicionar filme</Button>} />
             )
           }
         />

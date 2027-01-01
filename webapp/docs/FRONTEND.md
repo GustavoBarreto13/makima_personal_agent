@@ -376,14 +376,14 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
 `conformant` no manifesto, direção de arte **"Cinema noir"** (`design/art/noir.css`). Um `AppShell`; a tela e o
 item aberto vivem no **hash** (`lib/routes.ts`): `#inicio`, `#diario`, `#filmes`, `#quero-ver`, `#listas`,
 `#etiquetas`, `#estatisticas`, `#filme/<id>`, `#lista/<id>` (`#rewind` cai em Estatísticas). Estado comum no
-`context.ts` (`useAkane()`: rota, locais, `openLog`, `quickLog`, `save`). Complementos de CSS só com tokens
+`context.ts` (`useAkane()`: rota, locais, `openLog`, `openAdd`, `quickLog`, `save`). Complementos de CSS só com tokens
 `--ds-*` em `akane.css` (prefixo `.ax-`). Capas sempre em **pôster 2:3** (`MediaCard cover="poster"` + `ds-grid-poster`; `Poster` nas prateleiras).
 **Os dados do banco chegam com `null`** (`tags` é NULL em todos os filmes): `lib/normalize.ts` os troca por listas vazias uma vez, em `akaneApi`, e o `ScreenBoundary` mostra erro em vez de tela branca se uma tela estourar.
 
 | Tela (`screens/`) | Padrão do DS | O que mostra |
 |---|---|---|
 | `Home` | `Hero` (tokens `--ds-hero-*` da arte) + `StatCard` + `Poster` | hero (saudação serifada, última sessão, citação, *Logar filme*/*Abrir diário*, retrato), 2 cartões (filmes no ano com a **meta** — preferência `yearlyGoal`, padrão 60 — e sessões da semana com mini-gráfico), **linha rápida de logar**, **Favoritos** e **Atividade recente** (4) em pôsteres 2:3, painel **Diário** (por mês) + **Notas** (histograma) e **Quero ver** em destaque (faixa horizontal) |
-| `Films` (Filmes e Quero ver) | `useCollection` (`akane:filmes`, `akane:watchlist`) | grade de pôsteres ou lista; busca, situação/gênero/década/etiquetas/nota/curti/visto em |
+| `Films` (Filmes e Quero ver) | `useCollection` (`akane:filmes`, `akane:watchlist`) | grade de pôsteres ou lista; busca, situação/gênero/década/etiquetas/nota/curti/visto em; no Quero ver, botão **Adicionar filme** (também na lista vazia) |
 | `Diary` | `useCollection` (`akane:diario`) + `renderGroupHeader` | lista por mês (nome em serifa, ano, contagem); linha com **dia grande + dia da semana**, pôster 44px, título em serifa, resenha em itálico, estrelas, chips de local/companhia; editar (`SessionEditor`), excluir com Desfazer, subir/descer na ordem do dia |
 | `MovieDetail` | `DetailPage` | **primeira página** com sinopse, **Sessões e Notas lado a lado** (empilham no celular) e ficha/elenco; só o **Cofre** fica em aba; logar, curtir, situação, adicionar à lista, editar dados, atualizar/trocar match do TMDB, excluir |
 | `Lists` / `ListDetail` | `useCollection` (`akane:listas`) + `DetailPage` | listas e seus filmes; criar/editar/excluir com Desfazer |
@@ -395,6 +395,9 @@ Enter salva direto **só** se exatamente um resultado do TMDB tem o título digi
 confirmar; `+pessoa` (smart-match da Komi), `@local` desconhecido ou dúvida abrem o `LogForm` preenchido
 (Shift+Enter sempre abre). `lib/submit.ts` cria o filme se preciso, loga a sessão e devolve o Desfazer (apaga a sessão
 e, se o filme nasceu agora, o filme). Excluir **filme** não tem Desfazer (a API não restaura).
+**Adicionar ao Quero ver:** `AddFilmForm` (botão da tela e comando do Ctrl+K) busca no TMDB (`lib/useFilmSearch.ts`, a mesma
+busca do "Trocar filme") e um toque guarda com `POST /api/movies` (`status: 'watchlist'`), com Desfazer. Filme que já está no
+catálogo (`local_id` na busca, ou resposta `merged`) não muda nem ganha Desfazer, que apagaria o registro antigo: abre a ficha.
 **Onde assisti:** `PlacePicker` (campo de busca com lista, como o "Com quem"): digitar um nome novo oferece **Cadastrar como Cinema | Streaming**, que cria na hora e já seleciona; usado no `LogForm` e no `SessionEditor` (editar sessão no detalhe e no Diário). O `@local` que a linha rápida não reconhece abre o formulário com o nome já digitado.
 
 ### MarinShell — Animes (`src/pages/marin/`)

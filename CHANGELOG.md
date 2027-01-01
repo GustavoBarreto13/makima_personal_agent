@@ -31,6 +31,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Travar o celular no foco (spec 112):** ao começar um foco no app Android, ligue "Travar o celular". A Makima fica fixa e acesa na tela, com o disco grande e a árvore crescendo. Se sair, você tem 15 segundos para voltar; depois disso o foco para, com Desfazer. Pausar, apagar a tela e atender ligação não custam nada, e no fim o celular se solta sozinho.
 - **Salvar filtro (Kaguya):** o que você montou na Lista, no Quadro, na Matriz ou no Calendário vira um filtro da barra lateral.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
+- **Adicionar filme no Quero ver (Akane):** o botão que faltava. Busque o título, toque no filme e ele entra na lista, com Desfazer. Aparece também com a lista vazia e no Ctrl+K. Filme que você já guardou ou já viu não duplica: abre a ficha dele.
 
 ### Changed
 - **Foco:** quem chega ao fim do tempo já ganha a árvore, sem precisar tocar em Concluir. O hábito ligado ao foco também é marcado.

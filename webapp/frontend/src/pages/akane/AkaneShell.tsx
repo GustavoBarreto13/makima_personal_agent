@@ -12,6 +12,7 @@ import { toast } from '../../design/headless/toast'
 import { usePrefs } from '../../design/headless/usePrefs'
 import { AppShell, useShellRoute, Button, NumberInput, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { akaneApi } from './akaneApi'
+import { AddFilmForm } from './components/AddFilmForm'
 import { LogForm } from './components/LogForm'
 import { ScreenBoundary } from './components/ScreenBoundary'
 import { AkaneContext, type AkaneCtx, type AkanePrefs, type OpenLog } from './context'
@@ -77,6 +78,7 @@ export function AkaneShell() {
   const [rev, setRev] = useState(0)
   const [locations, setLocations] = useState<WatchLocation[]>([])
   const [log, setLog] = useState<LogState | null>(null)
+  const [adding, setAdding] = useState(false) // janela "Adicionar ao Quero ver" aberta?
   const [syncing, setSyncing] = useState(false)
 
   const reload = useCallback(() => setRev((n) => n + 1), [])
@@ -110,6 +112,9 @@ export function AkaneShell() {
     const base = open.draft ?? emptyDraft(today)
     setLog({ initial: open.film ? { ...base, film: open.film, title: open.film.title } : base, results: [] })
   }, [today])
+
+  // Abre a busca que guarda um filme no Quero ver (botão da tela e comando do Ctrl+K usam a mesma).
+  const openAdd = useCallback(() => setAdding(true), [])
 
   // "Compartilhar → Makima" (makima://akane/compartilhar/<busca> → /akane/compartilhar/<busca>): abre o registro de filme já buscando o
   // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
@@ -157,8 +162,8 @@ export function AkaneShell() {
   }, [reload])
 
   const ctx = useMemo<AkaneCtx>(
-    () => ({ rev, reload, today, route, goto, locations, prefs, setPrefs, openLog, save, quickLog }),
-    [rev, reload, today, route, goto, locations, prefs, setPrefs, openLog, save, quickLog],
+    () => ({ rev, reload, today, route, goto, locations, prefs, setPrefs, openLog, openAdd, save, quickLog }),
+    [rev, reload, today, route, goto, locations, prefs, setPrefs, openLog, openAdd, save, quickLog],
   )
 
   // Tela de cada item do menu; funções (não elementos) para só criar a que for usada.
@@ -185,6 +190,7 @@ export function AkaneShell() {
         artValue={prefs.art}
         commands={[
           { id: 'akane.log', label: 'Logar um filme', icon: 'movie', keywords: 'assisti sessão registrar', run: () => openLog() },
+          { id: 'akane.add', label: 'Adicionar ao Quero ver', icon: 'watchlist', keywords: 'guardar filme watchlist assistir depois', run: openAdd },
           { id: 'akane.sync', label: 'Sincronizar com o Letterboxd', icon: 'refresh', keywords: 'letterboxd rss importar', run: () => { void sync() } },
         ]}
         preferences={
@@ -208,6 +214,7 @@ export function AkaneShell() {
       >
         <ScreenBoundary resetKey={hashFor(route)} onHome={() => goto('home')}>{body}</ScreenBoundary>
         {log && <LogForm key={log.initial.film?.tmdb_id ?? log.initial.title} initial={log.initial} initialResults={log.results} issues={log.issues} onClose={() => setLog(null)} />}
+        {adding && <AddFilmForm onClose={() => setAdding(false)} />}
       </AppShell>
     </AkaneContext.Provider>
   )

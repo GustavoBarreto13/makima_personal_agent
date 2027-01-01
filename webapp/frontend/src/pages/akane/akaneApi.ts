@@ -9,6 +9,8 @@ import type {
 } from './types'
 
 interface Ok { status: 'ok'; message?: string; [k: string]: unknown }
+/** Resposta de adicionar filme. `merged` = ele já existia (o servidor achou pelo título) e nada novo foi criado. */
+interface AddResult { status: 'ok' | 'merged'; id?: string; message?: string }
 interface MovieResult { status: 'ok'; movie: Movie }
 
 export interface WatchBody {
@@ -34,7 +36,7 @@ export const akaneApi = {
   detail: (id: string) => api.get<{ status: 'ok' } & MovieDetail>(`/api/movies/${id}`).then((r) => ({ ...r, ...normalizeDetail(r) })),
 
   // ── mutações do filme ──
-  add: (body: { title?: string; tmdb_id?: number; status?: string; year?: number }) => api.post<Ok & { id?: string }>('/api/movies', body),
+  add: (body: { title?: string; tmdb_id?: number; status?: string; year?: number }) => api.post<AddResult>('/api/movies', body),
   logWatch: (movieId: string, body: WatchBody) => api.post<Ok & { diary_id?: string }>(`/api/movies/${movieId}/watch`, body),
   like: (movieId: string, liked: boolean) => api.patch<Ok>(`/api/movies/${movieId}/like`, { liked }),
   updateStatus: (movieId: string, status: string) => api.patch<Ok>(`/api/movies/${movieId}/status`, { status }),
