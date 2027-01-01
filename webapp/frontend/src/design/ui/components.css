@@ -482,6 +482,12 @@
 .ds-hero-p .ds-halo { display: block; height: 78%; width: auto; aspect-ratio: 1; top: 50%; filter: none; background: var(--ds-accent-tint-2); }
 .ds-hero-p svg, .ds-hero-p .ds-hero-img { height: 100%; width: auto; max-width: none; filter: none; }
 .ds-hero-p.ds-hero-p-compact { width: auto; }
+/* Calendário ou menu aberto dentro do banner: o banner para de cortar o que passa da borda (senão só aparecia uma fatia
+   do calendário) e sobe acima dos blocos seguintes da página. Quem continua cortado é só o personagem, na base. */
+.ds-hero:has(.ds-dp, .ds-menu) { overflow: visible; z-index: var(--ds-z-sticky); }
+.ds-hero:has(.ds-dp, .ds-menu) .ds-hero-p { clip-path: inset(-100vh -100vw 0); }
+/* Fundo sólido: o banner já é de vidro, e um vidro dentro do outro não desfoca a página (o texto de trás vazava). */
+.ds-hero :is(.ds-dp, .ds-menu) { background: var(--ds-card); }
 
 @container ds-frame (max-width:639px) {
   .ds-hero { flex-direction: column; align-items: stretch; min-height: 0; }

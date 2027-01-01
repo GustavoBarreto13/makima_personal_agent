@@ -75,6 +75,9 @@ span.vl-chip { cursor: default; }
 .vl-write { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-4); max-width: calc(var(--ds-w-prose) + 160px); margin: 0 auto; width: 100%; }
 .vl-daynav { display: flex; align-items: center; gap: var(--ds-space-1); flex-wrap: wrap; }
 .vl-daypick { min-width: 132px; }
+/* No celular o calendário padrão se alinha pela direita do botão; aqui o botão fica à esquerda, e metade saía da tela.
+   Os 44px recuam o calendário até embaixo da seta "Dia anterior", e ele cabe até em telas de 320px. */
+@container ds-frame (max-width: 639px) { .vl-daypick .ds-dp { left: -44px; right: auto; } }
 .vl-dream { display: flex; gap: var(--ds-space-2); align-items: flex-start; padding: var(--ds-space-3) var(--ds-space-4); border-left: 2px solid var(--ds-star); background: color-mix(in oklab, var(--ds-star) 7%, transparent); border-radius: 0 var(--ds-r-md) var(--ds-r-md) 0; color: var(--ds-ink-2); }
 .vl-dream textarea { flex: 1; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: var(--ds-ink-1); font-family: var(--vl-write-font); font-size: var(--vl-write-size); line-height: var(--vl-write-lh); font-style: italic; }
 .vl-font-cursiva .vl-dream textarea { font-style: normal; }
