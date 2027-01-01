@@ -30,8 +30,10 @@ const mount = () => { const user = userEvent.setup(); render(<ShellRouter base="
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, SETTLE_MS + 30)) })
 
-const compra = { id: 'g1', name: 'Magazine', total_valor: 600, num_parcelas: 12, first_due: '2026-09-20', parcelas_cobradas: 1, valor_cobrado: 50, parcelas_futuras: 11, valor_futuro: 550 }
-const outra = { ...compra, id: 'g2', first_due: '2026-07-05', parcelas_cobradas: 3, valor_cobrado: 150, parcelas_futuras: 9, valor_futuro: 450 }
+// Compras sempre do ano atual: de outro ano, a tela escreve o ano junto da data. Não congele o `Date` aqui, o useTapLock mede tempo com ele.
+const ano = new Date().getFullYear()
+const compra = { id: 'g1', name: 'Magazine', total_valor: 600, num_parcelas: 12, first_due: `${ano}-09-20`, parcelas_cobradas: 1, valor_cobrado: 50, parcelas_futuras: 11, valor_futuro: 550 }
+const outra = { ...compra, id: 'g2', first_due: `${ano}-07-05`, parcelas_cobradas: 3, valor_cobrado: 150, parcelas_futuras: 9, valor_futuro: 450 }
 const dupOf = { kind: 'inbox', id: 'z', name: 'Magazine', valor: 600, data: '2026-10-03' }
 const estorno = (id: string, options: object[] | null = [compra], patch: object = {}) =>
   inboxItem(id, { kind: 'estorno', valor: 600, maybe_installment_refund: options, ...patch })

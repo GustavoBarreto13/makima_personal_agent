@@ -40,6 +40,9 @@ const detail = (over: Partial<ApiAnime> = {}) => ({
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 
 beforeEach(() => {
+  // Hoje fixo no mesmo ano da resposta simulada de Estatísticas (2026).
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 9, 5, 12, 0))
   Object.values(api).forEach((m) => m.mockReset())
   Object.values(kurisu).forEach((m) => m.mockReset())
   kurisu.itemText.mockResolvedValue({ status: 'ok', note_id: 'n1', text: 'ótimo', hash: 'h1' })
@@ -58,7 +61,7 @@ beforeEach(() => {
   api.statsPayload.mockResolvedValue({ status: 'ok', first_year: 2024, period: { year: 2026, month: null, label: '2026' }, previous: null, kpis: [{ key: 'animes', value: 5 }, { key: 'episodes', value: 90 }, { key: 'hours', value: 36 }, { key: 'avg_rating', value: 4 }], daily: [], monthly: [], monthlyUnit: 'episódios', distribution: [], rankings: {}, records: [], moments: [] })
   window.location.hash = ''
 })
-afterEach(() => { cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
+afterEach(() => { vi.useRealTimers(); cleanup(); __resetToasts(); localStorage.clear(); setMockWidth(1200); document.documentElement.removeAttribute('data-ds-theme') })
 
 const openAt = async (hash: string, ready: string | RegExp) => {
   window.location.hash = hash
@@ -257,9 +260,9 @@ describe('Estatísticas', () => {
   it('mostra o resumo do ano e trocar de ano refaz a consulta', async () => {
     const user = await openAt('#estatisticas', 'Seu ano em animes')
     expect(screen.getByText(/90 episódios/)).toBeTruthy()
-    expect(api.statsPayload).toHaveBeenCalledWith(new Date().getFullYear())
+    expect(api.statsPayload).toHaveBeenCalledWith(2026)
     await user.click(screen.getByRole('button', { name: /Ano anterior/ }))
-    await waitFor(() => expect(api.statsPayload).toHaveBeenCalledWith(new Date().getFullYear() - 1))
+    await waitFor(() => expect(api.statsPayload).toHaveBeenCalledWith(2025))
   })
 
   it('erro mostra "Tentar de novo"', async () => {
