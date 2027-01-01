@@ -1,34 +1,57 @@
 // Grava um rascunho de leitura: registra a sessão (se avançou de página) e, se marcou "terminei", conclui o
 // livro. Devolve a mensagem do aviso e um "Desfazer" que volta o livro exatamente ao estado de antes.
 
-import type { FrierenApi, MetadataPatch } from '../frierenApi'
+import { toast } from '../../../design/headless/toast'
+import { ApiError } from '../../../lib/api'
+import type { FrierenApi, UndoStep } from '../frierenApi'
 import type { Book } from '../types'
-import type { LogDraft } from './log'
-import { basePosition, unitCount } from './units'
+import { startPosition, type LogDraft } from './log'
+import { unitCount } from './units'
 
-type Api = Pick<FrierenApi, 'log' | 'finish' | 'deleteSession' | 'setStatus' | 'updateMetadata'>
+type Api = Pick<FrierenApi, 'log' | 'finish' | 'updateMetadata' | 'undo'>
 
 export interface SubmitResult {
   message: string
-  undo: () => Promise<void>
+  /** Ausente se alguma gravação ficou na fila, sem internet: ela é cancelada na lista do que espera envio. */
+  undo?: () => Promise<unknown>
+}
+
+/** O Desfazer de uma ou mais gravações seguidas. Só existe se o servidor disse como desfazer todas. */
+export function undoOf(api: Pick<FrierenApi, 'undo'>, bookId: string, answers: { undo?: UndoStep }[]): SubmitResult['undo'] {
+  const steps = answers.flatMap((a) => (a.undo ? [a.undo] : []))
+  return steps.length === answers.length ? () => api.undo(bookId, steps) : undefined
+}
+
+/** Liga o Desfazer ao botão do aviso. Se a rede falhar, o novo aviso traz o botão de volta; se o servidor recusou
+ *  (o livro mudou depois), mostra o motivo, porque tentar de novo daria no mesmo. */
+export function undoAction(undo: SubmitResult['undo'], reload: () => void): (() => void) | undefined {
+  if (!undo) return undefined
+  const run = () => {
+    undo().then(reload).catch((e: unknown) => {
+      reload()
+      const refused = e instanceof ApiError && e.status < 500
+      toast(refused ? e.message : 'Não foi possível desfazer. Tente de novo.', { tone: 'error', undo: refused ? undefined : run })
+    })
+  }
+  return run
 }
 
 export async function submitLog(d: LogDraft, book: Book, api: Api): Promise<SubmitResult> {
   const startingReread = book.status === 'lido' && !book.isRereading
   const inReread = book.isRereading || startingReread
-  const effectivePos = startingReread ? basePosition(book.first, book.unit) : book.page
-  const advances = d.page !== null && d.page > effectivePos
-  let logId: string | null = null
+  const from = startPosition(book)
+  const advances = d.page !== null && d.page > from
+  // Respostas de cada gravação, na ordem: juntas, elas dizem como desfazer tudo.
+  const answers: { undo?: UndoStep }[] = []
 
   // 1) A sessão só existe se houve avanço (o servidor recusa "nenhum progresso").
   if (advances && d.page !== null) {
-    const r = await api.log(book.id, {
+    answers.push(await api.log(book.id, {
       current_page: d.page,
       ...(d.note.trim() ? { session_notes: d.note.trim() } : {}),
       log_date: d.date,
       ...(startingReread ? { reread: true } : {}),
-    })
-    logId = r.log_id
+    }))
   }
 
   // Em releitura, se o log já atingiu total_pages o servidor já concluiu a releitura sozinho;
@@ -38,42 +61,16 @@ export async function submitLog(d: LogDraft, book: Book, api: Api): Promise<Subm
   // 2) Terminou: conclui o livro (ou releitura se não foi concluída automaticamente pelo log).
   if (d.finished) {
     if (autoCompletedReread) {
-      if (d.rating) await api.updateMetadata(book.id, { rating: d.rating })
+      if (d.rating) answers.push(await api.updateMetadata(book.id, { rating: d.rating }))
     } else {
-      await api.finish(book.id, { date_finished: d.date, ...(d.rating ? { rating: d.rating } : {}) })
+      answers.push(await api.finish(book.id, { date_finished: d.date, ...(d.rating ? { rating: d.rating } : {}) }))
     }
   }
 
-  const delta = advances && d.page !== null ? d.page - effectivePos : 0
+  const delta = advances && d.page !== null ? d.page - from : 0
   const message = d.finished || autoCompletedReread
     ? (inReread ? `Releitura de ${book.title} concluída!` : `${book.title} terminado — que jornada!`)
     : `+${unitCount(book.unit, delta)} em ${book.title}`
 
-  // Foto do livro antes da gravação: o "Desfazer" devolve status, datas e nota a estes valores.
-  const before = { status: book.status, started: book.started, finished: book.finished, rating: book.rating }
-
-  return {
-    message,
-    undo: async () => {
-      if (logId) await api.deleteSession(book.id, logId)
-      // Em releitura o status permanece 'lido'; só devolve status na 1ª leitura.
-      if (!inReread && before.status !== (d.finished ? 'lido' : 'lendo')) await api.setStatus(book.id, before.status)
-      const patch: MetadataPatch = {}
-      const clear: string[] = []
-      if (!before.started) clear.push('date_started')
-      if (d.finished && !inReread) {
-        if (before.finished) patch.date_finished = before.finished
-        else clear.push('date_finished')
-        if (d.rating) {
-          if (before.rating) patch.rating = before.rating
-          else clear.push('rating')
-        }
-      } else if (d.finished && inReread && d.rating) {
-        if (before.rating) patch.rating = before.rating
-        else clear.push('rating')
-      }
-      if (clear.length) patch.clear = clear
-      if (Object.keys(patch).length) await api.updateMetadata(book.id, patch)
-    },
-  }
+  return { message, undo: undoOf(api, book.id, answers) }
 }

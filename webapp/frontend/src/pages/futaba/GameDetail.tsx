@@ -356,7 +356,15 @@ export function GameDetail(a: Actions & { id: string }) {
                               <IconButton
                                 icon="delete"
                                 label="Excluir link"
-                                onClick={() => a.run(() => remove('/vault/' + v.id), 'Link excluído')}
+                                onClick={() =>
+                                  a.run(
+                                    () => remove('/vault/' + v.id),
+                                    'Link excluído',
+                                    undefined,
+                                    // Desfazer: o servidor só marcou o link como excluído; aqui ele volta.
+                                    () => a.run(() => post('/vault/' + v.id + '/restore'), 'Link restaurado'),
+                                  )
+                                }
                               />
                             </div>
                           ))}

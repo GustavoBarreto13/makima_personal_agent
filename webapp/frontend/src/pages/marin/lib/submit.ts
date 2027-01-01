@@ -1,12 +1,12 @@
 // Grava um rascunho de sessão: registra os episódios e devolve um "Desfazer" que volta o anime exatamente ao
-// estado de antes (apaga a sessão e, se logar mudou o estado de "quero assistir"/"pausado" para "assistindo",
-// devolve o estado antigo).
+// estado de antes: o servidor apaga a sessão e devolve progresso, datas e rodada de reassistida; se logar mudou o
+// estado de "quero assistir"/"pausado" para "assistindo", o estado antigo volta em seguida.
 
 import type { MarinApi } from '../marinApi'
 import type { Anime } from '../types'
 import { epLabel, type LogDraft } from './log'
 
-type Api = Pick<MarinApi, 'logWatch' | 'updateStatus' | 'deleteLog'>
+type Api = Pick<MarinApi, 'logWatch' | 'updateStatus' | 'deleteLog' | 'undoLog'>
 
 export interface SubmitResult {
   message: string
@@ -26,7 +26,9 @@ export async function submitLog(d: LogDraft, anime: Anime, api: Api): Promise<Su
   return {
     message: `${epLabel(d.epStart, d.epEnd)} de ${anime.title} registrado`,
     undo: async () => {
-      if (logId) await api.deleteLog(logId)
+      // Registro guardado no aparelho, sem internet: o servidor ainda não viu a sessão, então basta tirá-la da fila.
+      if (logId && r.previous && !r.queued) await api.undoLog(anime.id, logId, r.previous)
+      else if (logId) await api.deleteLog(logId)
       if (reopened) await api.updateStatus(anime.id, before)
     },
   }

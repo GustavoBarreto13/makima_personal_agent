@@ -447,6 +447,11 @@ export function Session({
     </Modal>
   )
 }
+/**
+ * Endereços aceitos no campo Capa: um site (`https://…`) ou a foto enviada do aparelho, que o servidor guarda como
+ * `/media/games/…`. O `type="url"` do navegador recusa o segundo, e por isso não serve aqui.
+ */
+const COVER_PATTERN = 'https?://.+|/media/games/.+'
 export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) {
   const [release, setRelease] = useState(g.release_date ?? '')
   // Datas em que o jogo foi começado/terminado (a troca de status preenche sozinha; aqui dá para corrigir).
@@ -500,6 +505,12 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
         key={round}
         id="ft-edit-form"
         className="ft-stack"
+        // Campo com erro dentro de uma parte recolhida: abre a parte, senão o navegador não consegue mostrar o aviso e
+        // "Salvar alterações" parece não fazer nada.
+        onInvalidCapture={(e) => {
+          const section = (e.target as HTMLElement).closest('details')
+          if (section) section.open = true
+        }}
         onChange={(e) => {
           const now = writtenIn(e.currentTarget)
           for (const box of ['liked', 'completed_100', 'via_gamepass']) if (!(box in now)) now[box] = ''
@@ -656,7 +667,16 @@ export function Edit({ game: g, run, close, busy }: FormProps & { game: Game }) 
               )}
             </Field>
             <Field label="Capa">
-              {(ctrl) => <Input {...ctrl} name="cover_url" type="url" defaultValue={written.cover_url} />}
+              {(ctrl) => (
+                <Input
+                  {...ctrl}
+                  name="cover_url"
+                  inputMode="url"
+                  pattern={COVER_PATTERN}
+                  title="Cole um endereço que comece com https://"
+                  defaultValue={written.cover_url}
+                />
+              )}
             </Field>
             <Field label="Gêneros">
               {(ctrl) => <Input {...ctrl} name="genres" defaultValue={written.genres} />}

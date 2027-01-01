@@ -31,9 +31,11 @@ export function AddSeriesForm({ initialTitle, thenLog, onAdded, onClose }: { ini
     if (r?.in_catalog && r.catalog_id) { onAdded(r.catalog_id); return }
     setAdding(true)
     try {
-      const { series_id: id } = await maiApi.add({ tmdb_id: r?.tmdb_id, title, status })
+      const { series_id: id, restored, already_exists: existed } = await maiApi.add({ tmdb_id: r?.tmdb_id, title, status })
       mai.reload()
-      toast(`${title} entrou no catálogo`, { tone: 'success', undo: id ? () => { void maiApi.remove(id).then(() => { mai.reload(); mai.goto('catalog') }).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } : undefined })
+      const done = existed ? `${title} já estava no catálogo` : restored ? `${title} voltou ao catálogo com o histórico` : `${title} entrou no catálogo`
+      // Desfazer remove a série. Se ela já estava no catálogo, nada mudou aqui, e remover apagaria algo que a pessoa já tinha.
+      toast(done, { tone: 'success', undo: id && !existed ? () => { void maiApi.remove(id).then(() => { mai.reload(); mai.goto('catalog') }).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } : undefined })
       if (id) onAdded(id); else onClose()
     } catch (e) { toast(e instanceof Error ? e.message : 'Não foi possível adicionar a série.', { tone: 'error' }); setAdding(false) }
   }

@@ -20,10 +20,10 @@ import { LogForm } from './components/LogForm'
 import { ScreenBoundary } from './components/ScreenBoundary'
 import { DEFAULT_PREFS, FrierenContext, type FrierenCtx, type FrierenPrefs, type OpenLog } from './context'
 import { frierenApi } from './frierenApi'
-import { canSaveQuickly, draftFromCapture, emptyDraft, norm, type LogDraft } from './lib/log'
+import { canSaveQuickly, draftFromCapture, emptyDraft, norm, startPosition, type LogDraft } from './lib/log'
 import { hashFor, routeFromHash, type Route, type ViewId } from './lib/routes'
 import { TO_READ } from './lib/status'
-import { submitLog } from './lib/submit'
+import { submitLog, undoAction } from './lib/submit'
 import { useLoad } from './lib/useLoad'
 import { BookDetail } from './screens/BookDetail'
 import { Diary } from './screens/Diary'
@@ -124,10 +124,7 @@ export function FrierenShell() {
     if (!book) throw new Error('Escolha o livro.')
     const result = await submitLog(draft, book, frierenApi)
     reload()
-    toast(result.message, {
-      tone: 'success',
-      undo: () => { result.undo().then(reload).catch(() => toast('Não foi possível desfazer. Confira no Diário.', { tone: 'error' })) },
-    })
+    toast(result.message, { tone: 'success', undo: undoAction(result.undo, reload) })
   }, [books, reload])
 
   // Abre o formulário de leitura (com um rascunho pronto ou com o livro em leitura sugerido).
@@ -137,7 +134,7 @@ export function FrierenShell() {
     const reading = books.filter((b) => b.status === 'lendo')
     const id = open.bookId ?? (reading.length === 1 ? reading[0].id : null)
     const book = books.find((b) => b.id === id)
-    setDialog({ kind: 'log', draft: emptyDraft(today, id, book ? book.page : null) })
+    setDialog({ kind: 'log', draft: emptyDraft(today, id, book ? startPosition(book) : null) })
   }, [books, today])
 
   // Abre o formulário de adicionar livro, já com um título digitado.

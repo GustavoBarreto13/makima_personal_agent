@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { addDaysISO, todayISO } from '../../../design/core/format'
 import { normalizeBook } from './normalize'
-import { candidates, draftFromCapture, logParser, pickBook, splitFinish, validateDraft } from './log'
+import { candidates, draftFromCapture, logParser, pickBook, splitFinish, startPosition, validateDraft } from './log'
 import type { ApiBook } from '../types'
 
 // O parser entende "ontem" a partir do dia real: o teste usa o mesmo dia para não depender do calendário.
@@ -85,6 +85,16 @@ describe('candidates', () => {
     expect(candidates(BOOKS).map((b) => b.id)).toEqual(['b1', 'b2', 'b3'])
     const rr = book('b4', 'Relendo', { status: 'lido', is_rereading: true, current_page: 20, last_read: '2026-10-08' })
     expect(candidates([...BOOKS, rr]).map((b) => b.id)[0]).toBe('b4')
+  })
+})
+
+describe('startPosition', () => {
+  it('livro já lido parte do começo; lendo ou relendo, de onde parou', () => {
+    const lido = { status: 'lido', current_page: 36, total_pages: 36 }
+    expect(startPosition(book('b1', 'Duna', lido))).toBe(0)
+    expect(startPosition(book('b1', 'Berserk 2', { ...lido, progress_unit: 'chapters', first_unit: 24 }))).toBe(23)
+    expect(startPosition(book('b1', 'Duna', { ...lido, is_rereading: true, current_page: 12 }))).toBe(12)
+    expect(startPosition(book('b1', 'Duna'))).toBe(100)
   })
 })
 

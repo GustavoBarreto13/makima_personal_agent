@@ -122,12 +122,12 @@ describe('payloads reais, com null', () => {
     expect(await screen.findByText('Nenhuma etiqueta ainda')).toBeTruthy()
   })
 
-  it('o aviso "Sessão excluída" desfaz mesmo sem etiquetas (manda tags vazias, não null)', async () => {
+  it('o aviso "Sessão excluída" devolve a mesma sessão pelo servidor', async () => {
     const user = openAt('#diario')
     await screen.findByText('Paprika')
     await user.click(screen.getByRole('button', { name: 'Excluir sessão de Paprika' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/movies/m2/watch', expect.objectContaining({ tags: [] })))
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/movies\/diary\/[^/]+\/restore$/), {}))
   })
 })

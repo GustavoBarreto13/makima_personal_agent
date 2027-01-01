@@ -157,7 +157,7 @@ def _push_note(book_id: str) -> None:
         pass
 
 
-def _after_local_change(book_id: str) -> None:
+def _after_local_change(book_id: str, undo: bool = False) -> None:
     """Registrar uma mudança LOCAL no livro e propagá-la ao MyAnimeList e à nota do Caderno (best-effort).
 
     Faz duas coisas, sempre DEPOIS de a mutação já estar gravada:
@@ -171,6 +171,8 @@ def _after_local_change(book_id: str) -> None:
 
     Args:
         book_id: ID do livro que acabou de mudar.
+        undo: True quando a mudança foi um Desfazer. Aí a releitura e a nota vão ao MAL mesmo "zeradas": sem isso
+            o MAL continuaria com a releitura desfeita e a próxima sincronização a traria de volta.
     """
     _push_note(book_id)
     try:
@@ -203,9 +205,11 @@ def _after_local_change(book_id: str) -> None:
         # Import lazy: o módulo do MAL só carrega quando existe mesmo um livro vinculado.
         from agents.frieren.mal_sync import push_manga_status
         extra: dict = {}
-        if is_rr or reread_count > 0 or cycle > 1:
+        if undo or is_rr or reread_count > 0 or cycle > 1:
             extra["is_rereading"] = is_rr
             extra["num_times_reread"] = reread_count
+        if undo:
+            extra["clear_rating"] = True  # sem nota aqui = sem nota lá
         push_manga_status(
             livro["mal_manga_id"],
             status=livro.get("status"),
@@ -263,10 +267,13 @@ def _rating_error(rating: float | None) -> str | None:
 def _status_set_sql() -> str:
     """Trecho SET que troca o status e mantém as datas coerentes com ele.
 
-    Usa os parâmetros %(status)s e %(today)s. Regras:
+    Usa os parâmetros %(status)s, %(today)s e %(finished)s (a data de término a gravar se faltar uma). Regras:
       - indo para 'lendo' sem data de início → começa hoje;
       - indo para 'abandonado' → registra o dia do abandono (mantém se já estava abandonado);
-      - saindo de 'abandonado' → a data de abandono é apagada (deixa de valer nas estatísticas).
+      - saindo de 'abandonado' → a data de abandono é apagada (deixa de valer nas estatísticas);
+      - vindo de outro status para 'lido' sem data de término → grava %(finished)s. Sem data, o livro ficaria
+        fora da meta. Quem já estava 'lido' sem data continua sem: pode ter sido lido há anos.
+      - saindo de 'lido' → a data de término fica guardada; as estatísticas só contam quem está 'lido'.
     """
     return """
         status         = %(status)s,
@@ -274,6 +281,12 @@ def _status_set_sql() -> str:
                              WHEN %(status)s = 'lendo' AND date_started IS NULL
                              THEN %(today)s::date
                              ELSE date_started
+                         END,
+        -- à direita do "=", a coluna status ainda tem o valor ANTIGO do livro
+        date_finished  = CASE
+                             WHEN %(status)s = 'lido' AND status IS DISTINCT FROM 'lido'
+                             THEN COALESCE(date_finished, %(finished)s::date)
+                             ELSE date_finished
                          END,
         date_abandoned = CASE
                              WHEN %(status)s = 'abandonado'
@@ -958,12 +971,13 @@ def _get_last_logged_book() -> dict | None:
     Usado como fallback quando o usuário não especifica qual livro está logando.
     Retorna None se não houver nenhum log ainda.
     """
-    # Junta reading_logs com books para obter todos os campos do livro
+    # Traz o livro inteiro (b.*): sem os campos de releitura, cada "li até a página 80" durante uma
+    # releitura abriria outra. Livros excluídos ficam de fora: ninguém registra leitura neles.
     sql = """
-        SELECT b.id, b.title, b.author, b.total_pages, b.status,
-               b.date_started, b.date_finished, b.progress_unit, b.format, b.first_unit
+        SELECT b.*
         FROM reading_logs rl
         JOIN books b ON b.id = rl.book_id
+        WHERE b.deleted = FALSE
         ORDER BY rl.date DESC, rl.created_at DESC
         LIMIT 1
     """
@@ -1011,16 +1025,56 @@ def log_reading(
                 "Informe o título do livro para registrar o progresso."
             )
 
+    return _log_reading_in(book, current_page, session_notes, log_date, reread)["message"]
+
+
+def log_reading_by_id(
+    book_id: str,
+    current_page: int,
+    session_notes: str | None = None,
+    log_date: str | None = None,
+    reread: bool | None = None,
+) -> dict:
+    """Registrar uma sessão no livro de um ID exato (usado pelo webapp).
+
+    Pelo título, registrar em "Duna" com "Duna: Messias" em leitura gravava no Messias: a busca aceita
+    pedaço de título e prefere quem está sendo lido.
+
+    Args:
+        book_id: UUID do livro.
+        current_page: Posição ao fim da sessão, na unidade do livro.
+        session_notes: Anotações da sessão (opcional).
+        log_date: Data da sessão YYYY-MM-DD (padrão: hoje).
+        reread: Força (True) ou impede (False) o início automático de releitura em livro já lido.
+
+    Returns:
+        ``{"status": "ok", "message", "log_id"}`` com o ID da sessão gravada, ou ``{"status": "error", "message"}``.
+    """
+    book = get_book_by_id(book_id)
+    if book is None:
+        return _log_error("Livro não encontrado.")
+    return _log_reading_in(book, current_page, session_notes, log_date, reread)
+
+
+def _log_error(message: str) -> dict:
+    """Montar a resposta de uma leitura recusada (nada foi gravado)."""
+    return {"status": "error", "message": message}
+
+
+def _log_reading_in(
+    book: dict, current_page: int, session_notes: str | None, log_date: str | None, reread: bool | None,
+) -> dict:
+    """Validar e gravar a sessão no livro já escolhido. Mesmos parâmetros e retorno de `log_reading_by_id`."""
     unidade = normalize_unit(book.get("progress_unit"))
 
     # ── 2. Valida que a posição informada é um número não-negativo ────────────
     if current_page < 0:
-        return "A posição de leitura não pode ser negativa."
+        return _log_error("A posição de leitura não pode ser negativa.")
 
     # ── 3. Valida que a posição não ultrapassa o total do livro ───────────────
     total_pages = book.get("total_pages")
     if total_pages and current_page > total_pages:
-        return (
+        return _log_error(
             f"{stopped_label(unidade).capitalize()} <b>{current_page}</b> ultrapassa o total de "
             f"<b>{book['title']}</b> ({unit_label(unidade, total_pages)}). "
             "Se você terminou o livro, use o comando de finalizar leitura."
@@ -1074,7 +1128,7 @@ def log_reading(
         page_start = last_in_cycle if last_in_cycle is not None else base
 
     if current_page < base:
-        return (
+        return _log_error(
             f"A posição <b>{current_page}</b> vem antes do início de <b>{book['title']}</b>, "
             f"que começa {stopped_label(unidade)} <b>{base + 1}</b>."
         )
@@ -1083,14 +1137,14 @@ def log_reading(
     pages_read = current_page - page_start
 
     if pages_read < 0:
-        return (
+        return _log_error(
             f"A posição <b>{current_page}</b> é menor que a última registrada "
             f"(<b>{page_start}</b>) para <b>{book['title']}</b> "
             f"(contado em {unit_label(unidade)}). Verifique se informou o número certo."
         )
 
     if pages_read == 0:
-        return (
+        return _log_error(
             f"<b>{book['title']}</b> já estava registrado {stopped_label(unidade)} <b>{page_start}</b>. "
             "Nenhum progresso novo para registrar."
         )
@@ -1184,16 +1238,17 @@ def log_reading(
         percent = round(progress_fraction(current_page, total_pages, book.get("first_unit"), unidade) * 100, 1)
         remaining = total_pages - current_page
 
-        return (
+        message = (
             f"<b>{titulo}</b>{rr_tag} — <b>{percent}%</b> concluído "
             f"({current_page}/{unit_label(unidade, total_pages)}, {remaining} restantes)\n"
             f"📖 {unit_label(unidade, pages_read)} nesta sessão."
         )
     else:
-        return (
+        message = (
             f"<b>{titulo}</b>{rr_tag} — {unit_label(unidade, 1).split(' ', 1)[1]} <b>{current_page}</b>\n"
             f"📖 {unit_label(unidade, pages_read)} nesta sessão."
         )
+    return {"status": "ok", "message": message, "log_id": log_id}
 
 
 def start_reread_by_id(book_id: str) -> dict:
@@ -1584,6 +1639,7 @@ def update_book_status(book_query: str, status: str) -> str:
     """
     Atualiza o status de um livro no catálogo.
     Se o novo status for 'lendo' e o livro ainda não tem date_started, registra hoje.
+    Se for 'lido' e ainda não há data de término, registra hoje (para outra data ou nota, use finish_book).
 
     Parâmetros:
         book_query — Título parcial ou completo do livro a atualizar
@@ -1612,7 +1668,8 @@ def update_book_status_by_id(book_id: str, status: str) -> str:
     """Trocar o status do livro de um ID exato (usado pelo webapp e por `update_book_status`).
 
     As datas acompanham o status (ver `_status_set_sql`): 'lendo' sem início começa hoje,
-    'abandonado' grava o dia do abandono, sair de 'abandonado' apaga essa data.
+    'abandonado' grava o dia do abandono, sair de 'abandonado' apaga essa data, e virar 'lido' sem
+    data de término grava hoje.
 
     Args:
         book_id: UUID do livro.
@@ -1639,6 +1696,7 @@ def update_book_status_by_id(book_id: str, status: str) -> str:
     params = {
         "status":     status,
         "today":      str(_today()),
+        "finished":   str(_today()),
         "updated_at": _now(),
         "book_id":    book_id,
     }
@@ -1670,14 +1728,29 @@ def update_book_pages(book_query: str, total_pages: int) -> str:
     Returns:
         Confirmação com título e novo total.
     """
-    # Valida que o total faz sentido
-    if total_pages <= 0:
-        return "Total inválido. Deve ser maior que zero."
-
     # Busca o livro no catálogo pelo título (fuzzy match)
     book = _find_book_by_query(book_query)
     if not book:
         return f"Não encontrei '{book_query}' no catálogo."
+    return update_book_pages_by_id(book["id"], total_pages)
+
+
+def update_book_pages_by_id(book_id: str, total_pages: int) -> str:
+    """Corrigir o total do livro de um ID exato (usado pelo webapp e por `update_book_pages`).
+
+    Args:
+        book_id: UUID do livro.
+        total_pages: Total correto, na unidade do livro.
+
+    Returns:
+        Mensagem HTML com o novo total e o progresso recalculado, ou de erro.
+    """
+    # Valida que o total faz sentido
+    if total_pages <= 0:
+        return "Total inválido. Deve ser maior que zero."
+    book = get_book_by_id(book_id)
+    if book is None:
+        return f"❌ Livro com ID '{book_id}' não encontrado."
 
     now = _now()
     # Unidade em que o livro é contado (o total acima está NELA).

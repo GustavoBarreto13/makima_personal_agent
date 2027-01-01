@@ -45,7 +45,17 @@ export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: st
     try {
       const made = await marinApi.add(r.malId)
       marin.reload()
-      toast(`${r.title} adicionado ao catálogo`, { tone: 'success' })
+      if (made.restored && made.id) {
+        // Tinha sido removido: voltou com sessões, nota e listas. O Desfazer só remove de novo, sem apagar nada disso.
+        const id = made.id
+        toast(`${r.title} voltou ao catálogo com o histórico`, {
+          tone: 'success',
+          undo: () => {
+            void marinApi.deleteAnime(id).then(() => { marin.reload(); marin.goto('catalog') })
+              .catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
+          },
+        })
+      } else toast(`${r.title} adicionado ao catálogo`, { tone: 'success' })
       if (made.id) open(made.id); else onClose()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Não foi possível adicionar o anime.', { tone: 'error' })

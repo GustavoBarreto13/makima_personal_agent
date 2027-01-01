@@ -881,14 +881,15 @@ def sync_mal(full: bool = False) -> dict:
 
     Returns:
         Dicionário com métricas do sync:
-            - ok: True se o sync completou sem erros críticos.
+            - ok: True se a lista foi lida até o fim; False se uma página do MAL falhou. Nesse caso o que
+              veio antes da falha fica gravado e last_sync_at não avança, para o próximo sync pegar o resto.
             - full: Se foi um full sync (True) ou delta (False).
             - timestamp: ISO 8601 de quando o sync rodou.
             - mal_entries_fetched: Total de entradas MAL processadas.
             - updated: Animes atualizados no banco.
             - created: Animes novos inseridos no banco.
             - skipped: Entradas sem alteração no banco.
-            - errors: Lista de dicts com mal_id e msg de erros não fatais.
+            - errors: Lista de dicts com mal_id e msg (mal_id None = falha do sync, não de um anime).
 
     Example:
         >>> resultado = sync_mal()
@@ -922,6 +923,9 @@ def sync_mal(full: bool = False) -> dict:
     total_created = 0  # Animes novos inseridos no banco
     total_skipped = 0  # Entradas que não alteraram nada no banco
     erros: list[dict] = []  # Erros não fatais (uma entrada ruim não para o sync)
+
+    # Vira False se uma página do MAL não vier: aí não sabemos o que mudou no resto da lista.
+    leu_tudo = True
 
     # Flag de controle do loop de paginação
     continuar = True
@@ -957,9 +961,10 @@ def sync_mal(full: bool = False) -> dict:
 
         if resposta is None:
             # Falha na chamada à API (já logado em _mal_get)
-            # Registra como erro e para o loop — não queremos perder o last_sync_at
+            # Registra como erro e para o loop. Quem chamou (tela, scheduler, Hermes) lê `ok`/`errors` para avisar.
             logger.error("MAL sync: falha ao buscar página. Interrompendo sync.")
-            continuar = False
+            erros.append({"mal_id": None, "msg": "O MyAnimeList não respondeu; a lista não foi lida até o fim."})
+            leu_tudo = False
             break
 
         # Extrai as entradas da resposta (campo "data" é uma lista de animes)
@@ -1078,16 +1083,19 @@ def sync_mal(full: bool = False) -> dict:
     # ── Atualiza last_sync_at no banco ───────────────────────────────────────
     # Usa run_start (momento de início do sync), não agora, para garantir que
     # mudanças feitas no MAL DURANTE o sync sejam capturadas no próximo ciclo.
-    try:
-        _update_last_sync_at(run_start)
-    except Exception as exc:
-        # Falha ao atualizar last_sync_at é um erro de banco — registra mas não falha o sync
-        logger.error("MAL sync: falha ao atualizar last_sync_at: %s", exc)
-        erros.append({"mal_id": None, "msg": f"last_sync_at não atualizado: {exc}"})
+    # Só avança se a lista foi lida até o fim: avançar depois de uma falha faria o próximo sync pular
+    # para sempre as mudanças que não chegaram. Reler o que já entrou não duplica nada (sync idempotente).
+    if leu_tudo:
+        try:
+            _update_last_sync_at(run_start)
+        except Exception as exc:
+            # Falha ao atualizar last_sync_at é um erro de banco — registra mas não falha o sync
+            logger.error("MAL sync: falha ao atualizar last_sync_at: %s", exc)
+            erros.append({"mal_id": None, "msg": f"last_sync_at não atualizado: {exc}"})
 
     # ── Resultado final ───────────────────────────────────────────────────────
     resultado_final = {
-        "ok":                 True,            # Sync completou (mesmo com erros individuais)
+        "ok":                 leu_tudo,        # Leu a lista até o fim (mesmo com erros individuais)
         "full":               full,            # True se foi full sync
         "timestamp":          run_start.isoformat(),  # Quando o sync iniciou
         "mal_entries_fetched": total_fetched,  # Total de entradas processadas da API

@@ -40,7 +40,8 @@ export const maiApi = {
   undo: (id: string, c: Change) => api.post(`${BASE}/${id}/undo`, { previous: c.previous, expected_updated_at: c.updated_at }),
 
   // ── outras gravações ──
-  add: (b: { tmdb_id?: number; title: string; status: MaiStatus }) => api.post<{ series_id?: string }>(BASE, b),
+  /** `restored`: tinha sido removida e voltou com o histórico. `already_exists`: já estava no catálogo, nada mudou. */
+  add: (b: { tmdb_id?: number; title: string; status: MaiStatus }) => api.post<{ series_id?: string; restored?: boolean; already_exists?: boolean }>(BASE, b),
   remove: (id: string) => api.del(`${BASE}/${id}`),
   restore: (id: string) => api.post(`${BASE}/${id}/restore`, {}),
   sync: (id: string) => api.post(`${BASE}/${id}/sync-metadata`, {}),

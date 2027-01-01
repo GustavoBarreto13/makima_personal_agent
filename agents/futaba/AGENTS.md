@@ -21,6 +21,8 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 - Edição da ficha: `set_game_image`/`clear_game_image`/`get_game_image` (tabela `game_images`, BYTEA, ≤2 MB, tipo pelo conteúdo) e `match_game_to_igdb` ("Trocar jogo"); `patch_game` aceita `date_started`/`date_finished` (vazio limpa).
 
 - `patch_game` valida tudo em memória e aplica num único `UPDATE` + `sync_people` (uma transação); aceita `recommender_person_ids`/`recommender_person_names` (0 matches → erro com `resolution`, várias → desambiguar).
+- `manual_minutes` é do usuário (editável) e **nunca é recalculado pela soma das sessões**: criar, editar, excluir ou restaurar sessão `manual`/`csv` soma só a diferença, na mesma transação (`_add_manual_minutes`, nunca abaixo de zero). Sessão de loja não mexe nele. `play_logs.minutes_taken` guarda quanto a exclusão tirou de verdade, para o Desfazer devolver o mesmo valor.
+- Excluir link do Cofre só marca `game_vault_items.deleted`; `restore_vault_item` (`POST /api/games/vault/{id}/restore`) desfaz. Toda leitura do Cofre filtra `deleted = FALSE`.
 - `add_game`/`update_play_log` aceitam `*_person_names`; `list_games(limit, offset)` devolve `total`/`offset`; `reorder_list(list_id, game_ids)` é atômico.
 - `build_stats_payload` segue o `StatsPayload` do DS (sem streaks nem "relíquias" por acessibilidade cognitiva); ano em andamento compara com o mesmo trecho do ano anterior.
 - `calendar_provider` usa tetos por categoria (300 sessões, 100 lançamentos, 100 marcos).
@@ -30,7 +32,7 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 
 - **Kurisu**: `("futaba", "game")` em `agents/kurisu/notes/entities.py` e `anotar_no_item(agent="futaba")`.
 - **Komi**: `entity_type="game"` (indicações) e `entity_type="game_play_log"` (co-op).
-- **Kaguya**: `calendar_provider` no Calendar Hub/GCal e `create_game_reminder` via import tardio de `agents.kaguya.tools.create_task`.
+- **Kaguya**: `calendar_provider` no Calendar Hub/GCal e `create_game_reminder` via import tardio de `agents.kaguya.tools.create_task` (a nota vai em `description`; se a Kaguya recusar, o erro dela é devolvido).
 
 ## Checklist Operacional (Produção / VPS)
 

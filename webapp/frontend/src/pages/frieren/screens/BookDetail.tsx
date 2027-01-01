@@ -19,7 +19,9 @@ import { ShelfPicker } from '../components/ShelfPicker'
 import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
 import { domainOf, normalizeBook, normalizeUrl } from '../lib/normalize'
+import { emptyDraft, startPosition } from '../lib/log'
 import { deleteSession } from '../lib/sessions'
+import { undoAction, undoOf } from '../lib/submit'
 import { formatLabel, rangeLabel, unitCount, unitName, unitSingular, withArticle } from '../lib/units'
 import { STATUS, STATUS_ORDER } from '../lib/status'
 import { useLoad } from '../lib/useLoad'
@@ -83,17 +85,19 @@ export function BookDetail({ id }: { id: string }) {
   const isFav = favIds.includes(book.id)
   const meta = STATUS[book.status]
 
-  // Trocar a situação é reversível: o toast oferece Desfazer, que volta ao status anterior.
+  // Trocar a situação é reversível: o aviso oferece Desfazer, que devolve também as datas.
   const changeStatus = async (next: BookStatus) => {
     if (next === book.status) return
-    const prev = book.status
+    // "Lido" pede o dia e a nota: abre o formulário já marcado como terminado. A página fica onde estava, para não
+    // registrar hoje páginas que talvez tenham sido lidas há tempos.
+    if (next === 'lido') {
+      frieren.openLog({ draft: { ...emptyDraft(frieren.today, book.id, startPosition(book)), finished: true } })
+      return
+    }
     try {
-      await frierenApi.setStatus(book.id, next)
+      const done = await frierenApi.setStatus(book.id, next)
       frieren.reload()
-      toast(`${book.title}: ${STATUS[next].label}`, {
-        tone: 'success',
-        undo: () => { frierenApi.setStatus(book.id, prev).then(frieren.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) },
-      })
+      toast(`${book.title}: ${STATUS[next].label}`, { tone: 'success', undo: undoAction(undoOf(frierenApi, book.id, [done]), frieren.reload) })
     } catch { toast('Não foi possível mudar a situação.', { tone: 'error' }) }
   }
 

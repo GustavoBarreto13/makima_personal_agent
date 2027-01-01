@@ -85,6 +85,31 @@ def test_sessao_com_pessoas_aparece_na_ficha_e_edita(api):
     assert len(api.get(f"/api/games/{g['id']}").json()["play_logs"]) == 1
 
 
+def test_sessao_soma_so_a_diferenca_e_nao_apaga_minutos_digitados(api):
+    """Minutos digitados à mão sobrevivem a criar, editar, excluir e restaurar sessões, inclusive de loja."""
+    from agents.futaba import tools
+
+    gid = _novo(api, "Hades")["id"]
+    minutos = lambda: api.get(f"/api/games/{gid}").json()["game"]["manual_minutes"]  # noqa: E731
+    api.patch(f"/api/games/{gid}", json={"manual_minutes": 2700})
+    log = api.post("/api/games/logs", json={"game_id": gid, "duration_minutes": 30}).json()["log"]["id"]
+    assert minutos() == 2730
+    api.patch(f"/api/games/logs/{log}", json={"duration_minutes": 50})
+    assert minutos() == 2750
+    # Sessão da Steam conta em steam_minutes: mexer nela não muda os minutos manuais.
+    steam = tools.log_play(gid, duration_minutes=40, source="steam_sync")["log"]["id"]
+    api.patch(f"/api/games/logs/{steam}", json={"duration_minutes": 90})
+    api.delete(f"/api/games/logs/{steam}")
+    assert minutos() == 2750
+    # Total digitado menor que a sessão: para no zero, e o Desfazer devolve exatamente o que havia (uma vez só).
+    api.patch(f"/api/games/{gid}", json={"manual_minutes": 10})
+    api.delete(f"/api/games/logs/{log}")
+    assert minutos() == 0
+    api.post(f"/api/games/logs/{log}/restore")
+    api.post(f"/api/games/logs/{log}/restore")
+    assert minutos() == 10
+
+
 def test_listas_reordenacao_atomica_e_ids_invalidos(api):
     a, b, c = (_novo(api, t) for t in ("A", "B", "C"))
     lista = api.post("/api/games/lists", json={"name": "Top", "ranked": True}).json()["list"]
@@ -116,6 +141,11 @@ def test_runs_cofre_favoritos_e_exclusao_com_desfazer(api):
     vid = v.json()["item"]["id"] if "item" in v.json() else v.json()["vault_item"]["id"]
     assert len(api.get(f"/api/games/{gid}").json()["vault_items"]) == 1
     assert api.delete(f"/api/games/vault/{vid}").status_code == 200
+    assert api.get(f"/api/games/{gid}").json()["vault_items"] == [] and api.get(f"/api/games/{gid}/vault").json()["count"] == 0
+    # Desfazer: o link volta inteiro, para a ficha e para o Cofre.
+    assert api.post(f"/api/games/vault/{vid}/restore").status_code == 200
+    assert [i["url"] for i in api.get(f"/api/games/{gid}").json()["vault_items"]] == ["https://x.dev"]
+    assert api.get(f"/api/games/{gid}/vault").json()["count"] == 1
     # Favoritos: até 4.
     cinco = [_novo(api, f"F{i}")["id"] for i in range(5)]
     assert api.put("/api/games/favorites", json={"ids": cinco}).status_code == 400
@@ -192,6 +222,8 @@ def test_foto_da_capa_e_do_fundo_ficam_no_banco_e_sao_servidas_sem_login(api):
     img = api.get(url)
     assert img.status_code == 200 and img.content == _PNG and img.headers["content-type"] == "image/png"
     assert "immutable" in img.headers["cache-control"]
+    # o endereço próprio volta do formulário de edição sem ser mudado nem recusado
+    assert api.patch(f"/api/games/{jogo['id']}", json={"cover_url": url}).json()["game"]["cover_url"] == url
     # fundo é independente da capa
     assert api.post(f"/api/games/{jogo['id']}/image/backdrop", files={"file": ("b.png", _PNG, "image/png")}).status_code == 200
     # o tipo vem do conteúdo: texto disfarçado de .png é recusado; tipo e jogo inválidos também

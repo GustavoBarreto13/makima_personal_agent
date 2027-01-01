@@ -12,7 +12,7 @@ import { __resetToasts } from '../../design/headless/toast'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), heatmap: vi.fn(), watchLocations: vi.fn(), tmdbSearch: vi.fn(), add: vi.fn(), logWatch: vi.fn(), like: vi.fn(),
-  deleteDiary: vi.fn(), delete: vi.fn(), list: vi.fn(), watchlist: vi.fn(), diary: vi.fn(), detail: vi.fn(), updateStatus: vi.fn(),
+  deleteDiary: vi.fn(), restoreDiary: vi.fn(), delete: vi.fn(), list: vi.fn(), watchlist: vi.fn(), diary: vi.fn(), detail: vi.fn(), updateStatus: vi.fn(),
   setNotes: vi.fn(), refreshMetadata: vi.fn(), updateCatalog: vi.fn(), lists: vi.fn(), listDetail: vi.fn(), createList: vi.fn(),
   updateList: vi.fn(), deleteList: vi.fn(), addToList: vi.fn(), removeFromList: vi.fn(), tags: vi.fn(), statsPayload: vi.fn(),
   addVault: vi.fn(), deleteVault: vi.fn(), updateDiaryEntry: vi.fn(), createWatchLocation: vi.fn(),
@@ -75,6 +75,7 @@ beforeEach(() => {
   api.setNotes.mockResolvedValue({ status: 'ok' })
   api.logWatch.mockResolvedValue({ status: 'ok', diary_id: 'd-new' })
   api.deleteDiary.mockResolvedValue({ status: 'ok' })
+  api.restoreDiary.mockResolvedValue({ status: 'ok' })
   api.delete.mockResolvedValue({ status: 'ok' })
   api.addVault.mockResolvedValue({ status: 'ok' })
   api.updateDiaryEntry.mockResolvedValue({ status: 'ok' })
@@ -162,13 +163,13 @@ describe('detalhe do filme', () => {
     await waitFor(() => expect(kurisu.openItemNote).toHaveBeenCalledWith('akane', 'movie', 'm1'))
   })
 
-  it('sessões: excluir pede confirmação e o Desfazer recria a sessão do mesmo filme', async () => {
+  it('sessões: excluir pede confirmação e o Desfazer devolve a mesma sessão', async () => {
     const user = await detail()
     await user.click(screen.getByRole('button', { name: /Excluir sessão de/ }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
     await waitFor(() => expect(api.deleteDiary).toHaveBeenCalledWith('dd1'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.logWatch).toHaveBeenCalledWith('m1', expect.objectContaining({ watched_date: '2026-10-02', rating: 5, watch_location_id: 'l1' })))
+    await waitFor(() => expect(api.restoreDiary).toHaveBeenCalledWith('dd1'))
   })
 
   it('na página do filme dá para cadastrar um cinema ao editar a sessão', async () => {

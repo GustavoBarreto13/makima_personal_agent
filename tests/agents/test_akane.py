@@ -34,7 +34,7 @@ if not os.environ.get("DATABASE_URL"):
         allow_module_level=True,
     )
 
-from agents.db import get_conn, run_select  # noqa: E402
+from agents.db import get_conn, run_dml, run_select  # noqa: E402
 
 # Importa as tools após o skip (para não falhar no import sem banco)
 from agents.akane.tools import (  # noqa: E402
@@ -48,6 +48,7 @@ from agents.akane.tools import (  # noqa: E402
     get_stats,
     get_home,
     get_diary,
+    get_tags,
     get_watchlist,
     list_movies,
     create_watch_location,
@@ -475,3 +476,40 @@ def test_list_movies_filters():
     wl_ids = [m["id"] for m in in_wl]
     assert wl_id in wl_ids
     assert wd_id not in wl_ids
+
+
+def _film(movie_id: str) -> dict:
+    """Ler o que um registro de sessão muda no filme."""
+    return run_select("SELECT status, rating, rating_source, liked, times_watched, last_watched_date, watchlist_added_at "
+                      "FROM movies WHERE id = %(id)s", {"id": movie_id})[0]
+
+
+def test_desfazer_registro_devolve_o_filme_ao_quero_ver():
+    """Desfazer tira a sessão e devolve estado, nota, coração e a data de entrada no Quero ver."""
+    from agents.akane.diary_undo import undo_log_watch
+
+    movie_id = _add_mock_movie("Do Quero Ver")
+    run_dml("UPDATE movies SET created_at = NOW() - INTERVAL '9 days', watchlist_added_at = NOW() - INTERVAL '9 days'")
+    antes = _film(movie_id)
+    feito = log_watch(movie_id, rating=4.5)
+    set_like(movie_id, True)
+    assert undo_log_watch(feito["diary_id"], feito["previous"])["status"] == "ok"
+    assert _film(movie_id) == antes
+
+
+def test_sessao_antiga_nao_muda_visto_por_ultimo_nem_nota():
+    """Registrar hoje um filme visto há anos não volta no tempo."""
+    movie_id = _add_mock_movie("Visto de Novo")
+    log_watch(movie_id, watched_date="2026-05-01", rating=5.0)
+    log_watch(movie_id, watched_date="2019-01-01", rating=1.0)
+    filme = _film(movie_id)
+    assert filme["last_watched_date"] == date(2026, 5, 1) and float(filme["rating"]) == 5.0
+
+
+def test_etiqueta_da_sessao_aparece_em_etiquetas_e_no_filme():
+    """A etiqueta digitada ao registrar conta uma vez por filme, mesmo em duas sessões."""
+    movie_id = _add_mock_movie("Com Etiqueta")
+    log_watch(movie_id, watched_date="2026-06-01", tags=["coreano"])
+    log_watch(movie_id, watched_date="2026-06-02", tags=["coreano"])
+    assert [(t["name"], t["count"]) for t in get_tags()["tags"]] == [("coreano", 1)]
+    assert [(m["id"], m["tags"]) for m in list_movies(tag="coreano")] == [(movie_id, ["coreano"])]

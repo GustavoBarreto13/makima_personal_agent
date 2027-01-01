@@ -13,9 +13,10 @@ const anime = (status: string) => normalizeAnime({
 } as ApiAnime)
 
 const api = () => ({
-  logWatch: vi.fn(async () => ({ log_id: 'log-1' })),
+  logWatch: vi.fn(async () => ({ log_id: 'log-1', previous: { before: {} } })),
   updateStatus: vi.fn(async () => ({})),
   deleteLog: vi.fn(async () => ({})),
+  undoLog: vi.fn(async () => ({})),
 })
 
 const draft = { ...emptyDraft('2026-10-08', 'a1', 12), notes: ' boa ', rating: 4.5 }
@@ -28,12 +29,17 @@ describe('submitLog', () => {
     expect(a.updateStatus).not.toHaveBeenCalled()
     expect(r.message).toBe('Ep 12 de Frieren registrado')
   })
-  it('desfazer apaga a sessão', async () => {
+  it('desfazer devolve ao servidor o estado de antes; registro ainda na fila do aparelho só sai da fila', async () => {
     const a = api()
-    const r = await submitLog(draft, anime('assistindo'), a as never)
-    await r.undo()
-    expect(a.deleteLog).toHaveBeenCalledWith('log-1')
+    await (await submitLog(draft, anime('completo'), a as never)).undo()
+    expect(a.undoLog).toHaveBeenCalledWith('a1', 'log-1', { before: {} })
+    expect(a.deleteLog).not.toHaveBeenCalled()
     expect(a.updateStatus).not.toHaveBeenCalled()
+    // Sem internet, a resposta é inventada pelo app: o servidor não conhece a sessão.
+    const offline = { ...api(), logWatch: vi.fn(async () => ({ log_id: -1, previous: { tmp: -1 }, queued: true })) }
+    await (await submitLog(draft, anime('completo'), offline as never)).undo()
+    expect(offline.deleteLog).toHaveBeenCalledWith(-1)
+    expect(offline.undoLog).not.toHaveBeenCalled()
   })
   it('anime da fila passa a "assistindo" antes de logar e o desfazer devolve o estado antigo', async () => {
     const a = api()

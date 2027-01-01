@@ -15,7 +15,7 @@ import type { ApiBook } from './types'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), shelves: vi.fn(), home: vi.fn(), sessions: vi.fn(), heatmap: vi.fn(), log: vi.fn(), finish: vi.fn(),
-  deleteSession: vi.fn(), restoreSession: vi.fn(), setStatus: vi.fn(), updateMetadata: vi.fn(), setFavorites: vi.fn(),
+  deleteSession: vi.fn(), undo: vi.fn(), restoreSession: vi.fn(), setStatus: vi.fn(), updateMetadata: vi.fn(), setFavorites: vi.fn(),
   add: vi.fn(), searchGoogle: vi.fn(), updateSession: vi.fn(), stats: vi.fn(), favorites: vi.fn(),
 }))
 vi.mock('./frierenApi', () => ({ frierenApi: api }))
@@ -64,7 +64,8 @@ beforeEach(() => {
   api.home.mockResolvedValue(HOME)
   api.sessions.mockResolvedValue(SESSIONS)
   api.heatmap.mockResolvedValue([{ date: '2026-10-06', pages: 20 }])
-  api.log.mockResolvedValue({ status: 'ok', log_id: 'log-new' })
+  api.log.mockResolvedValue({ status: 'ok', log_id: 'log-new', undo: { created: ['log-new'] } })
+  api.undo.mockResolvedValue({ status: 'ok' })
   api.finish.mockResolvedValue({ status: 'ok' })
   api.deleteSession.mockResolvedValue({ status: 'ok' })
   api.restoreSession.mockResolvedValue({ status: 'ok' })
@@ -155,14 +156,14 @@ describe('preferências do shell antigo', () => {
 })
 
 describe('linha rápida', () => {
-  it('"Duna p. 240" registra direto; o Desfazer apaga a sessão', async () => {
+  it('"Duna p. 240" registra direto; o Desfazer devolve o que o servidor anotou', async () => {
     const user = await openHome()
     await user.type(captureInput(), 'Duna p. 240{Enter}')
     await waitFor(() => expect(api.log).toHaveBeenCalledTimes(1))
     expect(api.log.mock.calls[0][0]).toBe('b1')
     expect(api.log.mock.calls[0][1]).toMatchObject({ current_page: 240 })
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('b1', 'log-new'))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('b1', [{ created: ['log-new'] }]))
   })
 
   it('página que não avança abre o formulário em vez de salvar', async () => {

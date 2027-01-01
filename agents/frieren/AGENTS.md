@@ -84,7 +84,18 @@ abandonado  — desistiu do livro
 
 Qualquer outro valor é rejeitado pelas tools. As datas acompanham o status (`_status_set_sql`):
 ir para `lendo` sem data de início grava hoje; ir para `abandonado` grava `date_abandoned`; sair de
-`abandonado` (ou terminar o livro) apaga essa data — abandonado nunca conta como lido nas estatísticas.
+`abandonado` (ou terminar o livro) apaga essa data. Vir de outro status para `lido` sem data de término grava hoje;
+livro **cadastrado** já como `lido` fica sem data (pode ter sido lido há anos). Sair de `lido` guarda a data de término,
+mas as estatísticas e a meta só contam quem está `lido` (`_FINISHED`), o que inclui quem está relendo.
+
+#### Desfazer (`undo.py`)
+
+Nas rotas do webapp, registrar leitura, terminar, trocar a situação e editar nota/datas passam por `with_undo`, que
+fotografa situação, datas, nota, releitura e sessões antes e depois, e devolve as fotos em `undo`. `POST /api/books/{id}/undo`
+com `{"steps": [undo, …]}` (na ordem em que as gravações aconteceram) devolve o livro **exatamente** ao que era, tudo ou nada.
+Se o livro mudou depois, responde 409 e não desfaz. Nada fica guardado no servidor. Apagar a sessão
+(`delete_reading_log`) **não** é desfazer: serve ao Diário e não devolve situação, datas nem releitura.
+Com mangá vinculado, o Desfazer manda ao MAL também a releitura e a nota zeradas; sem isso o próximo pull as traria de volta.
 
 ---
 
@@ -145,7 +156,7 @@ Espelho da lista de **mangás** do MyAnimeList (a Marin faz o mesmo com a de ani
 | `num_chapters_read` (ou `num_volumes_read`) | posição (`page_end`) na unidade do livro |
 | `num_chapters` / `num_volumes` | `total_pages` (0 no MAL = ainda em publicação ⇒ total vazio) |
 | `score` 0–10 inteiro | `rating` = score ÷ 2 (meia estrela = 1 ponto, igual à Marin); o push envia `round(rating × 2)` |
-| `start_date` / `finish_date` | `date_started` / `date_finished` (só onde ainda não há data) |
+| `start_date` / `finish_date` | `date_started` / `date_finished` (só onde ainda não há data). Sem `finish_date`, o dia da mudança no MAL só vale para quem passou de outro status para `lido`; mangá novo ou já lido fica sem data |
 
 - **Pull** (`sync_manga_mal(full=False, dry_run=False)`; job `frieren_mal_sync` a cada 6h, às xx:30): lê `GET /v2/users/@me/mangalist`
   (já com capa, autores, gêneros, sinopse e totais — não usa o Jikan) e para no delta quando `updated_at <= frieren_mal_state.last_sync_at`.
@@ -374,7 +385,7 @@ Não são tools do agente Telegram — o router `webapp/backend/routers/books.py
 | `list_book_bullets(book_id)` / `create_book_bullet(...)` / `update_book_bullet(...)` / `delete_book_bullet(bullet_id)` | Marcações coloridas por livro (tabela `book_bullets`). Cor ∈ rosa/amarelo/verde/azul/laranja; `page_number` opcional |
 | `get_activity_feed(limit)` | Feed de atividade agrupado por data (tela Atividade) |
 | `get_heatmap_data(year)` | Dados do heatmap anual de páginas lidas |
-| `finish_book_by_id(...)` / `update_book_status_by_id(id, status)` | Concluir / trocar status **pelo ID** (spec 073). As versões por título (`finish_book`, `update_book_status`, usadas pelo agente) delegam para estas. Pelo título, edições diferentes do mesmo livro se confundiriam |
+| `log_reading_by_id(...)` / `finish_book_by_id(...)` / `update_book_status_by_id(id, status)` / `update_book_pages_by_id(id, total)` | Registrar / concluir / trocar status / corrigir o total **pelo ID** (spec 073). `log_reading_by_id` devolve `{status, message, log_id}`. As versões por título (`log_reading`, `finish_book`, `update_book_status`, `update_book_pages`, usadas pelo agente) fazem a busca e usam a mesma gravação. Pelo título, edições diferentes do mesmo livro se confundiriam |
 | `update_book_metadata_by_id(..., clear=[...])` | `clear` grava NULL nos campos listados (ex.: tirar a nota ou o link da loja); só aceita `_CLEARABLE_FIELDS` |
 | `set_book_like(id, liked)` | Coração "Curti" (spec 073) |
 | `get_book_favorites()` / `set_book_favorites(ids)` | Vitrine da Início: até 4 livros na ordem dada; troca atômica (apaga tudo + reinsere numa transação) |

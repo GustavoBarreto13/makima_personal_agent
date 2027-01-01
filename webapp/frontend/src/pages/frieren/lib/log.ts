@@ -29,6 +29,13 @@ export const emptyDraft = (today: string, bookId: string | null = null, page: nu
   bookId, title: '', page, date: today, note: '', finished: false, rating: null,
 })
 
+/** De onde a próxima sessão parte: a posição atual do livro. Em livro já lido (fora de releitura) é o começo, porque
+ *  registrar nele abre uma releitura. Partir da última página gravaria uma releitura inteira sem ninguém ter relido. */
+export function startPosition(book: Book): number {
+  const base = basePosition(book.first, book.unit)
+  return book.status === 'lido' && !book.isRereading ? base : Math.max(book.page, base)
+}
+
 /** Minúsculas, sem acento e sem pontuação: "O Hobbit" e "o hobbit" são o mesmo título. */
 export function norm(s: string): string {
   return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -111,14 +118,12 @@ export function validateDraft(d: LogDraft, book: Book | null, today: string): { 
     const base = basePosition(book.first, book.unit)
     if (d.page < base) return { field: 'page', message: `Este livro começa ${stoppedLabel(book.unit)} ${base + 1}.` }
   }
-  const startingReread = book.status === 'lido' && !book.isRereading
-  const base = basePosition(book.first, book.unit)
-  const effectivePos = startingReread ? base : book.page
-  const advances = d.page !== null && d.page > effectivePos
+  const from = startPosition(book)
+  const advances = d.page !== null && d.page > from
   // Sem página nova e sem terminar, não há nada para registrar (o servidor recusaria "nenhum progresso").
   if (!advances && !d.finished) {
     const onde = stoppedLabel(book.unit)
-    return { field: 'page', message: effectivePos > 0 ? `Você já estava ${onde} ${effectivePos}. Informe um número maior.` : `Informe ${withArticle(book.unit)} onde parou.` }
+    return { field: 'page', message: from > basePosition(book.first, book.unit) ? `Você já estava ${onde} ${from}. Informe um número maior.` : `Informe ${withArticle(book.unit)} onde parou.` }
   }
   if (d.rating !== null && (d.rating < 0.5 || d.rating > 5 || Math.round(d.rating * 2) !== d.rating * 2)) {
     return { field: 'rating', message: 'A nota vai de meia a cinco estrelas.' }

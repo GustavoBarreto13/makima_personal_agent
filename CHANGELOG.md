@@ -60,6 +60,24 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Filmes trocados na importação (Akane):** remakes e continuações de mesmo nome não se misturam mais ("Parte 2" virava "Parte 1"). A importação também traz os corações e a data em que cada filme entrou no Quero ver.
 - **Início da Akane:** o cartão do ano mostra as sessões e, ao lado, os filmes novos (vistos pela primeira vez).
 - **Meta de filmes (Akane):** ao passar da meta, o cartão do Início diz "batida" em vez de "faltam 0".
+- **Desfazer na Akane volta tudo:** desfazer uma sessão devolve o filme ao Quero ver, com a nota e o coração de antes, e nunca apaga um filme que já era seu. Excluir uma sessão e desfazer traz a mesma, com as pessoas e a ordem do dia.
+- **Letterboxd respeita o que você mudou (Akane):** a data que você corrigiu não volta atrás, e a sessão que você apagou não reaparece.
+- **Registrar um filme visto há anos (Akane)** não troca mais o "visto por último" nem a nota atual.
+- **Etiquetas da Akane:** as que você escreve ao registrar agora aparecem na tela Etiquetas, no filtro e na ficha do filme.
+- **Minutos da Futaba:** os que você digita à mão não somem mais ao registrar, editar ou excluir uma sessão.
+- **Editar jogo (Futaba):** salvar volta a funcionar depois de enviar a capa pelo aparelho. Se um campo escondido tem erro, a parte dele abre sozinha.
+- **Lembrete de jogo pelo chat (Futaba)** volta a criar a tarefa na Kaguya. Excluir um link do Cofre agora tem Desfazer.
+- **Anime ou série removidos podem voltar (Marin e Mai):** adicionar de novo dava erro. Agora voltam com o histórico, a nota e a situação que tinham.
+- **Desfazer episódio de anime completo (Marin):** o anime volta a completo, em vez de ficar em "Reassistindo" com zero episódios. Desfazer a remoção devolve também as listas e o MyAnimeList.
+- **Sincronização com o MyAnimeList (Marin):** se ele parar de responder no meio, a tela avisa e a próxima sincronização pega o que faltou.
+- **Episódio que já estreou (Mai):** deixa de aparecer como "Ainda não saiu". As séries que você está vendo se atualizam sozinhas toda madrugada.
+- **Temporada nova de série já reassistida (Mai):** registrar um episódio avança para o próximo, em vez de ficar preso no primeiro.
+- **Progresso da Mai não conta em dobro** quando você marca a temporada e depois registra a sessão.
+- **Leitura no livro certo (Frieren):** registrar em "Duna" podia gravar em "Duna: Messias". Agora vale sempre o livro que você abriu.
+- **Registrar leitura em livro já lido (Frieren)** começa do início, em vez de gravar uma releitura inteira sem querer.
+- **Marcar como lido (Frieren)** pede o dia em que terminou, e o livro passa a contar na meta. Mangá do MyAnimeList sem data de término não ganha mais uma inventada.
+- **Desfazer na Frieren** devolve o livro como era: situação, datas, nota e releitura, também pelo Registrar.
+- **"Li até a 80" durante uma releitura (Frieren, pelo chat)** continua a mesma releitura, em vez de abrir outra.
 
 ## [0.85.0] - 2026-12-26
 

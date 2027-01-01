@@ -97,6 +97,10 @@ CREATE TABLE IF NOT EXISTS play_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Quantos minutos a exclusão da sessão tirou de games.manual_minutes (NULL = sessão ativa). É o que o
+-- Desfazer devolve: pode ser menos que a duração, porque o total nunca fica negativo.
+ALTER TABLE play_logs ADD COLUMN IF NOT EXISTS minutes_taken INTEGER;
+
 CREATE INDEX IF NOT EXISTS idx_play_logs_game_cycle
     ON play_logs(game_id, cycle) WHERE deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_play_logs_date
@@ -126,6 +130,9 @@ CREATE TABLE IF NOT EXISTS game_vault_items (
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Link excluído só fica marcado, para o Desfazer conseguir trazê-lo de volta.
+ALTER TABLE game_vault_items ADD COLUMN IF NOT EXISTS deleted BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_game_vault_game
     ON game_vault_items(game_id, created_at DESC);

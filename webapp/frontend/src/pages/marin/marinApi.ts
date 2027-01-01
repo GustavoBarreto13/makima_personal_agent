@@ -41,6 +41,9 @@ export interface RestoreLog {
   is_rewatch?: boolean
 }
 
+/** O que um registro mudou no anime. Vai e volta sem ninguém aqui ler o conteúdo (`agents/marin/undo.py`). */
+export type PreviousState = Record<string, unknown>
+
 const animes = (r: { animes?: ApiAnime[] | null }): Anime[] => (r.animes ?? []).map(normalizeAnime)
 const animes_fav = (r: { favorites?: ApiAnime[] | null }): Anime[] => (r.favorites ?? []).map(normalizeAnime)
 
@@ -68,9 +71,10 @@ export const marinApi = {
       .then((r): { episodes: Episode[]; total: number } => ({ episodes: (r.episodes ?? []).map(normalizeEpisode), total: r.total ?? 0 })),
 
   // ── mutações do anime ──
-  add: (malId: number) => api.post<Ok & { id?: string }>('/api/animes', { mal_id: malId }),
+  /** `restored`: o anime tinha sido removido e voltou com o histórico, em vez de ser criado. */
+  add: (malId: number) => api.post<Ok & { id?: string; restored?: boolean }>('/api/animes', { mal_id: malId }),
   logWatch: (animeId: string, b: WatchBody) =>
-    api.post<Ok & { log_id?: string }>(`/api/animes/${animeId}/log`, {
+    api.post<Ok & { log_id?: string; previous?: PreviousState; queued?: boolean }>(`/api/animes/${animeId}/log`, {
       ep_start: b.ep_start ?? null,
       ep_end: b.ep_end ?? null,
       watched_date: b.watched_date,
@@ -78,6 +82,8 @@ export const marinApi = {
       notes: b.notes ?? null,
       rewatch: b.rewatch ?? null,
     }),
+  /** Desfaz um registro recém-feito: apaga a sessão e devolve o anime ao que era. 409 se ele mudou depois. */
+  undoLog: (animeId: string, logId: string, previous: PreviousState) => api.post<Ok>(`/api/animes/${animeId}/undo`, { log_id: logId, previous }),
   startRewatch: (animeId: string) => api.post<Ok & { current_cycle?: number }>(`/api/animes/${animeId}/rewatch`, {}),
   cancelRewatch: (animeId: string) => api.del<Ok>(`/api/animes/${animeId}/rewatch`),
   updateStatus: (animeId: string, status: AnimeStatus) => api.patch<Ok>(`/api/animes/${animeId}/status`, { status }),

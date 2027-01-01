@@ -4,7 +4,8 @@ Rodar com um banco descartável em ``DATABASE_URL`` (sem ele, o arquivo é pulad
 """
 
 import os
-from datetime import date
+from datetime import date, timedelta
+from unittest.mock import patch
 
 import pytest
 
@@ -152,3 +153,103 @@ def test_lista_traz_o_proximo_episodio_da_rodada_atual(serie):
     mai.update_status(serie, "concluida")
     mai.start_rewatch(serie)
     assert proximo() == (1, 1)
+
+
+def _vistos(sid: str) -> int:
+    """Quantos episódios a série diz que foram vistos."""
+    return _estado(sid)["fields"]["episodes_watched"]
+
+
+def test_adicionar_uma_serie_removida_traz_o_historico_de_volta(serie):
+    mai.run_dml("UPDATE series SET tmdb_id = 95396 WHERE id = %s", (serie,))
+    mai.log_watch(serie, "2026-03-01", 1, 1, 2, rating=4)
+    antes = _estado(serie)
+    mai.delete_series(serie)
+    volta = mai.add_series(tmdb_id=95396)
+    assert (volta["status"], volta["restored"], volta["series_id"]) == ("ok", True, serie)
+    assert _estado(serie) == antes and mai.add_series(tmdb_id=95396)["already_exists"]
+
+
+def test_episodio_que_estreou_conta_como_lancado_pela_data(serie):
+    from webapp.backend.hub_week import _next_episode_mai
+    hoje = mai._today_sp()
+    # Todos gravados como "agendado": o 1 estreou hoje, o 2 estreia amanhã e o 3 não tem data.
+    for ep, dia in ((1, hoje), (2, hoje + timedelta(days=1)), (3, None)):
+        mai.run_dml("UPDATE series_episodes SET airing_status = 'agendado', air_date = %s WHERE season_number = 1 AND episode_number = %s", (dia, ep))
+    mai.update_status(serie, "assistindo")
+    assert [e["airing_status"] for e in mai.get_episodes_for_season(serie, 1)["episodes"]] == ["lancado", "agendado", "agendado"]
+    assert mai.list_series()["series"][0]["next_episode"] == 1 and _next_episode_mai(serie) == {"season": 1, "episode": 1}
+    assert mai.get_currently_watching()["series"][0]["next_episode"]["airing_status"] == "lancado"
+    assert [e["episode_number"] for e in mai.get_upcoming()["upcoming"]] == [1, 2]
+    mai.set_season_watched(serie, 1, True)
+    assert sorted(_estado(serie)["seen"]) == [(1, 1)]
+
+
+def test_atualizacao_diaria_corrige_a_situacao_e_uma_falha_nao_para_as_outras(serie):
+    from agents.mai.refresh import refresh_watching
+    ontem = mai._today_sp() - timedelta(days=1)
+    mai.run_dml("UPDATE series SET tmdb_id = 1, status = 'assistindo', title = 'B' WHERE id = %s", (serie,))
+    mai.run_dml("UPDATE series_episodes SET airing_status = 'agendado', air_date = %s, still_url = 'x' WHERE season_number = 1", (ontem,))
+    quebrada = mai.add_series(title="A", status="assistindo")["series_id"]  # vem antes na fila
+    mai.run_dml("UPDATE series SET tmdb_id = 2 WHERE id = %s", (quebrada,))
+    carimbo = _photo(serie)["updated_at"]
+
+    def show(tmdb_id):
+        if tmdb_id == 2:
+            raise RuntimeError("TMDB fora")
+        return {"title": "B", "seasons_count": 1, "episodes_count": 4}
+
+    eps = [{"episode_number": n, "title": None, "air_date": ontem, "overview": None, "still_url": "x", "airing_status": "lancado"} for n in (1, 2, 3, 4)]
+    temporada = {"name": "T1", "episode_count": 4, "air_date": None, "overview": None, "poster_url": None, "episodes": eps}
+    with patch.object(mai.tmdb, "get_show", side_effect=show), patch.object(mai.tmdb, "get_season", return_value=temporada):
+        feito = refresh_watching()
+    assert (feito["checked"], feito["updated"], [e["title"] for e in feito["errors"]]) == (2, 1, ["A"])
+    gravados = mai.run_select("SELECT airing_status AS a FROM series_episodes WHERE series_id = %s AND season_number = 1", (serie,))
+    assert [r["a"] for r in gravados] == ["lancado"] * 4  # os três antigos e o episódio novo
+    assert _photo(serie)["updated_at"] == carimbo  # o Desfazer de uma ação anterior continua valendo
+
+
+def test_temporada_nova_depois_de_reassistir_conta_como_primeira_vez(serie):
+    mai.run_dml("DELETE FROM series_episodes WHERE season_number = 2")
+    mai.run_dml("UPDATE series SET episodes_count = 3 WHERE id = %s", (serie,))
+    mai.log_watch(serie, "2026-01-01", 1, 1, 3)
+    mai.update_status(serie, "concluida")
+    mai.start_rewatch(serie)
+    mai.set_season_watched(serie, 1, True)  # completa a reassistida: a rodada guardada fica em 2
+    for e in (1, 2):
+        mai.run_dml("INSERT INTO series_episodes (id, series_id, season_number, episode_number) VALUES (%s, %s, 2, %s)", (f"nova-{e}", serie, e))
+    mai.update_status(serie, "assistindo")
+    _vai_e_volta(serie, lambda: mai.log_watch(serie, "2026-05-01", 2, 1, 1))
+    novo = mai.log_watch(serie, "2026-05-01", 2, 1, 1)
+    s = mai.list_series()["series"][0]
+    assert (novo["cycle"], novo["is_rewatch"], s["next_season"], s["next_episode"], s["episodes_watched"]) == (1, False, 2, 2, 4)
+    mai.update_log(novo["log_id"], {"ep_end": 2})
+    assert _vistos(serie) == 5
+    mai.delete_log(novo["log_id"])
+    assert _vistos(serie) == 3
+    mai.update_status(serie, "concluida")
+    assert mai.start_rewatch(serie)["current_cycle"] == 3
+
+
+def test_episodio_ja_contado_nao_conta_de_novo(serie):
+    mai.set_season_watched(serie, 1, True)
+    mai.log_watch(serie, "2026-03-01", 1, 1, 3)
+    repetida = mai.log_watch(serie, "2026-03-02", 1, 1, 3)["log_id"]
+    mai.update_log(repetida, {"review": "De novo"})
+    assert _vistos(serie) == 3
+    # Sessão sem número de episódio soma por cima, e a próxima numerada não a apaga.
+    mai.log_watch(serie, "2026-03-03", episodes_count=2)
+    mai.log_watch(serie, "2026-03-04", 2, 1, 1)
+    assert _vistos(serie) == 6
+    # Série sem lista de episódios: vale o que o diário cobre, sem repetir.
+    avulsa = mai.add_series(title="Só o título")["series_id"]
+    primeira = mai.log_watch(avulsa, "2026-03-01", 1, 1, 4)["log_id"]
+    mai.log_watch(avulsa, "2026-03-02", 1, 3, 5)
+    assert _vistos(avulsa) == 5
+    mai.delete_log(primeira)
+    assert _vistos(avulsa) == 3
+    # Na reassistida, repetir uma sessão também não pode encerrar a rodada antes da hora.
+    mai.update_status(serie, "concluida")
+    mai.start_rewatch(serie)
+    mai.log_watch(serie, "2026-04-01", 1, 1, 3)
+    assert not mai.log_watch(serie, "2026-04-02", 1, 1, 3)["rewatch_completed"] and _vistos(serie) == 3

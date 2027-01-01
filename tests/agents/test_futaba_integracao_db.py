@@ -1,6 +1,7 @@
 """Integrações da Futaba em PostgreSQL descartável (DATABASE_URL de teste)."""
 import os
 import uuid
+from pathlib import Path
 from unittest.mock import patch
 import pytest
 
@@ -77,7 +78,7 @@ def test_steam_primeira_sincronizacao_e_delta_idempotente(db, monkeypatch):
 def test_calendario_tetos_por_categoria_e_lembrete_kaguya(db):
     """Muitas sessões não podem esconder lançamentos e marcos; lembrete cria tarefa na Kaguya."""
     from datetime import date
-    from agents.db import run_dml
+    from agents.db import run_dml, run_select
     from agents.futaba import calendar_provider as cp, tools
     with patch.object(tools, '_touch_calendar'), patch.object(tools, '_push_note'):
         g = tools.add_game(title='Muito Jogado', enrich_metadata=False)['game']
@@ -98,8 +99,14 @@ def test_calendario_tetos_por_categoria_e_lembrete_kaguya(db):
     # Espelho Google conhece a fonte
     from agents.kaguya import gcal
     assert 'futaba' in gcal.MIRRORED_SOURCES
-    # Lembrete usa a Kaguya (mock: só verifica o contrato)
-    with patch('agents.kaguya.tools.create_task', return_value={'status': 'ok'}) as ct:
+    # Lembrete pela create_task de verdade (um mock aceitava qualquer parâmetro e escondia o erro).
+    # As tabelas da Kaguya são criadas aqui, como o setup do projeto faz; conftest.py desliga o Google Agenda.
+    run_dml((Path(__file__).parents[2] / 'agents/kaguya/schema_tasks_pg.sql').read_text(encoding='utf-8'))
+    r = tools.create_game_reminder('Em Breve', '2026-06-19', note='pré-carregar')
+    assert r['status'] == 'ok', r
+    tarefa = run_select('SELECT title, description, due_date::text AS dia FROM tasks WHERE id = %s', (r['reminder']['id'],))[0]
+    assert tarefa == {'title': 'Em Breve — pré-carregar', 'description': 'pré-carregar', 'dia': '2026-06-19'}
+    # Recusa da Kaguya chega a quem pediu, em vez de virar um falso "deu certo".
+    with patch('agents.kaguya.tools.create_task', return_value={'status': 'error', 'message': 'Lista não encontrada.'}):
         r = tools.create_game_reminder('Em Breve', '2026-06-19')
-    assert r['status'] == 'ok' and ct.call_args.kwargs['due_date'] == '2026-06-19'
-    assert 'Em Breve' in ct.call_args.kwargs['title']
+    assert r == {'status': 'error', 'message': 'Lista não encontrada.'}

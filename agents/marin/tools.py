@@ -242,6 +242,38 @@ def _push_best_effort(
         pass  # best-effort — a mutação local já está confirmada
 
 
+def _push_state(anime_id: str, with_score: bool = False) -> None:
+    """Reenviar ao MyAnimeList o estado inteiro do anime, como está no banco agora.
+
+    Usada pelos "Desfazer": eles mudam vários campos de uma vez (ou o anime saiu da lista do MAL), então é mais
+    seguro mandar tudo do que adivinhar o que mudou. Best-effort, como todo envio ao MAL.
+
+    Args:
+        anime_id: ID interno do anime.
+        with_score: Se True, manda também a nota (só quando há nota).
+    """
+    rows = run_select(
+        "SELECT mal_id, status, score, episodes_watched, episodes_total, is_rewatching, rewatch_count "
+        "FROM anime WHERE id = %(id)s",
+        {"id": anime_id},
+    )
+    if not rows or not rows[0]["mal_id"]:
+        return  # anime sem vínculo com o MAL: nada a enviar
+    a = rows[0]
+    watched = int(a["episodes_watched"] or 0)
+    # O MAL não aceita mais episódios vistos do que o anime tem.
+    if a["episodes_total"]:
+        watched = min(watched, int(a["episodes_total"]))
+    _push_best_effort(
+        a["mal_id"],
+        status=a["status"],
+        score=a["score"] if with_score else None,
+        num_watched_episodes=watched,
+        is_rewatching=bool(a["is_rewatching"]),
+        num_times_rewatched=int(a["rewatch_count"] or 0),
+    )
+
+
 def project_cycle_episodes(
     anime_id: str,
     cycle: int,
@@ -457,19 +489,32 @@ def add_anime(mal_id: int) -> dict:
     episódios disponíveis.
 
     Se o anime já estiver no catálogo, retorna erro (use update_anime_status
-    para alterar o status de um anime já existente).
+    para alterar o status de um anime já existente). Se ele tinha sido removido,
+    volta com tudo o que tinha (sessões, nota, progresso e listas).
 
     Args:
         mal_id: ID do anime no MyAnimeList (obtido via search_anime).
 
     Returns:
-        Dict com "id" do anime criado e mensagem, ou "error" se já existe.
+        Dict com "id" do anime, "restored" (True quando voltou com o histórico
+        em vez de ser criado) e mensagem, ou "error" se já existe.
     """
-    # Verifica se o anime já está no catálogo (dedup por mal_id)
+    # Verifica se o anime já tem uma linha no banco. Inclui os removidos porque a remoção só marca `deleted`: a linha
+    # continua lá, e o banco não aceita duas linhas com o mesmo mal_id.
     existing = run_select(
-        "SELECT id, title FROM anime WHERE mal_id = %(mid)s AND deleted = FALSE LIMIT 1",
+        "SELECT id, title, deleted FROM anime WHERE mal_id = %(mid)s LIMIT 1",
         {"mid": mal_id},
     )
+    if existing and existing[0]["deleted"]:
+        # Removido antes: traz de volta o mesmo registro em vez de criar outro, para não perder o histórico.
+        back = restore_anime(existing[0]["id"])
+        if back["status"] != "ok":
+            return back
+        return _ok(
+            id=existing[0]["id"],
+            restored=True,
+            message=f"'{existing[0]['title']}' voltou ao catálogo com o histórico que já tinha.",
+        )
     if existing:
         return _err(
             f"Anime com MAL ID {mal_id} ('{existing[0]['title']}') já está no catálogo."
@@ -585,6 +630,7 @@ def add_anime(mal_id: int) -> dict:
     _touch_calendar()
     return _ok(
         id=anime_id,
+        restored=False,
         message=f"'{titulo}' adicionado à watchlist com sucesso!",
     )
 
@@ -1652,11 +1698,25 @@ def rate_anime(anime_id_or_query: str, score: float) -> dict:
     return _ok(message=msg, id=anime["id"], score=score_final)
 
 
+def _touch_list_items(cur, anime_id: str) -> None:
+    """Regravar os vínculos do anime com as listas, sem mudar nenhum valor.
+
+    A cópia que o app guarda para usar sem internet só baixa uma lista de novo quando alguma linha dela foi
+    regravada (`webapp/backend/offline_catalog.py`). Sem isto, remover ou trazer de volta um anime não chegaria lá.
+
+    Args:
+        cur: Cursor da transação em andamento.
+        anime_id: ID interno do anime.
+    """
+    cur.execute("UPDATE anime_list_items SET position = position WHERE anime_id = %(id)s", {"id": anime_id})
+
+
 def delete_anime(anime_id_or_query: str) -> dict:
     """Soft-delete de um anime (marca deleted=TRUE, preserva watch_logs).
 
-    Os registros de watch_logs são preservados para manter o histórico.
-    O anime não aparecerá mais nas listagens ou buscas.
+    Os registros de watch_logs e os lugares nas listas são preservados, para
+    o anime poder voltar inteiro. Ele não aparecerá mais nas listagens,
+    nas listas personalizadas ou nas buscas.
 
     Args:
         anime_id_or_query: ID local, mal_id ou título fuzzy do anime.
@@ -1674,14 +1734,10 @@ def delete_anime(anime_id_or_query: str) -> dict:
                 "UPDATE anime SET deleted = TRUE, updated_at = %(now)s WHERE id = %(id)s",
                 {"now": _now(), "id": anime["id"]},
             )
-            # FR-006 (spec 054): excluir o anime remove seus vínculos com listas —
-            # sem isso, a lista continuaria "contendo" um anime que sumiu do catálogo.
-            # Etiquetas não precisam de limpeza — vivem na própria linha do anime
-            # (coluna tags), que já fica soft-deletada junto.
-            cur.execute(
-                "DELETE FROM anime_list_items WHERE anime_id = %(id)s",
-                {"id": anime["id"]},
-            )
+            # FR-006 (spec 054): a lista não mostra nem conta um anime removido. Quem garante isso são as
+            # consultas das listas (filtram deleted = FALSE); o vínculo fica guardado para o Desfazer
+            # devolver o anime à mesma posição.
+            _touch_list_items(cur, anime["id"])
 
     # Propaga para o MAL (best-effort, spec 053 FR-001) — remove da lista
     if anime.get("mal_id"):
@@ -1775,8 +1831,8 @@ def set_favorites(ids: list[str]) -> dict:
 def restore_anime(anime_id: str) -> dict:
     """Desfaz a exclusão de um anime (o soft delete só marcou `deleted = TRUE`) — spec 074.
 
-    Os vínculos com listas apagados por `delete_anime` não voltam sozinhos; o histórico de
-    sessões e episódios nunca saiu do banco.
+    Sessões, episódios e lugares nas listas nunca saíram do banco, então voltam junto. A remoção tirou o
+    anime da lista do MyAnimeList: aqui ele é reenviado com situação, progresso e nota (best-effort).
 
     Args:
         anime_id: UUID do anime excluído.
@@ -1784,12 +1840,18 @@ def restore_anime(anime_id: str) -> dict:
     Returns:
         Dict com status "ok" ou "error".
     """
-    affected = run_dml(
-        "UPDATE anime SET deleted = FALSE, updated_at = %(now)s WHERE id = %(id)s AND deleted = TRUE",
-        {"now": _now(), "id": anime_id},
-    )
-    if affected == 0:
-        return _err("Anime não encontrado entre os excluídos.")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            # local_updated_at = agora: se o envio ao MAL falhar, o próximo sync sabe que o dado daqui é o mais novo.
+            cur.execute(
+                "UPDATE anime SET deleted = FALSE, updated_at = %(now)s, local_updated_at = %(now)s "
+                "WHERE id = %(id)s AND deleted = TRUE",
+                {"now": _now(), "id": anime_id},
+            )
+            if cur.rowcount == 0:
+                return _err("Anime não encontrado entre os excluídos.")
+            _touch_list_items(cur, anime_id)
+    _push_state(anime_id, with_score=True)
     _touch_calendar()
     return _ok(message="Anime restaurado.")
 
@@ -1960,9 +2022,11 @@ def get_lists() -> list[dict]:
         """
         SELECT
             l.id::TEXT, l.name, l.description, l.accent, l.ranked,
-            COUNT(li.anime_id) AS count
+            COUNT(a.id) AS count
         FROM anime_lists l
         LEFT JOIN anime_list_items li ON li.list_id = l.id
+        -- O vínculo do anime removido continua guardado (para o Desfazer), mas não entra na conta.
+        LEFT JOIN anime a ON a.id = li.anime_id AND a.deleted = FALSE
         GROUP BY l.id
         ORDER BY l.created_at DESC
         """,

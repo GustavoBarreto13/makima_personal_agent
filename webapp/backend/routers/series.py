@@ -171,7 +171,7 @@ class ToggleSeasonBody(BaseModel):
 
     Usado pelo botão "Marcar temporada" / "Desmarcar" no SeasonAccordion.
     Não cria entrada no Diário.
-    Ao marcar: marca apenas episódios lançados (airing_status != 'agendado').
+    Ao marcar: marca apenas episódios lançados (pela data de estreia).
     Ao desmarcar: zera watched em todos os episódios da temporada.
     """
     watched: bool  # True = marcar a temporada toda; False = desmarcar tudo
@@ -560,7 +560,7 @@ def toggle_season_endpoint(
     """Marcar ou desmarcar a temporada inteira como assistida.
 
     Toggle de temporada: se watched=True, marca todos os episódios lançados
-    (airing_status != 'agendado'). Se watched=False, desmarca todos.
+    (pela data de estreia). Se watched=False, desmarca todos.
 
     Não cria entrada no Diário — operação de progresso puro.
     O contador episodes_watched é recomputado via COUNT para evitar drift.

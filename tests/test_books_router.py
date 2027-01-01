@@ -9,6 +9,7 @@ Execute com:
 
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from webapp.backend.deps import require_user
@@ -19,6 +20,13 @@ client = TestClient(app, raise_server_exceptions=True)
 
 R = "webapp.backend.routers.books"
 LIVRO = {"id": "b1", "title": "Duna"}
+
+
+@pytest.fixture(autouse=True)
+def _sem_foto_do_livro():
+    """Sem banco não há foto do livro para o Desfazer (ele é testado em tests/agents/test_frieren_db.py)."""
+    with patch("agents.frieren.undo._photo", return_value=None):
+        yield
 
 
 # ─── rotas fixas não podem ser engolidas por /{book_id} ───────────────────────
@@ -89,16 +97,6 @@ def test_metadados_repassam_campos_a_apagar(mock_meta):
     r = client.patch("/api/books/b1/metadata", json={"title": "Duna", "clear": ["rating", "store_url"]})
     assert r.status_code == 200
     mock_meta.assert_called_once_with("b1", title="Duna", clear=["rating", "store_url"])
-
-
-# ─── registrar leitura devolve o ID para o "Desfazer" ─────────────────────────
-
-@patch(f"{R}.run_select", return_value=[{"id": "log-9"}])
-@patch(f"{R}.log_reading", return_value="📖 <b>Duna</b> — p. 120 (+20 páginas)")
-@patch(f"{R}.get_book_by_id", return_value=LIVRO)
-def test_registrar_leitura_devolve_log_id(*_):
-    r = client.post("/api/books/b1/log", json={"current_page": 120})
-    assert r.status_code == 201 and r.json()["log_id"] == "log-9"
 
 
 # ─── desfazer exclusões ───────────────────────────────────────────────────────

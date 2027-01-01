@@ -17,7 +17,7 @@ Usage:
 """
 
 # Optional permite campos opcionais nos modelos Pydantic
-from typing import Optional
+from typing import Any, Optional
 
 # Imports do FastAPI para construir o router e parâmetros de query
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -80,6 +80,9 @@ from agents.marin.tools import (
 # `get_stats`/`get_rewind` (formato antigo) seguem como tools do agente no Telegram/Hermes.
 from agents.marin.tools_stats import get_stats_payload
 
+# Desfazer de uma sessão recém-registrada: devolve o anime ao estado exato de antes.
+from agents.marin.undo import undo_log, with_undo
+
 # Importação de run_select para a paginação de episódios (query thin sem lógica de domínio)
 from agents.db import run_select
 
@@ -99,8 +102,10 @@ def _check_result(result: dict) -> dict:
         O mesmo dict de resultado se status for "ok".
 
     Raises:
-        HTTPException: 400 se status == "error".
+        HTTPException: 400 se status == "error"; 409 se o anime mudou depois (Desfazer).
     """
+    if result.get("conflict"):
+        raise HTTPException(status_code=409, detail=result["message"])
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message", "Erro desconhecido."))
     return result
@@ -128,6 +133,19 @@ class LogWatchBody(BaseModel):
     rating: Optional[float] = None          # Nota 0–10, passo 0.5 (opcional)
     notes: Optional[str] = None             # Observações da sessão (opcional)
     rewatch: Optional[bool] = None          # Força/impede início automático de rewatch (opcional)
+
+
+class PreviousState(BaseModel):
+    """O que um registro mudou, devolvido por ele mesmo em `previous` (`agents/marin/undo.py`)."""
+    before: dict[str, Any]                  # o anime antes do registro
+    after: dict[str, Any]                   # o anime logo depois: se já não está assim, o Desfazer recusa
+    episodes: list[list] = []               # [número, estava visto?, dia] de cada episódio que o registro marcou
+
+
+class UndoLogBody(BaseModel):
+    """Corpo da requisição para desfazer uma sessão recém-registrada."""
+    log_id: str
+    previous: PreviousState
 
 
 class StatusBody(BaseModel):
@@ -520,7 +538,8 @@ def sync_mal_endpoint(body: SyncBody, user: dict = Depends(require_user)) -> dic
 
     Returns:
         Dict com métricas: ok, full, timestamp, mal_entries_fetched,
-        updated, created, skipped, errors.
+        updated, created, skipped, errors. `ok: false` = o MyAnimeList não
+        respondeu até o fim; o próximo sync pega o que faltou.
     """
     return sync_mal(full=body.full)
 
@@ -541,7 +560,7 @@ def add_anime_endpoint(body: AddAnimeBody, user: dict = Depends(require_user)) -
         user: Usuário autenticado.
 
     Returns:
-        Dict com id e mensagem de confirmação.
+        Dict com id, mensagem e `restored` (True = tinha sido removido e voltou com o histórico).
 
     Raises:
         HTTPException: 400 se o anime já estiver no catálogo ou mal_id inválido.
@@ -660,13 +679,13 @@ def log_watch_endpoint(
         user: Usuário autenticado.
 
     Returns:
-        Dict com log_id e mensagem de confirmação.
+        Dict com log_id, mensagem de confirmação e `previous`, que `POST /{anime_id}/undo` recebe de volta.
 
     Raises:
         HTTPException: 400 se dados inválidos (nota fora do range, eps inválidos).
         HTTPException: 404 se anime não encontrado.
     """
-    result = log_watch(
+    result = with_undo(anime_id, lambda: log_watch(
         anime_id_or_query=anime_id,
         ep_start=body.ep_start,
         ep_end=body.ep_end,
@@ -674,10 +693,16 @@ def log_watch_endpoint(
         rating=body.rating,
         notes=body.notes,
         rewatch=body.rewatch,
-    )
+    ))
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message"))
     return result
+
+
+@router.post("/{anime_id}/undo")
+def undo_log_endpoint(anime_id: str, body: UndoLogBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer uma sessão recém-registrada com o `previous` que ela devolveu. `409` se o anime mudou depois."""
+    return _check_result(undo_log(anime_id, body.log_id, body.previous.model_dump()))
 
 
 @router.post("/{anime_id}/rewatch")

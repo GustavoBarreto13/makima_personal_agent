@@ -588,6 +588,7 @@ Todos os endpoints exigem autenticação. Chamam as tools da Frieren (`agents/fr
 | `POST` | `/api/books/{book_id}/log` | Registra sessão de leitura (devolve 201). | Body: `LogReadingBody` |
 | `POST` | `/api/books/{book_id}/finish` | Marca livro como lido. | Body: `FinishBookBody` |
 | `PATCH` | `/api/books/{book_id}/status` | Atualiza status do livro. | Body: `UpdateStatusBody` |
+| `POST` | `/api/books/{book_id}/undo` | Desfaz uma ou mais gravações, todas ou nenhuma: devolve situação, datas, nota, releitura e sessões. `409` se o livro mudou depois. | `{steps: [undo, …]}`, na ordem das gravações; cada `undo` vem na resposta de `/log`, `/finish`, `/status` e `/metadata` (nesta, só nota e datas) |
 | `POST` | `/api/books/{book_id}/reread` | Inicia uma releitura de um livro lido (`is_rereading`, nova rodada `current_cycle`). | — |
 | `DELETE` | `/api/books/{book_id}/reread` | Cancela a releitura em andamento sem apagar as sessões. | — |
 | `POST` | `/api/books/sync-mal` | Sincroniza os mangás com a lista do MyAnimeList (pull; o push sai sozinho das tools). Devolve o resumo (`created`/`updated`/`skipped`/`errors`); **502** se o MAL não responder. | Body: `{full: bool}` |
@@ -1176,6 +1177,8 @@ metadados do TMDB e sincronização opcional com o Letterboxd (RSS). Contrato de
 | `PATCH` | `/api/movies/diary/reorder` | Reordena sessões de um mesmo dia (spec 050) — registrada antes de `/diary/{diary_id}` para não colidir com o path param. | Body: `ReorderDiaryBody` |
 | `PATCH` | `/api/movies/diary/{diary_id}` | Edita sessão e contexto: campo omitido preserva; `companion_ids: []` remove acompanhantes e `watch_location_id: null` remove local. | Body: `UpdateDiaryEntryBody` |
 | `DELETE` | `/api/movies/diary/{diary_id}` | Remove uma sessão do diário e recalcula contadores. | — |
+| `POST` | `/api/movies/diary/{diary_id}/restore` | Desfaz a exclusão: a sessão volta com a mesma origem, pessoas e ordem do dia. | — |
+| `POST` | `/api/movies/diary/{diary_id}/undo` | Desfaz um registro: tira a sessão e devolve estado, nota, coração e datas do filme. | Body: `{previous}`, como veio em `POST /{movie_id}/watch` |
 
 ---
 
@@ -1191,7 +1194,7 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 |---|---|---|---|
 | `GET` | `/api/animes/search` | Busca animes no Jikan (MAL) por título (não grava nada). | `?q=termo&limit=N` |
 | `GET` | `/api/animes` | Lista o catálogo com filtros opcionais. | `?status=&sort=&genre=` |
-| `POST` | `/api/animes` | Adiciona um anime via `mal_id` (metadados Jikan + AniList; devolve 201). | Body: `AddAnimeBody` |
+| `POST` | `/api/animes` | Adiciona um anime via `mal_id` (metadados Jikan + AniList; devolve 201). Se ele tinha sido removido, volta com o histórico e a resposta traz `restored: true`. | Body: `AddAnimeBody` |
 | `GET` | `/api/animes/watchlist` | Animes com status `quero_assistir` (fila de espera). | — |
 | `GET` | `/api/animes/currently-watching` | ⚠ Animes com status `assistindo`. Sem consumidor na UI — o `HomeScreen` usa `get_home()`. Existe como endpoint de integração/agente (o `marin_agent` no Telegram chama a mesma função Python como ADK tool). | — |
 | `GET` | `/api/animes/diary` | Histórico de sessões em ordem cronológica decrescente. | `?limit=N` |
@@ -1200,7 +1203,7 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 | `GET` | `/api/animes/home` | Todos os blocos do Início numa única chamada (inclui `favorites`, a vitrine de até 4). | — |
 | `GET` | `/api/animes/favorites` | Vitrine de favoritos (até 4, na ordem escolhida; spec 074). | — |
 | `PUT` | `/api/animes/favorites` | Substitui a vitrine inteira (atômico; máx. 4, sem repetir). | Body: `{ids: string[]}` |
-| `POST` | `/api/animes/sync` | Sincroniza com o MyAnimeList (delta ou full; idempotente; devolve 202). | Body: `{"full": bool}` |
+| `POST` | `/api/animes/sync` | Sincroniza com o MyAnimeList (delta ou full; idempotente; devolve 202). `ok: false` = o MyAnimeList parou de responder; o próximo sync pega o que faltou. | Body: `{"full": bool}` |
 
 ### Listas personalizadas (spec 054)
 
@@ -1228,7 +1231,8 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 |---|---|---|---|
 | `GET` | `/api/animes/{anime_id}` | Detalhes completos (aceita UUID, `mal_id` ou título fuzzy). | — |
 | `GET` | `/api/animes/{anime_id}/episodes` | Episódios paginados (12 por página). | `?page=N` |
-| `POST` | `/api/animes/{anime_id}/log` | Registra uma sessão de episódios assistidos (devolve 201). | Body: `LogWatchBody` |
+| `POST` | `/api/animes/{anime_id}/log` | Registra uma sessão de episódios assistidos (devolve 201). A resposta traz `previous`, usado para desfazer. | Body: `LogWatchBody` |
+| `POST` | `/api/animes/{anime_id}/undo` | Desfaz a sessão recém-registrada: devolve progresso, situação, datas e rodada. `409` se o anime mudou depois. | `{log_id, previous}` |
 | `PATCH` | `/api/animes/{anime_id}/status` | Atualiza o status do anime na lista. | Body: `StatusBody` |
 | `PATCH` | `/api/animes/{anime_id}/score` | Define a nota pessoal (escala MAL: 0–10, passo 0.5; 0 remove). O front mostra em estrelas e converte (meia estrela = 1 ponto). | Body: `ScoreBody` |
 | `PATCH` | `/api/animes/{anime_id}/notes` | Salva o Caderno da Marin — anotações soltas (spec 054). Texto vazio limpa. | Body: `NotesBody` |
@@ -1237,7 +1241,7 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 | `DELETE` | `/api/animes/logs/{log_id}` | Remove uma sessão do diário e recalcula `episodes_watched`. | — |
 | `POST` | `/api/animes/logs/restore` | Desfazer a exclusão de uma sessão: regrava-a com o mesmo ID e recalcula o progresso (spec 074; devolve 201). | Body: `RestoreLogBody` |
 | `PATCH` | `/api/animes/{anime_id}/like` | Marca/desmarca o coração (spec 074). | Body: `{liked: bool}` |
-| `POST` | `/api/animes/{anime_id}/restore` | Desfazer a exclusão de um anime (volta do soft delete; spec 074). | — |
+| `POST` | `/api/animes/{anime_id}/restore` | Desfazer a exclusão de um anime (volta do soft delete; spec 074), com os lugares nas listas, e reenvia o estado ao MyAnimeList. | — |
 | `POST` | `/api/animes/{anime_id}/rewatch` | Inicia uma nova rodada de rewatch de um anime concluído (o status segue `completed`). | — |
 | `DELETE` | `/api/animes/{anime_id}/rewatch` | Cancela o rewatch em andamento sem apagar as sessões do diário. | — |
 
@@ -1254,10 +1258,10 @@ metadados do TMDB (API v4 Bearer). Contrato detalhado: `specs/022-mai-series/con
 |---|---|---|---|
 | `GET` | `/api/series/search` | Busca séries no TMDB por título (não grava; retorna flag `in_catalog`). | `?q=termo` (obrigatório) |
 | `GET` | `/api/series` | Lista o catálogo com filtros opcionais. | `?status=&genre=&limit=N` |
-| `POST` | `/api/series` | Adiciona uma série (metadados TMDB; dedupe por `tmdb_id`; devolve 201). | Body: `AddSeriesBody` |
+| `POST` | `/api/series` | Adiciona uma série (metadados TMDB; dedupe por `tmdb_id`; devolve 201). Removida antes: volta com o histórico e `restored: true`. Já no catálogo: `already_exists: true`. Nos dois casos o `status` pedido é ignorado. | Body: `AddSeriesBody` |
 | `GET` | `/api/series/watchlist` | Séries com status `quero_assistir`. | — |
 | `GET` | `/api/series/diary` | Diário de sessões em ordem cronológica decrescente. | `?limit=N` |
-| `GET` | `/api/series/upcoming` | Episódios futuros das séries `assistindo`. | — |
+| `GET` | `/api/series/upcoming` | Episódios de hoje em diante das séries `assistindo`, ainda não vistos. Em toda a API, `airing_status` é calculado pela data de estreia. | — |
 | `GET` | `/api/series/stats` | `StatsPayload` da página de Estatísticas + `first_year`. | `?year=YYYY&month=M` |
 | `GET` / `PUT` | `/api/series/favorites` | Até 4 favoritas, na ordem. O `PUT` devolve `previous` (ids de antes). | `{ids: []}` |
 | `PATCH` / `DELETE` | `/api/series/logs/{log_id}` | Corrige / apaga uma sessão e recalcula o progresso. | `PATCH`: todos os campos da sessão (`null` apaga) |
@@ -1876,7 +1880,7 @@ Todas as rotas exigem `require_user` (dado de saúde, nada público). Dia e refe
 
 ## Jogos (`/api/games`) — Futaba (spec 083)
 
-Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore`, runs, cofre, favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.
+Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore` (somam ou tiram só a diferença de `manual_minutes`), runs, cofre (`DELETE /api/games/vault/{id}` é reversível por `POST /api/games/vault/{id}/restore`), favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.
 
 Edição da ficha: `POST /api/games/{id}/match` (`{igdb_id}` — "Trocar jogo"; 400 se outro jogo já usa esse IGDB), `POST|DELETE /api/games/{id}/image/{cover|backdrop}` (multipart `file`; JPEG/PNG/WebP ≤ 2 MB, tipo validado pelo conteúdo; guarda em `game_images` e aponta `cover_url`/`backdrop_url` para `/media/games/{id}/{kind}?v=…`) e `GET /media/games/{id}/{cover|backdrop}` (**pública**, só imagem, cache imutável — o `<img>` do app não manda token). `PATCH` aceita `date_started`/`date_finished` (vazio limpa).
 

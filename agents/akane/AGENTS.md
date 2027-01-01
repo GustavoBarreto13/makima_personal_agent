@@ -170,6 +170,9 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
   - 1ª sessão: `rewatch=False`
   - Sessões subsequentes: `rewatch=True`
 - `movies.times_watched` incrementa em cada `log_watch`
+- `last_watched_date` é sempre a maior data, e a nota do filme só muda se a sessão é a mais recente (ou se ele não tem nota)
+- `log_watch` devolve `previous` (o filme antes do registro); `undo_log_watch(diary_id, previous)` o devolve a como estava
+- Etiquetas são a soma de `movies.tags` com as das sessões (`_TAGS_SQL`)
 
 ### Soft delete
 - `delete_movie(id)` apenas marca `deleted=TRUE`
@@ -186,6 +189,9 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
   tudo em dobro (corrigido em 31/12/2026). A sessão que já existe é **completada**, nunca duplicada nem sobrescrita.
   Limite: ver o mesmo filme duas vezes no mesmo dia conta uma sessão.
 - **Data corrigida no Letterboxd**: mesmo endereço de sessão com outra data muda a sessão de dia.
+- **O que você apagou ou mudou de dia aqui vale mais**: a sessão apagada, ou o dia antigo dela, fica em
+  `movie_diary_removed` (`agents/akane/diary_undo.py`, que cria a tabela sozinho). O feed e o export pulam o que está
+  lá. Desfazer a exclusão (`restore_diary_entry`) devolve a sessão igual e tira a marca.
 - **Qual filme** (`_find_letterboxd_movie`): endereço → `tmdb_id` (o feed informa `tmdb:movieId`) → mesmo título com até
   1 ano de diferença. Filmes apagados não contam. Só depois busca no TMDB, onde `_best_tmdb_match` prefere título
   igual e ano mais próximo (antes valia o mais popular, e a "Parte 2" virava "Parte 1").

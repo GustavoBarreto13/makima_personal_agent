@@ -32,7 +32,7 @@ from scheduler.jobs import (
     run_close_past_events, run_notifications_purge, run_history_purge, run_notes_git_sync,
     run_experiment_missed, run_akane_em_cartaz, run_digest_outcomes,
     run_futaba_steam_sync, run_futaba_xbox_sync, run_maomao_supplement_reminders, run_violet_future_letters,
-    run_nami_weekly_review,
+    run_nami_weekly_review, run_mai_metadata_sync,
 )
 
 # Fuso horário do usuário. Todos os horários dos jobs são interpretados nele —
@@ -249,6 +249,14 @@ JOBS: list[ScheduledJob] = [
         func=run_frieren_mal_sync,
         trigger=CronTrigger(hour="1,7,13,19", minute=30, timezone=TZ),
         description="Sync delta dos mangás com o MyAnimeList (Frieren): pull cria livros/sessões de ajuste, coexiste com o push best-effort das tools",
+    ),
+    # Datas, episódios e temporadas novas das séries em andamento (Mai), buscadas no TMDB.
+    # 04:20: depois dos backups e das limpezas da madrugada (03:00 a 03:50) e antes do primeiro aviso do dia.
+    ScheduledJob(
+        name="mai_metadata_sync",
+        func=run_mai_metadata_sync,
+        trigger=daily_at(4, 20),
+        description="Atualiza no TMDB as séries em andamento ou reassistidas (Mai): datas, episódios e temporadas novas",
     ),
     # Espelho Calendar Hub → Google Calendar (spec 069) — reconcilia as 7 fontes
     # (Nami/Frieren/Violet/Akane/Marin/Mai/Komi) contra seus calendários Google

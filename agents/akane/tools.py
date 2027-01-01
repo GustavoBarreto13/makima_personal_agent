@@ -66,6 +66,12 @@ _VALID_STATUSES = {"watchlist", "watched"}
 # Tipos válidos de item no Cofre de conteúdos.
 _VALID_VAULT_TYPES = {"video", "article", "essay", "review"}
 
+# Etiquetas de um filme: as dele mais as de todas as sessões. As etiquetas digitadas ao registrar ficam na sessão
+# (`diary_entries.tags`); ler só `movies.tags` deixava a tela Etiquetas e o filtro sempre vazios.
+_TAGS_SQL = """ARRAY(SELECT DISTINCT t FROM (
+        SELECT UNNEST(movies.tags) AS t
+        UNION SELECT UNNEST(d.tags) FROM diary_entries d WHERE d.movie_id = movies.id) u ORDER BY t)"""
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # HELPERS PRIVADOS — infraestrutura
@@ -839,7 +845,8 @@ def log_watch(
         source: Origem ('manual' | 'letterboxd_rss' | 'letterboxd_csv').
 
     Returns:
-        Dict com status "ok" e diary_id, ou "error" em caso de falha.
+        Dict com status "ok", diary_id e `previous` (o filme antes do registro, para o Desfazer de
+        `agents/akane/diary_undo.py`), ou "error" em caso de falha.
     """
     # Valida a nota antes de qualquer outra coisa
     rating_err = _validate_rating(rating)
@@ -859,7 +866,8 @@ def log_watch(
 
     # Verifica se o filme existe (sem soft-delete)
     movies = run_select(
-        "SELECT id, title, times_watched, letterboxd_uri FROM movies WHERE id = %(id)s AND deleted = FALSE",
+        "SELECT id, title, times_watched, letterboxd_uri, status, rating, rating_source, liked, last_watched_date, "
+        "watchlist_added_at FROM movies WHERE id = %(id)s AND deleted = FALSE",
         {"id": movie_id},
     )
     if not movies:
@@ -930,13 +938,11 @@ def log_watch(
                 SET
                     status           = 'watched',
                     times_watched    = times_watched + 1,
-                    last_watched_date = %(watched_date)s,
-                    -- Atualiza a nota "atual" do filme somente se foi fornecida
-                    rating           = COALESCE(%(rating)s, rating),
-                    rating_source    = CASE
-                                         WHEN %(rating)s IS NOT NULL THEN %(rating_source)s
-                                         ELSE rating_source
-                                       END,
+                    -- "Visto por último" é a maior data: registrar hoje uma sessão de 2019 não volta no tempo.
+                    last_watched_date = GREATEST(last_watched_date, %(watched_date)s),
+                    -- A nota do filme só muda se veio uma nota e a sessão é a mais recente (ou o filme não tem nota).
+                    rating           = CASE WHEN %(new_rating)s THEN %(rating)s ELSE rating END,
+                    rating_source    = CASE WHEN %(new_rating)s THEN %(rating_source)s ELSE rating_source END,
                     -- Logar um filme recém-criado como 'watchlist' (add_movie tem esse default e
                     -- o fluxo "logar direto" passa por ele) não é um "Quero ver" de verdade:
                     -- 1ª sessão em até 5 min da criação zera a data de entrada (spec 072).
@@ -954,6 +960,9 @@ def log_watch(
                     "watched_date":  watch_date,
                     "rating":        rating,
                     "rating_source": rating_source,
+                    "new_rating":    rating is not None and (
+                        movie["rating"] is None or movie["last_watched_date"] is None
+                        or watch_date >= movie["last_watched_date"]),
                     "now":           now,
                 },
             )
@@ -965,6 +974,7 @@ def log_watch(
         diary_id=diary_id,
         message=f"Sessão de '{movie['title']}' logada para {watch_date}.",
         rewatch=is_rewatch,
+        previous={k: movie[k] for k in ("status", "rating", "rating_source", "liked", "last_watched_date", "watchlist_added_at")},
     )
 
 
@@ -1275,7 +1285,7 @@ def list_movies(
 
     # Filtro por etiqueta (modo "tela de etiqueta")
     if tag:
-        conditions.append("%(tag)s = ANY(tags)")
+        conditions.append(f"%(tag)s = ANY({_TAGS_SQL})")
         params["tag"] = tag
 
     # Mapeamento de sort para coluna SQL
@@ -1292,7 +1302,7 @@ def list_movies(
     sql = f"""
         SELECT
             id, title, year, director, genres, runtime, poster_url, poster_palette, status,
-            rating, rating_source, liked, tags, times_watched, last_watched_date
+            rating, rating_source, liked, {_TAGS_SQL} AS tags, times_watched, last_watched_date
         FROM movies
         WHERE {" AND ".join(conditions)}
         ORDER BY {order_by}
@@ -1307,9 +1317,9 @@ def get_watchlist() -> list[dict]:
         Lista de filmes com status='watchlist'.
     """
     entries = run_select(
-        """
+        f"""
         SELECT id, title, year, poster_url, poster_palette, director,
-               genres, runtime, overview, liked, tags
+               genres, runtime, overview, liked, {_TAGS_SQL} AS tags
         FROM movies
         WHERE status = 'watchlist' AND deleted = FALSE
         ORDER BY created_at DESC
@@ -1398,6 +1408,8 @@ def get_movie_detail(movie_id: str) -> dict:
         {"id": real_id},
     )
 
+    # As etiquetas ficam nas sessões: junta as do filme com as delas, sem repetir.
+    movie_row["tags"] = sorted({t for source in (movie_row, *diary) for t in source.get("tags") or []})
     return _ok(movie=movie_row, people=people, vault=vault, diary=_attach_context(diary))
 
 
@@ -1546,8 +1558,12 @@ def delete_diary_entry(diary_id: str) -> dict:
 
     movie_id = rows[0]["movie_id"]
 
+    from agents.akane.diary_undo import ensure_removed_table, remember_removed  # noqa: PLC0415 — evita import em círculo
+    ensure_removed_table()
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # Guarda a sessão antes de apagar: é o que permite desfazer, e o que impede o Letterboxd de trazê-la de volta.
+            remember_removed(cur, diary_id)
             # Remove a sessão
             from agents.komi.integration import unlink_all  # noqa: PLC0415 — contrato da Komi (spec 077)
             unlink_all(cur, "movie_diary_entry", diary_id)
@@ -1606,7 +1622,7 @@ def update_diary_entry(
         filme (`last_watched_date`, `times_watched`), ou "error" se não encontrada
         ou a nota for inválida.
     """
-    rows = run_select("SELECT movie_id FROM diary_entries WHERE id = %(id)s", {"id": diary_id})
+    rows = run_select("SELECT movie_id, watched_date, letterboxd_uri FROM diary_entries WHERE id = %(id)s", {"id": diary_id})
     if not rows:
         return _err("Sessão não encontrada.")
     movie_id = rows[0]["movie_id"]
@@ -1638,6 +1654,8 @@ def update_diary_entry(
     if not fields and companion_ids is None:
         return _err("Nenhum campo informado para atualizar.")
 
+    from agents.akane.diary_undo import ensure_removed_table, remember_moved  # noqa: PLC0415 — evita import em círculo
+    ensure_removed_table()
     with get_conn() as conn:
         with conn.cursor() as cur:
             # Validar dentro da mesma transação impede que um vínculo fique
@@ -1657,6 +1675,9 @@ def update_diary_entry(
                     return _err("Uma das pessoas selecionadas não foi encontrada na Komi.")
 
             if fields:
+                # Mudou o dia? Anota o dia antigo, senão a próxima sincronização do Letterboxd desfaria a correção.
+                if parsed_date is not None and parsed_date != rows[0]["watched_date"]:
+                    remember_moved(cur, movie_id, rows[0]["watched_date"], rows[0]["letterboxd_uri"])
                 set_clause = ", ".join(f"{col} = %({col})s" for col in fields)
                 cur.execute(
                     f"UPDATE diary_entries SET {set_clause} WHERE id = %(id)s",
@@ -2312,7 +2333,7 @@ def remove_from_list(list_id: str, movie_id: str) -> dict:
 def get_tags() -> dict:
     """Retorna a nuvem de etiquetas com contagem e flag de pessoa.
 
-    Tags de 'movies.tags' são agregadas; person=True quando casa com um
+    Soma as etiquetas do filme e das sessões dele, uma vez por filme; person=True quando casa com um
     movie_people que tem is_person_tag=TRUE.
 
     Returns:
@@ -2320,12 +2341,12 @@ def get_tags() -> dict:
     """
     # Agrega todas as tags dos filmes não-deletados
     tag_rows = run_select(
-        """
+        f"""
         SELECT tag, COUNT(*) AS count
         FROM (
-            SELECT UNNEST(tags) AS tag
+            SELECT UNNEST({_TAGS_SQL}) AS tag
             FROM movies
-            WHERE deleted = FALSE AND tags IS NOT NULL
+            WHERE deleted = FALSE
         ) t
         GROUP BY tag
         ORDER BY count DESC, tag ASC
@@ -2633,6 +2654,8 @@ def upsert_movie_from_letterboxd(
             return result
         movie_id, movie_created = result["id"], result["status"] == "ok"
 
+    from agents.akane.diary_undo import ensure_removed_table, was_removed  # noqa: PLC0415 — evita import em círculo
+    ensure_removed_table()
     now = _now()
     with get_conn() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -2646,6 +2669,10 @@ def upsert_movie_from_letterboxd(
                 (movie_id, watched_date),
             )
             existing = cur.fetchone()
+
+            # ── Você apagou esta sessão aqui, ou a mudou de dia? Então vale a sua escolha. ──
+            if not existing and was_removed(cur, movie_id, watched_date, letterboxd_uri):
+                return {"status": "skipped", "id": movie_id}
 
             # ── Ou é uma sessão conhecida cuja data foi corrigida no Letterboxd? ──
             moved_id = None

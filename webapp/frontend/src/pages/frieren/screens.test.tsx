@@ -12,7 +12,7 @@ import type { ApiBook } from './types'
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), shelves: vi.fn(), detail: vi.fn(), history: vi.fn(), favorites: vi.fn(), setFavorites: vi.fn(), bullets: vi.fn(),
-  setStatus: vi.fn(), like: vi.fn(), delete: vi.fn(), restore: vi.fn(), updateMetadata: vi.fn(), createShelf: vi.fn(),
+  setStatus: vi.fn(), undo: vi.fn(), like: vi.fn(), delete: vi.fn(), restore: vi.fn(), updateMetadata: vi.fn(), createShelf: vi.fn(),
   updateShelf: vi.fn(), deleteShelf: vi.fn(), addToShelf: vi.fn(), removeFromShelf: vi.fn(), stats: vi.fn(), deleteSession: vi.fn(),
   restoreSession: vi.fn(), createBullet: vi.fn(), deleteBullet: vi.fn(),
 }))
@@ -61,7 +61,7 @@ beforeEach(() => {
   api.history.mockResolvedValue([{ id: 'l1', date: '2026-10-06', page_start: 80, page_end: 100, pages_read: 20, session_notes: 'Fremen' }])
   api.favorites.mockResolvedValue([])
   api.bullets.mockResolvedValue([{ id: 'm1', book_id: 'b1', content: 'O medo mata a mente', color: 'amarelo', page_number: 12, position: 0, created_at: '' }])
-  for (const k of ['setStatus', 'like', 'delete', 'restore', 'updateMetadata', 'setFavorites', 'deleteShelf', 'addToShelf', 'removeFromShelf', 'deleteSession', 'restoreSession', 'deleteBullet'] as const) {
+  for (const k of ['setStatus', 'undo', 'like', 'delete', 'restore', 'updateMetadata', 'setFavorites', 'deleteShelf', 'addToShelf', 'removeFromShelf', 'deleteSession', 'restoreSession', 'deleteBullet'] as const) {
     api[k].mockResolvedValue({ status: 'ok' })
   }
   api.createShelf.mockResolvedValue({ status: 'ok', id: 's-new' })
@@ -94,13 +94,20 @@ describe('detalhe do livro', () => {
     expect(screen.getByRole('button', { name: 'Clássicos' })).toBeTruthy()
   })
 
-  it('trocar a situação para "Abandonado" com Desfazer', async () => {
+  it('trocar a situação para "Abandonado" com Desfazer; "Lido" abre o formulário de terminar em vez de gravar', async () => {
+    api.setStatus.mockResolvedValue({ status: 'ok', undo: { created: [] } })
     const user = await openAt('#livro/b1', 'Um planeta deserto.')
     await user.click(screen.getByRole('button', { name: 'Lendo' }))
     await user.click(within(screen.getByRole('menu', { name: 'Mudar a situação' })).getByRole('menuitem', { name: 'Abandonado' }))
     await waitFor(() => expect(api.setStatus).toHaveBeenCalledWith('b1', 'abandonado'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.setStatus).toHaveBeenLastCalledWith('b1', 'lendo'))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('b1', [{ created: [] }]))
+
+    await user.click(screen.getByRole('button', { name: 'Lendo' }))
+    await user.click(within(screen.getByRole('menu', { name: 'Mudar a situação' })).getByRole('menuitem', { name: 'Lido' }))
+    const form = await screen.findByRole('dialog', { name: 'Registrar leitura' })
+    expect((within(form).getByRole('switch', { name: 'Terminei este livro' })).getAttribute('aria-checked')).toBe('true')
+    expect(api.setStatus).toHaveBeenCalledTimes(1)
   })
 
   it('curtir e pôr na vitrine', async () => {

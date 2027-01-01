@@ -14,20 +14,36 @@ import type { Choice, Preview } from './types'
 
 type Args = Record<string, unknown>
 type Answer = Record<string, unknown>
-interface Write { path: string; body: (a: Args) => unknown; done: string; undo: (r: Answer) => string }
+interface Write {
+  path: string
+  body: (a: Args) => unknown
+  done: string
+  /** Endereço que desfaz. Sem `undoBody`, é um pedido de apagar o que foi criado. */
+  undo: (r: Answer) => string
+  /** Quando apagar não basta: o que mandar ao endereço de `undo` para o servidor devolver tudo como estava. */
+  undoBody?: (r: Answer) => unknown
+  /** Aviso quando nada novo foi criado: nesse caso não há o que desfazer. */
+  already?: (r: Answer) => string | null
+}
 
-/** Ações que são um envio só. `undo` monta o endereço que apaga o que foi criado. */
+/** Ações que são um envio só. */
 const WRITES: Record<string, Write> = {
   diary: {
     path: '/api/journal/bullets', body: (a) => ({ date: todayISO(), content: a.content }), done: 'Guardado no diário',
     undo: (r) => `/api/journal/bullets/${(r.bullet as { id: number }).id}`,
   },
-  reading: { path: '/api/books/{id}/log', body: (a) => ({ current_page: a.current_page }), done: 'Leitura registrada', undo: (r) => `/api/books/{id}/logs/${r.log_id}` },
+  reading: {
+    path: '/api/books/{id}/log', body: (a) => ({ current_page: a.current_page }), done: 'Leitura registrada',
+    // Registrar também muda a situação e as datas do livro; apagar só a sessão deixaria isso para trás.
+    undo: () => '/api/books/{id}/undo', undoBody: (r) => ({ steps: [r.undo] }),
+  },
   play: {
     path: '/api/games/logs', body: (a) => ({ game_id: a.game_id, duration_minutes: a.duration_minutes }), done: 'Sessão de jogo registrada',
     undo: (r) => `/api/games/logs/${(r.log as { id: string }).id}`,
   },
-  'add-movie': { path: '/api/movies', body: (a) => ({ tmdb_id: a.tmdb_id, status: 'watchlist' }), done: 'Filme na lista para assistir', undo: (r) => `/api/movies/${r.id}` },
+  'add-movie': { path: '/api/movies', body: (a) => ({ tmdb_id: a.tmdb_id, status: 'watchlist' }), done: 'Filme na lista para assistir', undo: (r) => `/api/movies/${r.id}`,
+    // `merged`: o filme já era seu. Desfazer aqui apagaria o registro antigo, com as sessões.
+    already: (r) => (r.status === 'merged' ? 'Esse filme já estava na Akane' : null) },
 }
 
 /** Desfaz e avisa. Se falhar, o aviso traz o botão de novo. */
@@ -63,7 +79,10 @@ export async function runDirect(choice: Choice, key: string): Promise<void> {
   const r = await writeOrQueue<Answer>('POST', at(write.path), write.body(args), key, true)
   announce()
   if (!r.queued) {
-    toast(write.done, { tone: 'success', undo: () => void revert(() => api.del(at(write.undo(r.data))), again) })
+    const already = write.already?.(r.data)
+    if (already) { toast(already); return }
+    const undo = () => (write.undoBody ? api.post(at(write.undo(r.data)), write.undoBody(r.data)) : api.del(at(write.undo(r.data))))
+    toast(write.done, { tone: 'success', undo: () => void revert(undo, again) })
     return
   }
   toast('Sem internet. Salvo no aparelho, envio quando voltar.', {

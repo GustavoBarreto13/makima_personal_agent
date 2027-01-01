@@ -24,12 +24,20 @@ from zoneinfo import ZoneInfo
 # Helpers compartilhados do projeto — mesma conexão PostgreSQL de todos os agentes
 from agents.db import get_conn, run_select, run_dml
 
+# Regra única de "já saiu?", calculada pela data de estreia
+from agents.mai.airing import aired_sql, airing_status_sql
+
 # Cliente TMDB para busca e enriquecimento de metadados
 from agents.mai import metadata as tmdb
 
 # ─── Logger ────────────────────────────────────────────────────────────────
 
 logger = logging.getLogger(__name__)
+
+# Colunas de um episódio para as telas. A lista é explícita porque `airing_status` sai calculado pela data, e não da
+# coluna gravada, que envelhece (ver agents/mai/airing.py).
+_EPISODE_COLS = f"""e.id, e.series_id, e.season_number, e.episode_number, e.title, e.air_date, e.overview, e.still_url,
+    {airing_status_sql("e")} AS airing_status, e.watched, e.watched_date"""
 
 # ─── Helpers internos ──────────────────────────────────────────────────────
 
@@ -123,6 +131,105 @@ def _validate_rating(rating: float) -> Optional[str]:
     return None
 
 
+# ─── Contagem de episódios vistos ───────────────────────────────────────────
+
+# Episódios que o diário de uma rodada cobre, sem repetir: registrar o mesmo episódio duas vezes conta um só. Sessão sem
+# número de episódio ("vi 3 episódios") entra pela quantidade, porque não há como saber quais foram.
+_LOGGED_SQL = """
+    (SELECT COUNT(*) FROM (
+        SELECT DISTINCT l.season_number, n FROM series_watch_logs l, generate_series(l.ep_start, COALESCE(l.ep_end, l.ep_start)) n
+        WHERE l.series_id = %(id)s AND l.cycle = %(c)s AND l.season_number IS NOT NULL) d)
+    + (SELECT COALESCE(SUM(l.episodes_count), 0) FROM series_watch_logs l
+       WHERE l.series_id = %(id)s AND l.cycle = %(c)s AND (l.season_number IS NULL OR l.ep_start IS NULL))
+"""
+
+
+def _first_seen(cur, series_id: str) -> dict:
+    """Medir o que se sabe da primeira vez que a série foi vista, para comparar antes e depois de mexer no diário.
+
+    Especiais (temporada 0) ficam de fora: o total de episódios da série também não os conta.
+
+    Args:
+        cur: Cursor da transação.
+        series_id: UUID da série.
+
+    Returns:
+        dict com `marked` (episódios marcados), `extra` (vistos que não têm caixinha: fora do catálogo de episódios ou
+        sem número), `summed` (soma simples do diário) e `exact` (True quando as caixinhas cobrem o diário inteiro).
+    """
+    cur.execute(
+        """
+        WITH logs AS (
+            SELECT * FROM series_watch_logs WHERE series_id = %(id)s AND cycle = 1 AND COALESCE(season_number, 1) > 0
+        ), covered AS (
+            -- Cada episódio citado no diário, uma vez só, com a caixinha dele (vazia se não está no catálogo).
+            SELECT DISTINCT l.season_number, n, e.id AS box, COALESCE(e.watched, FALSE) AS watched
+            FROM logs l CROSS JOIN generate_series(l.ep_start, COALESCE(l.ep_end, l.ep_start)) n
+            LEFT JOIN series_episodes e ON e.series_id = %(id)s AND e.season_number = l.season_number AND e.episode_number = n
+            WHERE l.season_number IS NOT NULL
+        ), loose AS (
+            SELECT COALESCE(SUM(episodes_count), 0) AS n FROM logs WHERE season_number IS NULL OR ep_start IS NULL
+        )
+        SELECT (SELECT COUNT(*) FROM series_episodes WHERE series_id = %(id)s AND watched)::int,
+               ((SELECT COUNT(*) FROM covered WHERE box IS NULL) + (SELECT n FROM loose))::int,
+               (SELECT COALESCE(SUM(episodes_count), 0) FROM series_watch_logs WHERE series_id = %(id)s AND cycle = 1)::int,
+               (SELECT n FROM loose) = 0 AND NOT EXISTS (SELECT 1 FROM covered WHERE NOT watched)
+        """, {"id": series_id})
+    marked, extra, summed, exact = cur.fetchone()
+    return {"marked": marked, "extra": extra, "summed": summed, "exact": exact}
+
+
+def _settle_first(cur, series_id: str, before: dict) -> None:
+    """Acertar `episodes_watched` da primeira vez depois de gravar, corrigir ou apagar uma sessão.
+
+    Quando as caixinhas contam a história toda, vale o número de caixinhas marcadas, e uma contagem dobrada antiga se
+    corrige sozinha. Senão (série sem lista de episódios, sessão sem número, ou progresso que já existia sem caixinha),
+    soma só o que esta mudança trouxe de novo, para não perder o que já estava contado.
+
+    Args:
+        cur: Cursor da transação.
+        series_id: UUID da série.
+        before: O que `_first_seen` mediu antes da mudança.
+    """
+    after = _first_seen(cur, series_id)
+    cur.execute(
+        """
+        UPDATE series SET
+            episodes_watched = CASE
+                -- `known` é o máximo que marcas e diário explicam; acima disso o progresso veio de outro lugar.
+                WHEN %(exact)s AND episodes_watched <= %(known)s THEN %(marked)s
+                ELSE GREATEST(%(marked)s, episodes_watched + %(new)s) END,
+            updated_at = clock_timestamp()
+        WHERE id = %(id)s
+        """,
+        {"id": series_id, "exact": after["exact"], "marked": after["marked"], "known": before["marked"] + before["summed"],
+         "new": after["marked"] + after["extra"] - before["marked"] - before["extra"]})
+
+
+def _next_cycle(series_id: str, current_cycle: int) -> int:
+    """Escolher o número da próxima rodada: maior que qualquer um já usado, no diário ou nas caixinhas.
+
+    Repetir um número misturaria o histórico de uma reassistida antiga com a nova.
+
+    Args:
+        series_id: UUID da série.
+        current_cycle: Rodada guardada na série.
+
+    Returns:
+        Número da rodada nova (2 para a primeira reassistida).
+    """
+    rows = run_select(
+        """
+        SELECT GREATEST(
+            COALESCE((SELECT MAX(cycle) FROM series_watch_logs WHERE series_id = %s), 1),
+            COALESCE((SELECT MAX(cycle) FROM series_episode_watches WHERE series_id = %s), 1)
+        ) AS mc
+        """,
+        (series_id, series_id),
+    )
+    return max(current_cycle, int((rows[0]["mc"] if rows else 1) or 1)) + 1
+
+
 # ─── Tools ──────────────────────────────────────────────────────────────────
 
 
@@ -182,7 +289,8 @@ def add_series(
 
     Se tmdb_id for fornecido, busca os metadados completos no TMDB.
     Caso contrário, cria entrada manual com o título informado.
-    Deduplicação por tmdb_id: se já existir no catálogo, retorna o ID existente.
+    Deduplicação por tmdb_id: se já existir no catálogo, retorna o ID existente; se tinha sido
+    removida, traz de volta a mesma série com diário, episódios vistos, nota e situação de antes.
 
     Args:
         tmdb_id: ID do show no TMDB (opcional — pode ser None para entrada manual).
@@ -191,7 +299,9 @@ def add_series(
                 pausada, abandonada. Default: 'quero_assistir'.
 
     Returns:
-        dict com status='ok', series_id e title da série adicionada.
+        dict com status='ok', series_id e title da série adicionada. Traz already_exists=True
+        quando ela já estava no catálogo e restored=True quando voltou da lixeira com o histórico;
+        nos dois casos o `status` pedido é ignorado, para não apagar a situação guardada.
     """
     valid_statuses = {"quero_assistir", "assistindo", "concluida", "pausada", "abandonada"}
     if status not in valid_statuses:
@@ -202,10 +312,16 @@ def add_series(
 
     # ── Se tem tmdb_id, verifica se já existe no catálogo ─────────────────
     if tmdb_id:
+        # As removidas entram na busca: o banco aceita uma linha só por tmdb_id, contando as apagadas.
+        # Procurar só as ativas fazia o INSERT lá embaixo falhar.
         existing = run_select(
-            "SELECT id, title FROM series WHERE tmdb_id = %s AND deleted = FALSE",
+            "SELECT id, title, deleted FROM series WHERE tmdb_id = %s",
             (tmdb_id,),
         )
+        if existing and existing[0].get("deleted"):
+            # Trazer de volta a mesma linha devolve todo o histórico, que nunca saiu do banco.
+            back = restore_series(existing[0]["id"])
+            return {**back, "restored": True} if back["status"] == "ok" else back
         if existing:
             return _ok(
                 series_id=existing[0]["id"],
@@ -299,7 +415,9 @@ def log_watch(
 
     Cria uma entrada em `series_watch_logs`, atualiza `episodes_watched` na rodada ativa
     e marca episódios individuais (em `series_episodes` na 1ª assistida ou em
-    `series_episode_watches` durante rewatch).
+    `series_episode_watches` durante rewatch). Fora de uma reassistida ativa a sessão é sempre
+    da 1ª vez (rodada 1), mesmo que a série já tenha sido reassistida antes: é o caso da
+    temporada nova. Episódio já contado não conta de novo.
     """
     rows = run_select(
         """
@@ -342,16 +460,13 @@ def log_watch(
         is_rewatch_log = True
     elif series_status == "concluida" and rewatch is not False:
         starting_new_cycle = True
-        max_rows = run_select(
-            "SELECT COALESCE(MAX(cycle), 1) AS mc FROM series_watch_logs WHERE series_id = %s",
-            (series_id,),
-        )
-        max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
-        target_cycle = max(current_cycle, max_logged) + 1
+        target_cycle = _next_cycle(series_id, current_cycle)
         is_rewatch_log = True
     else:
-        target_cycle = current_cycle
-        is_rewatch_log = current_cycle > 1
+        # `current_cycle` continua em 2 ou mais depois que uma reassistida termina, e por isso não serve para decidir
+        # aqui: sem reassistida ativa, o que se vê é inédito e vai para as caixinhas da 1ª vez, que é onde as telas leem.
+        target_cycle = 1
+        is_rewatch_log = False
 
     if starting_new_cycle:
         run_dml(
@@ -365,6 +480,12 @@ def log_watch(
             """,
             (target_cycle, series_id),
         )
+
+    # Retrato de antes, para somar depois só o que esta sessão trouxer de novo.
+    seen_before: dict = {}
+    if not is_rewatch_log:
+        with get_conn() as conn, conn.cursor() as cur:
+            seen_before = _first_seen(cur, series_id)
 
     # ── Insere o log ───────────────────────────────────────────────────────
     log_id = str(uuid.uuid4())
@@ -413,11 +534,10 @@ def log_watch(
     if is_rewatch_log:
         new_watched = _recompute_rewatch_watched(series_id, target_cycle)
         rewatch_completed = _maybe_complete_rewatch(series_id, new_watched, total_eps, log_date)
-    elif episodes_count and episodes_count > 0:
-        run_dml(
-            "UPDATE series SET episodes_watched = episodes_watched + %s, updated_at = NOW() WHERE id = %s",
-            (episodes_count, series_id),
-        )
+    else:
+        # Nunca `+ episodes_count`: um episódio já marcado (ou já registrado) contaria duas vezes.
+        with get_conn() as conn, conn.cursor() as cur:
+            _settle_first(cur, series_id, seen_before)
 
     # ── Atualiza status para 'assistindo' se ainda for 'quero_assistir' ──
     if not is_rewatch_log and series_status == "quero_assistir":
@@ -457,19 +577,7 @@ def start_rewatch(series_id: str) -> dict:
         return _err(f"Só é possível iniciar rewatch de séries concluídas ('{s['title']}' está como '{s.get('status')}')")
 
     current_cycle = int(s.get("current_cycle") or 1)
-    # O novo ciclo precisa ser maior que qualquer um já usado (diário ou checkboxes),
-    # senão o histórico de uma rodada antiga se misturaria com a nova.
-    max_rows = run_select(
-        """
-        SELECT GREATEST(
-            COALESCE((SELECT MAX(cycle) FROM series_watch_logs WHERE series_id = %s), 1),
-            COALESCE((SELECT MAX(cycle) FROM series_episode_watches WHERE series_id = %s), 1)
-        ) AS mc
-        """,
-        (series_id, series_id),
-    )
-    max_logged = int((max_rows[0]["mc"] if max_rows else 1) or 1)
-    new_cycle = max(current_cycle, max_logged) + 1
+    new_cycle = _next_cycle(series_id, current_cycle)
 
     # Zera só o contador da rodada; series_episodes.watched (1ª vez) fica intacto.
     run_dml(
@@ -672,7 +780,7 @@ def list_series(
         LEFT JOIN LATERAL (
             SELECT e.season_number AS next_season, e.episode_number AS next_episode, e.title AS next_title
             FROM series_episodes e
-            WHERE e.series_id = s.id AND e.season_number > 0 AND e.airing_status IS DISTINCT FROM 'agendado'
+            WHERE e.series_id = s.id AND e.season_number > 0 AND {aired_sql('e')}
               AND CASE WHEN s.is_rewatching
                        THEN NOT EXISTS (SELECT 1 FROM series_episode_watches w
                                         WHERE w.series_id = s.id AND w.cycle = s.current_cycle
@@ -764,8 +872,8 @@ def get_series_detail(series_id: str) -> dict:
     # ── Próximo episódio não assistido (na rodada ativa em caso de rewatch) ─
     if is_rw:
         next_ep_rows = run_select(
-            """
-            SELECT e.*
+            f"""
+            SELECT {_EPISODE_COLS}
             FROM series_episodes e
             LEFT JOIN series_episode_watches w
               ON w.series_id = e.series_id
@@ -780,10 +888,10 @@ def get_series_detail(series_id: str) -> dict:
         )
     else:
         next_ep_rows = run_select(
-            """
-            SELECT * FROM series_episodes
-            WHERE series_id = %s AND watched = FALSE
-            ORDER BY season_number, episode_number
+            f"""
+            SELECT {_EPISODE_COLS} FROM series_episodes e
+            WHERE e.series_id = %s AND e.watched = FALSE
+            ORDER BY e.season_number, e.episode_number
             LIMIT 1
             """,
             (series_id,),
@@ -882,8 +990,8 @@ def get_currently_watching() -> dict:
             # Reassistida: próximo = primeiro episódio SEM linha em series_episode_watches
             # no ciclo atual (LEFT JOIN + IS NULL), pois o `watched` da tabela é da 1ª vez.
             ne_rows = run_select(
-                """
-                SELECT e.season_number, e.episode_number, e.title, e.air_date, e.still_url, e.airing_status
+                f"""
+                SELECT e.season_number, e.episode_number, e.title, e.air_date, e.still_url, {airing_status_sql("e")} AS airing_status
                 FROM series_episodes e
                 LEFT JOIN series_episode_watches w
                   ON w.series_id = e.series_id
@@ -899,11 +1007,11 @@ def get_currently_watching() -> dict:
         else:
             # 1ª assistida: primeiro episódio ainda não marcado.
             ne_rows = run_select(
-                """
-                SELECT season_number, episode_number, title, air_date, still_url, airing_status
-                FROM series_episodes
-                WHERE series_id = %s AND watched = FALSE
-                ORDER BY season_number, episode_number
+                f"""
+                SELECT e.season_number, e.episode_number, e.title, e.air_date, e.still_url, {airing_status_sql("e")} AS airing_status
+                FROM series_episodes e
+                WHERE e.series_id = %s AND e.watched = FALSE
+                ORDER BY e.season_number, e.episode_number
                 LIMIT 1
                 """,
                 (s["id"],),
@@ -974,7 +1082,7 @@ def get_upcoming() -> dict:
         JOIN series s ON s.id = e.series_id
         WHERE s.status = 'assistindo'
           AND s.deleted = FALSE
-          AND e.airing_status = 'agendado'
+          -- Só a data decide: o episódio de hoje já saiu e continua na lista até ser marcado.
           AND e.air_date >= (NOW() AT TIME ZONE 'America/Sao_Paulo')::DATE
           AND e.watched = FALSE
         ORDER BY e.air_date, s.title
@@ -1310,26 +1418,33 @@ def _mark_session(cur, log: dict, on: bool) -> None:
         cur.execute(f"UPDATE series_episodes e SET watched = FALSE, watched_date = NULL WHERE {where} {other}", args)
 
 
-def _settle_progress(cur, log: dict, old_date) -> None:
+def _settle_progress(cur, log: dict, old_date, before: dict) -> None:
     """Recalcular progresso e início da série depois de mudar o diário.
 
     Só mexe no progresso da rodada em andamento: corrigir uma sessão da primeira vez não muda a reassistida de agora.
+    Sem reassistida ativa, a rodada em andamento é a 1ª, mesmo que `current_cycle` guarde o número da última reassistida.
 
     Args:
         cur: Cursor da transação.
         log: Sessão mudada.
         old_date: Data que ela tinha antes.
+        before: O que `_first_seen` mediu antes da mudança.
     """
     args = {"id": log["series_id"], "c": log["cycle"], "d": old_date}
+    cur.execute("SELECT CASE WHEN is_rewatching THEN current_cycle ELSE 1 END FROM series WHERE id = %(id)s", args)
+    if cur.fetchone()[0] == log["cycle"]:
+        if log["cycle"] == 1:
+            _settle_first(cur, log["series_id"], before)
+        else:
+            cur.execute(
+                f"""
+                UPDATE series SET episodes_watched = GREATEST(
+                    (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %(id)s AND cycle = %(c)s), {_LOGGED_SQL})
+                WHERE id = %(id)s
+                """, args)
     cur.execute(
         """
         UPDATE series SET
-            -- Os episódios marcados valem mais; a soma do diário cobre sessões sem número de episódio.
-            episodes_watched = CASE WHEN current_cycle <> %(c)s OR (%(c)s > 1 AND NOT is_rewatching) THEN episodes_watched ELSE GREATEST(
-                CASE WHEN %(c)s > 1
-                     THEN (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %(id)s AND cycle = %(c)s)
-                     ELSE (SELECT COUNT(*) FROM series_episodes WHERE series_id = %(id)s AND watched) END,
-                (SELECT COALESCE(SUM(episodes_count), 0) FROM series_watch_logs WHERE series_id = %(id)s AND cycle = %(c)s)) END,
             date_started = CASE WHEN %(c)s = 1 AND (date_started IS NULL OR date_started = %(d)s)
                 THEN (SELECT MIN(watched_date) FROM series_watch_logs WHERE series_id = %(id)s AND cycle = 1) ELSE date_started END,
             updated_at = clock_timestamp()
@@ -1374,12 +1489,13 @@ def update_log(log_id: str, changes: dict) -> dict:
             new["episodes_count"] = last - new["ep_start"] + 1
     with get_conn() as conn:
         with conn.cursor() as cur:
+            before = _first_seen(cur, old["series_id"])
             cur.execute(
                 "UPDATE series_watch_logs SET " + ", ".join(f"{k} = %({k})s" for k in allowed) + " WHERE id = %(id)s",
                 {k: new[k] for k in (*allowed, "id")})
             _mark_session(cur, old, on=False)
             _mark_session(cur, new, on=True)
-            _settle_progress(cur, new, old["watched_date"])
+            _settle_progress(cur, new, old["watched_date"], before)
     _push_note(old["series_id"])
     _touch_calendar()
     return _ok(log_id=log_id, series_id=old["series_id"])
@@ -1399,9 +1515,10 @@ def delete_log(log_id: str) -> dict:
         return _err("Essa sessão não está mais no diário")
     with get_conn() as conn:
         with conn.cursor() as cur:
+            before = _first_seen(cur, old["series_id"])
             cur.execute("DELETE FROM series_watch_logs WHERE id = %s", (log_id,))
             _mark_session(cur, old, on=False)
-            _settle_progress(cur, old, old["watched_date"])
+            _settle_progress(cur, old, old["watched_date"], before)
     _push_note(old["series_id"])
     _touch_calendar()
     return _ok(log_id=log_id, series_id=old["series_id"])
@@ -1419,6 +1536,20 @@ def sync_metadata(series_id: str) -> dict:
     Returns:
         dict com status='ok' e contadores: seasons_synced, episodes_upserted,
         episodes_skipped.
+    """
+    return _sync_metadata(series_id, touch=True)
+
+
+def _sync_metadata(series_id: str, touch: bool) -> dict:
+    """Fazer o trabalho de `sync_metadata`, dizendo se a série conta como mexida.
+
+    Args:
+        series_id: UUID da série.
+        touch: False na atualização automática da madrugada. Ela não é uma ação da pessoa: mudar `updated_at` faria o
+            Desfazer de uma ação anterior ser recusado e embaralharia a ordem de "Continuar".
+
+    Returns:
+        O mesmo de `sync_metadata`.
     """
     rows = run_select(
         "SELECT tmdb_id, title, seasons_count FROM series WHERE id = %s AND deleted = FALSE",
@@ -1457,7 +1588,7 @@ def sync_metadata(series_id: str) -> dict:
             backdrop_url   = %s,
             overview       = %s,
             genres         = %s,
-            updated_at     = NOW()
+            updated_at     = CASE WHEN %s THEN NOW() ELSE updated_at END
         WHERE id = %s
         """,
         (
@@ -1473,6 +1604,7 @@ def sync_metadata(series_id: str) -> dict:
             meta.get("backdrop_url"),
             meta.get("overview"),
             meta.get("genres") or [],
+            touch,
             series_id,
         ),
     )
@@ -1494,19 +1626,18 @@ def sync_metadata(series_id: str) -> dict:
 
 
 def _recompute_rewatch_watched(series_id: str, cycle: int) -> int:
-    """Recomputa episodes_watched para uma rodada de rewatch (checkboxes ou logs)."""
+    """Recomputa episodes_watched para uma rodada de rewatch: caixinhas ou diário, o maior, sem repetir episódio."""
     run_dml(
-        """
+        f"""
         UPDATE series
         SET episodes_watched = GREATEST(
-                (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %s AND cycle = %s),
-                (SELECT COALESCE(SUM(episodes_count), 0) FROM series_watch_logs
-                 WHERE series_id = %s AND cycle = %s AND episodes_count IS NOT NULL)
+                (SELECT COUNT(*) FROM series_episode_watches WHERE series_id = %(id)s AND cycle = %(c)s),
+                {_LOGGED_SQL}
             ),
             updated_at = NOW()
-        WHERE id = %s
+        WHERE id = %(id)s
         """,
-        (series_id, cycle, series_id, cycle, series_id),
+        {"id": series_id, "c": cycle},
     )
     updated = run_select("SELECT episodes_watched FROM series WHERE id = %s", (series_id,))
     return int(updated[0]["episodes_watched"]) if updated and updated[0]["episodes_watched"] is not None else 0
@@ -1582,7 +1713,7 @@ def set_episode_watched(
 
     Comportamento cumulativo (dentro da mesma temporada):
       - Marcar episódio N → marca também todos os eps 1…N-1 da mesma temporada
-        que já foram lançados (airing_status != 'agendado').
+        que já foram lançados (pela data de estreia; ver agents/mai/airing.py).
       - Desmarcar episódio N → desmarca também todos os eps N+1, N+2… da mesma
         temporada ("parei aqui, não assisti daqui pra frente").
 
@@ -1642,14 +1773,14 @@ def set_episode_watched(
         if watched:
             # Marcar N: insere N e todos os anteriores já lançados; DO NOTHING mantém a data de quem já estava marcado.
             run_dml(
-                """
+                f"""
                 INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
                 SELECT %s, %s, season_number, episode_number, %s::date
-                FROM series_episodes
+                FROM series_episodes e
                 WHERE series_id = %s
                   AND season_number = %s
                   AND episode_number <= %s
-                  AND airing_status IS DISTINCT FROM 'agendado'
+                  AND {aired_sql("e")}
                 ON CONFLICT (series_id, cycle, season_number, episode_number) DO NOTHING
                 """,
                 (series_id, cycle, hoje_sp, series_id, season_number, episode_number),
@@ -1676,14 +1807,14 @@ def set_episode_watched(
         if watched:
             # COALESCE preserva a data de episódios que já estavam marcados.
             run_dml(
-                """
-                UPDATE series_episodes
+                f"""
+                UPDATE series_episodes e
                 SET watched      = TRUE,
                     watched_date = COALESCE(watched_date, %s::date)
                 WHERE series_id     = %s
                   AND season_number  = %s
                   AND episode_number <= %s
-                  AND airing_status IS DISTINCT FROM 'agendado'
+                  AND {aired_sql("e")}
                 """,
                 (hoje_sp, series_id, season_number, episode_number),
             )
@@ -1729,8 +1860,8 @@ def set_season_watched(
 ) -> dict:
     """Marcar ou desmarcar a temporada inteira como assistida (toggle de temporada).
 
-    Marcar: atualiza todos os episódios já lançados da temporada (airing_status
-    IS DISTINCT FROM 'agendado') — episódios futuros são ignorados.
+    Marcar: atualiza todos os episódios já lançados da temporada (pela data de
+    estreia; ver agents/mai/airing.py) — episódios futuros são ignorados.
     Desmarcar: zera watched em todos os episódios da temporada (incluindo futuros
     que pudessem ter sido marcados manualmente).
 
@@ -1765,13 +1896,13 @@ def set_season_watched(
         if watched:
             # Marca só os lançados; futuros (agendado) ficam de fora. DO NOTHING mantém datas já gravadas.
             run_dml(
-                """
+                f"""
                 INSERT INTO series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)
                 SELECT %s, %s, season_number, episode_number, %s::date
-                FROM series_episodes
+                FROM series_episodes e
                 WHERE series_id = %s
                   AND season_number = %s
-                  AND airing_status IS DISTINCT FROM 'agendado'
+                  AND {aired_sql("e")}
                 ON CONFLICT (series_id, cycle, season_number, episode_number) DO NOTHING
                 """,
                 (series_id, cycle, hoje_sp, series_id, season_number),
@@ -1795,13 +1926,13 @@ def set_season_watched(
         if watched:
             # COALESCE preserva a data de quem já estava marcado.
             run_dml(
-                """
-                UPDATE series_episodes
+                f"""
+                UPDATE series_episodes e
                 SET watched      = TRUE,
                     watched_date = COALESCE(watched_date, %s::date)
                 WHERE series_id    = %s
                   AND season_number = %s
-                  AND airing_status IS DISTINCT FROM 'agendado'
+                  AND {aired_sql("e")}
                 """,
                 (hoje_sp, series_id, season_number),
             )
@@ -1865,10 +1996,10 @@ def get_episodes_for_season(series_id: str, season_number: int) -> dict:
 
     # Busca episódios do cache local
     ep_rows = run_select(
-        """
-        SELECT * FROM series_episodes
-        WHERE series_id = %s AND season_number = %s
-        ORDER BY episode_number
+        f"""
+        SELECT {_EPISODE_COLS} FROM series_episodes e
+        WHERE e.series_id = %s AND e.season_number = %s
+        ORDER BY e.episode_number
         """,
         (series_id, season_number),
     )
@@ -1924,7 +2055,7 @@ def get_episodes_for_season(series_id: str, season_number: int) -> dict:
 
         # Busca novamente do banco após sync
         ep_rows = run_select(
-            "SELECT * FROM series_episodes WHERE series_id = %s AND season_number = %s ORDER BY episode_number",
+            f"SELECT {_EPISODE_COLS} FROM series_episodes e WHERE e.series_id = %s AND e.season_number = %s ORDER BY e.episode_number",
             (series_id, season_number),
         )
 

@@ -296,8 +296,10 @@ def _insert_manga(node: dict, ls: dict, mal_id: int, title: str) -> str:
                     "genre": ", ".join(g["name"] for g in node.get("genres") or [] if g.get("name")) or None,
                     "year": int(ano) if ano.isdigit() else None,
                     "status": status,
-                    "started": start or (dia_mal if status in ("lendo", "lido") else None),
-                    "finished": (finish or dia_mal) if status == "lido" else None,
+                    # Mangá novo que já chega como lido pode ter sido lido há anos: sem data no MAL, fica sem data
+                    # (o dia em que a lista mudou lá não é o dia da leitura).
+                    "started": start or (dia_mal if status == "lendo" else None),
+                    "finished": finish if status == "lido" else None,
                     "abandoned": dia_mal if status == "abandonado" else None,
                     "rating": rating_from_score(ls.get("score")),
                     "format": "fisico" if media in _TEXT_MEDIA_TYPES else "quadrinho",
@@ -436,7 +438,7 @@ def _upsert_manga_entry(entrada: dict) -> str:
                 from agents.frieren.tools import _status_set_sql
                 cur.execute(
                     f"UPDATE books SET {_status_set_sql()}, updated_at = NOW() WHERE id = %(book_id)s",
-                    {"status": status_mal, "today": str(dia_mal), "book_id": livro["id"]},
+                    {"status": status_mal, "today": str(dia_mal), "finished": str(finish or dia_mal), "book_id": livro["id"]},
                 )
                 changed = True
             nota_local = float(livro["rating"]) if livro.get("rating") is not None else None
@@ -451,11 +453,12 @@ def _upsert_manga_entry(entrada: dict) -> str:
                 changed = True
 
             # ── 3. Datas do MAL entram só onde ainda não há data ─────────────
-            if status_mal == "lido" and (mal_vence or livro.get("status") == "lido"):
+            # Só a data que o MAL informa: quem já estava 'lido' sem data não ganha uma inventada.
+            if finish and status_mal == "lido" and (mal_vence or livro.get("status") == "lido"):
                 cur.execute(
                     "UPDATE books SET date_finished = COALESCE(date_finished, %(d)s) "
                     "WHERE id = %(b)s AND status = 'lido'",
-                    {"d": finish or dia_mal, "b": livro["id"]},
+                    {"d": finish, "b": livro["id"]},
                 )
             if start:
                 cur.execute("UPDATE books SET date_started = COALESCE(date_started, %(d)s) WHERE id = %(b)s",
@@ -581,6 +584,7 @@ def push_manga_status(
     volumes_read: int | None = None,
     is_rereading: bool | None = None,
     num_times_reread: int | None = None,
+    clear_rating: bool = False,
 ) -> bool:
     """Propagar uma mudança local para a lista de mangás do usuário no MAL.
 
@@ -593,6 +597,9 @@ def push_manga_status(
         rating: Nota local.
         chapters_read: Capítulos lidos (livros contados em capítulos).
         volumes_read: Volumes lidos (livros contados em volumes).
+        is_rereading: Se está relendo agora.
+        num_times_reread: Quantas releituras terminou.
+        clear_rating: Com True e sem nota local, apaga a nota do MAL (usado pelo Desfazer).
 
     Returns:
         True se o MAL aceitou (ou não havia o que enviar); False em qualquer falha.
@@ -605,6 +612,8 @@ def push_manga_status(
     if mal_status:
         body["status"] = mal_status
     score = score_from_rating(rating)
+    if score is None and clear_rating:
+        score = 0  # no MAL, 0 quer dizer "sem nota"
     if score is not None:
         body["score"] = str(score)
     if chapters_read is not None:

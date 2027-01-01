@@ -97,12 +97,15 @@ def _next_episode_mai(series_id: str) -> dict | None:
     Returns:
         `{"season", "episode"}`, ou None quando é melhor abrir a série.
     """
-    rows = run_select("""SELECT e.season_number AS season, e.episode_number AS episode, COALESCE(s.is_rewatching, FALSE) AS again,
+    # Import tardio, como nas outras pontes deste arquivo. A regra de "já saiu" é da Mai e vale pela data de estreia.
+    from agents.mai.airing import aired_sql
+
+    rows = run_select(f"""SELECT e.season_number AS season, e.episode_number AS episode, COALESCE(s.is_rewatching, FALSE) AS again,
             CASE WHEN COALESCE(s.is_rewatching, FALSE) THEN w.series_id IS NOT NULL ELSE e.watched END AS seen
         FROM series_episodes e JOIN series s ON s.id = e.series_id
         LEFT JOIN series_episode_watches w ON w.series_id = e.series_id AND w.season_number = e.season_number
              AND w.episode_number = e.episode_number AND w.cycle = COALESCE(s.current_cycle, 1)
-        WHERE e.series_id = %s AND e.season_number > 0 AND e.airing_status IS DISTINCT FROM 'agendado'
+        WHERE e.series_id = %s AND e.season_number > 0 AND {aired_sql('e')}
         ORDER BY e.season_number, e.episode_number""", (series_id,))
     left = [r for r in rows if not r["seen"]]
     if not left:

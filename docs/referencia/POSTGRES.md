@@ -52,7 +52,7 @@ diferentes.
 | **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `card_invoice_plans`, `nami_debt_plan`, `nami_debt_plan_months`, `nami_goals`, `nami_goal_entries`, `nami_instructions`, `nami_tip_sources`, `nami_tips`, `nami_tip_suggestions`, `nami_comprovantes`, `nami_valores_esperados`, `nami_boletos`, `nami_notice_log`, `nami_bank_arrivals`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
 | **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
-| **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
+| **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_diary_removed`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
 | **Animes** | Agente Marin | `anime`, `watch_logs`, `episodes`, `mal_sync_state`, `anime_lists`, `anime_list_items`, `anime_favorites` |
 | **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_episode_watches`, `series_watch_logs` |
 | **Pessoas** | Agente Komi | `people`, `person_aliases`, `person_dates`, `person_links`, `person_categories`, `person_notes`, `person_interactions`, `person_memory_summaries`, `person_relation_kinds`, `person_relations`, `person_groups`, `person_group_members`, `komi_migrations` |
@@ -1514,6 +1514,19 @@ letterboxd_uri IS NOT NULL` (mesma URI + mesma data = mesma sessão; sessões ma
 o dia) · `idx_diary_movie` · `idx_diary_watched`.
 
 **Contexto da sessão:** `watch_location_id` é uma FK opcional para `movie_watch_locations(id)` com `ON DELETE SET NULL`; acompanhantes usam `person_links` da Komi com `entity_type='movie_diary_entry'`.
+
+### `movie_diary_removed`
+
+Sessões apagadas ou mudadas de dia na Akane. Permite desfazer a exclusão e impede o Letterboxd de trazê-las de volta. Criada no primeiro uso por `agents/akane/diary_undo.py`.
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `diary_id` | `TEXT` PK | ID da sessão apagada, ou `moved-…` quando ela só mudou de dia |
+| `movie_id` | `TEXT` | Filme da sessão |
+| `watched_date` | `DATE` | Dia em que ela estava |
+| `letterboxd_uri` | `TEXT` | Endereço no Letterboxd |
+| `entry` | `JSONB` | Sessão, pessoas e contagem do filme; `NULL` se só mudou de dia |
+| `created_at` | `TIMESTAMPTZ` | Quando foi guardada |
 
 ### `movie_watch_locations`
 
@@ -3087,6 +3100,13 @@ docker exec makima-web sh -c "cd /app && python -m scripts.setup_schemas"
 
 (Se o script não estiver na imagem, copie antes com `docker cp scripts/setup_schemas.py
 makima-web:/app/scripts/`.)
+
+### `play_logs` e `game_vault_items`: colunas de Desfazer (Futaba)
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `play_logs.minutes_taken` | `INTEGER` | Minutos que a exclusão da sessão tirou de `games.manual_minutes`; `NULL` = sessão ativa. O Desfazer devolve exatamente esse valor |
+| `game_vault_items.deleted` | `BOOLEAN NOT NULL DEFAULT FALSE` | Link excluído só fica marcado, para poder voltar |
 
 ### `game_images` (Futaba)
 

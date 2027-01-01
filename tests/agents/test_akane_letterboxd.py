@@ -428,6 +428,26 @@ def test_dup002_data_corrigida_no_letterboxd_muda_a_sessao_de_dia():
     assert run_select("SELECT watched_date FROM diary_entries") == [{"watched_date": date(2026, 9, 25)}]
 
 
+def test_sincronizar_respeita_a_data_corrigida_e_a_sessao_apagada_na_akane():
+    """O feed repete a mesma sessão para sempre: ela não volta ao dia antigo nem reaparece depois de apagada."""
+    from agents.akane.diary_undo import restore_diary_entry
+    from agents.akane.tools import delete_diary_entry, update_diary_entry
+
+    item = _make_rss_item("Captain Fantastic", 2016, "https://letterboxd.com/gustavo/film/captain-fantastic/1/", "4.0", "2026-09-26")
+    _sync(item)
+    linha = lambda: run_select("SELECT to_jsonb(d) AS d FROM diary_entries d")  # noqa: E731 — a sessão inteira
+    sessao = linha()[0]["d"]["id"]
+    update_diary_entry(sessao, watched_date="2026-09-20")
+    _sync(item)
+    corrigida = linha()
+    assert [x["d"]["watched_date"] for x in corrigida] == ["2026-09-20"]
+
+    delete_diary_entry(sessao)
+    _sync(item)
+    assert linha() == []
+    assert restore_diary_entry(sessao)["status"] == "ok" and linha() == corrigida      # Desfazer: volta igual
+
+
 def test_tmdb_escolhe_o_filme_mais_parecido_e_nao_o_mais_popular():
     """A busca por "Parte 2" trazia a Parte 1 primeiro e juntava os dois filmes."""
     parte1 = {"id": 1, "title": "Harry Potter and the Deathly Hallows: Part 1", "release_date": "2010-11-17"}

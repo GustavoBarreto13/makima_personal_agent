@@ -319,9 +319,10 @@ _PAGES = "CASE WHEN b.progress_unit = 'pages' THEN COALESCE(rl.pages_read, 0) EL
 _CHAPTERS = "CASE WHEN b.progress_unit = 'chapters' THEN COALESCE(rl.pages_read, 0) ELSE 0 END"
 _VOLUMES = "CASE WHEN b.progress_unit = 'volumes' THEN COALESCE(rl.pages_read, 0) ELSE 0 END"
 
-# "Terminado no período": tem data de término dentro dele e não está abandonado.
+# "Terminado no período": está 'lido' (inclui quem está relendo) e a data de término cai dentro dele.
+# Quem deixou de ser 'lido' guarda a data, para o Desfazer, mas não conta.
 _FINISHED = """
-    b.deleted = FALSE AND b.status <> 'abandonado'
+    b.deleted = FALSE AND b.status = 'lido'
     AND b.date_finished BETWEEN %(start)s AND %(end)s
 """
 
@@ -673,7 +674,7 @@ def get_books_home() -> dict:
             """
             SELECT
                 (SELECT COUNT(*) FROM books b
-                  WHERE b.deleted = FALSE AND b.status <> 'abandonado'
+                  WHERE b.deleted = FALSE AND b.status = 'lido'
                     AND EXTRACT(YEAR FROM b.date_finished) = %(year)s)
               + (SELECT COUNT(*) FROM books b, UNNEST(b.reread_dates) AS d
                   WHERE b.deleted = FALSE AND EXTRACT(YEAR FROM d) = %(year)s) AS n

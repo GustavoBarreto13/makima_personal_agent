@@ -110,6 +110,18 @@ CREATE INDEX IF NOT EXISTS idx_diary_movie
 CREATE INDEX IF NOT EXISTS idx_diary_watched
     ON diary_entries (watched_date);
 
+-- Sessões que você apagou ou mudou de dia. Serve para desfazer a exclusão e para o Letterboxd não trazer de volta.
+-- A mesma criação está em agents/akane/diary_undo.py (_TABLE_SQL), que a aplica sozinha em produção.
+CREATE TABLE IF NOT EXISTS movie_diary_removed (
+    diary_id       TEXT        PRIMARY KEY,             -- ID da sessão apagada, ou 'moved-…' quando só mudou de dia
+    movie_id       TEXT        NOT NULL,                -- Filme da sessão
+    watched_date   DATE        NOT NULL,                -- Dia em que ela estava
+    letterboxd_uri TEXT,                                -- Endereço dela no Letterboxd
+    entry          JSONB,                               -- Sessão, pessoas e contagem do filme; NULL se só mudou de dia
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_diary_removed_movie ON movie_diary_removed (movie_id);
+
 
 -- ── Listas / Coleções ─────────────────────────────────────────────────────────
 -- Coleções temáticas estilo Letterboxd ("Melhores de 2024", "Cinema japonês").

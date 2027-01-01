@@ -113,6 +113,7 @@ export const RULES: Rule[] = [
   rule('POST', `books/${U}/finish`, 'frieren', 'Livro terminado', 'act'),
   rule('PATCH', `books/${U}/logs/${U}`, 'frieren', 'Leitura corrigida', 'act'),
   rule('DELETE', `books/${U}/logs/${U}`, 'frieren', 'Leitura apagada', 'act'),
+  rule('POST', `books/${U}/undo`, 'frieren', 'Leitura desfeita', 'act'),
   rule('POST', `books/${U}/bullets`, 'frieren', 'Marcação do livro', 'new', { wrap: 'bullet' }),
   rule('PATCH', `books/bullets/${U}`, 'frieren', 'Marcação mudada', 'edit', { wrap: 'bullet' }),
   rule('DELETE', `books/bullets/${U}`, 'frieren', 'Marcação apagada', 'gone'),
@@ -122,11 +123,13 @@ export const RULES: Rule[] = [
   rule('PATCH', `movies/${U}/(?:status|like|notes|rating)`, 'akane', 'Filme mudado', 'edit'),
   rule('PATCH', `movies/diary/${U}`, 'akane', 'Sessão corrigida', 'edit'),
   rule('DELETE', `movies/diary/${U}`, 'akane', 'Sessão apagada', 'gone'),
+  rule('POST', `movies/diary/${U}/(?:restore|undo)`, 'akane', 'Sessão desfeita', 'act'),
 
   // Marin
   rule('POST', `animes/${U}/log`, 'marin', 'Episódio de anime', 'new'),
   rule('PATCH', `animes/${U}/(?:status|score|like|notes)`, 'marin', 'Anime mudado', 'edit'),
   rule('DELETE', `animes/logs/${U}`, 'marin', 'Episódio desfeito', 'gone'),
+  rule('POST', `animes/${U}/undo`, 'marin', 'Episódio desfeito', 'act'),
 
   // Mai
   rule('POST', `series/${U}/log`, 'mai', 'Episódio de série', 'new'),

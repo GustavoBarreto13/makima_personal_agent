@@ -14,6 +14,11 @@ export interface IsbnHit { owned: { id: number; title: string; status: string } 
 /** Resposta de sucesso das rotas de escrita (a mensagem é HTML da tool da Frieren — não exibir crua). */
 interface Ok { status: 'ok'; message?: string }
 
+/** O que uma gravação mudou no livro. O app só guarda e devolve a `undo` (ver agents/frieren/undo.py). */
+export interface UndoStep { before: Record<string, unknown>; after: Record<string, unknown>; created: string[]; last_log: string | null }
+/** Gravação que dá para desfazer. Sem `undo` quando ficou na fila, esperando internet. */
+type Undoable = Ok & { undo?: UndoStep }
+
 /** Campos editáveis de um livro (PATCH /metadata). `clear` apaga (grava vazio) os campos listados. */
 export type MetadataPatch = Partial<{
   /** Formato (fisico | ebook | audiobook | quadrinho) e unidade (pages | chapters | volumes). */
@@ -88,17 +93,19 @@ export const frierenApi = {
   restore: (id: string) => api.post<Ok>(`/api/books/${id}/restore`, {}),
 
   // ── estado do livro ──
-  setStatus: (id: string, status: string) => api.patch<Ok>(`/api/books/${id}/status`, { status }),
+  setStatus: (id: string, status: string) => api.patch<Undoable>(`/api/books/${id}/status`, { status }),
   like: (id: string, liked: boolean) => api.patch<Ok & { liked: boolean }>(`/api/books/${id}/like`, { liked }),
-  updateMetadata: (id: string, patch: MetadataPatch) => api.patch<Ok>(`/api/books/${id}/metadata`, patch),
+  updateMetadata: (id: string, patch: MetadataPatch) => api.patch<Undoable>(`/api/books/${id}/metadata`, patch),
   finish: (id: string, body: { rating?: number; date_finished?: string; date_started?: string; notes?: string }) =>
-    api.post<Ok>(`/api/books/${id}/finish`, body),
+    api.post<Undoable>(`/api/books/${id}/finish`, body),
+  /** Desfaz as gravações (na ordem em que aconteceram), todas ou nenhuma. 409 se o livro mudou depois. */
+  undo: (id: string, steps: UndoStep[]) => api.post<Ok>(`/api/books/${id}/undo`, { steps }),
   startReread: (id: string) => api.post<Ok & { current_cycle?: number }>(`/api/books/${id}/reread`, {}),
   cancelReread: (id: string) => api.del<Ok>(`/api/books/${id}/reread`),
 
   // ── sessões de leitura ──
   log: (id: string, body: { current_page: number; session_notes?: string; log_date?: string; reread?: boolean }) =>
-    api.post<Ok & { log_id: string | null }>(`/api/books/${id}/log`, body),
+    api.post<Undoable & { log_id: string }>(`/api/books/${id}/log`, body),
   sessions: (limit = 1000) =>
     api.get<{ status: 'ok'; activity: ApiSession[] }>(`/api/books/activity?limit=${limit}`).then((r) => (r.activity ?? []).map(normalizeSession)),
   updateSession: (bookId: string, logId: string, body: { current_page?: number; session_notes?: string; log_date?: string }) =>

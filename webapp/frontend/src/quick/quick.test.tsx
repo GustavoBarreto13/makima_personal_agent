@@ -9,6 +9,7 @@ import { __resetToasts } from '../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../design/test-utils'
 import { cancelQueued, undoCapture } from './actions'
 import { CaptureForm } from './CaptureForm'
+import { runDirect } from './direct'
 import { draftOf, fieldsOf, missingOf, offlinePreview } from './model'
 import type { Preview } from './types'
 
@@ -37,6 +38,8 @@ beforeEach(() => {
     if (path.endsWith('/parse')) return json(EXPENSE)
     if (path.endsWith('/commit')) return commit()
     if (path.endsWith('/undo')) return undo(body)
+    if (path === '/api/movies') return json({ status: 'merged', id: 'm-antigo' })
+    if (path.endsWith('/log')) return json({ status: 'ok', log_id: 'l1', undo: { passo: 1 } })
     return json({ status: 'ok' })
   }))
 })
@@ -122,4 +125,16 @@ it('desfazer um item que mudou depois mostra a mudança e só força com o ok da
   fireEvent.click(screen.getByRole('button', { name: 'Desfazer mesmo assim' }))
   await screen.findByText('Registro desfeito')
   expect(to('/undo').map((c) => c.body.force)).toEqual([false, true])
+})
+
+it('ação direta: desfazer a leitura devolve o livro inteiro, e filme que já era seu não oferece Desfazer (apagaria o antigo)', async () => {
+  render(<ToastHost />)
+  await runDirect({ kind: 'do', do: 'reading', label: '', args: { id: 'b1', current_page: 80 } }, 'k1')
+  fireEvent.click(await screen.findByRole('button', { name: /Desfazer/ }))
+  await waitFor(() => expect(to('/api/books/b1/undo')[0].body).toEqual({ steps: [{ passo: 1 }] }))
+
+  __resetToasts()
+  await runDirect({ kind: 'do', do: 'add-movie', label: '', args: { tmdb_id: 7 } }, 'k2')
+  await screen.findByText('Esse filme já estava na Akane')
+  expect(screen.queryByRole('button', { name: /Desfazer/ })).toBeNull()
 })

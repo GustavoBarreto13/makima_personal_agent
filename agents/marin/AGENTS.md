@@ -165,6 +165,9 @@ Listas personalizadas de animes — mesma forma de `movie_lists`/`movie_list_ite
 | `anime_list_items.position` | INTEGER | Posição na lista (usada quando `ranked=TRUE`) |
 
 PK composta `(anime_id, list_id)` — impede duplicata do mesmo anime na mesma lista.
+**Toda consulta nova de listas precisa juntar com `anime` e filtrar `deleted = FALSE`:** o vínculo do anime removido
+continua na tabela para o Desfazer devolver a posição. Remover e restaurar regravam o vínculo (`_touch_list_items`)
+só para a cópia sem internet perceber que a lista mudou.
 Etiquetas (spec 054) **não** têm tabela própria — usam a coluna `anime.tags TEXT[]` já
 existente no schema desde a fatia 021, normalizada por `_norm_tag()` (minúsculas + sem
 acento, preserva espaços — mais leve que `_norm()`, que também remove pontuação).
@@ -221,13 +224,13 @@ Score 0 = remover avaliação (NULL no banco).
 | Tool | Descrição |
 |---|---|
 | `search_anime(query, limit=5)` | Busca no Jikan por título — sem gravar; marca in_catalog |
-| `add_anime(mal_id)` | Enriquece (Jikan+AniList+ARM+TMDB) + upserta em `anime` + popula `episodes` |
+| `add_anime(mal_id)` | Enriquece (Jikan+AniList+ARM+TMDB) + insere em `anime` + popula `episodes`. Se o anime tinha sido removido, traz de volta o mesmo registro com o histórico e devolve `restored: True` |
 | `refresh_anime_metadata(query)` | Rebusca metadados de um anime já no catálogo — preenche campos faltantes (coalesce, nunca sobrescreve com vazio) sem tocar em nota/status/progresso/etiquetas/listas |
 | `log_watch(anime_id_or_query, ep_start?, ep_end?, watched_date?, rating?, notes?)` | Insere watch_log, avança episodes_watched, marca episodes.watched, infere date_started/date_finished |
 | `delete_watch_log(log_id)` | Remove sessão do diário e recalcula episodes_watched |
 | `update_anime_status(query, status)` | UPDATE anime.status |
 | `rate_anime(query, score)` | UPDATE anime.score (valida 0–10, passo 0.5) |
-| `delete_anime(query)` | UPDATE anime SET deleted=TRUE (soft delete) |
+| `delete_anime(query)` | UPDATE anime SET deleted=TRUE (soft delete). Os vínculos em `anime_list_items` ficam guardados; quem esconde o anime das listas é o filtro `deleted = FALSE` das consultas |
 | `get_currently_watching()` | SELECT anime WHERE status='assistindo' |
 | `get_watchlist()` | SELECT anime WHERE status='quero_assistir' |
 | `get_watch_history(query?, limit=50)` | watch_logs com JOIN anime (todos ou por anime) |
@@ -246,7 +249,8 @@ Score 0 = remover avaliação (NULL no banco).
 | `get_rewind(year?)` | Retrospectiva anual — camada fina sobre `get_stats` (spec 054) |
 | `set_anime_liked(query, liked)` | Marca/desmarca o coração (spec 074) |
 | `get_favorites()` / `set_favorites(ids)` | Vitrine de até 4 favoritos do Início (spec 074) |
-| `restore_anime(id)` / `restore_watch_log(...)` | "Desfazer" do webapp: voltam um anime excluído e uma sessão apagada (mesmo ID), recalculando o progresso (spec 074; só webapp) |
+| `restore_anime(id)` / `restore_watch_log(...)` | "Desfazer" do webapp: voltam um anime excluído (com as listas, na mesma posição, e reenviado ao MAL com situação, progresso e nota) e uma sessão apagada (mesmo ID), recalculando o progresso (spec 074; só webapp) |
+| `undo.with_undo(id, acao)` / `undo.undo_log(id, log_id, previous)` | Desfazer de um registro recém-feito (`undo.py`; só webapp): devolve o anime ao estado exato de antes, inclusive a rodada de reassistida |
 
 ### Helpers privados (não chamados pelo ADK)
 
@@ -341,12 +345,15 @@ no outro em até um ciclo de sync (6h) ou imediatamente via push.
   `list_status.updated_at` que o MAL reporta para aquela entrada — quem for mais
   recente vence. Progresso de episódios usa uma regra mais simples: "maior
   progresso vence" (o pull só avança, nunca reduz `episodes_watched`).
+- **Falha no meio do pull**: se uma página do MAL não vier, `sync_mal` devolve `ok: False` com o erro em `errors` e
+  **não** avança `last_sync_at`; o próximo sync relê e pega o que faltou (o que já entrou não duplica). A tela avisa e o
+  job `marin_mal_sync` falha.
 - **Import de anime novo**: `_insert_enriched_anime` chama o mesmo `enrich_anime`
   (Jikan+AniList+ARM+TMDB) que `tools.add_anime` usa — animes vindos do pull não
   entram mais "pelados" (sem pôster/gêneros/episódios).
 - **Soft-delete não ressuscita**: se o `mal_id` de uma entrada do MAL corresponde
   a um anime local com `deleted=TRUE`, o pull ignora silenciosamente (loga e
-  segue) em vez de tentar recriar.
+  segue) em vez de tentar recriar. Ele só volta se a pessoa adicionar de novo ou desfizer a remoção.
 
 ## Integração com o Calendar Hub (Kaguya)
 
@@ -408,5 +415,6 @@ O texto vive numa nota da Kurisu (`Animes/<Título>.md`); os campos da Marin sã
 - **Banco:** `anime` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `watch_logs` ganha `cycle` e `is_rewatch` (`idx_logs_anime_cycle`).
 - **Modelo de estado:** o anime permanece com `status = 'completo'` enquanto `is_rewatching = TRUE` (paridade 1:1 com a API v2 do MyAnimeList: `is_rewatching` / `num_times_rewatched`), preservando `date_finished` original e a contagem de completos. `episodes_watched` acompanha a rodada ativa (`current_cycle`).
 - **Tools / API:** `start_rewatch(query)` (`POST /api/animes/{id}/rewatch`) e `cancel_rewatch(query)` (`DELETE /api/animes/{id}/rewatch`). Chamar `log_watch` num anime completo fora de rewatch inicia nova rodada automaticamente (e conclui na mesma transação se atingir `episodes_total`, ex.: filmes de 1 ep).
+- **Desfazer de um registro** (`undo.py`): `POST /{id}/log` devolve `previous` (o anime antes e depois, e os episódios marcados) e `POST /{id}/undo` volta tudo, fechando a rodada que o registro abriu sozinho e mantendo a que a pessoa abriu pelo botão. Se o progresso mudou depois, responde 409 e nada é desfeito; nota, coração e anotações não contam. `delete_watch_log` é outra coisa: apaga uma sessão qualquer e recalcula, sem fechar a rodada.
 - **Episódios:** durante `is_rewatching = TRUE`, `project_cycle_episodes` projeta `watched`/`watched_date` da rodada atual sem apagar `episodes.watched` histórico.
 - **MAL / Stats / Calendário:** `mal_sync.py` faz pull/push de `is_rewatching` e `num_times_rewatched`; `tools_stats.py` conta `rewatch_dates` em Completos e nos Recordes; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.

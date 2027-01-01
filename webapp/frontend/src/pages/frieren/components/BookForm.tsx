@@ -152,6 +152,13 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
     set(!hasSessions && followsSuggestion ? { format, progress_unit: defaultUnitFor(format) } : { format })
   }
 
+  // Virar "Lido" sem data de término sugere hoje, à vista no campo "Terminei em". Mudar de ideia tira a sugestão.
+  const changeStatus = (status: BookStatus) => {
+    if (status === 'lido' && !f.date_finished) set({ status, date_finished: frieren.today })
+    else if (f.status === 'lido' && initial.status !== 'lido' && !initial.date_finished) set({ status, date_finished: '' })
+    else set({ status })
+  }
+
   // Rascunho: o que ainda não foi salvo fica no aparelho e volta quando a janela abrir de novo.
   const kept = useFormDraft('livro', f, setF, { item: book.id, title: () => 'mudanças neste livro' })
   // Valida o formulário e envia apenas as alterações para o servidor.
@@ -166,7 +173,11 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
       if (patch.progress_unit && hasSessions) patch.allow_unit_change = true
       if (Object.keys(patch).length) await frierenApi.updateMetadata(book.id, patch)
       // O status vai à parte: o servidor ajusta as datas junto (início ao ler, data do abandono…).
-      if (f.status !== initial.status) await frierenApi.setStatus(book.id, f.status)
+      if (f.status !== initial.status) {
+        await frierenApi.setStatus(book.id, f.status)
+        // Lido com a data apagada de propósito ("li há anos"): o servidor pôs hoje, então tira.
+        if (f.status === 'lido' && !f.date_finished) await frierenApi.updateMetadata(book.id, { clear: ['date_finished'] })
+      }
       frieren.reload()
       toast('Livro atualizado', { tone: 'success' })
       kept.done()
@@ -205,7 +216,7 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
 
         <Field label="Situação">
           {(a) => (
-            <Select {...a} value={f.status} onChange={(e) => set({ status: e.target.value as BookStatus })}>
+            <Select {...a} value={f.status} onChange={(e) => changeStatus(e.target.value as BookStatus)}>
               {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
             </Select>
           )}

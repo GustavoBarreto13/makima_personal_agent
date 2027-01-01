@@ -9,7 +9,7 @@ import { FutabaShell } from './FutabaShell'
 import { addDaysISO } from '../../design/core/format'
 import { today } from './games'
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api: http }))
 beforeAll(() => {
   mockMatchMedia(false)
@@ -44,7 +44,7 @@ function show(hash = '', games = [game], home = {}) {
     vault_items: null,
     ...home,
   }))
-  http.post.mockResolvedValue({ status: 'ok' })
+  for (const write of [http.post, http.patch, http.del]) write.mockResolvedValue({ status: 'ok' })
   render(
     <MemoryRouter initialEntries={['/games' + hash]}>
       <FutabaShell />
@@ -123,4 +123,32 @@ it('distingue os oito status do acervo e mantém a mensagem calma sem sessões',
       (tone) => `var(--ds-${tone})`,
     ),
   )
+})
+
+it('salva a edição de um jogo com capa enviada do aparelho e ainda recusa endereço inválido', async () => {
+  // A capa enviada fica num caminho do próprio servidor; o campo de endereço recusava e o botão Salvar não fazia nada.
+  const user = show('#jogo/g1', [game], { game: { ...game, manual_minutes: 0, cover_url: '/media/games/g1/cover?v=1' } })
+  await user.click(await screen.findByRole('button', { name: 'Editar' }))
+  const title = await screen.findByLabelText('Título')
+  await user.clear(title)
+  await user.type(title, 'Hades II')
+  const cover = screen.getByLabelText<HTMLInputElement>('Capa')
+  await user.clear(cover)
+  await user.type(cover, 'capa.jpg')
+  await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+  expect(http.patch).not.toHaveBeenCalled()
+  expect(cover.closest('details')!.open).toBe(true) // o erro fica à vista
+  await user.clear(cover)
+  await user.type(cover, '/media/games/g1/cover?v=1')
+  await user.click(screen.getByRole('button', { name: 'Salvar alterações' }))
+  await waitFor(() => expect(http.patch).toHaveBeenCalledWith('/api/games/g1', { title: 'Hades II' }))
+})
+
+it('desfaz a exclusão de um link do Cofre', async () => {
+  const user = show('#jogo/g1', [game], { vault_items: [{ id: 'v1', title: 'Mapa', url: 'https://x.dev' }] })
+  await user.click(await screen.findByRole('tab', { name: /Cofre/ }))
+  await user.click(await screen.findByRole('button', { name: 'Excluir link' }))
+  await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+  expect(http.del.mock.calls[0][0]).toBe('/api/games/vault/v1')
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/games/vault/v1/restore', {}))
 })

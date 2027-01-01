@@ -44,6 +44,7 @@ from agents.futaba.tools import (
     reorder_list,
     restore_game,
     restore_play_log,
+    restore_vault_item,
     search_game,
     set_favorites,
     set_game_image,
@@ -379,6 +380,12 @@ def api_get_tags():
 @router.delete("/vault/{vault_id}")
 def api_delete_vault(vault_id: str):
     return _check(delete_vault_item(vault_id))
+
+
+@router.post("/vault/{vault_id}/restore")
+def api_restore_vault(vault_id: str):
+    """Desfaz a exclusão de um link do Cofre."""
+    return _check(restore_vault_item(vault_id))
 
 
 @router.get("/stats")

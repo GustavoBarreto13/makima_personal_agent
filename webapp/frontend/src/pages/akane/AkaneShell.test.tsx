@@ -12,7 +12,7 @@ import { __resetToasts } from '../../design/headless/toast'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), heatmap: vi.fn(), watchLocations: vi.fn(), tmdbSearch: vi.fn(), add: vi.fn(), logWatch: vi.fn(), like: vi.fn(),
-  createWatchLocation: vi.fn(), deleteDiary: vi.fn(), delete: vi.fn(), list: vi.fn(), watchlist: vi.fn(), diary: vi.fn(),
+  createWatchLocation: vi.fn(), deleteDiary: vi.fn(), restoreDiary: vi.fn(), delete: vi.fn(), list: vi.fn(), watchlist: vi.fn(), diary: vi.fn(),
   reorderDiary: vi.fn(), setFavorites: vi.fn(), updateDiaryEntry: vi.fn(), syncLetterboxd: vi.fn(), statsPayload: vi.fn(), detail: vi.fn(),
 }))
 vi.mock('./akaneApi', () => ({ akaneApi: api }))
@@ -59,6 +59,7 @@ beforeEach(() => {
   api.like.mockResolvedValue({ status: 'ok' })
   api.createWatchLocation.mockImplementation(async (name: string, kind: string) => ({ status: 'ok', created: true, location: { id: 'l-new', name, kind } }))
   api.deleteDiary.mockResolvedValue({ status: 'ok' })
+  api.restoreDiary.mockResolvedValue({ status: 'ok' })
   api.delete.mockResolvedValue({ status: 'ok' })
   api.list.mockResolvedValue({ status: 'ok', movies: [MOVIE('m1', 'Perfect Blue'), MOVIE('m3', 'Duna', { year: 2021, genres: ['Ficção científica'], director: [] })] })
   api.watchlist.mockResolvedValue({ status: 'ok', movies: [MOVIE('m2', 'Paprika', { status: 'watchlist', rating: null })] })
@@ -258,7 +259,7 @@ describe('formulário de logar', () => {
 })
 
 describe('Diário', () => {
-  it('lista as sessões e exclui com confirmação; o aviso desfaz recriando a sessão', async () => {
+  it('lista as sessões e exclui com confirmação; o aviso devolve a mesma sessão', async () => {
     window.location.hash = '#diario'
     api.diary.mockResolvedValue({ status: 'ok', entries: [ENTRY('dA', 'Duna', { rating: 5 })] })
     const user = userEvent.setup()
@@ -268,7 +269,7 @@ describe('Diário', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
     await waitFor(() => expect(api.deleteDiary).toHaveBeenCalledWith('dA'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.logWatch).toHaveBeenCalledWith('m-dA', expect.objectContaining({ watched_date: '2026-10-02', rating: 5 })))
+    await waitFor(() => expect(api.restoreDiary).toHaveBeenCalledWith('dA'))
   })
 
   it('duas sessões no mesmo dia: "Descer" manda a ordem para o servidor (mais antiga primeiro)', async () => {

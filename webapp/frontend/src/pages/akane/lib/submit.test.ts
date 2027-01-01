@@ -4,7 +4,7 @@ import { emptyDraft, type LogDraft } from './log'
 import { submitLog } from './submit'
 
 const api = {
-  add: vi.fn(), logWatch: vi.fn(), like: vi.fn(), createWatchLocation: vi.fn(), deleteDiary: vi.fn(), delete: vi.fn(),
+  add: vi.fn(), logWatch: vi.fn(), like: vi.fn(), createWatchLocation: vi.fn(), deleteDiary: vi.fn(), undoWatch: vi.fn(), delete: vi.fn(),
 }
 const film = (over: Partial<TmdbResult> = {}): TmdbResult => ({ tmdb_id: 7, title: 'Paprika', year: 2006, poster_url: null, director: [], local_id: null, in_catalog: false, ...over })
 const draft = (over: Partial<LogDraft> = {}): LogDraft => ({ ...emptyDraft('2026-10-03'), film: film(), rating: 4.5, ...over })
@@ -16,6 +16,7 @@ beforeEach(() => {
   api.createWatchLocation.mockResolvedValue({ status: 'ok', location: { id: 'l-new', name: 'Cinemark', kind: 'cinema' }, created: true })
   api.like.mockResolvedValue({ status: 'ok' })
   api.deleteDiary.mockResolvedValue({ status: 'ok' })
+  api.undoWatch.mockResolvedValue({ status: 'ok' })
   api.delete.mockResolvedValue({ status: 'ok' })
 })
 
@@ -58,10 +59,14 @@ describe('submitLog', () => {
     expect(api.delete).toHaveBeenCalledWith('m-new')
   })
 
-  it('Desfazer de um filme que já existia só apaga a sessão', async () => {
-    const r = await submitLog(draft({ film: film({ local_id: 'm-old' }) }), api as never)
+  // `merged`: a busca não sabia que o filme já era seu, mas o servidor o reconheceu pelo título.
+  it('Desfazer de um filme que já existia devolve o estado dele e nunca apaga o filme', async () => {
+    const previous = { status: 'watchlist', rating: null }
+    api.add.mockResolvedValue({ status: 'merged', id: 'm-old' })
+    api.logWatch.mockResolvedValue({ status: 'ok', diary_id: 'd-1', previous })
+    const r = await submitLog(draft(), api as never)
     await r.undo()
-    expect(api.deleteDiary).toHaveBeenCalledWith('d-1')
+    expect(api.undoWatch).toHaveBeenCalledWith('d-1', previous)
     expect(api.delete).not.toHaveBeenCalled()
   })
 

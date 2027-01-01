@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
 import type { Series } from './types'
 
-const calls = vi.hoisted(() => ({ logWatch: vi.fn(), undo: vi.fn(), setFavorites: vi.fn(), deleteLog: vi.fn(), search: vi.fn() }))
+const calls = vi.hoisted(() => ({ logWatch: vi.fn(), undo: vi.fn(), setFavorites: vi.fn(), deleteLog: vi.fn(), search: vi.fn(), add: vi.fn() }))
 
 const RUPTURA: Series = {
   id: 's1', tmdb_id: 1, title: 'Ruptura', title_original: 'Severance', first_air_date: '2022-02-18', last_air_date: null, series_status: 'no_ar',
@@ -60,6 +60,16 @@ describe('MaiShell', () => {
     await waitFor(() => expect(calls.logWatch).toHaveBeenCalledWith('s1', expect.objectContaining({ season_number: 2, ep_start: 4, ep_end: 4 })))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
     await waitFor(() => expect(calls.undo).toHaveBeenCalledWith('s1', CHANGE))
+  })
+
+  it('adicionar uma série que já estava no catálogo não oferece um Desfazer que a removeria', async () => {
+    const user = userEvent.setup()
+    calls.search.mockResolvedValue([{ tmdb_id: 9, title: 'Duplicada', title_original: null, first_air_date: null, overview: null, poster_url: null, in_catalog: false, catalog_id: null }])
+    calls.add.mockResolvedValue({ series_id: 's1', already_exists: true })
+    open('/mai/compartilhar/duplicada')
+    await user.click(await screen.findByRole('button', { name: /Duplicada/ }, { timeout: 3000 }))
+    await screen.findByText(/Duplicada já estava/)
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).toBeNull()
   })
 
   it('favoritas guardadas no navegador sobem uma vez para o servidor', async () => {

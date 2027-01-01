@@ -24,10 +24,8 @@ export async function deleteSession(e: DiaryEntry, title: string, reload: () => 
   reload()
   toast('Sessão excluída', {
     undo: () => {
-      void akaneApi.logWatch(e.movie_id, {
-        watched_date: e.watched_date, rating: e.rating, review: e.review, tags: e.tags, rewatch: e.rewatch,
-        companion_ids: e.companions.map((p) => p.id), watch_location_id: e.watch_location?.id ?? null, source: 'manual',
-      }).then(reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
+      // O servidor guardou a sessão inteira: ela volta com a mesma origem, pessoas e ordem do dia.
+      void akaneApi.restoreDiary(e.id).then(reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
     },
   })
   return true

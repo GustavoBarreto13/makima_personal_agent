@@ -4,7 +4,7 @@
 import type { akaneApi } from '../akaneApi'
 import type { LogDraft } from './log'
 
-type Api = Pick<typeof akaneApi, 'add' | 'logWatch' | 'like' | 'createWatchLocation' | 'deleteDiary' | 'delete'>
+type Api = Pick<typeof akaneApi, 'add' | 'logWatch' | 'like' | 'createWatchLocation' | 'deleteDiary' | 'undoWatch' | 'delete'>
 
 export interface SubmitResult {
   message: string
@@ -21,7 +21,8 @@ export async function submitLog(d: LogDraft, api: Api): Promise<SubmitResult> {
     const added = await api.add({ tmdb_id: film.tmdb_id, title: film.title, status: 'watched', ...(film.year ? { year: film.year } : {}) })
     if (!added.id) throw new Error('Não foi possível adicionar o filme ao catálogo.')
     movieId = added.id
-    created = true
+    // `merged`: o servidor achou pelo título um filme que já era seu. Ele não pode sumir no Desfazer.
+    created = added.status === 'ok'
   }
 
   let locationId: string | null = null
@@ -43,7 +44,8 @@ export async function submitLog(d: LogDraft, api: Api): Promise<SubmitResult> {
   return {
     message: `${film.title} registrado`,
     undo: async () => {
-      if (diaryId) await api.deleteDiary(diaryId)
+      // Com `previous`, o servidor devolve também o Quero ver, a nota e o coração. Sem ele (gravado sem internet), só tira a sessão.
+      if (diaryId) await (logged.previous ? api.undoWatch(diaryId, logged.previous) : api.deleteDiary(diaryId))
       if (created) await api.delete(filmId)   // filme novo desta gravação: some junto com a sessão
     },
   }

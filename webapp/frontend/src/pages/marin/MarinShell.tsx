@@ -16,6 +16,7 @@ import { usePrefs } from '../../design/headless/usePrefs'
 import { AppShell, useShellRoute, Button, Select, SegmentedControl, SettingRow, type NavGroup } from '../../design'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AGENT_TABS } from '../../lib/agentTabs'
+import { ApiError } from '../../lib/api'
 import { AddAnimeForm } from './components/AddAnimeForm'
 import { LogForm } from './components/LogForm'
 import { ScreenBoundary } from './components/ScreenBoundary'
@@ -112,7 +113,12 @@ export function MarinShell() {
     reload()
     toast(result.message, {
       tone: 'success',
-      undo: () => { result.undo().then(reload).catch(() => toast('Não foi possível desfazer. Confira no Diário.', { tone: 'error' })) },
+      undo: () => {
+        result.undo().then(reload).catch((e: unknown) => {
+          // 409: o anime mudou depois do registro, e o servidor já explica isso em uma frase.
+          toast(e instanceof ApiError && e.status === 409 ? e.message : 'Não foi possível desfazer. Confira no Diário.', { tone: 'error' })
+        })
+      },
     })
   }, [animes, reload])
 
@@ -162,6 +168,12 @@ export function MarinShell() {
     try {
       const r = await marinApi.syncMal(full)
       reload()
+      // `ok: false`: o MyAnimeList parou de responder no meio. Dizer "nada de novo" aqui seria falso.
+      if (!r.ok) {
+        toast('O MyAnimeList não respondeu. O que faltou entra na próxima sincronização.', { tone: 'error' })
+        setSyncing(false)
+        return
+      }
       const changed = r.created + r.updated
       toast(changed ? `MyAnimeList: ${r.created} novos, ${r.updated} atualizados` : 'MyAnimeList: nada de novo', { tone: r.errors?.length ? 'error' : 'success' })
     } catch { toast('Não foi possível sincronizar com o MyAnimeList.', { tone: 'error' }) }

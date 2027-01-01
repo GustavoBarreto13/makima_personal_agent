@@ -18,7 +18,7 @@ Usage:
 import re
 
 # Optional permite campos que podem ser None (ex.: author: Optional[str] = None)
-from typing import Optional
+from typing import Any, Optional
 
 # Imports do FastAPI: APIRouter (agrupa rotas), Depends (injeção de dependências),
 # HTTPException (lança erros HTTP), Query (extrai query params tipados)
@@ -36,10 +36,10 @@ from webapp.backend.deps import require_user
 # Funções de mutação — retornam strings HTML como confirmação ou descrição de erro
 from agents.frieren.tools import (
     add_book,           # Adiciona livro ao catálogo (enriquece via Google Books)
-    log_reading,        # Registra progresso de leitura de uma sessão
+    log_reading_by_id,  # Registra uma sessão de leitura no livro do ID
     finish_book_by_id,       # Marca livro como lido (pelo ID — não confunde edições de mesmo título)
     update_book_status_by_id, # Troca o status pelo ID e mantém as datas coerentes (abandono etc.)
-    update_book_pages,          # Corrige o total de páginas de uma edição
+    update_book_pages_by_id,    # Corrige o total de páginas de uma edição
     update_book_metadata_by_id, # Atualiza campos de metadados do livro diretamente por ID
     delete_book,        # Soft delete — marca deleted=TRUE
     delete_reading_log, # Hard delete de uma sessão de leitura pelo ID
@@ -67,6 +67,9 @@ from agents.frieren.tools import (
     set_book_like, get_book_favorites, set_book_favorites, restore_book, restore_reading_log,
     start_reread_by_id, cancel_reread_by_id,
 )
+
+# Foto do livro antes e depois de cada gravação, para o "Desfazer" devolver tudo como estava
+from agents.frieren.undo import undo_changes, with_undo
 
 # Spec 073: Início e Estatísticas no contrato do Design System
 from agents.frieren.tools_stats import get_books_home, get_stats_payload
@@ -118,10 +121,11 @@ def _dict_check(result: dict) -> dict:
         O próprio resultado, quando não é erro.
 
     Raises:
-        HTTPException: 400 com a mensagem da função.
+        HTTPException: 400 com a mensagem da função (sem as tags HTML do chat); 409 se o livro mudou depois (Desfazer).
     """
     if result.get("status") == "error":
-        raise HTTPException(status_code=400, detail=result.get("message"))
+        detail = re.sub("<[^>]+>", "", result.get("message") or "")
+        raise HTTPException(status_code=409 if result.get("conflict") else 400, detail=detail)
     return result
 
 
@@ -301,6 +305,19 @@ class RestoreLogBody(BaseModel):
     session_notes: Optional[str] = None
     cycle: int = 1
     is_reread: bool = False
+
+
+class UndoStep(BaseModel):
+    """O que uma gravação mudou, devolvido por ela mesma em `undo` (`agents/frieren/undo.py`)."""
+    before: dict[str, Any]
+    after: dict[str, Any]
+    created: list[str] = []          # sessões criadas pela gravação
+    last_log: Optional[str] = None   # sessão mais nova do livro logo depois dela
+
+
+class UndoBody(BaseModel):
+    """Corpo do "Desfazer": os `undo` das gravações, na ordem em que aconteceram."""
+    steps: list[UndoStep]
 
 
 class CreateBulletBody(BaseModel):
@@ -904,8 +921,7 @@ def log_reading_endpoint(
     Calcula automaticamente o número de páginas lidas na sessão
     (delta = página_atual - última_página_registrada).
 
-    O endpoint usa o título do livro para chamar a tool log_reading,
-    que usa fuzzy match internamente — mais robusto do que passar book_id diretamente.
+    Grava no livro do ID. Pelo título, "Duna" cairia em "Duna: Messias" se ele estivesse sendo lido.
 
     Args:
         book_id: ID único do livro.
@@ -913,36 +929,25 @@ def log_reading_endpoint(
         user: Dados do usuário autenticado.
 
     Returns:
-        Dicionário com "status": "ok" e mensagem HTML com o progresso registrado.
+        Dicionário com "status": "ok", mensagem HTML com o progresso, `log_id` (a sessão gravada) e `undo`
+        (para `POST /{book_id}/undo`).
 
     Raises:
         HTTPException: 404 se o livro não for encontrado pelo ID.
         HTTPException: 400 se a página for inválida (negativa, abaixo da anterior, acima do total).
         HTTPException: 401 se o usuário não estiver autenticado.
     """
-    # Busca o livro pelo ID para obter o título — necessário para chamar log_reading
-    book = get_book_by_id(book_id)
-    if book is None:
+    # Confere se o livro existe (404 em vez de 400 quando o ID não existe)
+    if get_book_by_id(book_id) is None:
         raise HTTPException(status_code=404, detail="Livro não encontrado.")
 
-    # Chama a tool passando o título do livro (log_reading usa fuzzy match por título)
-    msg = log_reading(
-        book_query=book["title"],
+    return with_undo(book_id, lambda: _dict_check(log_reading_by_id(
+        book_id,
         current_page=body.current_page,
         session_notes=body.session_notes,
         log_date=body.log_date,
         reread=body.reread,
-    )
-    result = _books_check(msg)
-
-    # Spec 073: devolve o ID da sessão recém-criada para o "Desfazer" do webapp poder apagá-la.
-    # A tool devolve só texto, então pegamos a sessão mais nova deste livro.
-    newest = run_select(
-        "SELECT id FROM reading_logs WHERE book_id = %(book_id)s ORDER BY created_at DESC LIMIT 1",
-        {"book_id": book_id},
-    )
-    result["log_id"] = newest[0]["id"] if newest else None
-    return result
+    )))
 
 
 @router.post("/{book_id}/finish", status_code=200)
@@ -976,14 +981,13 @@ def finish_book_endpoint(
         raise HTTPException(status_code=404, detail="Livro não encontrado.")
 
     # Conclui pelo ID: pelo título, edições diferentes do mesmo livro se confundiriam
-    msg = finish_book_by_id(
+    return with_undo(book_id, lambda: _books_check(finish_book_by_id(
         book_id,
         rating=body.rating,
         notes=body.notes,
         date_finished=body.date_finished,
         date_started=body.date_started,
-    )
-    return _books_check(msg)
+    )))
 
 
 @router.patch("/{book_id}/status")
@@ -1016,9 +1020,28 @@ def update_status_endpoint(
         raise HTTPException(status_code=404, detail="Livro não encontrado.")
 
     # Troca pelo ID (pelo título, edições diferentes do mesmo livro se confundiriam).
-    # A tool também grava/apaga a data de abandono conforme o status.
-    msg = update_book_status_by_id(book_id, body.status)
-    return _books_check(msg)
+    # A tool também ajusta as datas conforme o status; por isso o Desfazer usa a foto de antes, não o status anterior.
+    return with_undo(book_id, lambda: _books_check(update_book_status_by_id(book_id, body.status)))
+
+
+@router.post("/{book_id}/undo")
+def undo_endpoint(book_id: str, body: UndoBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer registrar leitura, terminar, trocar a situação ou a nota, com o `undo` que cada gravação devolveu.
+
+    O livro volta exatamente ao que era: situação, datas, nota, releitura e sessões criadas.
+
+    Args:
+        book_id: ID do livro.
+        body: Os `undo` das gravações, na ordem em que aconteceram (desfeitos todos juntos ou nenhum).
+        user: Dados do usuário autenticado.
+
+    Returns:
+        {"status": "ok"}.
+
+    Raises:
+        HTTPException: 409 se o livro mudou depois (nada é desfeito); 400 se o livro não existe mais.
+    """
+    return _dict_check(undo_changes(book_id, [s.model_dump() for s in body.steps]))
 
 
 @router.patch("/{book_id}/like")
@@ -1111,10 +1134,9 @@ def update_metadata_endpoint(
     # model_dump(exclude_none=True) gera um dict apenas com os campos enviados,
     # ignorando os que ficaram None (não foram informados no body).
     # Isso garante que a tool só atualize o que o usuário quis alterar.
-    msg = update_book_metadata_by_id(book_id, **body.model_dump(exclude_none=True))
-
-    # Verifica se a tool retornou erro e converte para HTTP 400; caso contrário retorna {"status":"ok"}
-    return _books_check(msg)
+    # _books_check converte erro da tool em HTTP 400. O `undo` da resposta cobre só a nota e as datas;
+    # título, capa e os outros dados não entram nele.
+    return with_undo(book_id, lambda: _books_check(update_book_metadata_by_id(book_id, **body.model_dump(exclude_none=True))))
 
 
 @router.patch("/{book_id}/pages")
@@ -1142,17 +1164,12 @@ def update_pages_endpoint(
         HTTPException: 400 se total_pages for zero ou negativo.
         HTTPException: 401 se o usuário não estiver autenticado.
     """
-    # Busca o livro pelo ID para obter o título
-    book = get_book_by_id(book_id)
-    if book is None:
+    # Confere se o livro existe (404 em vez de 400 quando o ID não existe)
+    if get_book_by_id(book_id) is None:
         raise HTTPException(status_code=404, detail="Livro não encontrado.")
 
-    # Chama a tool de atualização de páginas com o título e novo total
-    msg = update_book_pages(
-        book_query=book["title"],
-        total_pages=body.total_pages,
-    )
-    return _books_check(msg)
+    # Corrige pelo ID: pelo título, a correção poderia cair em outro livro parecido
+    return _books_check(update_book_pages_by_id(book_id, body.total_pages))
 
 
 @router.delete("/{book_id}", status_code=200)

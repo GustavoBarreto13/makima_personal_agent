@@ -11,6 +11,8 @@ import type {
 interface Ok { status: 'ok'; message?: string; [k: string]: unknown }
 /** Resposta de adicionar filme. `merged` = ele já existia (o servidor achou pelo título) e nada novo foi criado. */
 interface AddResult { status: 'ok' | 'merged'; id?: string; message?: string }
+/** O filme antes de um registro: volta ao servidor sem mudança quando a pessoa toca em Desfazer. */
+export type PreviousFilm = Record<string, unknown>
 interface MovieResult { status: 'ok'; movie: Movie }
 
 export interface WatchBody {
@@ -37,7 +39,7 @@ export const akaneApi = {
 
   // ── mutações do filme ──
   add: (body: { title?: string; tmdb_id?: number; status?: string; year?: number }) => api.post<AddResult>('/api/movies', body),
-  logWatch: (movieId: string, body: WatchBody) => api.post<Ok & { diary_id?: string }>(`/api/movies/${movieId}/watch`, body),
+  logWatch: (movieId: string, body: WatchBody) => api.post<Ok & { diary_id?: string; previous?: PreviousFilm }>(`/api/movies/${movieId}/watch`, body),
   like: (movieId: string, liked: boolean) => api.patch<Ok>(`/api/movies/${movieId}/like`, { liked }),
   updateStatus: (movieId: string, status: string) => api.patch<Ok>(`/api/movies/${movieId}/status`, { status }),
   setNotes: (movieId: string, notes: string) => api.patch<Ok>(`/api/movies/${movieId}/notes`, { notes }),
@@ -48,6 +50,10 @@ export const akaneApi = {
 
   // ── sessões ──
   deleteDiary: (diaryId: string) => api.del<Ok>(`/api/movies/diary/${diaryId}`),
+  /** Devolve uma sessão apagada, igual a como era. */
+  restoreDiary: (diaryId: string) => api.post<Ok>(`/api/movies/diary/${diaryId}/restore`, {}),
+  /** Desfaz um registro: tira a sessão e devolve o filme a como estava (Quero ver, nota e coração). */
+  undoWatch: (diaryId: string, previous: PreviousFilm) => api.post<Ok>(`/api/movies/diary/${diaryId}/undo`, { previous }),
   updateDiaryEntry: (diaryId: string, body: Partial<{
     watched_date: string; rating: number; review: string; tags: string[]; rewatch: boolean; companion_ids: string[]; watch_location_id: string | null
   }>) => api.patch<Ok>(`/api/movies/diary/${diaryId}`, body),

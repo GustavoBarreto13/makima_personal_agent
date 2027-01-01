@@ -98,7 +98,7 @@ Cache de metadados de temporadas (skip se season_number = 0 "Specials").
 ### Tabela `series_episodes`
 
 Cache best-effort de episódios. Skip-logic incremental:
-`EXISTS AND air_date IS NOT NULL AND still_url IS NOT NULL AND air_date < hoje` → não sobrescreve.
+`EXISTS AND air_date IS NOT NULL AND still_url IS NOT NULL AND air_date < hoje AND airing_status = 'lancado'` → não sobrescreve.
 
 | Campo | Tipo | Descrição |
 |---|---|---|
@@ -109,7 +109,7 @@ Cache best-effort de episódios. Skip-logic incremental:
 | `air_date` | DATE | Data de exibição |
 | `overview` | TEXT | Sinopse do episódio |
 | `still_url` | TEXT | Frame still do TMDB (ex.: `/xyz.jpg`) |
-| `airing_status` | TEXT | lancado / agendado |
+| `airing_status` | TEXT | lancado / agendado **no dia do sync**. Nunca ler direto: usar `airing.py` (ver "Já saiu?") |
 | `watched` | BOOLEAN | Marcado como assistido |
 | `watched_date` | DATE | Quando foi marcado como assistido |
 | UNIQUE | — | `(series_id, season_number, episode_number)` |
@@ -142,8 +142,8 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 | Tool | Descrição |
 |---|---|
 | `search_series` | Busca no TMDB por título (passa por `metadata.search_tv`) |
-| `add_series` | Adiciona ao catálogo com metadados do TMDB |
-| `log_watch` | Registra sessão (data, T/EP range, nota, review) |
+| `add_series` | Adiciona ao catálogo com metadados do TMDB. Já existe → `already_exists`; tinha sido removida → volta a mesma série com o histórico (`restored`). Nos dois casos ignora o `status` pedido |
+| `log_watch` | Registra sessão (data, T/EP range, nota, review). Episódio já contado não conta de novo |
 | `update_status` | Altera status (quero_assistir/assistindo/…) |
 | `rate_series` | Define nota 0.5–5.0 (ou null para remover) |
 | `set_notes` | Salva anotações livres |
@@ -152,7 +152,7 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 | `get_watchlist` | Séries com status quero_assistir |
 | `get_currently_watching` | Séries com status assistindo + próximo episódio |
 | `get_diary` | Histórico de sessões com paginação |
-| `get_upcoming` | Próximos episódios de séries "assistindo" (data futura ou hoje) |
+| `get_upcoming` | Próximos episódios de séries "assistindo" (data futura ou hoje, pela data) |
 | `get_stats` | Estatísticas por ano para o chat (episódios, horas, nota média, top gêneros) |
 | `delete_series` / `restore_series` | Tira do catálogo sem apagar as sessões / traz de volta (Desfazer) |
 | `get_favorites` / `set_favorites` | Até 4 séries favoritas, na ordem (só o webapp usa) |
@@ -174,14 +174,14 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 
 **`set_episode_watched(series_id, season_number, episode_number, watched)`**
 - **Marcar ep N (`watched=True`):** marca todos os eps `episode_number <= N` da mesma temporada
-  que já foram lançados (`airing_status IS DISTINCT FROM 'agendado'`).
+  que já foram lançados (`aired_sql`, pela data de estreia).
   Usa `COALESCE(watched_date, <hoje em São Paulo>::date)` (a data vem de `_today_sp()`, nunca de `CURRENT_DATE`, que seria UTC) — preserva datas de eps já marcados.
 - **Desmarcar ep N (`watched=False`):** desmarca todos os eps `episode_number >= N` da mesma
   temporada ("parei aqui, os posteriores também não foram vistos").
 - Retorna `changed=True` se ao menos um episódio mudou de estado.
 
 **`set_season_watched(series_id, season_number, watched)`**
-- **Marcar:** UPDATE WHERE `season_number = N AND airing_status IS DISTINCT FROM 'agendado'`.
+- **Marcar:** UPDATE WHERE `season_number = N` e já lançado (`aired_sql`).
 - **Desmarcar:** UPDATE WHERE `season_number = N` (todos, inclusive futuros).
 - Não cria entrada no Diário — operação de progresso puro.
 
@@ -189,8 +189,14 @@ Implementadas em `agents/mai/tools.py`. Todas retornam `{"status": "ok"|"error",
 
 1. **Cumulativo é só na mesma temporada.** Marcar T2E5 marca T2E1–E4, mas **não** mexe na T1.
 2. **Desmarcar é simétrico.** Desmarcar T1E2 desmarca E2, E3, E4… (>`= N`).
-3. **Toggle de temporada respeita `airing_status`.** Ao marcar, episódios com
-   `airing_status = 'agendado'` (futuros) são ignorados; ao desmarcar, todos são zerados.
+3. **Toggle de temporada respeita a estreia.** Ao marcar, episódios que ainda não saíram
+   são ignorados; ao desmarcar, todos são zerados.
+
+### "Já saiu?" (`airing.py`)
+
+`airing_status_sql(alias)` e `aired_sql(alias)` são o único lugar dessa regra: com data, vale `air_date <= hoje` em São
+Paulo; sem data, vale a coluna gravada. Toda leitura usa esse trecho (tools, `webapp/backend/hub_week.py`), porque a
+coluna só muda quando o TMDB é consultado e um episódio "agendado" ficaria assim depois de estrear.
 
 ### ⚠️ Contador via COUNT — nunca `+1`/`-1`
 
@@ -206,6 +212,10 @@ WHERE id = %s
 erro (drift). O helper `_recompute_episodes_watched(series_id)` em `tools.py` centraliza esse
 padrão — **copiar esse helper ao replicar em outro agente**, nunca usar `episodes_watched + 1`.
 
+**Sessões do diário** (`log_watch`, `update_log`, `delete_log`) usam `_first_seen` antes e `_settle_first` depois. Se as
+caixinhas cobrem o diário inteiro, vale o COUNT. Senão (série sem lista de episódios, sessão sem número) soma só o que a
+mudança trouxe de novo, para não perder progresso. Especiais (temporada 0) não entram no progresso.
+
 ### Desfazer (`undo.py`, spec 106)
 
 Cada gravação do webapp passa por `with_undo(series_id, ação)`: tira uma foto da série, dos episódios vistos e das
@@ -218,6 +228,14 @@ Ação nova que grave na série deve passar por `with_undo` no router; não é p
 `get_stats_payload(year, month)` devolve o contrato comum do `StatsPage`: episódios, séries, concluídas, largadas, horas
 (50 min por episódio) e nota média (só quando há nota), canais e gêneros por episódios, maior maratona e mais vista. Sem
 sequências de dias. "Largadas" usa `date_abandoned`, gravada por `update_status`.
+
+---
+
+## Atualização diária (`refresh.py`)
+
+`refresh_watching()` roda no job `mai_metadata_sync` (todo dia 04:20) e atualiza as séries em `assistindo` ou sendo
+reassistidas. Uma falha não para as outras. Não muda `updated_at`: não é ação da pessoa, e mudar faria um Desfazer ser
+recusado.
 
 ---
 
@@ -308,5 +326,6 @@ O texto vive numa nota da Kurisu (`Séries/<Título>.md`); os campos da Mai são
 
 - **Banco:** `series` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `series_watch_logs` ganha `cycle` e `is_rewatch` (`idx_wlogs_series_cycle`); nova tabela `series_episode_watches (series_id, cycle, season_number, episode_number, watched_date)` guarda checkboxes cumulativos de episódios/temporadas para rodadas `cycle > 1` sem alterar `series_episodes.watched` da 1ª assistida.
 - **Modelo de estado:** a série permanece com `status = 'concluida'` enquanto `is_rewatching = TRUE`, aparecendo em `get_currently_watching()` e na Home com progresso da rodada ativa.
+- **Fora de uma reassistida ativa, tudo é 1ª vez** (rodada 1, `series_episodes.watched`, `is_rewatch` falso), mesmo com `current_cycle` em 2 ou mais: é a temporada nova de uma série já reassistida. Quem decide é `is_rewatching`, nunca `current_cycle`. A rodada nova vem de `_next_cycle`, que não repete número.
 - **Tools / API:** `start_rewatch(series_id)` (`POST /api/series/{id}/rewatch`) e `cancel_rewatch(series_id)` (`DELETE /api/series/{id}/rewatch`). `set_episode_watched`, `set_season_watched` e `log_watch` operam na rodada ativa e concluem automaticamente o rewatch ao atingir `episodes_count`. `get_series_detail` e `get_episodes_for_season` projetam `watched` e `watched_count` a partir de `series_episode_watches` quando `is_rewatching = TRUE`.
 - **Stats / Calendário:** `get_stats` retorna `rewatches_completed` a partir de `rewatch_dates`; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.

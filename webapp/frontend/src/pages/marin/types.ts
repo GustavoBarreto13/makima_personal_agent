@@ -297,6 +297,7 @@ export interface TagEntry {
 
 // Resultado da sincronização do catálogo com o MyAnimeList.
 export interface SyncResult {
+  /** false = o MyAnimeList não respondeu até o fim; o próximo sync pega o que faltou. */
   ok: boolean
   full: boolean
   created: number

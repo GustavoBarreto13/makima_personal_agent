@@ -6,7 +6,7 @@ busca, detalhes de show, temporadas e episódios.
 Regras críticas:
 - Autenticação: api_key v3 via query param (`?api_key={TMDB_API_KEY}`).
 - Temporada 0 (Specials): NUNCA é inserida no banco.
-- Skip-logic incremental: episódio existente com air_date + still_url + já no passado → pular upsert.
+- Skip-logic incremental: episódio existente com air_date + still_url + já no passado + gravado como lançado → pular upsert.
 - Retry: 3 tentativas com backoff 2s → 4s → 8s em 429, 5xx e erros de rede.
 - 404: retorna None imediatamente (sem retry).
 
@@ -345,7 +345,8 @@ def sync_seasons(
     - Já existe no banco (seasons_number + episode_number presentes), E
     - air_date IS NOT NULL, E
     - still_url IS NOT NULL, E
-    - air_date < hoje (já foi ao ar).
+    - air_date < hoje (já foi ao ar), E
+    - airing_status = 'lancado' (quem foi gravado como "agendado" e estreou depois ainda precisa ser corrigido).
     Esses episódios têm dados completos e não mudam mais — evita chamadas desnecessárias.
 
     Args:
@@ -365,13 +366,13 @@ def sync_seasons(
         # (evita 1 query por episódio — carregamos tudo em memória de uma vez)
         cur.execute(
             """
-            SELECT season_number, episode_number, air_date, still_url
+            SELECT season_number, episode_number, air_date, still_url, airing_status
             FROM series_episodes
             WHERE series_id = %s
             """,
             (series_id,),
         )
-        # Mapa {(season_number, episode_number): {air_date, still_url}}
+        # Mapa {(season_number, episode_number): {air_date, still_url, airing_status}}
         existing: dict = {
             (r["season_number"], r["episode_number"]): r
             for r in cur.fetchall()
@@ -428,7 +429,9 @@ def sync_seasons(
                     existing_ep["air_date"] is not None
                     and existing_ep["air_date"] < today
                 )
-                if has_air and has_still and already_aired:
+                # Gravado antes da estreia: os dados parecem completos, mas a situação ficou velha.
+                status_ok = existing_ep["airing_status"] == "lancado"
+                if has_air and has_still and already_aired and status_ok:
                     stats["episodes_skipped"] += 1
                     continue
 

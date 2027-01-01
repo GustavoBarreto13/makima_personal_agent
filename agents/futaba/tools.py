@@ -287,38 +287,58 @@ def _find_game(query: str, include_deleted: bool = False) -> dict[str, Any] | No
     return None
 
 
-def _recalc_game_play_aggregates(game_id: str) -> None:
-    """Recalcula ``manual_minutes``, ``date_started`` e ``last_played_date`` a partir de ``play_logs``."""
-    rows = run_select(
+# Origens de sessão que contam em ``manual_minutes``. Sessão de loja (Steam/Xbox) fica de fora: o tempo
+# dela já chega pronto em ``steam_minutes``/``xbox_minutes``.
+_MANUAL_SOURCES = ("manual", "csv")
+
+
+def _add_manual_minutes(cur: Any, game_id: str, delta: int) -> int:
+    """Somar (ou tirar) minutos de ``manual_minutes`` sem apagar o que foi digitado à mão.
+
+    Mexe só na DIFERENÇA: os 2.700 min escritos em "Editar jogo" viram 2.730 depois de uma sessão de 30,
+    em vez de virarem 30. O total nunca fica negativo.
+
+    Args:
+        cur: Cursor da transação que também grava a sessão (ou os dois entram, ou nenhum).
+        game_id: ID do jogo.
+        delta: Minutos a somar; negativo para tirar.
+
+    Returns:
+        Quantos minutos mudaram de verdade (menos que ``delta`` quando a conta bateria abaixo de zero).
+    """
+    if not delta:
+        return 0
+    # Trava a linha do jogo até o fim da transação, para duas sessões simultâneas não se atropelarem.
+    # "NO KEY" porque a sessão recém-gravada já segura a chave do jogo; a trava total poderia dar impasse.
+    cur.execute("SELECT manual_minutes FROM games WHERE id = %s FOR NO KEY UPDATE", (game_id,))
+    row = cur.fetchone()
+    if not row:
+        return 0
+    applied = max(-int(row[0] or 0), delta)  # só dá para tirar o que existe
+    cur.execute("UPDATE games SET manual_minutes = manual_minutes + %s WHERE id = %s", (applied, game_id))
+    return applied
+
+
+def _recalc_play_dates(cur: Any, game_id: str) -> None:
+    """Recalcular ``date_started`` e ``last_played_date`` a partir das sessões que não foram excluídas.
+
+    Args:
+        cur: Cursor da transação que mudou a sessão.
+        game_id: ID do jogo.
+    """
+    cur.execute(
         """
-        SELECT
-            COALESCE(SUM(CASE WHEN source IN ('manual', 'csv') THEN duration_minutes ELSE 0 END), 0) AS manual_min,
-            MIN(played_date) AS first_played,
-            MAX(played_date) AS last_played
-        FROM play_logs
-        WHERE game_id = %s AND deleted = FALSE
-        """,
-        (game_id,),
-    )
-    if not rows:
-        return
-    agg = rows[0]
-    run_dml(
-        """
-        UPDATE games
-        SET manual_minutes = %s,
-            date_started = COALESCE(LEAST(date_started, %s), %s, date_started),
-            last_played_date = %s,
+        UPDATE games g
+        SET date_started = LEAST(g.date_started, s.first_played),   -- LEAST ignora o lado vazio (NULL)
+            last_played_date = s.last_played,
             updated_at = NOW()
-        WHERE id = %s
+        FROM (
+            SELECT MIN(played_date) AS first_played, MAX(played_date) AS last_played
+            FROM play_logs WHERE game_id = %s AND deleted = FALSE
+        ) s
+        WHERE g.id = %s
         """,
-        (
-            int(agg["manual_min"] or 0),
-            agg["first_played"],
-            agg["first_played"],
-            agg["last_played"],
-            game_id,
-        ),
+        (game_id, game_id),
     )
 
 
@@ -557,7 +577,7 @@ def get_game_detail(query: str) -> dict[str, Any]:
         (gid,),
     )
     vault = run_select(
-        "SELECT * FROM game_vault_items WHERE game_id = %s ORDER BY created_at DESC",
+        "SELECT * FROM game_vault_items WHERE game_id = %s AND deleted = FALSE ORDER BY created_at DESC",
         (gid,),
     )
     lists = run_select(
@@ -1209,7 +1229,7 @@ def log_play(
     cycle: int | None = None,
     source: str = "manual",
 ) -> dict[str, Any]:
-    """Registra sessão de jogo na Run ativa, atualiza ``manual_minutes`` e aplica marcos."""
+    """Registra sessão de jogo na Run ativa, soma a duração em ``manual_minutes`` e aplica marcos."""
     ensure_schema()
     game = _find_game(game_query)
     if not game:
@@ -1236,30 +1256,37 @@ def log_play(
     if resolution_error:
         return resolution_error
     run_ids = resolved_ids if person_ids is not None or person_names else None
-    _write_with_people(
-        """
-        INSERT INTO play_logs (
-            id, game_id, game_title, played_date, duration_minutes,
-            platform, cycle, is_replay, milestone, rating, notes, source
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            log_id,
-            gid,
-            game["title"],
-            pdate,
-            int(duration_minutes),
-            plat,
-            active_cycle,
-            is_replay,
-            milestone,
-            rat,
-            txt_notes,
-            source,
-        ), "game_play_log", log_id, run_ids,
-    )
-
-    _recalc_game_play_aggregates(gid)
+    # Sessão, pessoas, minutos e datas entram na mesma transação: ou tudo é gravado, ou nada é.
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO play_logs (
+                    id, game_id, game_title, played_date, duration_minutes,
+                    platform, cycle, is_replay, milestone, rating, notes, source
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    log_id,
+                    gid,
+                    game["title"],
+                    pdate,
+                    int(duration_minutes),
+                    plat,
+                    active_cycle,
+                    is_replay,
+                    milestone,
+                    rat,
+                    txt_notes,
+                    source,
+                ),
+            )
+            if run_ids is not None:
+                from agents.komi.integration import sync_people
+                sync_people(cur, "game_play_log", log_id, run_ids)
+            if source in _MANUAL_SOURCES:
+                _add_manual_minutes(cur, gid, int(duration_minutes))
+            _recalc_play_dates(cur, gid)
 
     # Atualiza status/marcos conforme milestone
     if milestone == "started" and game["status"] in ("backlog", "wishlist", "biblioteca", "pausado"):
@@ -1329,7 +1356,7 @@ def update_play_log(
     person_ids: list[str] | None = None,
     person_names: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Edita uma sessão e recalcula agregados do jogo (co-op via ``person_ids``/``person_names``)."""
+    """Edita uma sessão e ajusta os minutos e datas do jogo (co-op via ``person_ids``/``person_names``)."""
     ensure_schema()
     if person_names:
         person_ids, resolution_error = _resolve_komi_ids(person_ids, person_names)
@@ -1371,13 +1398,21 @@ def update_play_log(
         fields.append("notes = %s")
         params.append(notes.strip() or None)
 
-    if fields:
-        params.append(log_id)
-        _write_with_people(f"UPDATE play_logs SET {', '.join(fields)} WHERE id = %s", tuple(params), "game_play_log", log_id, person_ids)
-    elif person_ids is not None:
-        _sync_komi_people("game_play_log", log_id, person_ids=person_ids)
-
-    _recalc_game_play_aggregates(current["game_id"])
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            # Relê a duração já com a linha travada: a diferença tem de sair do valor que está valendo agora.
+            cur.execute("SELECT duration_minutes, source FROM play_logs WHERE id = %s AND deleted = FALSE FOR UPDATE", (log_id,))
+            live = cur.fetchone()
+            if not live:
+                return _err(f"Sessão não encontrada: '{log_id}'.")
+            if fields:
+                cur.execute(f"UPDATE play_logs SET {', '.join(fields)} WHERE id = %s", (*params, log_id))
+            if person_ids is not None:
+                from agents.komi.integration import sync_people
+                sync_people(cur, "game_play_log", log_id, person_ids)
+            if duration_minutes is not None and live[1] in _MANUAL_SOURCES:
+                _add_manual_minutes(cur, current["game_id"], int(duration_minutes) - live[0])
+            _recalc_play_dates(cur, current["game_id"])
     if notes:
         _push_note(current["game_id"])
     _touch_calendar()
@@ -1387,27 +1422,61 @@ def update_play_log(
 
 
 def delete_play_log(log_id: str) -> dict[str, Any]:
-    """Soft delete de uma sessão e recálculo de agregados."""
+    """Excluir uma sessão (reversível) e tirar os minutos dela do total manual.
+
+    Args:
+        log_id: ID da sessão.
+
+    Returns:
+        ``{"status": "ok", "id": ..., "deleted": True}`` ou erro se a sessão não existe.
+    """
     ensure_schema()
-    rows = run_select("SELECT * FROM play_logs WHERE id = %s AND deleted = FALSE", (log_id,))
-    if not rows:
-        return _err(f"Sessão não encontrada: '{log_id}'.")
-    current = rows[0]
-    run_dml("UPDATE play_logs SET deleted = TRUE WHERE id = %s", (log_id,))
-    _recalc_game_play_aggregates(current["game_id"])
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE play_logs SET deleted = TRUE WHERE id = %s AND deleted = FALSE RETURNING game_id, duration_minutes, source",
+                (log_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return _err(f"Sessão não encontrada: '{log_id}'.")
+            game_id, minutes, source = row
+            if source in _MANUAL_SOURCES:
+                # Guarda quanto saiu DE VERDADE. Com 10 min digitados e uma sessão de 50, só dá para tirar 10;
+                # o Desfazer devolve esses 10, e não 50.
+                taken = -_add_manual_minutes(cur, game_id, -minutes)
+                cur.execute("UPDATE play_logs SET minutes_taken = %s WHERE id = %s", (taken, log_id))
+            _recalc_play_dates(cur, game_id)
     _touch_calendar()
     return _ok(id=log_id, deleted=True)
 
 
 def restore_play_log(log_id: str) -> dict[str, Any]:
-    """Desfaz o soft delete de uma sessão e recalcula agregados."""
+    """Desfazer a exclusão de uma sessão, devolvendo os mesmos minutos que ela tirou.
+
+    Args:
+        log_id: ID da sessão.
+
+    Returns:
+        ``{"status": "ok", "log": ...}`` ou erro se a sessão não existe. Repetir não soma de novo.
+    """
     ensure_schema()
-    rows = run_select("SELECT * FROM play_logs WHERE id = %s", (log_id,))
-    if not rows:
-        return _err(f"Sessão não encontrada: '{log_id}'.")
-    current = rows[0]
-    run_dml("UPDATE play_logs SET deleted = FALSE WHERE id = %s", (log_id,))
-    _recalc_game_play_aggregates(current["game_id"])
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT game_id, duration_minutes, source, deleted, minutes_taken FROM play_logs WHERE id = %s FOR UPDATE",
+                (log_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return _err(f"Sessão não encontrada: '{log_id}'.")
+            game_id, minutes, source, deleted, taken = row
+            if deleted:
+                cur.execute("UPDATE play_logs SET deleted = FALSE, minutes_taken = NULL WHERE id = %s", (log_id,))
+                if source in _MANUAL_SOURCES:
+                    # Sessão excluída antes de ``minutes_taken`` existir: devolve a duração inteira.
+                    _add_manual_minutes(cur, game_id, minutes if taken is None else taken)
+                _recalc_play_dates(cur, game_id)
     _touch_calendar()
     restored = run_select("SELECT * FROM play_logs WHERE id = %s", (log_id,))[0]
     return _ok(log=_serialize_row(restored))
@@ -1537,7 +1606,7 @@ def get_vault(game_id: str) -> dict[str, Any]:
     if not game:
         return _err(f"Jogo não encontrado: '{game_id}'.")
     rows = run_select(
-        "SELECT * FROM game_vault_items WHERE game_id = %s ORDER BY created_at DESC",
+        "SELECT * FROM game_vault_items WHERE game_id = %s AND deleted = FALSE ORDER BY created_at DESC",
         (game["id"],),
     )
     return _ok(items=[_serialize_row(r) for r in rows], count=len(rows))
@@ -1574,13 +1643,34 @@ def add_vault_item(
 
 
 def delete_vault_item(vault_id: str) -> dict[str, Any]:
-    """Remove item do Cofre."""
+    """Excluir um link do Cofre de forma reversível (só marca; ver ``restore_vault_item``).
+
+    Args:
+        vault_id: ID do link.
+
+    Returns:
+        ``{"status": "ok", "id": ..., "deleted": True}`` ou erro se o link não existe.
+    """
     ensure_schema()
-    rows = run_select("SELECT id FROM game_vault_items WHERE id = %s", (vault_id,))
-    if not rows:
+    if not run_dml("UPDATE game_vault_items SET deleted = TRUE WHERE id = %s AND deleted = FALSE", (vault_id,)):
         return _err(f"Item do Cofre não encontrado: '{vault_id}'.")
-    run_dml("DELETE FROM game_vault_items WHERE id = %s", (vault_id,))
     return _ok(id=vault_id, deleted=True)
+
+
+def restore_vault_item(vault_id: str) -> dict[str, Any]:
+    """Desfazer a exclusão de um link do Cofre.
+
+    Args:
+        vault_id: ID do link.
+
+    Returns:
+        ``{"status": "ok", "item": ...}`` ou erro se o link não existe.
+    """
+    ensure_schema()
+    if not run_dml("UPDATE game_vault_items SET deleted = FALSE WHERE id = %s", (vault_id,)):
+        return _err(f"Item do Cofre não encontrado: '{vault_id}'.")
+    row = run_select("SELECT * FROM game_vault_items WHERE id = %s", (vault_id,))[0]
+    return _ok(item=_serialize_row(row))
 
 
 def _bad_list_id(list_id: str) -> dict[str, Any] | None:
@@ -1953,7 +2043,10 @@ def create_game_reminder(
     try:
         from agents.kaguya.tools import create_task
 
-        res = create_task(title=task_title, due_date=when, notes=note or f"Lembrete criado pela Futaba para {title_label}.")
+        res = create_task(title=task_title, due_date=when, description=note or f"Lembrete criado pela Futaba para {title_label}.")
+        # A Kaguya avisa problema pelo ``status``, sem exceção: repassa o motivo em vez de dizer que deu certo.
+        if res.get("status") != "ok":
+            return _err(res.get("message") or "Não foi possível criar o lembrete na Kaguya agora.")
         return _ok(reminder=res, game_title=title_label, when=when)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Futaba: falha ao criar lembrete na Kaguya: %s", exc)

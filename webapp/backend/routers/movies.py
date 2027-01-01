@@ -14,7 +14,8 @@ Usage:
 """
 
 # Optional permite campos que podem ser None nos modelos Pydantic
-from typing import Optional
+from datetime import date, datetime
+from typing import Literal, Optional
 
 # Imports do FastAPI para construir o router
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -26,6 +27,7 @@ from pydantic import BaseModel
 from webapp.backend.deps import require_user
 
 # ─── Tools da Akane — importadas diretamente (sem instanciar agente ADK) ────
+from agents.akane.diary_undo import restore_diary_entry, undo_log_watch
 from agents.akane.tools_stats import get_stats_payload
 from agents.akane.tools import (
     # ── Busca e catálogo ───────────────────────────────────────────────────────
@@ -126,6 +128,21 @@ class LogWatchBody(BaseModel):
     source: str = "manual"                   # Origem da sessão
     companion_ids: Optional[list[str]] = None
     watch_location_id: Optional[str] = None
+
+
+class PreviousFilm(BaseModel):
+    """O filme antes de um registro, como `log_watch` devolveu em `previous`."""
+    status: Literal["watchlist", "watched"]
+    rating: Optional[float] = None
+    rating_source: Optional[str] = None
+    liked: Optional[bool] = None
+    last_watched_date: Optional[date] = None
+    watchlist_added_at: Optional[datetime] = None
+
+
+class UndoWatchBody(BaseModel):
+    """Corpo para desfazer o registro de uma sessão."""
+    previous: PreviousFilm
 
 
 class WatchLocationBody(BaseModel):
@@ -690,6 +707,29 @@ def delete_diary_endpoint(diary_id: str, user: dict = Depends(require_user)) -> 
         user: Usuário autenticado.
     """
     return _check_result(delete_diary_entry(diary_id=diary_id))
+
+
+@router.post("/diary/{diary_id}/restore")
+def restore_diary_endpoint(diary_id: str, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a exclusão de uma sessão.
+
+    Args:
+        diary_id: ID da sessão apagada.
+        user: Usuário autenticado.
+    """
+    return _check_result(restore_diary_entry(diary_id))
+
+
+@router.post("/diary/{diary_id}/undo")
+def undo_watch_endpoint(diary_id: str, body: UndoWatchBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer o registro de uma sessão: ela sai do diário e o filme volta a como estava.
+
+    Args:
+        diary_id: ID da sessão recém-registrada.
+        body: O `previous` que veio na resposta do registro.
+        user: Usuário autenticado.
+    """
+    return _check_result(undo_log_watch(diary_id, body.previous.model_dump()))
 
 
 # ═════════════════════════════════════════════════════════════════════════════

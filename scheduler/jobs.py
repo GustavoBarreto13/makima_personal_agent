@@ -321,6 +321,27 @@ def run_marin_mal_sync() -> None:
         )
 
 
+def run_mai_metadata_sync() -> None:
+    """Atualiza no TMDB as séries que estão sendo vistas (Mai): datas, episódios e temporadas novas.
+
+    Chama `refresh_watching()` direto, sem subprocesso. Ela não levanta exceção quando uma série falha, só anota em
+    `errors`; aqui isso vira exceção, para o runner registrar a falha e alertar no Telegram.
+
+    Raises:
+        RuntimeError: Se uma ou mais séries não puderam ser atualizadas (as outras já ficaram gravadas).
+    """
+    # Import tardio: só carrega o código da Mai quando este job realmente roda.
+    from agents.mai.refresh import refresh_watching
+
+    resultado = refresh_watching()
+    print(f"[mai-metadata-sync] séries: {resultado['checked']}, atualizadas: {resultado['updated']}, erros: {len(resultado['errors'])}")
+
+    if resultado["errors"]:
+        # O nome e o motivo vão no alerta, para saber qual série olhar sem abrir o log.
+        detalhes = "; ".join(f"{e['title']}: {e['message']}" for e in resultado["errors"])
+        raise RuntimeError(f"Mai: {len(resultado['errors'])} série(s) não atualizada(s). {detalhes}")
+
+
 def run_gcal_mirror() -> None:
     """Reconcilia o espelho Calendar Hub → Google Calendar (spec 069).
 

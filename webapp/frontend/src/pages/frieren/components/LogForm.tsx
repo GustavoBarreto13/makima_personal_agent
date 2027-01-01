@@ -8,7 +8,7 @@ import { Button, CancelButton, DatePicker, Field, Input, Modal, NumberInput, Rat
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { useFrieren } from '../context'
-import { searchBooks, validateDraft, type LogDraft } from '../lib/log'
+import { searchBooks, startPosition, validateDraft, type LogDraft } from '../lib/log'
 import { STATUS } from '../lib/status'
 import { basePosition, progressFraction, rangeLabel, stoppedLabel, unitName, type ProgressUnit } from '../lib/units'
 import { BookCover } from './BookCover'
@@ -50,12 +50,10 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Trocar de livro pré-preenche a página com a atual dele (em livro já lido fora de releitura, parte do início).
+  // Trocar de livro pré-preenche a página com o ponto de partida dele.
   const choose = (id: string) => {
     const b = frieren.books.find((x) => x.id === id)
-    const startBase = b ? basePosition(b.first, b.unit) : 0
-    const nextPage = b ? (b.status === 'lido' && !b.isRereading ? startBase : Math.max(b.page, startBase)) : null
-    set({ bookId: id, page: nextPage, finished: false, rating: null })
+    set({ bookId: id, page: b ? startPosition(b) : null, finished: false, rating: null })
   }
 
   const willStartReread = !!book && book.status === 'lido' && !book.isRereading
@@ -64,7 +62,7 @@ export function LogForm({ initial, onClose }: { initial: LogDraft; onClose: () =
   const unit: ProgressUnit = book?.unit ?? 'pages'
   const base = book ? basePosition(book.first, unit) : 0
   // Incrementa a posição atual de leitura em `n` unidades respeitando os limites do livro.
-  const bump = (n: number) => set({ page: Math.min(total || Infinity, Math.max(base, (d.page ?? (willStartReread ? base : book?.page) ?? base) + n)) })
+  const bump = (n: number) => set({ page: Math.min(total || Infinity, Math.max(base, (d.page ?? (book ? startPosition(book) : base)) + n)) })
   // Porcentagem sobre o que o livro tem de fato (descontando o capítulo/volume inicial).
   const frac = book && total && d.page !== null ? progressFraction(d.page, total, book.first, unit) : null
   const pct = frac !== null ? Math.round(frac * 100) : null
