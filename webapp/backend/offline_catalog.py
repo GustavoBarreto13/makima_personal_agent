@@ -211,7 +211,7 @@ _MONEY = ("accounts credit_cards transactions subscriptions budgets installment_
 
 def _notebook(today: date) -> list[str]:
     b = "/api/kurisu"
-    out = [f"{b}/today", f"{b}/trash", f"{b}/templates", f"{b}/daily", f"{b}/undo?limit=20", f"{b}/notes?limit=500", f"{b}/sync"]
+    out = [f"{b}/today", f"{b}/trash", f"{b}/templates", f"{b}/undo?limit=20", f"{b}/notes?limit=500", f"{b}/sync"]
     folders = _ids("SELECT DISTINCT folder AS id FROM kurisu_notes WHERE deleted_at IS NULL AND folder <> ''")
     tags = _ids("SELECT DISTINCT tag AS id FROM kurisu_note_tags")
     for space in SPACES:
