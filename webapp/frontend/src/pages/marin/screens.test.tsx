@@ -11,7 +11,7 @@ import { __resetToasts } from '../../design/headless/toast'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), diary: vi.fn(), list: vi.fn(), schedule: vi.fn(), statsPayload: vi.fn(), favorites: vi.fn(), setFavorites: vi.fn(),
-  detail: vi.fn(), episodes: vi.fn(), updateStatus: vi.fn(), rate: vi.fn(), like: vi.fn(), setNotes: vi.fn(), refreshMetadata: vi.fn(),
+  detail: vi.fn(), undo: vi.fn(), restoreList: vi.fn(), episodes: vi.fn(), updateStatus: vi.fn(), rate: vi.fn(), like: vi.fn(), setNotes: vi.fn(), refreshMetadata: vi.fn(),
   deleteAnime: vi.fn(), restoreAnime: vi.fn(), addTag: vi.fn(), removeTag: vi.fn(), deleteLog: vi.fn(), restoreLog: vi.fn(),
   lists: vi.fn(), listDetail: vi.fn(), createList: vi.fn(), updateList: vi.fn(), deleteList: vi.fn(), addToList: vi.fn(), removeFromList: vi.fn(), tags: vi.fn(),
 }))
@@ -51,7 +51,7 @@ beforeEach(() => {
   api.favorites.mockResolvedValue([])
   api.detail.mockImplementation(async () => detail())
   api.episodes.mockResolvedValue({ episodes: Array.from({ length: 12 }, (_, i) => EP(i + 13)), total: 28 })
-  for (const m of [api.updateStatus, api.rate, api.like, api.setNotes, api.refreshMetadata, api.deleteAnime, api.restoreAnime, api.addTag, api.removeTag, api.deleteLog, api.restoreLog, api.updateList, api.deleteList, api.addToList, api.removeFromList]) m.mockResolvedValue({})
+  for (const m of [api.undo, api.restoreList, api.updateStatus, api.rate, api.like, api.setNotes, api.refreshMetadata, api.deleteAnime, api.restoreAnime, api.addTag, api.removeTag, api.deleteLog, api.restoreLog, api.updateList, api.deleteList, api.addToList, api.removeFromList]) m.mockResolvedValue({})
   api.createList.mockResolvedValue({ id: 'l-new' })
   api.lists.mockResolvedValue([])
   api.tags.mockResolvedValue([])
@@ -88,12 +88,14 @@ describe('detalhe do anime', () => {
     expect(screen.getByRole('button', { name: 'Voltar para o Catálogo' })).toBeTruthy()
   })
 
-  it('mudar o estado grava e o aviso desfaz', async () => {
+  it('mudar o estado grava e o aviso devolve ao servidor o estado exato de antes', async () => {
+    api.updateStatus.mockResolvedValue({ previous: { before: { status: 'assistindo' } } })
     const user = await openAt('#anime/a1', 'Uma maga elfa depois da jornada.')
     await user.selectOptions(screen.getByLabelText('Estado do anime'), 'pausado')
     await waitFor(() => expect(api.updateStatus).toHaveBeenCalledWith('a1', 'pausado'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.updateStatus).toHaveBeenLastCalledWith('a1', 'assistindo'))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('a1', { before: { status: 'assistindo' } }))
+    expect(api.updateStatus).toHaveBeenCalledTimes(1)
   })
 
   it('curtir grava o coração', async () => {
@@ -207,15 +209,15 @@ describe('Listas', () => {
     await waitFor(() => expect(api.addToList).toHaveBeenCalledWith('l1', 'a2', 2))
   })
 
-  it('excluir a lista pede confirmação e o aviso recria com os mesmos animes', async () => {
+  it('excluir a lista pede confirmação e o aviso devolve a lista que o servidor guardou', async () => {
+    api.deleteList.mockResolvedValue({ previous: { list: { id: 'l1' }, items: [] } })
     api.listDetail.mockResolvedValue({ list: LIST, items: ITEMS })
     const user = await openAt('#lista/l1', 'Isekai favoritos')
     await user.click(screen.getByRole('button', { name: 'Excluir lista' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
     await waitFor(() => expect(api.deleteList).toHaveBeenCalledWith('l1'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.createList).toHaveBeenCalledWith({ name: 'Isekai favoritos', description: 'Os melhores', ranked: true }))
-    await waitFor(() => expect(api.addToList).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.restoreList).toHaveBeenCalledWith({ list: { id: 'l1' }, items: [] }))
   })
 
   it('"Adicionar à lista" no detalhe põe o anime numa lista existente', async () => {
@@ -225,6 +227,15 @@ describe('Listas', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Adicionar à lista' })
     await user.click(await within(dialog).findByRole('button', { name: /Isekai favoritos/ }))
     await waitFor(() => expect(api.addToList).toHaveBeenCalledWith('l1', 'a1'))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.removeFromList).toHaveBeenCalledWith('l1', 'a1'))
+
+    // Já estava na lista: desfazer tiraria o que a pessoa já tinha, então o aviso não oferece.
+    api.addToList.mockResolvedValue({ created: false })
+    await user.click(screen.getByRole('button', { name: 'Adicionar à lista' }))
+    await user.click(await within(await screen.findByRole('dialog', { name: 'Adicionar à lista' })).findByRole('button', { name: /Isekai favoritos/ }))
+    await screen.findByText(/já estava em/)
+    expect(screen.queryByRole('button', { name: /Desfazer/ })).toBeNull()
   })
 })
 

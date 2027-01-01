@@ -8,6 +8,7 @@ import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
 import { norm } from '../lib/log'
 import { STATUS } from '../lib/status'
+import { undoAction } from '../lib/submit'
 import type { FavoriteBook } from '../types'
 
 // Máximo de livros na vitrine de favoritos da Início.
@@ -38,7 +39,8 @@ export function FavoritesPicker({ current, onClose }: { current: FavoriteBook[];
     try {
       await frierenApi.setFavorites(picked)
       frieren.reload()
-      toast('Favoritos atualizados', { tone: 'success' })
+      // Desfazer regrava a vitrine de antes, na mesma ordem.
+      toast('Favoritos atualizados', { tone: 'success', undo: undoAction(() => frierenApi.setFavorites(current.map((f) => f.id)), frieren.reload) })
       onClose()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Não foi possível salvar os favoritos.', { tone: 'error' })

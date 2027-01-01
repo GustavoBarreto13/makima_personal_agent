@@ -4,7 +4,7 @@ import { emptyDraft, type LogDraft } from './log'
 import { submitLog } from './submit'
 
 const api = {
-  add: vi.fn(), logWatch: vi.fn(), like: vi.fn(), createWatchLocation: vi.fn(), deleteDiary: vi.fn(), undoWatch: vi.fn(), delete: vi.fn(),
+  add: vi.fn(), logWatch: vi.fn(), like: vi.fn(), createWatchLocation: vi.fn(), deleteDiary: vi.fn(), deleteWatchLocation: vi.fn(), undoWatch: vi.fn(), delete: vi.fn(),
 }
 const film = (over: Partial<TmdbResult> = {}): TmdbResult => ({ tmdb_id: 7, title: 'Paprika', year: 2006, poster_url: null, director: [], local_id: null, in_catalog: false, ...over })
 const draft = (over: Partial<LogDraft> = {}): LogDraft => ({ ...emptyDraft('2026-10-03'), film: film(), rating: 4.5, ...over })

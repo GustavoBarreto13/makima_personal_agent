@@ -177,6 +177,22 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
 ### Soft delete
 - `delete_movie(id)` apenas marca `deleted=TRUE`
 - `diary_entries` do filme são preservadas (histórico imutável)
+- `restore_movie(id)` devolve o filme com diário, listas, Cofre e vitrine; recusa se ele foi adicionado de novo depois
+
+### Desfazer (webapp; `undo.py` e `diary_undo.py`)
+
+Toda ação da tela que grava tem Desfazer no aviso, menos sincronizar com o Letterboxd. Na tela, use sempre `undoWith` (`pages/akane/lib/undo.ts`): falha de
+conexão mostra o Desfazer de novo, e recusa do servidor mostra o motivo.
+
+| Ação | Como volta |
+|---|---|
+| Situação, editar dados, TMDB (atualizar ou trocar) | `with_undo` devolve `previous` (só as colunas que mudaram) → `undo_change` |
+| Editar sessão | `with_edit_undo` devolve `previous` → `undo_diary_edit`: sessão, pessoas, "visto por último", contagem, e tira a anotação do dia antigo de `movie_diary_removed` |
+| Excluir lista, tirar do Cofre | a exclusão devolve `kept` → `restore_list` / `restore_vault_item` (mesmo ID, data e ordem) |
+| Cadastrar local | `delete_unused_location`, só se nenhuma sessão o usa |
+| Coração, vitrine, ordem do dia, editar lista, pôr ou tirar da lista | a mesma rota, com o valor antigo |
+
+Nos dois primeiros grupos e no local, mudança mais nova vale: a rota responde 409 e nada é desfeito. Os `with_*` são chamados no router; as tools do chat não mudam.
 
 ### Favoritos
 - `movie_favorites` armazena no máximo 4 filmes
@@ -314,13 +330,13 @@ O campo `poster_palette` em `movies` armazena a paleta calculada na inserção.
 | `get_list(list_id)` | Detalhe de uma lista + filmes |
 | `create_list(name, description?, accent?, ranked?)` | Cria nova coleção |
 | `update_list(list_id, ...)` | Atualiza campos de uma lista |
-| `delete_list(list_id)` | Remove lista (cascade nos itens) |
-| `add_to_list(list_id, movie_id, position?)` | Adiciona filme à lista |
+| `delete_list(list_id)` | Remove lista (cascade nos itens); devolve `kept` para o Desfazer |
+| `add_to_list(list_id, movie_id, position?)` | Adiciona filme à lista; `already` diz se ele já estava (e então a posição fica) |
 | `remove_from_list(list_id, movie_id)` | Remove filme da lista |
 | `get_tags()` | Nuvem de etiquetas com contagem e flag `person` |
 | `get_vault(movie_id)` | Itens do Cofre de um filme |
 | `add_vault_item(movie_id, type, title, url?, source?)` | Adiciona item ao Cofre |
-| `delete_vault_item(vault_id)` | Remove item do Cofre |
+| `delete_vault_item(vault_id)` | Remove item do Cofre; devolve `kept` para o Desfazer |
 
 ### Estatísticas — `tools_stats.py` (spec 072, só webapp)
 

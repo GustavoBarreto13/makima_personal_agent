@@ -85,11 +85,47 @@ export type Detail = {
   recommenders?: { id: string; name: string }[]
 }
 export type Search = { title: string; igdb_id: number; release_year?: number; cover_url?: string; local_id?: string }
+/** O que o servidor anotou de uma gravação: onde e como desfazê-la (ver `agents/futaba/undo.py`). Gravação guardada sem
+ *  internet traz só `tmp`, o número provisório dela na fila do aparelho. */
+export type UndoStep = { path: string; changes?: unknown; mark?: string | null; tmp?: number }
+/** Resposta de uma gravação. `queued`: ainda está na fila do aparelho, esperando internet. */
+type Saved = { queued?: boolean; undo?: UndoStep } | null | undefined
+/**
+ * Junta os passos de Desfazer das respostas de uma gravação (uma resposta, ou uma lista quando o formulário grava duas
+ * coisas). Se todas esperam internet, a fila reconhece o `tmp` e cancela o envio (offline/hold.ts). Se só uma parte
+ * espera, devolve nenhum: não há como desfazer as duas juntas.
+ */
+export function undoSteps(result: unknown): UndoStep[] {
+  const all = [result].flat() as Saved[]
+  const steps = all.flatMap((r) => (r?.undo ? [r.undo] : []))
+  const waiting = all.filter((r) => r?.queued).length
+  if (!waiting) return steps
+  // "fila" ocupa o lugar do id: o pedido não sai do aparelho, só diz à fila o que cancelar.
+  return waiting === all.length ? steps.map(({ tmp }) => ({ path: '/fila/undo', tmp })) : []
+}
+/** Manda desfazer: o servidor devolve todos os passos de uma vez, ou nenhum se algo mudou depois. */
+export const sendUndo = (steps: UndoStep[]) => post(steps[0]!.path, { steps })
+/** Faz gravações em sequência. Se uma falhar, desfaz as anteriores: o formulário nunca fica salvo pela metade. */
+export async function inOrder(...writes: (() => Promise<unknown>)[]): Promise<unknown[]> {
+  const saved: unknown[] = []
+  try {
+    for (const write of writes) saved.push(await write())
+    return saved
+  } catch (e) {
+    const steps = undoSteps(saved)
+    if (steps.length) await sendUndo(steps).catch(() => undefined) // o erro que importa mostrar é o da gravação
+    throw e
+  }
+}
+/**
+ * Grava e avisa. O Desfazer do aviso vem sozinho, da resposta do servidor; `undo` serve só para as gravações que têm um
+ * endereço próprio de restaurar.
+ */
 export type Request = (
   operation: () => Promise<unknown>,
   message?: string,
   after?: () => void,
-  undo?: () => void,
+  undo?: () => Promise<unknown>,
 ) => void
 export type Draft = Omit<Partial<Log>, 'people'> & {
   /** Veio do formulário de sessão: depois de adicionar o jogo, volta para ele. */

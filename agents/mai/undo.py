@@ -132,8 +132,11 @@ def undo_change(series_id: str, previous: dict[str, Any], expected_updated_at: s
                 {**args, "b": json.dumps(again.get("back") or [])})
 
             back = [{**log, "series_id": series_id} for log in logs.get("back") or []]
-            cur.execute("DELETE FROM series_watch_logs WHERE series_id = %(id)s AND id = ANY(%(ids)s)",
+            cur.execute("DELETE FROM series_watch_logs WHERE series_id = %(id)s AND id = ANY(%(ids)s) "
+                        "RETURNING watched_date::text AS day, review",
                         {**args, "ids": [*(logs.get("gone") or []), *(log["id"] for log in back)]})
+            # Dias cujo texto pode ter ficado na nota do Caderno.
+            days = {day for day, review in (r.values() if isinstance(r, dict) else r for r in cur.fetchall()) if review}
             cur.execute("INSERT INTO series_watch_logs SELECT * FROM jsonb_populate_recordset(NULL::series_watch_logs, %s::jsonb)",
                         (json.dumps(back),))
 
@@ -142,7 +145,12 @@ def undo_change(series_id: str, previous: dict[str, Any], expected_updated_at: s
             cur.execute(f"UPDATE series s SET {sets}updated_at = clock_timestamp() "
                         "FROM jsonb_populate_record(NULL::series, %(p)s::jsonb) p WHERE s.id = %(id)s",
                         {**args, "p": json.dumps(fields)})
+    from agents.kurisu.notes import entities
     from agents.mai.tools import _push_note, _touch_calendar
+    # O push só escreve, nunca apaga. Sem tirar esses dias da nota, o texto desfeito voltaria à série quando a nota fosse
+    # salva. O push seguinte repõe o que ainda existe no mesmo dia.
+    for day in days:
+        entities.drop_session("mai", "series", series_id, day)
     _push_note(series_id)
     _touch_calendar()
     return {"status": "ok", "series_id": series_id}

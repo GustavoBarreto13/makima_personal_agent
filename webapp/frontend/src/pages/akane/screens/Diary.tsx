@@ -12,6 +12,7 @@ import { Poster } from '../components/Poster'
 import { SessionEditor } from '../components/SessionEditor'
 import { useAkane } from '../context'
 import { deleteSession } from '../lib/sessions'
+import { undoWith } from '../lib/undo'
 import { makeDiarySchema } from '../lib/schemas'
 import { useLoad } from '../lib/useLoad'
 import type { DiaryEntry } from '../types'
@@ -52,9 +53,11 @@ export function Diary() {
     if (i < 0 || j < 0 || j >= day.length) return
     const next = [...day]
     ;[next[i], next[j]] = [next[j], next[i]]
+    const save = (order: DiaryEntry[]) => akaneApi.reorderDiary(e.watched_date, order.map((x) => x.id).reverse())
     try {
-      await akaneApi.reorderDiary(e.watched_date, next.map((x) => x.id).reverse())
+      await save(next)
       akane.reload()
+      toast('Ordem do dia mudada', { undo: undoWith(() => save(day), akane.reload) })
     } catch { toast('Não foi possível mudar a ordem.', { tone: 'error' }) }
   }
 

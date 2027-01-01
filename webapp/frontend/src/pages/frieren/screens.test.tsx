@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { mockLayoutApis, mockMatchMedia } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
+import { ApiError } from '../../lib/api'
 import { normalizeBook } from './lib/normalize'
 import type { ApiBook } from './types'
 
@@ -14,7 +15,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(), shelves: vi.fn(), detail: vi.fn(), history: vi.fn(), favorites: vi.fn(), setFavorites: vi.fn(), bullets: vi.fn(),
   setStatus: vi.fn(), undo: vi.fn(), like: vi.fn(), delete: vi.fn(), restore: vi.fn(), updateMetadata: vi.fn(), createShelf: vi.fn(),
   updateShelf: vi.fn(), deleteShelf: vi.fn(), addToShelf: vi.fn(), removeFromShelf: vi.fn(), stats: vi.fn(), deleteSession: vi.fn(),
-  restoreSession: vi.fn(), createBullet: vi.fn(), deleteBullet: vi.fn(),
+  restoreSession: vi.fn(), createBullet: vi.fn(), updateBullet: vi.fn(), deleteBullet: vi.fn(),
 }))
 vi.mock('./frierenApi', () => ({ frierenApi: api }))
 // A resenha mora na nota do livro no Caderno (spec 080, fatia 3): a página lê e grava pela API da Kurisu.
@@ -60,8 +61,8 @@ beforeEach(() => {
   api.detail.mockResolvedValue({ ...DUNA, description: 'Um planeta deserto.' })
   api.history.mockResolvedValue([{ id: 'l1', date: '2026-10-06', page_start: 80, page_end: 100, pages_read: 20, session_notes: 'Fremen' }])
   api.favorites.mockResolvedValue([])
-  api.bullets.mockResolvedValue([{ id: 'm1', book_id: 'b1', content: 'O medo mata a mente', color: 'amarelo', page_number: 12, position: 0, created_at: '' }])
-  for (const k of ['setStatus', 'undo', 'like', 'delete', 'restore', 'updateMetadata', 'setFavorites', 'deleteShelf', 'addToShelf', 'removeFromShelf', 'deleteSession', 'restoreSession', 'deleteBullet'] as const) {
+  api.bullets.mockResolvedValue([{ id: 'm1', book_id: 'b1', content: 'O medo mata a mente', color: 'amarelo', page_number: null, position: 0, created_at: '' }])
+  for (const k of ['setStatus', 'undo', 'like', 'delete', 'restore', 'updateMetadata', 'setFavorites', 'deleteShelf', 'addToShelf', 'removeFromShelf', 'deleteSession', 'restoreSession', 'updateBullet', 'deleteBullet'] as const) {
     api[k].mockResolvedValue({ status: 'ok' })
   }
   api.createShelf.mockResolvedValue({ status: 'ok', id: 's-new' })
@@ -141,7 +142,30 @@ describe('detalhe do livro', () => {
     expect(await screen.findByText('Fremen')).toBeTruthy()
     await user.click(screen.getByRole('tab', { name: 'Marcações' }))
     expect(await screen.findByText('O medo mata a mente')).toBeTruthy()
-    expect(screen.getByText('p. 12')).toBeTruthy()
+    // Editar e desfazer: volta tudo o que era, inclusive a página, que estava vazia.
+    await user.click(screen.getByRole('button', { name: 'Editar marcação' }))
+    await user.type(screen.getByRole('spinbutton', { name: 'Página' }), '12')
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(api.updateBullet).toHaveBeenCalledWith('m1', { content: 'O medo mata a mente', color: 'amarelo', page_number: 12 }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.updateBullet).toHaveBeenLastCalledWith('m1', { content: 'O medo mata a mente', color: 'amarelo', page_number: null }))
+  })
+
+  it('editar dados e situação juntos: o Desfazer manda as duas gravações, na ordem; se o livro mudou, mostra o motivo', async () => {
+    const dados = { created: ['dados'] }, situacao = { created: ['situação'] }
+    api.updateMetadata.mockResolvedValue({ status: 'ok', undo: dados })
+    api.setStatus.mockResolvedValue({ status: 'ok', undo: situacao })
+    api.undo.mockRejectedValue(new ApiError('O livro mudou depois disso.', 409))
+    const user = await openAt('#livro/b1', 'Um planeta deserto.')
+    await user.click(screen.getByRole('button', { name: 'Mais ações do livro' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Editar dados' }))
+    const form = await screen.findByRole('dialog', { name: 'Editar livro' })
+    await user.type(within(form).getByLabelText('Título'), ' 2')
+    await user.selectOptions(within(form).getByLabelText('Situação'), 'pausado')
+    await user.click(within(form).getByRole('button', { name: /Salvar/ }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('b1', [dados, situacao]))
+    expect(await screen.findByText('O livro mudou depois disso.')).toBeTruthy()
   })
 
   it('livro que não abre mostra erro com voltar', async () => {

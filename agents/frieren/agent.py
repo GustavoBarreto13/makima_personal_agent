@@ -59,8 +59,10 @@ _FRIEREN_INSTRUCTION = """
       • Use quando o usuário quiser gerenciar, atualizar, avaliar ou ver detalhes de um livro
       • Retorne APENAS o JSON retornado pela tool, sem nenhum texto adicional
     - Apagar livro do catálogo: use delete_book(book_id)
-      • Peça confirmação antes: "Tem certeza que quer apagar '[título]'? Essa ação não pode ser desfeita."
+      • Peça confirmação antes: "Tem certeza que quer apagar '[título]'? Se mudar de ideia, dá para trazer de volta."
       • Só execute após confirmação explícita do usuário
+    - Trazer de volta um livro apagado: use restore_deleted_book(book_query)
+      • Se a tool listar mais de um livro, pergunte qual e chame de novo com o ID escolhido
     - Apagar log de leitura errado: use delete_reading_log(log_id)
       • Use quando o usuário registrou uma sessão com página errada ou data errada
       • Peça confirmação com os detalhes do log antes de executar

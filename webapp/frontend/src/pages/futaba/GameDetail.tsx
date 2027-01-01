@@ -62,7 +62,7 @@ export function GameDetail(a: Actions & { id: string }) {
               () => remove(path),
               'Jogo removido',
               () => a.go('catalogo'),
-              () => a.run(() => post(path + '/restore'), 'Jogo restaurado'),
+              () => post(path + '/restore'),
             )
         }
         const menuItems: MenuItem[] = [
@@ -119,8 +119,6 @@ export function GameDetail(a: Actions & { id: string }) {
                       a.run(
                         () => patch(path, { status: e.target.value }),
                         'Status: ' + statuses[e.target.value as keyof typeof statuses],
-                        undefined,
-                        () => a.run(() => patch(path, { status: g.status }), 'Status desfeito'),
                       )
                     }
                   >
@@ -266,7 +264,8 @@ export function GameDetail(a: Actions & { id: string }) {
                         game_runs.map((r) => (
                           <form
                             className="ds-card ft-stack"
-                            key={r.cycle}
+                            // Texto na chave: depois de um Desfazer, os campos são montados de novo com o valor que voltou.
+                            key={JSON.stringify([r.cycle, r.label, r.build_notes])}
                             onSubmit={(e) => {
                               e.preventDefault()
                               const d = new FormData(e.currentTarget)
@@ -307,10 +306,7 @@ export function GameDetail(a: Actions & { id: string }) {
                       <div className="ft-actions">
                         <Button
                           disabled={a.busy}
-                          onClick={async () => {
-                            if (await confirm({ title: 'Começar outra run?', body: g.title, confirmLabel: 'Começar' }))
-                              a.run(() => post(path + '/runs/start'), 'Run iniciada')
-                          }}
+                          onClick={() => a.run(() => post(path + '/runs/start'), 'Run iniciada')}
                         >
                           New Game+
                         </Button>
@@ -362,7 +358,7 @@ export function GameDetail(a: Actions & { id: string }) {
                                     'Link excluído',
                                     undefined,
                                     // Desfazer: o servidor só marcou o link como excluído; aqui ele volta.
-                                    () => a.run(() => post('/vault/' + v.id + '/restore'), 'Link restaurado'),
+                                    () => post('/vault/' + v.id + '/restore'),
                                   )
                                 }
                               />
@@ -382,10 +378,15 @@ export function GameDetail(a: Actions & { id: string }) {
                           e.preventDefault()
                           const formEl = e.currentTarget
                           const d = new FormData(formEl)
+                          let id = '' // só existe depois de gravar; o Desfazer tira este link do Cofre
                           a.run(
-                            () => post(path + '/vault', { title: d.get('title'), url: d.get('url'), kind: d.get('kind') }),
+                            async () => {
+                              const body = { title: d.get('title'), url: d.get('url'), kind: d.get('kind') }
+                              id = (await post<{ item: { id: string } }>(path + '/vault', body)).item.id
+                            },
                             'Link salvo',
                             () => formEl.reset(),
+                            () => remove('/vault/' + id),
                           )
                         }}
                       >

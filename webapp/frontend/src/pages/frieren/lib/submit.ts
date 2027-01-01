@@ -12,14 +12,18 @@ type Api = Pick<FrierenApi, 'log' | 'finish' | 'updateMetadata' | 'undo'>
 
 export interface SubmitResult {
   message: string
-  /** Ausente se alguma gravação ficou na fila, sem internet: ela é cancelada na lista do que espera envio. */
+  /** Ausente quando não dá para desfazer tudo de uma vez (ver `undoOf`). */
   undo?: () => Promise<unknown>
 }
 
-/** O Desfazer de uma ou mais gravações seguidas. Só existe se o servidor disse como desfazer todas. */
+/** O Desfazer de uma ou mais gravações seguidas. Só existe se o servidor disse como desfazer todas. Gravação guardada sem
+ *  internet traz só um número provisório (`tmp`): a fila o reconhece e cancela o envio (offline/hold.ts). Se uma foi ao
+ *  servidor e outra ficou na fila, não há como desfazer as duas juntas, então o aviso não oferece. */
 export function undoOf(api: Pick<FrierenApi, 'undo'>, bookId: string, answers: { undo?: UndoStep }[]): SubmitResult['undo'] {
   const steps = answers.flatMap((a) => (a.undo ? [a.undo] : []))
-  return steps.length === answers.length ? () => api.undo(bookId, steps) : undefined
+  const waiting = steps.filter((s) => 'tmp' in s).length
+  const whole = steps.length > 0 && steps.length === answers.length && (waiting === 0 || waiting === steps.length)
+  return whole ? () => api.undo(bookId, steps) : undefined
 }
 
 /** Liga o Desfazer ao botão do aviso. Se a rede falhar, o novo aviso traz o botão de volta; se o servidor recusou

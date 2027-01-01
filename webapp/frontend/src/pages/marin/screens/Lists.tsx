@@ -11,6 +11,7 @@ import {
 import { ListForm } from '../components/ListForm'
 import { useMarin } from '../context'
 import { makeListsSchema } from '../lib/schemas'
+import { undoAction } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 import type { AnimeList } from '../types'
@@ -87,28 +88,19 @@ export function ListDetail({ id }: { id: string }) {
     try {
       await marinApi.removeFromList(list.id, a.id)
       marin.reload()
-      toast(`${a.title} saiu da lista`, { undo: () => { void marinApi.addToList(list.id, a.id, a.position ?? undefined).then(marin.reload) } })
+      toast(`${a.title} saiu da lista`, { undo: undoAction(() => marinApi.addToList(list.id, a.id, a.position ?? undefined), marin.reload) })
     } catch { toast('Não foi possível tirar o anime da lista.', { tone: 'error' }) }
   }
 
-  // Excluir a lista pede confirmação; o Desfazer recria a lista e devolve os animes (na ordem, se for ranking).
+  // Excluir a lista pede confirmação; o Desfazer devolve a mesma lista, com a cor, a data e a posição de cada anime.
   const removeList = async () => {
     const ok = await confirm({ title: `Excluir a lista “${list.name}”?`, body: 'Só a lista é apagada; os animes continuam no catálogo. Você poderá desfazer logo depois.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
     try {
-      await marinApi.deleteList(list.id)
+      const { previous } = await marinApi.deleteList(list.id)
       marin.reload()
       back()
-      toast('Lista excluída', {
-        undo: () => {
-          void (async () => {
-            const made = await marinApi.createList({ name: list.name, description: list.description, ranked: list.ranked })
-            // Ranking guarda a posição (1, 2, 3…); lista comum não tem posição.
-            if (made.id) for (const [i, a] of items.entries()) await marinApi.addToList(made.id, a.id, list.ranked ? i + 1 : undefined)
-            marin.reload()
-          })().catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
-        },
-      })
+      toast('Lista excluída', { undo: previous && undoAction(() => marinApi.restoreList(previous), marin.reload) })
     } catch { toast('Não foi possível excluir a lista.', { tone: 'error' }) }
   }
 

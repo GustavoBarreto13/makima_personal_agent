@@ -848,6 +848,26 @@ def _sniff_image_mime(data: bytes) -> str | None:
     return None
 
 
+def _set_aside_image(cur: Any, game_id: str, kind: str) -> None:
+    """Tirar a foto atual do lugar e guardá-la por um dia em ``game_images_old``, para o Desfazer.
+
+    Aproveita para apagar as fotos guardadas há mais de um dia: assim o banco não cresce sem limite.
+
+    Args:
+        cur: Cursor da transação que troca ou remove a foto.
+        game_id: ID do jogo.
+        kind: ``cover`` ou ``backdrop``.
+    """
+    cur.execute("DELETE FROM game_images_old WHERE saved_at < NOW() - INTERVAL '1 day'")
+    cur.execute(
+        """
+        WITH taken AS (DELETE FROM game_images WHERE game_id = %s AND kind = %s RETURNING game_id, kind, mime, data, updated_at)
+        INSERT INTO game_images_old (game_id, kind, mime, data, updated_at) SELECT * FROM taken
+        """,
+        (game_id, kind),
+    )
+
+
 def set_game_image(game_id: str, kind: str, data: bytes) -> dict[str, Any]:
     """Guarda a foto enviada (capa ou fundo) no banco e aponta ``cover_url``/``backdrop_url`` para ela."""
     ensure_schema()
@@ -861,17 +881,16 @@ def set_game_image(game_id: str, kind: str, data: bytes) -> dict[str, Any]:
     mime = _sniff_image_mime(data)
     if mime not in IMAGE_MIMES:
         return _err("Formato não aceito. Envie JPEG, PNG ou WebP.")
-    run_dml(
-        """
-        INSERT INTO game_images (game_id, kind, mime, data) VALUES (%s, %s, %s, %s)
-        ON CONFLICT (game_id, kind) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data, updated_at = NOW()
-        """,
-        (game["id"], kind, mime, data),
-    )
-    # ``?v=`` muda a cada envio para o navegador não mostrar a imagem antiga em cache.
-    url = f"/media/games/{game['id']}/{kind}?v={int(now_local().timestamp())}"
+    # ``?v=`` muda a cada envio para o navegador não mostrar a imagem antiga em cache. Em milésimos de segundo, para
+    # dois envios seguidos nunca ficarem com o mesmo endereço.
+    url = f"/media/games/{game['id']}/{kind}?v={int(now_local().timestamp() * 1000)}"
     column = "cover_url" if kind == "cover" else "backdrop_url"
-    run_dml(f"UPDATE games SET {column} = %s, updated_at = NOW() WHERE id = %s", (url, game["id"]))
+    # Foto antiga, foto nova e endereço mudam juntos: ou tudo entra, ou nada entra.
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            _set_aside_image(cur, game["id"], kind)
+            cur.execute("INSERT INTO game_images (game_id, kind, mime, data) VALUES (%s, %s, %s, %s)", (game["id"], kind, mime, data))
+            cur.execute(f"UPDATE games SET {column} = %s, updated_at = NOW() WHERE id = %s", (url, game["id"]))
     return _ok(game=_serialize_game(_find_game(game["id"])))
 
 
@@ -894,9 +913,11 @@ def clear_game_image(game_id: str, kind: str) -> dict[str, Any]:
     game = _find_game(game_id)
     if not game:
         return _err(f"Jogo não encontrado: '{game_id}'.")
-    run_dml("DELETE FROM game_images WHERE game_id = %s AND kind = %s", (game["id"], kind))
     column = "cover_url" if kind == "cover" else "backdrop_url"
-    run_dml(f"UPDATE games SET {column} = NULL, updated_at = NOW() WHERE id = %s", (game["id"],))
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            _set_aside_image(cur, game["id"], kind)
+            cur.execute(f"UPDATE games SET {column} = NULL, updated_at = NOW() WHERE id = %s", (game["id"],))
     return _ok(game=_serialize_game(_find_game(game["id"])))
 
 
@@ -948,7 +969,14 @@ def delete_game(query: str, confirm: bool = False) -> dict[str, Any]:
 
 
 def restore_game(game_id: str) -> dict[str, Any]:
-    """Restaura um jogo excluído via soft delete."""
+    """Desfazer a exclusão de um jogo, que volta com sessões, notas, Runs e Cofre.
+
+    Args:
+        game_id: O ``id`` que ``delete_game`` devolveu (o título exato também serve).
+
+    Returns:
+        ``{"status": "ok", "game": ...}`` ou erro se o jogo não existe.
+    """
     ensure_schema()
     game = _find_game(game_id, include_deleted=True)
     if not game:
@@ -1343,6 +1371,20 @@ def list_play_logs(
         tuple(params),
     )
     return _ok(logs=_attach_people([_serialize_row(r) for r in rows], "game_play_log"), count=len(rows))
+
+
+def game_of_log(log_id: str) -> str | None:
+    """Descobrir de qual jogo é uma sessão.
+
+    Args:
+        log_id: ID da sessão.
+
+    Returns:
+        O ID do jogo, ou ``None`` se a sessão não existe.
+    """
+    ensure_schema()
+    rows = run_select("SELECT game_id FROM play_logs WHERE id = %s", (log_id,))
+    return rows[0]["game_id"] if rows else None
 
 
 def update_play_log(

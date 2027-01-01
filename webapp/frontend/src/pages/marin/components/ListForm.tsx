@@ -5,6 +5,7 @@ import { Button, CancelButton, Chip, Field, Input, Modal, Textarea } from '../..
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { useMarin } from '../context'
+import { undoAction } from '../lib/undo'
 import { marinApi } from '../marinApi'
 import type { AnimeList } from '../types'
 
@@ -39,7 +40,13 @@ export function ListForm({ list, onClose, onSaved }: {
         id = made.id
       }
       marin.reload()
-      toast(list ? 'Lista atualizada' : 'Lista criada', { tone: 'success' })
+      // Desfazer: a lista editada recebe os valores antigos; a recém-criada é excluída e a tela volta para Listas.
+      toast(list ? 'Lista atualizada' : 'Lista criada', {
+        tone: 'success',
+        undo: list
+          ? undoAction(() => marinApi.updateList(list.id, { name: list.name, description: list.description, ranked: list.ranked }), marin.reload)
+          : undoAction(() => marinApi.deleteList(id), () => { marin.reload(); marin.goto('lists') }),
+      })
       onSaved?.(id)
       kept.done()
       onClose()

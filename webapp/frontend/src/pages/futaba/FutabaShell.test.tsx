@@ -152,3 +152,22 @@ it('desfaz a exclusão de um link do Cofre', async () => {
   expect(http.del.mock.calls[0][0]).toBe('/api/games/vault/v1')
   await waitFor(() => expect(http.post).toHaveBeenCalledWith('/api/games/vault/v1/restore', {}))
 })
+
+it('desfaz com o que o servidor anotou, tenta de novo se falhar e, sem internet, cancela o envio guardado', async () => {
+  const user = show('#jogo/g1')
+  const undo = { path: '/g1/undo', changes: { game: { liked: [false, true] } }, mark: null }
+  http.patch.mockResolvedValueOnce({ status: 'ok', undo })
+  await user.click(await screen.findByRole('button', { name: 'Curtir' }))
+  http.post.mockRejectedValueOnce(new Error('Sem internet'))
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await screen.findByText('Sem internet')
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await screen.findByText('Desfeito')
+  expect(http.post.mock.calls).toEqual(Array(2).fill(['/api/games/g1/undo', { steps: [undo] }]))
+  // Sem internet, a resposta inventada traz só o número provisório: é ele que diz à fila qual envio cancelar.
+  http.patch.mockResolvedValueOnce({ status: 'ok', queued: true, undo: { tmp: -1 } })
+  await user.click(screen.getByRole('button', { name: 'Curtir' }))
+  await screen.findByText('Curtido')
+  await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
+  await waitFor(() => expect(http.post.mock.lastCall![1]).toEqual({ steps: [expect.objectContaining({ tmp: -1 })] }))
+})

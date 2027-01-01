@@ -39,6 +39,8 @@ export interface QueuedRequest {
   tmp?: number
   /** Valor de antes de cada campo mudado: é com ele que o servidor percebe um conflito. */
   base?: Record<string, unknown>
+  /** Quando duas mudanças viraram este envio: como ele era antes da última, para o Desfazer tirar só ela. */
+  prev?: { tmp: number; body: unknown; base?: Record<string, unknown> }
   /** O mesmo campo mudou nos dois lados: a pessoa escolhe. */
   conflict?: { fields: string[]; theirs: Record<string, unknown> }
 }

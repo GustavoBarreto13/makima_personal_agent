@@ -41,8 +41,10 @@ export interface RestoreLog {
   is_rewatch?: boolean
 }
 
-/** O que um registro mudou no anime. Vai e volta sem ninguém aqui ler o conteúdo (`agents/marin/undo.py`). */
+/** O que uma gravação mudou no anime. Vai e volta sem ninguém aqui ler o conteúdo (`agents/marin/undo.py`). */
 export type PreviousState = Record<string, unknown>
+/** Resposta de uma gravação que o servidor sabe desfazer. Sem `previous`: ficou na fila do aparelho, sem internet. */
+export type Undoable = Ok & { previous?: PreviousState }
 
 const animes = (r: { animes?: ApiAnime[] | null }): Anime[] => (r.animes ?? []).map(normalizeAnime)
 const animes_fav = (r: { favorites?: ApiAnime[] | null }): Anime[] => (r.favorites ?? []).map(normalizeAnime)
@@ -84,20 +86,22 @@ export const marinApi = {
     }),
   /** Desfaz um registro recém-feito: apaga a sessão e devolve o anime ao que era. 409 se ele mudou depois. */
   undoLog: (animeId: string, logId: string, previous: PreviousState) => api.post<Ok>(`/api/animes/${animeId}/undo`, { log_id: logId, previous }),
-  startRewatch: (animeId: string) => api.post<Ok & { current_cycle?: number }>(`/api/animes/${animeId}/rewatch`, {}),
-  cancelRewatch: (animeId: string) => api.del<Ok>(`/api/animes/${animeId}/rewatch`),
-  updateStatus: (animeId: string, status: AnimeStatus) => api.patch<Ok>(`/api/animes/${animeId}/status`, { status }),
-  rate: (animeId: string, stars: number | null) => api.patch<Ok>(`/api/animes/${animeId}/score`, { score: toMal(stars) }),
+  /** Desfaz situação, nota, etiquetas, reassistida ou sessão apagada, com o `previous` da gravação. 409 se o anime mudou depois. */
+  undo: (animeId: string, previous: PreviousState) => api.post<Ok>(`/api/animes/${animeId}/undo`, { previous }),
+  startRewatch: (animeId: string) => api.post<Undoable>(`/api/animes/${animeId}/rewatch`, {}),
+  cancelRewatch: (animeId: string) => api.del<Undoable>(`/api/animes/${animeId}/rewatch`),
+  updateStatus: (animeId: string, status: AnimeStatus) => api.patch<Undoable>(`/api/animes/${animeId}/status`, { status }),
+  rate: (animeId: string, stars: number | null) => api.patch<Undoable>(`/api/animes/${animeId}/score`, { score: toMal(stars) }),
   like: (animeId: string, liked: boolean) => api.patch<Ok>(`/api/animes/${animeId}/like`, { liked }),
   setNotes: (animeId: string, notes: string) => api.patch<Ok>(`/api/animes/${animeId}/notes`, { notes }),
   refreshMetadata: (animeId: string) => api.post<Ok>(`/api/animes/${animeId}/refresh-metadata`, {}),
   deleteAnime: (animeId: string) => api.del<Ok>(`/api/animes/${animeId}`),
   restoreAnime: (animeId: string) => api.post<Ok>(`/api/animes/${animeId}/restore`, {}),
-  addTag: (animeId: string, tag: string) => api.post<Ok>(`/api/animes/${animeId}/tags`, { tag }),
-  removeTag: (animeId: string, tag: string) => api.del<Ok>(`/api/animes/${animeId}/tags/${encodeURIComponent(tag)}`),
+  addTag: (animeId: string, tag: string) => api.post<Undoable>(`/api/animes/${animeId}/tags`, { tag }),
+  removeTag: (animeId: string, tag: string) => api.del<Undoable>(`/api/animes/${animeId}/tags/${encodeURIComponent(tag)}`),
 
   // ── sessões ──
-  deleteLog: (logId: string) => api.del<Ok>(`/api/animes/logs/${logId}`),
+  deleteLog: (logId: string) => api.del<Undoable>(`/api/animes/logs/${logId}`),
   restoreLog: (l: RestoreLog) =>
     api.post<Ok>('/api/animes/logs/restore', {
       id: l.id, anime_id: l.anime_id, watched_date: l.watched_date, ep_start: l.ep_start, ep_end: l.ep_end,
@@ -116,8 +120,11 @@ export const marinApi = {
       .then((r): { list: AnimeList; items: AnimeListItem[] } => ({ list: normalizeList(r.list), items: (r.animes ?? []).map(normalizeListItem) })),
   createList: (b: { name: string; description?: string; ranked?: boolean }) => api.post<Ok & { id?: string }>('/api/animes/lists', b),
   updateList: (id: string, b: Partial<{ name: string; description: string; ranked: boolean }>) => api.patch<Ok>(`/api/animes/lists/${id}`, b),
-  deleteList: (id: string) => api.del<Ok>(`/api/animes/lists/${id}`),
-  addToList: (listId: string, animeId: string, position?: number) => api.post<Ok>(`/api/animes/lists/${listId}/items`, { anime_id: animeId, position }),
+  /** `previous` é a lista inteira, que `restoreList` devolve ao servidor sem mudar nada. */
+  deleteList: (id: string) => api.del<Undoable>(`/api/animes/lists/${id}`),
+  restoreList: (previous: PreviousState) => api.post<Ok>('/api/animes/lists/restore', previous),
+  /** `created: false`: o anime já estava na lista. */
+  addToList: (listId: string, animeId: string, position?: number) => api.post<Ok & { created?: boolean }>(`/api/animes/lists/${listId}/items`, { anime_id: animeId, position }),
   removeFromList: (listId: string, animeId: string) => api.del<Ok>(`/api/animes/lists/${listId}/items/${animeId}`),
   tags: () => api.get<{ tags?: TagEntry[] }>('/api/animes/tags').then((r) => r.tags ?? []),
 

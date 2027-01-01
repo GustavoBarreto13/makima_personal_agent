@@ -1828,32 +1828,49 @@ def set_favorites(ids: list[str]) -> dict:
     return get_favorites()
 
 
-def restore_anime(anime_id: str) -> dict:
-    """Desfaz a exclusão de um anime (o soft delete só marcou `deleted = TRUE`) — spec 074.
+def restore_anime(anime_id_or_query: str) -> dict:
+    """Traz de volta um anime removido do catálogo, pelo ID ou pelo título (desfaz `delete_anime`).
 
     Sessões, episódios e lugares nas listas nunca saíram do banco, então voltam junto. A remoção tirou o
-    anime da lista do MyAnimeList: aqui ele é reenviado com situação, progresso e nota (best-effort).
+    anime da lista do MyAnimeList: aqui ele é reenviado com situação, progresso e nota.
 
     Args:
-        anime_id: UUID do anime excluído.
+        anime_id_or_query: ID local, mal_id ou título (mesmo que parcial) do anime removido.
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e o "id", ou "error" (não achou, ou o título serve a mais de um removido).
     """
+    query, norm = anime_id_or_query.strip(), _norm(anime_id_or_query)
+    # `exact` = bateu o ID, o mal_id ou o título inteiro. Um pedaço do título só vale se servir a um anime só.
+    found = run_select(
+        """
+        SELECT id, title, (id = %(q)s OR mal_id::text = %(q)s OR normalizado = %(n)s) AS exact
+        FROM anime
+        WHERE deleted = TRUE
+          AND (id = %(q)s OR mal_id::text = %(q)s OR (%(n)s <> '' AND strpos(normalizado, %(n)s) > 0))
+        ORDER BY id = %(q)s DESC, mal_id::text = %(q)s DESC NULLS LAST, normalizado = %(n)s DESC, updated_at DESC
+        LIMIT 5
+        """,
+        {"q": query, "n": norm},
+    )
+    if not found:
+        return _err("Anime não encontrado entre os excluídos.")
+    if len(found) > 1 and not found[0]["exact"]:
+        return _err("Mais de um anime removido combina com isso: " + ", ".join(f"'{r['title']}'" for r in found) + ". Diga o título inteiro.")
+    anime_id = found[0]["id"]
+
     with get_conn() as conn:
         with conn.cursor() as cur:
             # local_updated_at = agora: se o envio ao MAL falhar, o próximo sync sabe que o dado daqui é o mais novo.
             cur.execute(
                 "UPDATE anime SET deleted = FALSE, updated_at = %(now)s, local_updated_at = %(now)s "
-                "WHERE id = %(id)s AND deleted = TRUE",
+                "WHERE id = %(id)s",
                 {"now": _now(), "id": anime_id},
             )
-            if cur.rowcount == 0:
-                return _err("Anime não encontrado entre os excluídos.")
             _touch_list_items(cur, anime_id)
     _push_state(anime_id, with_score=True)
     _touch_calendar()
-    return _ok(message="Anime restaurado.")
+    return _ok(id=anime_id, message=f"'{found[0]['title']}' voltou ao catálogo com o histórico.")
 
 
 def restore_watch_log(
@@ -2132,7 +2149,9 @@ def delete_list(list_id: str) -> dict:
 
 
 def add_to_list(list_id: str, anime_id: str, position: int | None = None) -> dict:
-    """Adiciona um anime a uma lista (sem duplicar — upsert por posição).
+    """Adiciona um anime a uma lista, sem duplicar.
+
+    Se ele já está na lista, só a posição muda, e só quando uma posição é informada.
 
     Args:
         list_id: UUID da lista.
@@ -2140,22 +2159,25 @@ def add_to_list(list_id: str, anime_id: str, position: int | None = None) -> dic
         position: Posição na lista (opcional).
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e "created" (False = já estava na lista), ou "error".
     """
     if not run_select("SELECT id FROM anime_lists WHERE id = %(id)s", {"id": list_id}):
         return _err("Lista não encontrada.")
     if not run_select("SELECT id FROM anime WHERE id = %(id)s AND deleted = FALSE", {"id": anime_id}):
         return _err("Anime não encontrado.")
+    # O Desfazer do app tira o anime da lista; se ele já estava lá, não pode tirar.
+    already = run_select(
+        "SELECT 1 FROM anime_list_items WHERE anime_id = %(aid)s AND list_id = %(lid)s", {"aid": anime_id, "lid": list_id})
 
     run_dml(
         """
         INSERT INTO anime_list_items (anime_id, list_id, position)
         VALUES (%(aid)s, %(lid)s, %(pos)s)
-        ON CONFLICT (anime_id, list_id) DO UPDATE SET position = EXCLUDED.position
+        ON CONFLICT (anime_id, list_id) DO UPDATE SET position = COALESCE(EXCLUDED.position, anime_list_items.position)
         """,
         {"aid": anime_id, "lid": list_id, "pos": position},
     )
-    return _ok(message="Anime adicionado à lista.")
+    return _ok(created=not already, message="O anime já estava na lista." if already else "Anime adicionado à lista.")
 
 
 def remove_from_list(list_id: str, anime_id: str) -> dict:

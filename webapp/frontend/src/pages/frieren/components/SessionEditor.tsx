@@ -8,6 +8,7 @@ import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { toast } from '../../../design/headless/toast'
 import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
+import { undoAction, undoOf } from '../lib/submit'
 import { stoppedLabel } from '../lib/units'
 import type { Session } from '../types'
 
@@ -36,9 +37,9 @@ export function SessionEditor({ session, onClose }: { session: Session; onClose:
     setSaving(true)
     try {
       // Só mandamos a posição; o servidor recalcula quantas páginas a sessão avançou (por isso `start` serve de piso).
-      await frierenApi.updateSession(session.bookId, session.id, { current_page: page, session_notes: note.trim(), log_date: date })
+      const done = await frierenApi.updateSession(session.bookId, session.id, { current_page: page, session_notes: note.trim(), log_date: date })
       frieren.reload()
-      toast('Sessão atualizada', { tone: 'success' })
+      toast('Sessão atualizada', { tone: 'success', undo: undoAction(undoOf(frierenApi, session.bookId, [done]), frieren.reload) })
       kept.done()
       onClose()
     } catch (e) {

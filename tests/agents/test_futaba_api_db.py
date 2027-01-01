@@ -269,3 +269,111 @@ def test_datas_de_inicio_e_fim_editaveis_e_limpaveis(api):
     g = api.patch(f"/api/games/{jogo['id']}", json={"date_finished": None}).json()["game"]
     assert g["date_started"] == "2026-11-01" and g["date_finished"] is None
     assert api.patch(f"/api/games/{jogo['id']}", json={"date_started": "ontem?"}).status_code == 400
+
+
+def _desfaz(api, *respostas, espera=200):
+    """Toca em Desfazer com o que as gravações devolveram, passando por JSON como no app."""
+    passos = [r.json()["undo"] for r in respostas]
+    r = api.post("/api/games" + passos[0]["path"], json={"steps": passos})
+    assert r.status_code == espera, r.text
+    return r.json()
+
+
+def _sem_hora(ficha):
+    """A ficha inteira, menos a hora da última gravação (ela muda também ao desfazer)."""
+    return {**ficha, "game": {k: v for k, v in ficha["game"].items() if k != "updated_at"}}
+
+
+def test_desfazer_devolve_a_ficha_inteira(api):
+    """Cada gravação em um jogo, desfeita, deixa ficha, sessões, Runs e pessoas exatamente como estavam."""
+    from agents.db import run_dml
+
+    pid = str(uuid.uuid4())
+    run_dml("INSERT INTO people (id, name, normalizado) VALUES (%s, 'Ana', 'ana')", (pid,))
+    gid = _novo(api, "Hades")["id"]
+    url = f"/api/games/{gid}"
+    api.patch(url, json={"manual_minutes": 2700, "price_paid": 49.9, "rating": 3, "tags": ["a"], "recommender_person_ids": [pid]})
+    log = api.post("/api/games/logs", json={"game_id": gid, "duration_minutes": 50, "notes": "oi", "person_ids": [pid]}).json()["log"]["id"]
+    # Minutos digitados menores que a sessão: é onde a conta inversa (somar e tirar) erraria.
+    api.patch(url, json={"manual_minutes": 10})
+    api.post(f"{url}/runs/start", json={"label": "Mago"})
+    ficha = lambda: _sem_hora(api.get(url).json())  # noqa: E731
+    antes = ficha()
+
+    meta = {"igdb_id": 222, "title": "Hades II", "developers": ["Estúdio"], "overview": "Nova", "cover_url": "https://x/c.jpg"}
+    with patch("agents.futaba.tools.fetch_igdb_by_id", return_value=meta), patch("agents.futaba.tools.enrich_game_metadata", return_value=meta):
+        troca = lambda: api.post(f"{url}/match", json={"igdb_id": 222})  # noqa: E731
+        gravacoes = {
+            "sessão": lambda: api.post("/api/games/logs", json={"game_id": gid, "duration_minutes": 30, "milestone": "beaten", "rating": 5, "person_ids": [pid]}),
+            "editar sessão": lambda: api.patch(f"/api/games/logs/{log}", json={"duration_minutes": 5, "notes": "", "person_ids": [], "played_date": "2026-01-02"}),
+            "editar jogo": lambda: api.patch(url, json={"status": "abandonado", "price_paid": None, "tags": [], "recommender_person_ids": [], "review": "x"}),
+            "nova run": lambda: api.post(f"{url}/runs/start"),
+            "cancelar run": lambda: api.delete(f"{url}/runs/current"),
+            "editar run": lambda: api.patch(f"{url}/runs/2", json={"label": "Outro", "build_notes": "int 80"}),
+            "trocar jogo": troca,
+        }
+        for nome, grava in gravacoes.items():
+            r = grava()
+            assert r.status_code == 200 and ficha() != antes, nome
+            _desfaz(api, r)
+            assert ficha() == antes, nome
+    # Duas gravações do mesmo formulário voltam juntas.
+    passos = [api.patch(url, json={"status": "pausado"}), gravacoes["sessão"]()]
+    _desfaz(api, *passos)
+    assert ficha() == antes
+    # Jogo recém-adicionado some de vez (excluído de leve, a Steam nunca mais o traria de volta).
+    novo = api.post("/api/games", json={"title": "Gris", "enrich_metadata": False})
+    assert _desfaz(api, novo)["gone"] and api.post("/api/games", json={"title": "Gris", "enrich_metadata": False}).json()["created"]
+    assert "undo" not in api.post("/api/games", json={"title": "Hades", "enrich_metadata": False}).json()
+
+
+def test_desfazer_nao_apaga_mudanca_mais_nova(api):
+    gid = _novo(api, "Celeste")["id"]
+    url = f"/api/games/{gid}"
+    sessao = api.post("/api/games/logs", json={"game_id": gid, "duration_minutes": 30})
+    curtir = api.patch(url, json={"liked": True})
+    api.patch(url, json={"manual_minutes": 900})
+    # Os minutos digitados depois ficam; curtir não depende deles e pode ser desfeito.
+    _desfaz(api, sessao, espera=409)
+    _desfaz(api, curtir)
+    jogo = api.get(url).json()
+    assert (jogo["game"]["manual_minutes"], len(jogo["play_logs"]), jogo["game"]["liked"]) == (900, 1, False)
+    # Desfazer a criação não leva embora o link guardado depois.
+    novo = api.post("/api/games", json={"title": "Gris", "enrich_metadata": False})
+    api.post(f"/api/games/{novo.json()['game']['id']}/vault", json={"kind": "guia", "title": "Mapa", "url": "https://x.dev"})
+    _desfaz(api, novo, espera=409)
+    # Lista nova que já recebeu um jogo também não some.
+    lista = api.post("/api/games/lists", json={"name": "Top"})
+    api.post(f"/api/games/lists/{lista.json()['list']['id']}/items", json={"game_id": gid, "position": 1})
+    _desfaz(api, lista, espera=409)
+
+
+def test_desfazer_foto_lista_e_vitrine(api):
+    a, b, c = (_novo(api, t)["id"] for t in ("A", "B", "C"))
+    # Foto: a antiga volta com os mesmos bytes, tanto depois de trocar quanto depois de remover.
+    envia = lambda dados: api.post(f"/api/games/{a}/image/cover", files={"file": ("c.png", dados, "image/png")})  # noqa: E731
+    url = envia(_PNG).json()["game"]["cover_url"]
+    troca = envia(_PNG + b"2")
+    remove = api.delete(f"/api/games/{a}/image/cover")
+    assert api.get(url).status_code == 404
+    _desfaz(api, remove)
+    assert api.get(url).content == _PNG + b"2"
+    _desfaz(api, troca)
+    assert api.get(url).content == _PNG and api.get(f"/api/games/{a}").json()["game"]["cover_url"] == url
+
+    # Lista: excluir, tirar um jogo, mudar a ordem e editar voltam com os jogos nos lugares.
+    lid = api.post("/api/games/lists", json={"name": "Top", "ranked": True}).json()["list"]["id"]
+    lista = f"/api/games/lists/{lid}"
+    for pos, gid in enumerate((a, b, c), start=1):
+        api.post(f"{lista}/items", json={"game_id": gid, "position": pos})
+    estado = lambda: [(x := api.get(lista).json())["list"], [g["id"] for g in x["games"]]]  # noqa: E731
+    antes = estado()
+    for grava in (lambda: api.delete(lista), lambda: api.delete(f"{lista}/items/{b}"), lambda: api.patch(lista, json={"name": "X", "ranked": False}),
+                  lambda: api.put(f"{lista}/order", json={"game_ids": [c, a, b]})):
+        _desfaz(api, grava())
+        assert estado() == antes
+
+    vitrine = lambda: [g["id"] for g in api.get("/api/games/favorites").json()["favorites"]]  # noqa: E731
+    api.put("/api/games/favorites", json={"ids": [c, a]})
+    _desfaz(api, api.put("/api/games/favorites", json={"ids": [b]}))
+    assert vitrine() == [c, a]

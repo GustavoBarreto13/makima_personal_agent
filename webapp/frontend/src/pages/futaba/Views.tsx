@@ -110,18 +110,12 @@ function Shelf({ items, a, play = false }: { items: Game[]; a: Actions; play?: b
     </div>
   )
 }
-// Um toque: coloca o sorteado em "jogando" e abre a ficha; o Desfazer devolve ao backlog.
+// Um toque: coloca o sorteado em "jogando" e abre a ficha; o Desfazer devolve ao backlog, com as datas de antes.
 export const playNow = (a: Actions, g: Game) =>
   a.run(
     () => patch('/' + g.id, { status: 'jogando' }),
     `${g.title} agora está em andamento`,
     () => a.go('jogo/' + g.id),
-    () =>
-      a.run(
-        () => patch('/' + g.id, { status: 'backlog' }),
-        'Voltou ao backlog',
-        () => undefined,
-      ),
   )
 /** Sorteia um jogo entre os que passaram pelos filtros da tela. */
 function Roulette({ items, a }: { items: Game[]; a: Actions }) {
@@ -263,7 +257,7 @@ export function Rows({ logs, a }: { logs: Log[]; a: Actions }) {
                   () => remove('/logs/' + l.id),
                   'Sessão excluída',
                   undefined,
-                  () => a.run(() => post('/logs/' + l.id + '/restore'), 'Sessão restaurada'),
+                  () => post('/logs/' + l.id + '/restore'),
                 )
               }
             />
@@ -375,6 +369,8 @@ export function Lists(a: Actions & { id: string }) {
             Todas as listas
           </Button>
           <form
+            // Nome e ordem na chave: depois de um Desfazer, os campos são montados de novo com o valor que voltou.
+            key={JSON.stringify([list.name, list.ranked])}
             className="ds-card ft-stack"
             onSubmit={(e) => {
               e.preventDefault()
@@ -450,7 +446,7 @@ export function Lists(a: Actions & { id: string }) {
               <IconButton
                 label="Remover da lista"
                 icon="close"
-                onClick={() => a.run(() => remove(path + '/items/' + g.id))}
+                onClick={() => a.run(() => remove(path + '/items/' + g.id), 'Jogo tirado da lista')}
               />
             </div>
           ))}

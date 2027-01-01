@@ -3,6 +3,7 @@
 import { confirm } from '../../../design/headless/confirm'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
+import { undoWith } from './undo'
 import type { DiaryEntry } from '../types'
 
 /** Devolve true se excluiu (false = o usuário cancelou ou deu erro). */
@@ -22,11 +23,7 @@ export async function deleteSession(e: DiaryEntry, title: string, reload: () => 
     return false
   }
   reload()
-  toast('Sessão excluída', {
-    undo: () => {
-      // O servidor guardou a sessão inteira: ela volta com a mesma origem, pessoas e ordem do dia.
-      void akaneApi.restoreDiary(e.id).then(reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
-    },
-  })
+  // O servidor guardou a sessão inteira: ela volta com a mesma origem, pessoas e ordem do dia.
+  toast('Sessão excluída', { undo: undoWith(() => akaneApi.restoreDiary(e.id), reload) })
   return true
 }

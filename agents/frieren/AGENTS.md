@@ -90,11 +90,15 @@ mas as estatísticas e a meta só contam quem está `lido` (`_FINISHED`), o que 
 
 #### Desfazer (`undo.py`)
 
-Nas rotas do webapp, registrar leitura, terminar, trocar a situação e editar nota/datas passam por `with_undo`, que
-fotografa situação, datas, nota, releitura e sessões antes e depois, e devolve as fotos em `undo`. `POST /api/books/{id}/undo`
+Nas rotas do webapp, registrar leitura, terminar, trocar a situação, abrir/cancelar releitura, editar o livro e corrigir uma
+sessão passam por `with_undo`, que fotografa o livro e as sessões antes e depois, e devolve as fotos em `undo`. O estado da
+leitura (`_FIELDS`) vai sempre; os dados do livro (`_DATA_FIELDS`: título, capa, total, unidade, resenha, link…) só se mudaram. `POST /api/books/{id}/undo`
 com `{"steps": [undo, …]}` (na ordem em que as gravações aconteceram) devolve o livro **exatamente** ao que era, tudo ou nada.
 Se o livro mudou depois, responde 409 e não desfaz. Nada fica guardado no servidor. Apagar a sessão
 (`delete_reading_log`) **não** é desfazer: serve ao Diário e não devolve situação, datas nem releitura.
+Sem internet, o pedido pode chegar dias depois: um `undo` só com `_FIELDS` e sem `edited` (formato antigo) continua aceito.
+Texto que volta a ficar vazio sai também da nota do Caderno (`forget_review`, `forget_session`): o push nunca apaga sozinho.
+O resto desfaz pela rota contrária: adicionar livro (a resposta traz o `id`), curtir, vitrine, estantes e marcações.
 Com mangá vinculado, o Desfazer manda ao MAL também a releitura e a nota zeradas; sem isso o próximo pull as traria de volta.
 
 ---
@@ -349,6 +353,10 @@ Retorna **apenas** o JSON — sem texto adicional. O coordinator detecta o campo
 
 ---
 
+### `restore_deleted_book(book_query)`
+Traz de volta um livro apagado com `delete_book` (reaproveita `restore_book`). Aceita o título ou o ID; o título exato ganha do
+parecido. Com mais de um livro possível, não restaura nada: lista as opções com o ID para o agente perguntar.
+
 ### `delete_reading_log(log_id)`
 Apaga um log de leitura registrado errado (também exposta ao agente).
 
@@ -382,14 +390,15 @@ Não são tools do agente Telegram — o router `webapp/backend/routers/books.py
 | `get_shelves()` / `create_shelf(...)` / `delete_shelf(shelf_id)` | CRUD de estantes (coleções) |
 | `add_book_to_shelf(book_id, shelf_id)` / `remove_book_from_shelf(...)` | Vínculo N:N livro ↔ estante |
 | `update_book_metadata_by_id(...)` | Edição de metadados do livro pela UI. Além dos campos bibliográficos + `notes`, aceita `store_url`, `price`, `rating` (valida 0.5–5.0, passos de 0.5), `date_started` e `date_finished` — usado pelo modal "Editar livro" do webapp |
-| `list_book_bullets(book_id)` / `create_book_bullet(...)` / `update_book_bullet(...)` / `delete_book_bullet(bullet_id)` | Marcações coloridas por livro (tabela `book_bullets`). Cor ∈ rosa/amarelo/verde/azul/laranja; `page_number` opcional |
+| `list_book_bullets(book_id)` / `create_book_bullet(...)` / `update_book_bullet(...)` / `delete_book_bullet(bullet_id)` | Marcações coloridas por livro (tabela `book_bullets`). Cor ∈ rosa/amarelo/verde/azul/laranja; `page_number` opcional (`clear_page=True` tira a página); `position` só no Desfazer da exclusão |
+| `add_book_entry(...)` | O mesmo que `add_book`, mas devolve `{status, id, message}` (o `id` serve para desfazer) |
 | `get_activity_feed(limit)` | Feed de atividade agrupado por data (tela Atividade) |
 | `get_heatmap_data(year)` | Dados do heatmap anual de páginas lidas |
 | `log_reading_by_id(...)` / `finish_book_by_id(...)` / `update_book_status_by_id(id, status)` / `update_book_pages_by_id(id, total)` | Registrar / concluir / trocar status / corrigir o total **pelo ID** (spec 073). `log_reading_by_id` devolve `{status, message, log_id}`. As versões por título (`log_reading`, `finish_book`, `update_book_status`, `update_book_pages`, usadas pelo agente) fazem a busca e usam a mesma gravação. Pelo título, edições diferentes do mesmo livro se confundiriam |
 | `update_book_metadata_by_id(..., clear=[...])` | `clear` grava NULL nos campos listados (ex.: tirar a nota ou o link da loja); só aceita `_CLEARABLE_FIELDS` |
 | `set_book_like(id, liked)` | Coração "Curti" (spec 073) |
 | `get_book_favorites()` / `set_book_favorites(ids)` | Vitrine da Início: até 4 livros na ordem dada; troca atômica (apaga tudo + reinsere numa transação) |
-| `restore_book(id)` / `restore_reading_log(...)` | "Desfazer" do webapp: tira o livro do soft delete / regrava a sessão apagada com o mesmo ID |
+| `restore_book(id)` / `restore_reading_log(...)` | "Desfazer" do webapp: tira o livro do soft delete (e o devolve ao MyAnimeList) / regrava a sessão apagada com o mesmo ID |
 
 ### `tools_stats.py` — Início e Estatísticas no padrão do Design System (spec 073, só webapp)
 

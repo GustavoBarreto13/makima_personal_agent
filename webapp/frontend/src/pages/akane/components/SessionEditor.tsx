@@ -8,6 +8,7 @@ import { komiApi } from '../../komi/komiApi'
 import { SessionTextField } from '../../kurisu/components/SessionTextField'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { undoWith } from '../lib/undo'
 import type { DiaryEntry } from '../types'
 import { PlacePicker } from './PlacePicker'
 
@@ -34,11 +35,18 @@ export function SessionEditor({ entry, onClose }: { entry: DiaryEntry; onClose: 
     if (date > akane.today) { setError('A data não pode ser no futuro.'); return }
     setSaving(true)
     try {
-      await akaneApi.updateDiaryEntry(entry.id, {
+      const { previous } = await akaneApi.updateDiaryEntry(entry.id, {
         watched_date: date, ...(rating ? { rating } : {}), review, tags, companion_ids: people.map((p) => p.id), watch_location_id: place,
       })
       akane.reload()
-      toast('Sessão atualizada', { tone: 'success' })
+      toast('Sessão atualizada', {
+        tone: 'success',
+        // Com `previous`, o servidor devolve tudo como era. Sem ele (gravado sem internet), manda os valores antigos.
+        undo: undoWith(() => (previous ? akaneApi.undoDiaryEdit(entry.id, previous) : akaneApi.updateDiaryEntry(entry.id, {
+          watched_date: entry.watched_date, ...(entry.rating ? { rating: entry.rating } : {}), review: entry.review ?? '', tags: entry.tags,
+          companion_ids: entry.companions.map((p) => p.id), watch_location_id: entry.watch_location?.id ?? null,
+        })), akane.reload),
+      })
       kept.done()
       onClose()
     } catch (e) {

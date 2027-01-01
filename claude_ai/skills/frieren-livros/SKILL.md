@@ -20,7 +20,7 @@ Domínio de leitura da Makima (PostgreSQL + Google Books). Tools do conector **m
 - Status válidos: `lendo, lido, quero_ler, pausado, abandonado`. Outro valor é rejeitado.
 - Livros são resolvidos por **título** (busca aproximada, sem acento). Passe o texto do usuário; nunca
   invente `book_id`.
-- `frieren_delete_book` e `frieren_delete_reading_log` são destrutivos: confirme antes.
+- `frieren_delete_book` e `frieren_delete_reading_log` apagam: confirme antes. O livro volta com `frieren_restore_deleted_book` (título ou ID); a sessão apagada, não.
 - Ao concluir, confirme título, página ou percentual e o status resultante.
 - "Anota que…" sobre um livro (resenha ou texto de uma sessão): `kurisu_anotar_no_item` com
   `agente="frieren"`, `tipo="book"` e o `book_id`. Só acrescenta, nunca apaga.

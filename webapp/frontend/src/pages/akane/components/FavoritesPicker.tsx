@@ -6,6 +6,7 @@ import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import { norm } from '../lib/log'
+import { undoWith } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 import type { FavoriteFilm } from '../types'
 
@@ -37,7 +38,7 @@ export function FavoritesPicker({ current, onClose }: { current: FavoriteFilm[];
     try {
       await akaneApi.setFavorites(picked)
       akane.reload()
-      toast('Favoritos atualizados', { tone: 'success' })
+      toast('Favoritos atualizados', { tone: 'success', undo: undoWith(() => akaneApi.setFavorites(current.map((f) => f.id)), akane.reload) })
       onClose()
     } catch {
       toast('Não foi possível salvar os favoritos.', { tone: 'error' })

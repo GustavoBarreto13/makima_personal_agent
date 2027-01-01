@@ -29,8 +29,8 @@ de leitura, histórico de um livro.
   rejeitado.
 - Livros são resolvidos por TÍTULO com fuzzy match acento-insensível — nunca hardcode
   `book_id`; sempre passe o texto do usuário e deixe a tool resolver.
-- `delete_book` e `delete_reading_log` são destrutivos — confirme explicitamente antes de
-  chamar.
+- `delete_book` e `delete_reading_log` apagam — confirme explicitamente antes de chamar. O livro volta com
+  `restore_deleted_book(título ou ID)`; se ela listar mais de um, pergunte qual. A sessão apagada não volta.
 - Ao concluir uma ação, confirme na resposta: título, página/percentual e status
   resultantes.
 - "Anota que…" sobre um livro (resenha ou o texto de uma sessão de leitura): use

@@ -15,8 +15,9 @@ import { epLabel, nextEpisode } from '../lib/log'
 import { malLabel } from '../lib/score'
 import { deleteSession } from '../lib/sessions'
 import { STATUS, STATUS_ORDER } from '../lib/status'
+import { undoAction } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
-import { marinApi } from '../marinApi'
+import { marinApi, type Undoable } from '../marinApi'
 import type { Anime, AnimeStatus, Episode } from '../types'
 
 // Rótulos em português dos formatos que o Jikan/AniList devolvem.
@@ -41,33 +42,28 @@ export function AnimeDetail({ id }: { id: string }) {
   // Próximo episódio a assistir, calculado a partir do progresso.
   const upNext = nextEpisode(anime)
 
-  // Executa uma mudança, recarrega e avisa; qualquer falha vira um aviso amigável.
-  const act = async (run: () => Promise<unknown>, done: string) => {
-    try { await run(); marin.reload(); toast(done, { tone: 'success' }) } catch { toast('Não foi possível concluir. Tente de novo.', { tone: 'error' }) }
+  // Executa uma mudança, recarrega e avisa com Desfazer. O servidor manda em `previous` o estado exato de antes; sem ele
+  // (gravação feita sem internet), vale `back`, que grava o valor antigo. Sem nenhum dos dois, o aviso não oferece Desfazer.
+  const act = async (run: () => Promise<Undoable>, done: string, fail = 'Não foi possível concluir. Tente de novo.', back?: () => Promise<unknown>) => {
+    try {
+      const { previous } = await run()
+      marin.reload()
+      const undo = previous ? () => marinApi.undo(anime.id, previous) : back
+      toast(done, { tone: 'success', undo: undo && undoAction(undo, marin.reload) })
+    } catch { toast(fail, { tone: 'error' }) }
   }
-  // Curtir/descurtir enviando o valor oposto ao atual.
-  const toggleLike = () => act(() => marinApi.like(anime.id, !anime.liked), anime.liked ? 'Curtida removida' : 'Curtido')
+  // Curtir/descurtir enviando o valor oposto ao atual; nada mais muda no anime, então o valor antigo basta para desfazer.
+  const toggleLike = () => act(() => marinApi.like(anime.id, !anime.liked), anime.liked ? 'Curtida removida' : 'Curtido', undefined, () => marinApi.like(anime.id, anime.liked))
 
-  // Muda o estado (assistindo, completo…); o Desfazer volta ao estado anterior guardado em `before`.
+  // Muda o estado (assistindo, completo…).
   const changeStatus = async (status: AnimeStatus) => {
     if (status === anime.status) return
-    const before = anime.status
-    try {
-      await marinApi.updateStatus(anime.id, status)
-      marin.reload()
-      toast(`${anime.title}: ${STATUS[status].label.toLowerCase()}`, { tone: 'success', undo: () => { void marinApi.updateStatus(anime.id, before).then(marin.reload) } })
-    } catch { toast('Não foi possível mudar o estado.', { tone: 'error' }) }
+    await act(() => marinApi.updateStatus(anime.id, status), `${anime.title}: ${STATUS[status].label.toLowerCase()}`, 'Não foi possível mudar o estado.', () => marinApi.updateStatus(anime.id, anime.status))
   }
 
-  // Nota 0–5 em meias estrelas (1 ponto do MAL = meia estrela); 0 remove a nota. Desfazer restaura a anterior.
-  const rate = async (stars: number) => {
-    const before = anime.rating
-    try {
-      await marinApi.rate(anime.id, stars || null)
-      marin.reload()
-      toast(stars ? `Nota ${malLabel(stars)}` : 'Nota removida', { tone: 'success', undo: () => { void marinApi.rate(anime.id, before).then(marin.reload) } })
-    } catch { toast('Não foi possível salvar a nota.', { tone: 'error' }) }
-  }
+  // Nota 0–5 em meias estrelas (1 ponto do MAL = meia estrela); 0 remove a nota.
+  const rate = (stars: number) =>
+    act(() => marinApi.rate(anime.id, stars || null), stars ? `Nota ${malLabel(stars)}` : 'Nota removida', 'Não foi possível salvar a nota.', () => marinApi.rate(anime.id, anime.rating))
 
   // Remoção é reversível (restoreAnime), por isso confirma e depois oferece Desfazer.
   const remove = async () => {
@@ -82,44 +78,23 @@ export function AnimeDetail({ id }: { id: string }) {
       await marinApi.deleteAnime(anime.id)
       marin.reload()
       back()
-      toast('Anime removido', { undo: () => { void marinApi.restoreAnime(anime.id).then(marin.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } })
+      toast('Anime removido', { undo: undoAction(() => marinApi.restoreAnime(anime.id), marin.reload) })
     } catch { toast('Não foi possível remover o anime.', { tone: 'error' }) }
   }
 
-  // Etiquetas: o TagInput devolve a lista nova; aqui vira "adicionar" e "remover" para o servidor.
+  // Etiquetas: o TagInput põe ou tira uma por vez e devolve a lista nova; aqui se descobre qual foi.
   const changeTags = async (list: string[]) => {
-    const added = list.filter((t) => !anime.tags.includes(t))
-    const removed = anime.tags.filter((t) => !list.includes(t))
-    try {
-      for (const t of added) await marinApi.addTag(anime.id, t)
-      for (const t of removed) await marinApi.removeTag(anime.id, t)
-      marin.reload()
-    } catch { toast('Não foi possível salvar as etiquetas.', { tone: 'error' }) }
+    const added = list.find((t) => !anime.tags.includes(t))
+    const removed = anime.tags.find((t) => !list.includes(t))
+    if (added) await act(() => marinApi.addTag(anime.id, added), 'Etiqueta adicionada', 'Não foi possível salvar as etiquetas.')
+    else if (removed) await act(() => marinApi.removeTag(anime.id, removed), 'Etiqueta removida', 'Não foi possível salvar as etiquetas.')
   }
 
   // Inicia um novo ciclo de rewatch; as sessões antigas ficam intactas.
-  const beginRewatch = async () => {
-    try {
-      await marinApi.startRewatch(anime.id)
-      marin.reload()
-      toast(`Rewatch de ${anime.title} iniciado`, { tone: 'success' })
-    } catch { toast('Não foi possível iniciar o rewatch.', { tone: 'error' }) }
-  }
+  const beginRewatch = () => act(() => marinApi.startRewatch(anime.id), `Rewatch de ${anime.title} iniciado`, 'Não foi possível iniciar o rewatch.')
 
-  // Cancelar o rewatch devolve o anime ao estado completo, sem apagar o diário.
-  const stopRewatch = async () => {
-    const ok = await confirm({
-      title: `Cancelar rewatch de “${anime.title}”?`,
-      body: 'O anime volta ao estado completo. As sessões já registradas continuam salvas no diário.',
-      confirmLabel: 'Cancelar rewatch',
-    })
-    if (!ok) return
-    try {
-      await marinApi.cancelRewatch(anime.id)
-      marin.reload()
-      toast('Rewatch cancelado')
-    } catch { toast('Não foi possível cancelar o rewatch.', { tone: 'error' }) }
-  }
+  // Cancelar o rewatch devolve o anime ao estado completo, sem apagar o diário. Sem confirmação: o Desfazer reabre a rodada.
+  const stopRewatch = () => act(() => marinApi.cancelRewatch(anime.id), 'Rewatch cancelado', 'Não foi possível cancelar o rewatch.')
 
   // Itens do menu "⋯": cancelar rewatch (só se estiver reassistindo), atualizar metadados (precisa de vínculo com o MAL) e remover.
   const items: MenuItem[] = [

@@ -2,12 +2,14 @@
 // cadastrados e, se o nome é novo, "Cadastrar “X” como: Cinema | Streaming", que cria na hora e já seleciona.
 // Mesmo visual do "Com quem" (classes do combo do DS). Usado ao logar um filme e ao editar uma sessão.
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icon } from '../../../design'
 import { useDismissable } from '../../../design/headless/overlay'
+import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import { norm } from '../lib/log'
+import { undoWith } from '../lib/undo'
 import type { WatchLocation } from '../types'
 
 // Tipo do local onde o filme foi assistido (cinema ou streaming).
@@ -35,6 +37,9 @@ export function PlacePicker({ value, onChange, id, initialQuery = '', known = []
   const [error, setError] = useState<string | null>(null)
   // Local recém-criado: guardado aqui até a lista do shell (recarregada) chegar, para o chip não piscar.
   const [created, setCreated] = useState<WatchLocation[]>([])
+  // O local escolhido agora, para o Desfazer do cadastro não limpar um outro escolhido depois.
+  const chosen = useRef(value)
+  useEffect(() => { chosen.current = value }, [value])
   const ref = useRef<HTMLDivElement>(null)
   useDismissable(ref, () => setOpen(false), open)
 
@@ -59,10 +64,20 @@ export function PlacePicker({ value, onChange, id, initialQuery = '', known = []
     setBusy(kind)
     setError(null)
     try {
-      const { location } = await akaneApi.createWatchLocation(q.trim(), kind)
+      const { location, created: isNew } = await akaneApi.createWatchLocation(q.trim(), kind)
       setCreated((cur) => [...cur, location])
       akane.reload()
       choose(location)
+      // Desfazer tira o local do cadastro e do campo. Só para local novo: um que já existia pode estar em uso.
+      if (isNew) {
+        toast(`${location.name} cadastrado`, {
+          undo: undoWith(async () => {
+            await akaneApi.deleteWatchLocation(location.id)
+            setCreated((cur) => cur.filter((l) => l.id !== location.id))
+            if (chosen.current === location.id) onChange(null)
+          }, akane.reload),
+        })
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível cadastrar o local. Tente de novo.')
     } finally {

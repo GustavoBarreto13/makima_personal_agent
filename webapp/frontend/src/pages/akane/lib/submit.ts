@@ -4,7 +4,7 @@
 import type { akaneApi } from '../akaneApi'
 import type { LogDraft } from './log'
 
-type Api = Pick<typeof akaneApi, 'add' | 'logWatch' | 'like' | 'createWatchLocation' | 'deleteDiary' | 'undoWatch' | 'delete'>
+type Api = Pick<typeof akaneApi, 'add' | 'logWatch' | 'like' | 'createWatchLocation' | 'deleteWatchLocation' | 'deleteDiary' | 'undoWatch' | 'delete'>
 
 export interface SubmitResult {
   message: string
@@ -26,7 +26,13 @@ export async function submitLog(d: LogDraft, api: Api): Promise<SubmitResult> {
   }
 
   let locationId: string | null = null
-  if (d.place) locationId = 'id' in d.place ? d.place.id : (await api.createWatchLocation(d.place.name, d.place.kind)).location.id
+  let newPlace = false   // o local nasceu nesta gravação?
+  if (d.place && 'id' in d.place) locationId = d.place.id
+  else if (d.place) {
+    const made = await api.createWatchLocation(d.place.name, d.place.kind)
+    locationId = made.location.id
+    newPlace = made.created
+  }
 
   const logged = await api.logWatch(movieId, {
     watched_date: d.date,
@@ -47,6 +53,8 @@ export async function submitLog(d: LogDraft, api: Api): Promise<SubmitResult> {
       // Com `previous`, o servidor devolve também o Quero ver, a nota e o coração. Sem ele (gravado sem internet), só tira a sessão.
       if (diaryId) await (logged.previous ? api.undoWatch(diaryId, logged.previous) : api.deleteDiary(diaryId))
       if (created) await api.delete(filmId)   // filme novo desta gravação: some junto com a sessão
+      // O local novo também sai. Se outra sessão já o usa, o servidor recusa e ele fica, sem erro para a pessoa.
+      if (newPlace && locationId) await api.deleteWatchLocation(locationId).catch(() => undefined)
     },
   }
 }

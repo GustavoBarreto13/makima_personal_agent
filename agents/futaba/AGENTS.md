@@ -4,10 +4,11 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 
 ## Estrutura do Pacote
 
-- `schema_pg.sql` / `schema.py`: 9 tabelas PostgreSQL idempotentes com `ensure_schema()` sob advisory lock (`830_001`).
+- `schema_pg.sql` / `schema.py`: 11 tabelas PostgreSQL idempotentes com `ensure_schema()` sob advisory lock (`830_001`).
 - `models_pure.py`: Motor puro (sem banco/rede) — normalização, `total_minutes` híbrido (`GREATEST(steam + xbox, manual)`), `R$/h`, validação de nota (`0.5–5.0` passo `0.5`), transições de status/`100%`, datas em `America/Sao_Paulo` e roleta do Backlog.
 - `metadata.py`: Cliente IGDB v4 (Twitch OAuth `client_credentials` em memória) + tempo para zerar via `game_time_to_beats` do próprio IGDB (o HowLongToBeat passou a exigir desafio anti-robô; colunas seguem `hltb_*`: história=`hastily`, extras=`normally`, completo=`completely`) — (timeout 5s).
 - `tools.py`: Resolução de identidade multi-loja (`_resolve_game_identity`), CRUD, status/`100%`, sessões, Runs/NG+, Cofre, listas, tags, favoritos (max 4), `get_home`, `pick_backlog_game`, `get_upcoming_releases`, `create_game_reminder`.
+- `undo.py`: Desfazer do app (`with_undo`/`undo_changes`) para jogo, lista e vitrine.
 - `tools_stats.py`: `build_stats_payload` (puro) + `get_stats_payload` (`StatsPayload`) + `get_game_stats` (MCP).
 - `steam_sync.py`: Sync delta da Steam Web API + conquistas (`steam_sync_state`).
 - `xbox_auth.py` / `xbox_sync.py`: OAuth2 Microsoft + XBL/XSTS (tokens exclusivamente em `xbox_sync_state`) + TitleHub/UserStats/Achievements.
@@ -23,6 +24,9 @@ Agente especialista do ecossistema Makima para gerenciamento de catálogo de jog
 - `patch_game` valida tudo em memória e aplica num único `UPDATE` + `sync_people` (uma transação); aceita `recommender_person_ids`/`recommender_person_names` (0 matches → erro com `resolution`, várias → desambiguar).
 - `manual_minutes` é do usuário (editável) e **nunca é recalculado pela soma das sessões**: criar, editar, excluir ou restaurar sessão `manual`/`csv` soma só a diferença, na mesma transação (`_add_manual_minutes`, nunca abaixo de zero). Sessão de loja não mexe nele. `play_logs.minutes_taken` guarda quanto a exclusão tirou de verdade, para o Desfazer devolver o mesmo valor.
 - Excluir link do Cofre só marca `game_vault_items.deleted`; `restore_vault_item` (`POST /api/games/vault/{id}/restore`) desfaz. Toda leitura do Cofre filtra `deleted = FALSE`.
+- **Desfazer (`undo.py`)**: a rota embrulha a gravação em `with_undo`, que tira uma foto antes e outra depois e devolve `undo` (`path`, `changes` = `[antigo, novo]` só do que mudou, `mark`). O app manda `{steps: [undo, ...]}` para `POST /api/games/{id}/undo`, `/lists/{id}/undo` ou `/favorites/undo`; tudo volta em uma transação, ou 409 se o que mudou já mudou de novo. `mark` protege o conjunto status + datas + minutos + Runs + sessões, porque um depende do outro. Colunas escritas só pela sincronização ficam de fora. **Gravação nova em jogo, lista ou vitrine: embrulhe a rota e o botão aparece sozinho na tela** (`run` de `FutabaShell.tsx`). Desfazer a criação de um jogo apaga a linha de verdade, porque jogo só marcado como excluído nunca mais entra pelo sync.
+- Foto trocada ou removida vai para `game_images_old` por um dia (cada troca apaga as vencidas); é de lá que o Desfazer a traz.
+- `delete_game` é reversível por `restore_game`, também no MCP.
 - `add_game`/`update_play_log` aceitam `*_person_names`; `list_games(limit, offset)` devolve `total`/`offset`; `reorder_list(list_id, game_ids)` é atômico.
 - `build_stats_payload` segue o `StatsPayload` do DS (sem streaks nem "relíquias" por acessibilidade cognitiva); ano em andamento compara com o mesmo trecho do ano anterior.
 - `calendar_provider` usa tetos por categoria (300 sessões, 100 lançamentos, 100 marcos).

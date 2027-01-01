@@ -16,6 +16,7 @@ Usage:
 # Optional permite campos que podem ser None nos modelos Pydantic
 from datetime import date, datetime
 from typing import Literal, Optional
+from uuid import UUID
 
 # Imports do FastAPI para construir o router
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -27,7 +28,7 @@ from pydantic import BaseModel
 from webapp.backend.deps import require_user
 
 # ─── Tools da Akane — importadas diretamente (sem instanciar agente ADK) ────
-from agents.akane.diary_undo import restore_diary_entry, undo_log_watch
+from agents.akane.diary_undo import restore_diary_entry, undo_diary_edit, undo_log_watch, with_edit_undo
 from agents.akane.tools_stats import get_stats_payload
 from agents.akane.tools import (
     # ── Busca e catálogo ───────────────────────────────────────────────────────
@@ -74,6 +75,9 @@ from agents.akane.tools import (
     create_watch_location,
     list_watch_locations,
 )
+from agents.akane.undo import (
+    delete_unused_location, restore_list, restore_movie, restore_vault_item, undo_change, with_undo,
+)
 
 
 # ─── Helper de resultado ────────────────────────────────────────────────────
@@ -92,8 +96,10 @@ def _check_result(result: dict) -> dict:
         O mesmo dict de resultado se status for "ok".
 
     Raises:
-        HTTPException: 400 se status == "error".
+        HTTPException: 400 se status == "error"; 409 se o item mudou depois (Desfazer).
     """
+    if result.get("conflict"):
+        raise HTTPException(status_code=409, detail=result["message"])
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message", "Erro desconhecido."))
     return result
@@ -143,6 +149,71 @@ class PreviousFilm(BaseModel):
 class UndoWatchBody(BaseModel):
     """Corpo para desfazer o registro de uma sessão."""
     previous: PreviousFilm
+
+
+class FilmFields(BaseModel):
+    """Colunas do filme que uma mudança pode trocar. Só as enviadas contam."""
+    status: Literal["watchlist", "watched"] = "watchlist"
+    watchlist_added_at: Optional[datetime] = None
+    tmdb_id: Optional[int] = None
+    imdb_id: Optional[str] = None
+    title: str = ""
+    normalizado: str = ""
+    year: Optional[int] = None
+    director: Optional[list[str]] = None
+    genres: Optional[list[str]] = None
+    runtime: Optional[int] = None
+    overview: Optional[str] = None
+    original_language: Optional[str] = None
+    countries: Optional[list[str]] = None
+    poster_url: Optional[str] = None
+    backdrop_url: Optional[str] = None
+    poster_palette: Optional[str] = None
+
+
+class FilmChange(BaseModel):
+    """O filme antes e depois de uma mudança, como ela devolveu em `previous`."""
+    before: FilmFields
+    after: FilmFields
+
+
+class UndoFilmBody(BaseModel):
+    """Corpo para desfazer uma mudança no filme."""
+    previous: FilmChange
+
+
+class SessionFields(BaseModel):
+    """Campos da sessão que a edição pode trocar."""
+    watched_date: date
+    rating: Optional[float] = None
+    rewatch: Optional[bool] = None
+    review: Optional[str] = None
+    tags: Optional[list[str]] = None
+    watch_location_id: Optional[str] = None
+
+
+class FilmCount(BaseModel):
+    """Contagem de sessões e "visto por último" do filme."""
+    times_watched: int = 0
+    last_watched_date: Optional[date] = None
+
+
+class SessionPhoto(BaseModel):
+    """A sessão, as pessoas dela e a contagem do filme num momento."""
+    session: SessionFields
+    people: list[str]
+    film: FilmCount
+
+
+class SessionChange(BaseModel):
+    """A sessão antes e depois de uma edição, como ela devolveu em `previous`."""
+    before: SessionPhoto
+    after: SessionPhoto
+
+
+class UndoDiaryEditBody(BaseModel):
+    """Corpo para desfazer a edição de uma sessão."""
+    previous: SessionChange
 
 
 class WatchLocationBody(BaseModel):
@@ -207,6 +278,37 @@ class AddVaultItemBody(BaseModel):
     source: Optional[str] = None       # Domínio de exibição (derivado da URL se não informado)
 
 
+class KeptList(BaseModel):
+    """Os campos de uma lista excluída."""
+    name: str
+    description: str = ""
+    accent: Optional[str] = None
+    ranked: Optional[bool] = None
+    created_at: datetime
+
+
+class KeptListItem(BaseModel):
+    """Um filme de uma lista excluída e a posição dele."""
+    movie_id: str
+    position: Optional[int] = None
+
+
+class RestoreListBody(BaseModel):
+    """O `kept` que a exclusão da lista devolveu."""
+    list: KeptList
+    items: list[KeptListItem]
+
+
+class RestoreVaultBody(BaseModel):
+    """O `kept` que a remoção do item do Cofre devolveu."""
+    movie_id: str
+    type: Literal["video", "article", "essay", "review"]
+    title: str
+    url: Optional[str] = None
+    source: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
 class RefreshMetadataBody(BaseModel):
     """Corpo da requisição para rebuscar metadados de um filme no TMDB (spec 050)."""
     tmdb_id: Optional[int] = None  # Se informado, aplica esse candidato (troca de match)
@@ -259,6 +361,12 @@ def list_watch_locations_endpoint(q: str = "", user: dict = Depends(require_user
 def create_watch_location_endpoint(body: WatchLocationBody, user: dict = Depends(require_user)) -> dict:
     """Criar ou reutilizar um local incremental."""
     return _check_result(create_watch_location(body.name, body.kind))
+
+
+@router.delete("/watch-locations/{location_id}")
+def delete_watch_location_endpoint(location_id: str, user: dict = Depends(require_user)) -> dict:
+    """Desfazer o cadastro de um local (409 se alguma sessão já o usa)."""
+    return _check_result(delete_unused_location(location_id))
 
 
 @router.get("/tmdb/search")
@@ -583,6 +691,18 @@ def delete_list_endpoint(list_id: str, user: dict = Depends(require_user)) -> di
     return _check_result(delete_list(list_id=list_id))
 
 
+@router.post("/lists/{list_id}/restore")
+def restore_list_endpoint(list_id: UUID, body: RestoreListBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a exclusão de uma lista.
+
+    Args:
+        list_id: UUID da lista excluída.
+        body: O `kept` que a exclusão devolveu.
+        user: Usuário autenticado.
+    """
+    return _check_result(restore_list(str(list_id), body.model_dump(mode="json")))
+
+
 @router.post("/lists/{list_id}/items", status_code=201)
 def add_to_list_endpoint(
     list_id: str,
@@ -644,6 +764,18 @@ def delete_vault_endpoint(vault_id: str, user: dict = Depends(require_user)) -> 
     return _check_result(delete_vault_item(vault_id=vault_id))
 
 
+@router.post("/vault/{vault_id}/restore")
+def restore_vault_endpoint(vault_id: str, body: RestoreVaultBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a remoção de um item do Cofre.
+
+    Args:
+        vault_id: ID do item removido.
+        body: O `kept` que a remoção devolveu.
+        user: Usuário autenticado.
+    """
+    return _check_result(restore_vault_item(vault_id, body.model_dump(mode="json")))
+
+
 # ── Diário — diary/{diary_id} como path fixo antes de /{movie_id} ────────────
 #
 # IMPORTANTE: "/diary/reorder" precisa ser registrado ANTES de "/diary/{diary_id}"
@@ -683,9 +815,9 @@ def update_diary_endpoint(
         user: Usuário autenticado.
 
     Returns:
-        Dict com a sessão atualizada e os agregados recalculados do filme.
+        Dict com a sessão atualizada, os agregados recalculados do filme e `previous` (para o Desfazer).
     """
-    return _check_result(update_diary_entry(
+    return _check_result(with_edit_undo(diary_id, lambda: update_diary_entry(
         diary_id=diary_id,
         watched_date=body.watched_date,
         rating=body.rating,
@@ -695,7 +827,19 @@ def update_diary_endpoint(
         companion_ids=body.companion_ids if "companion_ids" in body.model_fields_set else None,
         watch_location_id=body.watch_location_id,
         set_watch_location="watch_location_id" in body.model_fields_set,
-    ))
+    )))
+
+
+@router.post("/diary/{diary_id}/undo-edit")
+def undo_diary_edit_endpoint(diary_id: str, body: UndoDiaryEditBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a edição de uma sessão (409 se ela mudou de novo depois).
+
+    Args:
+        diary_id: ID da sessão editada.
+        body: O `previous` que veio na resposta da edição.
+        user: Usuário autenticado.
+    """
+    return _check_result(undo_diary_edit(diary_id, body.previous.model_dump(mode="json")))
 
 
 @router.delete("/diary/{diary_id}", status_code=200)
@@ -863,7 +1007,7 @@ def refresh_metadata_endpoint(
         HTTPException: 400 se o filme não existir ou o TMDB não retornar dados
             (nesse caso, nenhuma coluna é alterada).
     """
-    return _check_result(refresh_movie_metadata(movie_id=movie_id, tmdb_id=body.tmdb_id))
+    return _check_result(with_undo(movie_id, lambda: refresh_movie_metadata(movie_id=movie_id, tmdb_id=body.tmdb_id)))
 
 
 @router.patch("/{movie_id}/catalog")
@@ -881,7 +1025,7 @@ def update_catalog_endpoint(
         body: Campos a atualizar (todos opcionais).
         user: Usuário autenticado.
     """
-    return _check_result(update_movie_catalog(
+    return _check_result(with_undo(movie_id, lambda: update_movie_catalog(
         movie_id=movie_id,
         title=body.title,
         year=body.year,
@@ -889,7 +1033,31 @@ def update_catalog_endpoint(
         genres=body.genres,
         runtime=body.runtime,
         overview=body.overview,
-    ))
+    )))
+
+
+@router.post("/{movie_id}/undo")
+def undo_film_endpoint(movie_id: str, body: UndoFilmBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer uma mudança no filme: situação, dados editados ou troca pelo TMDB (409 se ele mudou de novo depois).
+
+    Args:
+        movie_id: ID do filme.
+        body: O `previous` que veio na resposta da mudança.
+        user: Usuário autenticado.
+    """
+    # exclude_unset: só voltam as colunas que a mudança trocou.
+    return _check_result(undo_change(movie_id, body.previous.model_dump(mode="json", exclude_unset=True)))
+
+
+@router.post("/{movie_id}/restore")
+def restore_movie_endpoint(movie_id: str, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a exclusão de um filme: ele volta com diário, listas, Cofre e vitrine.
+
+    Args:
+        movie_id: ID do filme excluído.
+        user: Usuário autenticado.
+    """
+    return _check_result(restore_movie(movie_id))
 
 
 @router.patch("/{movie_id}/rating")
@@ -937,7 +1105,7 @@ def update_status_endpoint(
         body: Novo status ('watchlist' | 'watched').
         user: Usuário autenticado.
     """
-    return _check_result(update_movie_status(movie_id=movie_id, status=body.status))
+    return _check_result(with_undo(movie_id, lambda: update_movie_status(movie_id=movie_id, status=body.status)))
 
 
 @router.patch("/{movie_id}/notes")

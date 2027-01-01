@@ -5,6 +5,7 @@ import { Button, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Modal
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { undoWith } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 
 // Modal "Adicionar à lista": mostra as listas existentes (um toque adiciona) e permite criar uma nova já com o filme.
@@ -17,16 +18,21 @@ export function AddToListModal({ movieId, title, onClose }: { movieId: string; t
   const [busy, setBusy] = useState(false)
 
   // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa e fecha o modal.
-  const finish = (listName: string) => {
+  const finish = (listName: string, undo: () => Promise<unknown>) => {
     akane.reload()
-    toast(`${title} entrou em “${listName}”`, { tone: 'success' })
+    toast(`${title} entrou em “${listName}”`, { tone: 'success', undo: undoWith(undo, akane.reload) })
     onClose()
   }
 
   // Adiciona o movie a uma lista que já existe; em erro mantém o modal aberto mostrando a causa.
   const add = async (listId: string, listName: string) => {
     setBusy(true)
-    try { await akaneApi.addToList(listId, movieId); finish(listName) }
+    try {
+      const { already } = await akaneApi.addToList(listId, movieId)
+      // Já estava lá: nada mudou. Um Desfazer aqui tiraria o filme que a pessoa pôs antes.
+      if (already) { toast(`${title} já estava em “${listName}”`); onClose(); return }
+      finish(listName, () => akaneApi.removeFromList(listId, movieId))
+    }
     catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível adicionar à lista.'); setBusy(false) }
   }
 
@@ -36,10 +42,10 @@ export function AddToListModal({ movieId, title, onClose }: { movieId: string; t
     if (!n) { setError('Dê um nome à lista.'); return }
     setBusy(true)
     try {
-      const made = await akaneApi.createList({ name: n })
-      if (!made.id) throw new Error('Não foi possível criar a lista.')
-      await akaneApi.addToList(made.id, movieId)
-      finish(n)
+      const { id } = await akaneApi.createList({ name: n })
+      if (!id) throw new Error('Não foi possível criar a lista.')
+      await akaneApi.addToList(id, movieId)
+      finish(n, () => akaneApi.deleteList(id))   // a lista nasceu agora: desfazer tira a lista inteira
     } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível criar a lista.'); setBusy(false) }
   }
 

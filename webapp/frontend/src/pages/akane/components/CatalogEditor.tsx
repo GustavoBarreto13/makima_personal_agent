@@ -7,6 +7,7 @@ import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { undoWith } from '../lib/undo'
 import type { Movie } from '../types'
 
 // Converte o texto do campo em número; campo vazio vira null (= "não informado"), não 0.
@@ -42,11 +43,11 @@ export function CatalogEditor({ movie, onClose }: { movie: Movie; onClose: () =>
     if (Object.keys(e).length) return
     setSaving(true)
     try {
-      await akaneApi.updateCatalog(movie.id, {
+      const { previous } = await akaneApi.updateCatalog(movie.id, {
         title: title.trim(), ...(y !== null ? { year: y } : {}), ...(r !== null ? { runtime: r } : {}), director, genres, overview,
       })
       akane.reload()
-      toast('Dados do filme atualizados', { tone: 'success' })
+      toast('Dados do filme atualizados', { tone: 'success', undo: previous && undoWith(() => akaneApi.undoChange(movie.id, previous), akane.reload) })
       kept.done()
       onClose()
     } catch (err) {

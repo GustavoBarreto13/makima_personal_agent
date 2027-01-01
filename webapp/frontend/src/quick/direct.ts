@@ -39,7 +39,8 @@ const WRITES: Record<string, Write> = {
   },
   play: {
     path: '/api/games/logs', body: (a) => ({ game_id: a.game_id, duration_minutes: a.duration_minutes }), done: 'Sessão de jogo registrada',
-    undo: (r) => `/api/games/logs/${(r.log as { id: string }).id}`,
+    // Jogar também muda status e datas do jogo: o servidor diz onde desfazer e devolve tudo.
+    undo: (r) => `/api/games${(r.undo as { path: string }).path}`, undoBody: (r) => ({ steps: [r.undo] }),
   },
   'add-movie': { path: '/api/movies', body: (a) => ({ tmdb_id: a.tmdb_id, status: 'watchlist' }), done: 'Filme na lista para assistir', undo: (r) => `/api/movies/${r.id}`,
     // `merged`: o filme já era seu. Desfazer aqui apagaria o registro antigo, com as sessões.

@@ -588,7 +588,7 @@ Todos os endpoints exigem autenticação. Chamam as tools da Frieren (`agents/fr
 | `POST` | `/api/books/{book_id}/log` | Registra sessão de leitura (devolve 201). | Body: `LogReadingBody` |
 | `POST` | `/api/books/{book_id}/finish` | Marca livro como lido. | Body: `FinishBookBody` |
 | `PATCH` | `/api/books/{book_id}/status` | Atualiza status do livro. | Body: `UpdateStatusBody` |
-| `POST` | `/api/books/{book_id}/undo` | Desfaz uma ou mais gravações, todas ou nenhuma: devolve situação, datas, nota, releitura e sessões. `409` se o livro mudou depois. | `{steps: [undo, …]}`, na ordem das gravações; cada `undo` vem na resposta de `/log`, `/finish`, `/status` e `/metadata` (nesta, só nota e datas) |
+| `POST` | `/api/books/{book_id}/undo` | Desfaz uma ou mais gravações, todas ou nenhuma: devolve situação, datas, nota, releitura, dados editados e sessões criadas ou corrigidas. `409` se o livro mudou depois. | `{steps: [undo, …]}`, na ordem das gravações. Devolvem `undo`: `log`, `finish`, `status`, `reread` (iniciar e cancelar), `metadata` e a edição de sessão |
 | `POST` | `/api/books/{book_id}/reread` | Inicia uma releitura de um livro lido (`is_rereading`, nova rodada `current_cycle`). | — |
 | `DELETE` | `/api/books/{book_id}/reread` | Cancela a releitura em andamento sem apagar as sessões. | — |
 | `POST` | `/api/books/sync-mal` | Sincroniza os mangás com a lista do MyAnimeList (pull; o push sai sozinho das tools). Devolve o resumo (`created`/`updated`/`skipped`/`errors`); **502** se o MAL não responder. | Body: `{full: bool}` |
@@ -620,8 +620,8 @@ Todos os endpoints exigem autenticação. Chamam as tools da Frieren (`agents/fr
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
 | `GET` | `/api/books/{book_id}/bullets` | Lista as marcações do livro (ordenadas por posição). | — |
-| `POST` | `/api/books/{book_id}/bullets` | Cria marcação colorida (devolve 201). | Body: `CreateBulletBody` `{content, color, page_number?}` |
-| `PATCH` | `/api/books/bullets/{bullet_id}` | Edita marcação (só campos enviados). | Body: `UpdateBulletBody` |
+| `POST` | `/api/books/{book_id}/bullets` | Cria marcação colorida (devolve 201). `position` só no Desfazer da exclusão. | Body: `CreateBulletBody` `{content, color, page_number?, position?}` |
+| `PATCH` | `/api/books/bullets/{bullet_id}` | Edita marcação (só campos enviados). `page_number: null` tira a página. | Body: `UpdateBulletBody` |
 | `DELETE` | `/api/books/bullets/{bullet_id}` | Remove marcação. | — |
 
 > `color` ∈ `rosa` \| `amarelo` \| `verde` \| `azul` \| `laranja`.
@@ -1137,6 +1137,7 @@ metadados do TMDB e sincronização opcional com o Letterboxd (RSS). Contrato de
 | `GET` | `/api/movies/diary` | Diário de sessões em ordem cronológica decrescente. | `?limit=N` |
 | `GET` | `/api/movies/watch-locations` | Sugestões incrementais de locais, ordenadas por uso e nome. | `?q=texto` |
 | `POST` | `/api/movies/watch-locations` | Cria ou reutiliza local normalizado; `kind` é `cinema` ou `streaming`. | Body: `{name, kind}` |
+| `DELETE` | `/api/movies/watch-locations/{location_id}` | Desfaz o cadastro de um local. `409` se alguma sessão já o usa. | — |
 | `GET` | `/api/movies/home` | Todos os blocos da tela Início numa única chamada. | — |
 | `GET` | `/api/movies/stats` | Estatísticas + Rewind no contrato `StatsPayload` (spec 072): `kpis` com `prev` do mesmo trecho do ano anterior, `daily`/`monthly` (sessões), `distribution` (notas por filme distinto), `rankings` (gêneros, diretores, décadas, países, idiomas, companhia — contam filmes distintos), `records`, `moments`; a extensão `first_year` limita o seletor de ano. Substituiu o antigo `/stats` e o `/rewind`. | `?year=YYYY&month=1-12` |
 | `GET` | `/api/movies/heatmap` | Sessões por dia do ano (para o heatmap). | `?year=YYYY` |
@@ -1154,8 +1155,9 @@ metadados do TMDB e sincronização opcional com o Letterboxd (RSS). Contrato de
 | `POST` | `/api/movies/lists` | Cria uma lista/coleção (devolve 201). | Body: `CreateListBody` |
 | `GET` | `/api/movies/lists/{list_id}` | Detalhe de uma lista com seus filmes. | — |
 | `PATCH` | `/api/movies/lists/{list_id}` | Atualiza campos da lista (todos opcionais). | Body: `UpdateListBody` |
-| `DELETE` | `/api/movies/lists/{list_id}` | Remove a lista e seus itens (CASCADE). | — |
-| `POST` | `/api/movies/lists/{list_id}/items` | Adiciona um filme à lista (devolve 201). | Body: `AddToListBody` |
+| `DELETE` | `/api/movies/lists/{list_id}` | Remove a lista e seus itens (CASCADE). Devolve a cópia em `kept`. | — |
+| `POST` | `/api/movies/lists/{list_id}/restore` | Desfaz a exclusão: a lista volta com o mesmo ID, cor, data e ordem. | Body: o `kept` da exclusão |
+| `POST` | `/api/movies/lists/{list_id}/items` | Adiciona um filme à lista (devolve 201). `already: true` se ele já estava nela (a posição fica). | Body: `AddToListBody` |
 | `DELETE` | `/api/movies/lists/{list_id}/items/{movie_id}` | Remove um filme da lista. | — |
 
 ### Detalhe e ações por filme
@@ -1164,21 +1166,25 @@ metadados do TMDB e sincronização opcional com o Letterboxd (RSS). Contrato de
 |---|---|---|---|
 | `GET` | `/api/movies/{movie_id}` | Detalhe completo: metadados + people + Cofre + diário (aceita fuzzy match). | — |
 | `POST` | `/api/movies/{movie_id}/watch` | Registra uma sessão de visualização (devolve 201), com `companion_ids` e `watch_location_id` opcionais. | Body: `LogWatchBody` |
-| `POST` | `/api/movies/{movie_id}/refresh-metadata` | "Buscar Dados" (spec 050) — rebusca metadados no TMDB e sobrescreve os campos de catálogo; nunca toca em dado pessoal. `tmdb_id` opcional aplica um candidato específico (troca de match). | Body: `RefreshMetadataBody` |
-| `PATCH` | `/api/movies/{movie_id}/catalog` | Edita manualmente os campos de catálogo (título, ano, diretor, gêneros, duração, sinopse) — spec 050. | Body: `UpdateMovieCatalogBody` |
+| `POST` | `/api/movies/{movie_id}/refresh-metadata` | "Buscar Dados" (spec 050) — rebusca metadados no TMDB e sobrescreve os campos de catálogo; nunca toca em dado pessoal. `tmdb_id` opcional aplica um candidato específico (troca de match). Devolve `previous`. | Body: `RefreshMetadataBody` |
+| `PATCH` | `/api/movies/{movie_id}/catalog` | Edita manualmente os campos de catálogo (título, ano, diretor, gêneros, duração, sinopse) — spec 050. Devolve `previous`. | Body: `UpdateMovieCatalogBody` |
 | `PATCH` | `/api/movies/{movie_id}/rating` | Define a nota atual do filme. | Body: `RatingBody` |
 | `PATCH` | `/api/movies/{movie_id}/like` | Marca/desmarca o coração (curtir). | Body: `LikeBody` |
-| `PATCH` | `/api/movies/{movie_id}/status` | Atualiza o status (watchlist ↔ watched). | Body: `StatusBody` |
+| `PATCH` | `/api/movies/{movie_id}/status` | Atualiza o status (watchlist ↔ watched). Devolve `previous`. | Body: `StatusBody` |
+| `POST` | `/api/movies/{movie_id}/undo` | Desfaz mudança de situação, edição de dados ou troca pelo TMDB. `409` se o filme mudou de novo depois. | Body: `{previous}` |
+| `POST` | `/api/movies/{movie_id}/restore` | Desfaz a exclusão: volta com diário, listas, Cofre e vitrine. `409` se o mesmo filme foi adicionado de novo. | — |
 | `PATCH` | `/api/movies/{movie_id}/notes` | Atualiza as anotações soltas do filme. | Body: `NotesBody` |
 | `DELETE` | `/api/movies/{movie_id}` | Soft delete (preserva o diário). | — |
 | `GET` | `/api/movies/{movie_id}/vault` | Itens do Cofre do filme. | — |
 | `POST` | `/api/movies/{movie_id}/vault` | Adiciona um item ao Cofre (devolve 201). | Body: `AddVaultItemBody` |
-| `DELETE` | `/api/movies/vault/{vault_id}` | Remove um item do Cofre. | — |
+| `DELETE` | `/api/movies/vault/{vault_id}` | Remove um item do Cofre. Devolve a cópia em `kept`. | — |
+| `POST` | `/api/movies/vault/{vault_id}/restore` | Desfaz a remoção: o item volta com o mesmo ID e lugar. | Body: o `kept` da remoção |
 | `PATCH` | `/api/movies/diary/reorder` | Reordena sessões de um mesmo dia (spec 050) — registrada antes de `/diary/{diary_id}` para não colidir com o path param. | Body: `ReorderDiaryBody` |
 | `PATCH` | `/api/movies/diary/{diary_id}` | Edita sessão e contexto: campo omitido preserva; `companion_ids: []` remove acompanhantes e `watch_location_id: null` remove local. | Body: `UpdateDiaryEntryBody` |
 | `DELETE` | `/api/movies/diary/{diary_id}` | Remove uma sessão do diário e recalcula contadores. | — |
 | `POST` | `/api/movies/diary/{diary_id}/restore` | Desfaz a exclusão: a sessão volta com a mesma origem, pessoas e ordem do dia. | — |
 | `POST` | `/api/movies/diary/{diary_id}/undo` | Desfaz um registro: tira a sessão e devolve estado, nota, coração e datas do filme. | Body: `{previous}`, como veio em `POST /{movie_id}/watch` |
+| `POST` | `/api/movies/diary/{diary_id}/undo-edit` | Desfaz a edição de uma sessão (pessoas, local, data e "visto por último"). `409` se ela mudou de novo depois. | Body: `{previous}`, como veio em `PATCH /diary/{diary_id}` |
 
 ---
 
@@ -1213,8 +1219,9 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 | `POST` | `/api/animes/lists` | Cria uma lista/coleção. | Body: `CreateListBody` |
 | `GET` | `/api/animes/lists/{list_id}` | Detalhe de uma lista + animes que a compõem. | — |
 | `PATCH` | `/api/animes/lists/{list_id}` | Atualiza campos (só os informados). | Body: `UpdateListBody` |
-| `DELETE` | `/api/animes/lists/{list_id}` | Remove a lista (cascade nos itens). | — |
-| `POST` | `/api/animes/lists/{list_id}/items` | Adiciona um anime à lista (idempotente por posição). | Body: `AddToListBody` |
+| `DELETE` | `/api/animes/lists/{list_id}` | Remove a lista (cascade nos itens). Devolve a lista inteira em `previous`. | — |
+| `POST` | `/api/animes/lists/restore` | Desfaz a exclusão: a lista volta com o mesmo ID, cor, data e posições (201). `409` se ela já voltou. | Body: o `previous` da exclusão |
+| `POST` | `/api/animes/lists/{list_id}/items` | Adiciona um anime à lista (idempotente por posição). `created: false` se ele já estava nela (a posição só muda se for enviada). | Body: `AddToListBody` |
 | `DELETE` | `/api/animes/lists/{list_id}/items/{anime_id}` | Remove um anime da lista. | — |
 
 ### Etiquetas (spec 054)
@@ -1232,7 +1239,7 @@ Contrato detalhado: `specs/021-marin-animes/contracts/api-anime.md`.
 | `GET` | `/api/animes/{anime_id}` | Detalhes completos (aceita UUID, `mal_id` ou título fuzzy). | — |
 | `GET` | `/api/animes/{anime_id}/episodes` | Episódios paginados (12 por página). | `?page=N` |
 | `POST` | `/api/animes/{anime_id}/log` | Registra uma sessão de episódios assistidos (devolve 201). A resposta traz `previous`, usado para desfazer. | Body: `LogWatchBody` |
-| `POST` | `/api/animes/{anime_id}/undo` | Desfaz a sessão recém-registrada: devolve progresso, situação, datas e rodada. `409` se o anime mudou depois. | `{log_id, previous}` |
+| `POST` | `/api/animes/{anime_id}/undo` | Desfaz uma gravação: registrar ou apagar sessão, situação, nota, etiqueta, iniciar ou cancelar rewatch. `409` se o anime mudou depois. | `{previous, log_id?}`: o `previous` que a gravação devolveu; `log_id` só ao desfazer um registro |
 | `PATCH` | `/api/animes/{anime_id}/status` | Atualiza o status do anime na lista. | Body: `StatusBody` |
 | `PATCH` | `/api/animes/{anime_id}/score` | Define a nota pessoal (escala MAL: 0–10, passo 0.5; 0 remove). O front mostra em estrelas e converte (meia estrela = 1 ponto). | Body: `ScoreBody` |
 | `PATCH` | `/api/animes/{anime_id}/notes` | Salva o Caderno da Marin — anotações soltas (spec 054). Texto vazio limpa. | Body: `NotesBody` |
@@ -1883,4 +1890,6 @@ Todas as rotas exigem `require_user` (dado de saúde, nada público). Dia e refe
 Todas as rotas exigem `require_user`. Principais: `GET /api/games?limit&offset` (devolve `total`), `POST /api/games`, `PATCH /api/games/{id}` (transacional; `recommender_person_ids|names`), `POST /api/games/logs` (`person_ids|person_names`), `PATCH|DELETE /api/games/logs/{id}` + `/restore` (somam ou tiram só a diferença de `manual_minutes`), runs, cofre (`DELETE /api/games/vault/{id}` é reversível por `POST /api/games/vault/{id}/restore`), favoritos, listas (`PUT /lists/{id}/order` com `{game_ids}`), `GET /api/games/stats?year&month` (`StatsPayload`; `month` 1–12), `GET /api/games/sync/status` e `POST /api/games/sync/{steam|xbox}` (sincronização manual). Hub: jogos em andamento em `/api/hub/summary`, fonte "Jogos" em `/api/hub/search`.
 
 Edição da ficha: `POST /api/games/{id}/match` (`{igdb_id}` — "Trocar jogo"; 400 se outro jogo já usa esse IGDB), `POST|DELETE /api/games/{id}/image/{cover|backdrop}` (multipart `file`; JPEG/PNG/WebP ≤ 2 MB, tipo validado pelo conteúdo; guarda em `game_images` e aponta `cover_url`/`backdrop_url` para `/media/games/{id}/{kind}?v=…`) e `GET /media/games/{id}/{cover|backdrop}` (**pública**, só imagem, cache imutável — o `<img>` do app não manda token). `PATCH` aceita `date_started`/`date_finished` (vazio limpa).
+
+Desfazer: as gravações devolvem `undo: {path, changes, mark}` (só a diferença, com valor antigo e novo) e o app manda de volta `{steps: [undo, …]}`, na ordem, todos ou nenhum. Rotas: `POST /api/games/{id}/undo` (ficha, sessão, run, foto, pessoas; responde `gone: true` se o jogo tinha acabado de entrar e saiu), `POST /api/games/lists/{id}/undo` (inclusive lista excluída) e `POST /api/games/favorites/undo`. `409` se algo mudou depois. Jogo que já existia não devolve `undo`.
 

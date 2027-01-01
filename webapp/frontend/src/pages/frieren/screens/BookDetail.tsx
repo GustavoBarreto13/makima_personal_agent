@@ -106,7 +106,7 @@ export function BookDetail({ id }: { id: string }) {
     try {
       await frierenApi.like(book.id, next)
       frieren.reload()
-      toast(next ? 'Curtido' : 'Curtida removida', { undo: () => { void frierenApi.like(book.id, !next).then(frieren.reload) } })
+      toast(next ? 'Curtido' : 'Curtida removida', { undo: undoAction(() => frierenApi.like(book.id, !next), frieren.reload) })
     } catch { toast('Não foi possível curtir agora.', { tone: 'error' }) }
   }
 
@@ -118,7 +118,7 @@ export function BookDetail({ id }: { id: string }) {
     try {
       await frierenApi.setFavorites(next)
       frieren.reload()
-      toast(isFav ? 'Saiu da vitrine' : 'Entrou na vitrine de favoritos', { tone: 'success', undo: () => { void frierenApi.setFavorites(favIds).then(frieren.reload) } })
+      toast(isFav ? 'Saiu da vitrine' : 'Entrou na vitrine de favoritos', { tone: 'success', undo: undoAction(() => frierenApi.setFavorites(favIds), frieren.reload) })
     } catch { toast('Não foi possível mudar a vitrine.', { tone: 'error' }) }
   }
 
@@ -142,24 +142,19 @@ export function BookDetail({ id }: { id: string }) {
   // Releitura abre um novo ciclo de leitura, sem apagar as sessões do ciclo anterior.
   const beginReread = async () => {
     try {
-      await frierenApi.startReread(book.id)
+      const done = await frierenApi.startReread(book.id)
       frieren.reload()
-      toast(`Releitura de ${book.title} iniciada`, { tone: 'success' })
+      toast(`Releitura de ${book.title} iniciada`, { tone: 'success', undo: undoAction(undoOf(frierenApi, book.id, [done]), frieren.reload) })
     } catch { toast('Não foi possível iniciar a releitura.', { tone: 'error' }) }
   }
 
   // Cancelar a releitura volta o livro a "lido"; as sessões registradas no ciclo continuam no diário.
+  // Não pergunta antes: nada se perde, e o Desfazer devolve a releitura.
   const stopReread = async () => {
-    const ok = await confirm({
-      title: `Cancelar releitura de “${book.title}”?`,
-      body: 'O livro volta ao estado lido. As sessões já registradas continuam salvas no diário.',
-      confirmLabel: 'Cancelar releitura',
-    })
-    if (!ok) return
     try {
-      await frierenApi.cancelReread(book.id)
+      const done = await frierenApi.cancelReread(book.id)
       frieren.reload()
-      toast('Releitura cancelada')
+      toast('Releitura cancelada', { undo: undoAction(undoOf(frierenApi, book.id, [done]), frieren.reload) })
     } catch { toast('Não foi possível cancelar a releitura.', { tone: 'error' }) }
   }
 

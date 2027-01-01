@@ -3,14 +3,15 @@
 // Só os campos alterados vão para o servidor; esvaziar um campo opcional apaga o valor (antes não havia como
 // tirar uma nota ou uma data). Ctrl+Enter salva.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button, CancelButton, DatePicker, Field, Icon, Img, Input, Modal, MoreFields, NumberInput, RateInput, Select, Textarea } from '../../../design'
 import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { useFrieren } from '../context'
-import { frierenApi, type MetadataPatch } from '../frierenApi'
+import { frierenApi, type MetadataPatch, type UndoStep } from '../frierenApi'
 import { normalizeUrl } from '../lib/normalize'
 import { STATUS, STATUS_ORDER } from '../lib/status'
+import { undoAction, undoOf } from '../lib/submit'
 import { asFormat, asUnit, defaultUnitFor, FORMATS, formatLabel, totalLabel, UNITS, unitName, validateRange, type BookFormat, type ProgressUnit } from '../lib/units'
 import { UnitRangeFields } from './UnitRangeFields'
 import type { ApiBookDetail, BookStatus } from '../types'
@@ -137,6 +138,9 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
   const [f, setF] = useState<FormState>(initial)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  // Respostas das gravações, na ordem: dizem como desfazer tudo junto. Ficam guardadas entre tentativas: se a situação
+  // falhar depois de os dados serem gravados, salvar de novo ainda desfaz desde o começo.
+  const answers = useRef<{ undo?: UndoStep }[]>([])
   // Atualiza campos do formulário e limpa os erros de validação.
   const set = (patch: Partial<FormState>) => { setF((cur) => ({ ...cur, ...patch })); setErrors({}) }
 
@@ -171,15 +175,15 @@ export function BookForm({ book, onClose }: { book: ApiBookDetail; onClose: () =
       const patch = buildPatch(initial, f)
       // Livro com sessões: a troca de unidade vai confirmada pelo próprio formulário (o aviso fica no campo).
       if (patch.progress_unit && hasSessions) patch.allow_unit_change = true
-      if (Object.keys(patch).length) await frierenApi.updateMetadata(book.id, patch)
+      if (Object.keys(patch).length) answers.current.push(await frierenApi.updateMetadata(book.id, patch))
       // O status vai à parte: o servidor ajusta as datas junto (início ao ler, data do abandono…).
       if (f.status !== initial.status) {
-        await frierenApi.setStatus(book.id, f.status)
+        answers.current.push(await frierenApi.setStatus(book.id, f.status))
         // Lido com a data apagada de propósito ("li há anos"): o servidor pôs hoje, então tira.
-        if (f.status === 'lido' && !f.date_finished) await frierenApi.updateMetadata(book.id, { clear: ['date_finished'] })
+        if (f.status === 'lido' && !f.date_finished) answers.current.push(await frierenApi.updateMetadata(book.id, { clear: ['date_finished'] }))
       }
       frieren.reload()
-      toast('Livro atualizado', { tone: 'success' })
+      toast('Livro atualizado', { tone: 'success', undo: undoAction(undoOf(frierenApi, book.id, answers.current), frieren.reload) })
       kept.done()
       onClose()
     } catch (err) {

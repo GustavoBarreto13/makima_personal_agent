@@ -37,8 +37,10 @@ export function ResumeRow({ item, go, refresh, hide, onDismiss }: {
         const change = await maiApi.setEpisode(p.id, p.season!, p.episode, true)
         saved('Episódio marcado', () => maiApi.undo(p.id, change), refresh)
       } else {
-        const { log_id } = await marinApi.logWatch(p.id, { ep_start: p.episode, ep_end: p.episode, watched_date: todayISO() })
-        saved('Episódio marcado', () => marinApi.deleteLog(log_id!), refresh)
+        const { log_id, previous } = await marinApi.logWatch(p.id, { ep_start: p.episode, ep_end: p.episode, watched_date: todayISO() })
+        // Marcar também muda situação e datas do anime, e o servidor devolve tudo com `previous`. Sem ele (ficou na fila,
+        // sem internet), basta tirar a sessão.
+        saved('Episódio marcado', () => (previous ? marinApi.undoLog(p.id, log_id!, previous) : marinApi.deleteLog(log_id!)), refresh)
       }
     } catch (e) {
       failed(e)
@@ -77,8 +79,9 @@ function PagesSheet({ title, href, pages, go, refresh, onClose }: {
     if (!value || error || busy) return
     setBusy(true)
     try {
-      const { log_id } = await frierenApi.log(pages.id, { current_page: n, log_date: todayISO() })
-      saved('Leitura registrada', () => frierenApi.deleteSession(pages.id, log_id!), refresh)
+      const { log_id, undo } = await frierenApi.log(pages.id, { current_page: n, log_date: todayISO() })
+      // Igual ao episódio: `undo` devolve também a situação e as datas do livro.
+      saved('Leitura registrada', () => (undo ? frierenApi.undo(pages.id, [undo]) : frierenApi.deleteSession(pages.id, log_id!)), refresh)
       onClose()
     } catch (e) {
       failed(e)

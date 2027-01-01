@@ -5,11 +5,10 @@ import { Button, Img, Input, Modal, EmptyState, LoadingState, toast } from '../.
 import { authFetch } from '../../lib/api'
 import { cleanImage } from '../../media/prepareImage'
 import { PhotoButtons } from '../../media/PhotoPicker'
-import { base, get, patch, post, type Game, type Search } from './games'
+import { base, get, patch, post, type Game, type Request, type Search } from './games'
 import { Cover } from './Views'
 
 type Kind = 'cover' | 'backdrop'
-type Run = (operation: () => Promise<unknown>, message?: string, after?: () => void, undo?: () => void) => void
 
 // Lado maior da foto depois de reduzida: o servidor aceita até 2 MB, e 1280 px em JPEG cabe com folga.
 const MAX_SIDE = 1280
@@ -23,10 +22,11 @@ async function upload(id: string, kind: Kind, file: File) {
     const err = await res.json().catch(() => ({}))
     throw new Error(typeof err.detail === 'string' ? err.detail : 'Não foi possível enviar a imagem.')
   }
+  return res.json() // traz o Desfazer: a foto antiga fica guardada no servidor
 }
 
 /** Uma linha do editor: prévia pequena + enviar foto, colar endereço e remover. */
-function Slot({ game: g, kind, run, busy, close }: { game: Game; kind: Kind; run: Run; busy?: boolean; close: () => void }) {
+function Slot({ game: g, kind, run, busy, close }: { game: Game; kind: Kind; run: Request; busy?: boolean; close: () => void }) {
   const [url, setUrl] = useState('')
   const current = kind === 'cover' ? g.cover_url : g.backdrop_url
   const path = '/' + encodeURIComponent(g.id)
@@ -67,7 +67,7 @@ function Slot({ game: g, kind, run, busy, close }: { game: Game; kind: Kind; run
         />
         <Button
           disabled={busy || !/^https?:\/\//i.test(url)}
-          onClick={() => run(() => patch(path, { [key]: url.trim() }).then(() => setUrl('')), `${label} atualizada`, close)}
+          onClick={() => run(() => patch(path, { [key]: url.trim() }), `${label} atualizada`, close)}
         >
           Usar endereço
         </Button>
@@ -80,10 +80,11 @@ function Slot({ game: g, kind, run, busy, close }: { game: Game; kind: Kind; run
 async function remove(path: string, kind: Kind) {
   const res = await authFetch(`${base}${path}/image/${kind}`, { method: 'DELETE' })
   if (!res.ok) throw new Error('Não foi possível remover a imagem.')
+  return res.json()
 }
 
 /** Modal "Capa e fundo". O jogo vem sempre fresco do pai, que recarrega depois de cada ação. */
-export function MediaEditor({ game, run, busy, close }: { game: Game; run: Run; busy?: boolean; close: () => void }) {
+export function MediaEditor({ game, run, busy, close }: { game: Game; run: Request; busy?: boolean; close: () => void }) {
   return (
     <Modal title="Capa e fundo" onClose={close}>
       <div className="ft-stack">
@@ -96,7 +97,7 @@ export function MediaEditor({ game, run, busy, close }: { game: Game; run: Run; 
 }
 
 /** Modal "Trocar jogo": busca no IGDB e religa a ficha ao título escolhido, sem tocar em nota, sessões ou texto. */
-export function MatchPicker({ game, run, busy, close }: { game: Game; run: Run; busy?: boolean; close: () => void }) {
+export function MatchPicker({ game, run, busy, close }: { game: Game; run: Request; busy?: boolean; close: () => void }) {
   const [q, setQ] = useState(game.title)
   const [results, setResults] = useState<Search[] | null>(null)
   const [loading, setLoading] = useState(false)

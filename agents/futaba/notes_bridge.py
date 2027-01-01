@@ -104,3 +104,21 @@ def push_game_note(game_id: str) -> bool:
     except Exception:  # noqa: BLE001
         logger.debug("Futaba notes_bridge: serviço de notas indisponível", exc_info=True)
     return False
+
+
+def forget_section(game_id: str, section: str) -> None:
+    """Desfazer deixou a resenha ou as anotações vazias: esvazia a seção na nota (o push só escreve, nunca apaga)."""
+    try:
+        from agents.kurisu.notes import entities
+        entities.rewrite_section(AGENT, TYPE, str(game_id), section, lambda _text: "")
+    except Exception:  # noqa: BLE001
+        logger.warning("Futaba: não consegui esvaziar a seção %s da nota do jogo %s.", section, game_id, exc_info=True)
+
+
+def forget_session(game_id: str, iso: str) -> None:
+    """Desfazer tirou o texto da sessão do dia ``iso``: tira também da nota (o push repõe o que outra sessão tiver)."""
+    try:
+        from agents.kurisu.notes import entities
+        entities.drop_session(AGENT, TYPE, str(game_id), iso)
+    except Exception:  # noqa: BLE001
+        logger.warning("Futaba: não consegui tirar a sessão de %s da nota do jogo %s.", iso, game_id, exc_info=True)

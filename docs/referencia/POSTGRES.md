@@ -3112,6 +3112,10 @@ makima-web:/app/scripts/`.)
 
 Capa e fundo enviados pelo usuário. PK `(game_id, kind)`; `game_id` → `games` ON DELETE CASCADE; `kind` (CHECK: `cover`/`backdrop`); `mime` (`image/jpeg|png|webp`, detectado pelo conteúdo); `data` BYTEA (≤ 2 MB); `updated_at`. Fica no banco porque o container web não tem volume de uploads. `games.cover_url`/`backdrop_url` apontam para `/media/games/{id}/{kind}?v=<timestamp>`.
 
+### `game_images_old` (Futaba)
+
+Foto trocada ou removida, guardada por um dia só para o Desfazer. PK `(game_id, kind, updated_at)`; `game_id` → `games` ON DELETE CASCADE; `kind`, `mime`, `data` BYTEA e `updated_at` como em `game_images` (o `updated_at` é o da foto original); `saved_at`. Cada troca nova apaga as que passaram de um dia.
+
 ## 20. Domínio Maomao — Nutrição (spec 084)
 
 Schema em `agents/maomao/schema_pg.sql` (idempotente; criado no 1º acesso por `ensure_schema()` ou por `python -m scripts.migrate_maomao`). Datas "do dia" são `DATE` em `America/Sao_Paulo`; momentos exatos são `TIMESTAMPTZ`. Nada aqui guarda meta, sequência ou contagem de falha.

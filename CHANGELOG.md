@@ -60,6 +60,10 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Filmes trocados na importação (Akane):** remakes e continuações de mesmo nome não se misturam mais ("Parte 2" virava "Parte 1"). A importação também traz os corações e a data em que cada filme entrou no Quero ver.
 - **Início da Akane:** o cartão do ano mostra as sessões e, ao lado, os filmes novos (vistos pela primeira vez).
 - **Meta de filmes (Akane):** ao passar da meta, o cartão do Início diz "batida" em vez de "faltam 0".
+- **Desfazer em toda ação da Akane, Marin, Frieren e Futaba:** editar, dar nota, curtir, reler, mexer em listas e vitrine, excluir. O aviso devolve tudo exatamente como estava, e cancelar rewatch ou releitura não pergunta mais antes. Se algo mudou depois, ele avisa e não apaga a mudança nova. No chat, dá para pedir de volta um anime, livro ou jogo excluído.
+- **Ordem dos rankings (Akane e Marin):** adicionar à lista um título que já estava nela apagava a posição dele. Agora ela fica.
+- **Desfazer no Hoje:** "Episódio marcado" e "Leitura registrada" devolvem também a situação e as datas. Sem internet, desfazer uma leitura cancela o envio.
+- **Texto desfeito não volta pelo Caderno (Akane, Marin, Mai, Frieren e Futaba):** ao desfazer uma sessão com texto, ele sai também da nota.
 - **Desfazer na Akane volta tudo:** desfazer uma sessão devolve o filme ao Quero ver, com a nota e o coração de antes, e nunca apaga um filme que já era seu. Excluir uma sessão e desfazer traz a mesma, com as pessoas e a ordem do dia.
 - **Letterboxd respeita o que você mudou (Akane):** a data que você corrigiu não volta atrás, e a sessão que você apagou não reaparece.
 - **Registrar um filme visto há anos (Akane)** não troca mais o "visto por último" nem a nota atual.

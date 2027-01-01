@@ -6,6 +6,7 @@ import { useFormDraft } from '../../../lib/useFormDraft'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { undoWith } from '../lib/undo'
 import type { MovieList } from '../types'
 
 // Formulário em modal; sem `list` cria uma nova, com `list` edita a existente.
@@ -41,7 +42,14 @@ export function ListForm({ list, onClose, onSaved }: {
         id = made.id
       }
       akane.reload()
-      toast(list ? 'Lista atualizada' : 'Lista criada', { tone: 'success' })
+      toast(list ? 'Lista atualizada' : 'Lista criada', {
+        tone: 'success',
+        undo: undoWith(async () => {
+          if (list) { await akaneApi.updateList(list.id, { name: list.name, description: list.description, ranked: list.ranked }); return }
+          await akaneApi.deleteList(id)
+          akane.goto('lists')   // a lista criada abre sozinha; sem ela, volta para a tela de Listas
+        }, akane.reload),
+      })
       onSaved?.(id)
       kept.done()
       onClose()

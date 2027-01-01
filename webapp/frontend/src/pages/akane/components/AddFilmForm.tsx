@@ -6,6 +6,7 @@ import { Button, Field, Icon, Img, Input, Modal } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
+import { undoWith } from '../lib/undo'
 import { useFilmSearch } from '../lib/useFilmSearch'
 import type { MovieStatus, TmdbResult } from '../types'
 
@@ -24,11 +25,6 @@ export function AddFilmForm({ onClose }: { onClose: () => void }) {
   // Abre a ficha de um filme que já existe e fecha a janela.
   const openFilm = (id: string) => { onClose(); akane.goto({ view: 'films', movieId: id }) }
 
-  // Tira da lista o filme recém-guardado. Se falhar, o aviso de erro traz o Desfazer de novo.
-  const undoAdd = (id: string) => {
-    akaneApi.delete(id).then(akane.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error', undo: () => undoAdd(id) }))
-  }
-
   const add = async (r: TmdbResult) => {
     if (r.local_id) { openFilm(r.local_id); return }
     setAdding(r.tmdb_id)
@@ -39,7 +35,7 @@ export function AddFilmForm({ onClose }: { onClose: () => void }) {
       // não há o que desfazer: um Desfazer aqui apagaria o registro antigo, com notas e sessões.
       if (made.status === 'merged' && id) { toast(`${r.title} já estava no seu catálogo`); openFilm(id); return }
       akane.reload()
-      toast(`${r.title} está no Quero ver`, { tone: 'success', undo: id ? () => undoAdd(id) : undefined })
+      toast(`${r.title} está no Quero ver`, { tone: 'success', undo: id ? undoWith(() => akaneApi.delete(id), akane.reload) : undefined })
       onClose()
       akane.goto('watchlist') // quem abriu pelo Ctrl+K em outra tela também vê o filme na lista
     } catch (e) {

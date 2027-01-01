@@ -1,5 +1,5 @@
 // Marcações coloridas de um livro (trechos e notas soltas), cada uma com uma de 5 cores e, opcionalmente, a página.
-// Adicionar (Ctrl+Enter), editar na própria linha e excluir com "Desfazer". Falhas agora avisam (antes eram
+// Adicionar (Ctrl+Enter), editar na própria linha e excluir, tudo com "Desfazer". Falhas agora avisam (antes eram
 // ignoradas em silêncio).
 
 import { useState } from 'react'
@@ -7,6 +7,7 @@ import { Button, EmptyState, ErrorState, Field, IconButton, LoadingState, Number
 import { toast } from '../../../design/headless/toast'
 import { cx } from '../../../design/ui/primitives'
 import { frierenApi } from '../frierenApi'
+import { undoAction } from '../lib/submit'
 import { useLoad } from '../lib/useLoad'
 import type { Bullet, BulletColor } from '../types'
 
@@ -49,12 +50,22 @@ function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
   const [color, setColor] = useState<BulletColor>(mark.color)
   const [page, setPage] = useState(mark.page_number != null ? String(mark.page_number) : '')
 
+  // Abre sempre com o que está salvo: depois de um Desfazer, os campos ainda teriam o texto desfeito.
+  const edit = () => {
+    setContent(mark.content); setColor(mark.color); setPage(mark.page_number != null ? String(mark.page_number) : '')
+    setEditing(true)
+  }
+
   const save = async () => {
     if (!content.trim()) { toast('A marcação não pode ficar vazia.', { tone: 'error' }); return }
     try {
       await frierenApi.updateBullet(mark.id, { content: content.trim(), color, page_number: toPage(page) })
       setEditing(false)
       onChanged()
+      toast('Marcação atualizada', {
+        tone: 'success',
+        undo: undoAction(() => frierenApi.updateBullet(mark.id, { content: mark.content, color: mark.color, page_number: mark.page_number }), onChanged),
+      })
     } catch { toast('Não foi possível salvar a marcação.', { tone: 'error' }) }
   }
 
@@ -63,13 +74,9 @@ function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
     try {
       await frierenApi.deleteBullet(mark.id)
       onChanged()
-      // Desfazer recria a marcação com o mesmo texto, cor e página.
+      // Desfazer recria a marcação com o mesmo texto, cor, página e lugar na lista.
       toast('Marcação excluída', {
-        undo: () => {
-          frierenApi.createBullet(mark.book_id, { content: mark.content, color: mark.color, page_number: mark.page_number })
-            .then(onChanged)
-            .catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
-        },
+        undo: undoAction(() => frierenApi.createBullet(mark.book_id, { content: mark.content, color: mark.color, page_number: mark.page_number, position: mark.position }), onChanged),
       })
     } catch { toast('Não foi possível excluir a marcação.', { tone: 'error' }) }
   }
@@ -95,7 +102,7 @@ function MarkRow({ mark, onChanged }: { mark: Bullet; onChanged: () => void }) {
       <p className="fr-mark-t"><span className="fr-mark-hl">{mark.content}</span></p>
       <div className="fr-mark-side">
         {mark.page_number != null && <span className="ds-mono">p. {mark.page_number}</span>}
-        <IconButton icon="edit" label="Editar marcação" size={15} onClick={() => setEditing(true)} />
+        <IconButton icon="edit" label="Editar marcação" size={15} onClick={edit} />
         <IconButton icon="delete" label="Excluir marcação" size={15} onClick={() => void remove()} />
       </div>
     </div>
@@ -117,9 +124,10 @@ export function BookMarks({ bookId }: { bookId: string }) {
     if (!content.trim()) return
     setSaving(true)
     try {
-      await frierenApi.createBullet(bookId, { content: content.trim(), color, page_number: toPage(page) })
+      const { bullet } = await frierenApi.createBullet(bookId, { content: content.trim(), color, page_number: toPage(page) })
       setContent(''); setPage('')
       reload()
+      toast('Marcação adicionada', { tone: 'success', undo: undoAction(() => frierenApi.deleteBullet(bullet.id), reload) })
     } catch { toast('Não foi possível adicionar a marcação.', { tone: 'error' }) }
     setSaving(false)
   }

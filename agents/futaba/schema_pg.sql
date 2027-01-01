@@ -194,3 +194,15 @@ CREATE TABLE IF NOT EXISTS game_images (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (game_id, kind)
 );
+
+-- Foto trocada ou removida: fica aqui por um dia, só para o Desfazer conseguir trazê-la de volta. Cada troca nova apaga
+-- as que passaram do prazo, então a tabela não cresce sem limite. `updated_at` é o da foto original e diz qual é qual.
+CREATE TABLE IF NOT EXISTS game_images_old (
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data BYTEA NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (game_id, kind, updated_at)
+);

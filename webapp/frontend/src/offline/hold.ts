@@ -13,11 +13,16 @@ type Row = Record<string, unknown>
 export interface Write { id: string; method: QueueMethod; path: string; body?: unknown; uncertain?: boolean }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-/** Marca de Desfazer que uma resposta provisória deu à tela. */
-const undoMark = (body: unknown): number | null => {
-  const b = (body ?? {}) as { undo?: { tmp?: number }; previous?: { tmp?: number }; undo_token?: string }
-  const mark = b.undo?.tmp ?? b.previous?.tmp ?? Number(b.undo_token)
-  return mark && mark < 0 ? mark : null
+/**
+ * Marcas de Desfazer que as respostas provisórias deram à tela: dizem quais gravações da fila cancelar.
+ *
+ * A Frieren manda vários passos juntos (`steps`): registrar a leitura e terminar o livro são duas gravações, desfeitas de
+ * uma vez. Se algum passo não veio da fila, não há marca: cancelar só um deles deixaria o outro valendo.
+ */
+const undoMarks = (body: unknown): number[] => {
+  const b = (body ?? {}) as { undo?: { tmp?: number }; previous?: { tmp?: number }; undo_token?: string; steps?: { tmp?: number }[] }
+  const marks = b.steps?.map((s) => s.tmp) ?? [b.undo?.tmp ?? b.previous?.tmp ?? Number(b.undo_token)]
+  return marks.every((m): m is number => !!m && m < 0) ? marks : []
 }
 const OPPOSITE: [QueueMethod, RegExp, QueueMethod, (path: string) => string][] = [
   ['POST', /\/restore$/, 'DELETE', (p) => p.replace(/\/restore$/, '')],
@@ -43,9 +48,18 @@ export function hold(queue: PersistentQueue, write: Write, shown: Row | null): R
   if (again) return answer(again.tmp ?? 0)
 
   if (!write.uncertain) {
-    const mark = undoMark(body)
-    const other = OPPOSITE.find(([m, route]) => m === method && route.test(path.split('?')[0]))
-    const undone = free().find((q) => (mark ? q.tmp === mark : other && q.method === other[2] && q.path.split('?')[0] === other[3](path.split('?')[0]) && (!/\/checkin$|\/log$/.test(q.path) || sameDay(q, path))))
+    const marks = undoMarks(body)
+    const marked = free().filter((q) => marks.includes(q.prev?.tmp ?? 0) || marks.includes(q.tmp ?? 0))
+    if (marked.length && marked.length === marks.length) {
+      for (const q of marked) {
+        // Última mudança de um envio que já juntava duas: volta ao que ele era antes dela, e a primeira segue na fila.
+        if (q.prev && marks.includes(q.prev.tmp)) queue.change({ ...q, body: q.prev.body, base: q.prev.base, prev: undefined })
+        else queue.remove(q.id)
+      }
+      return answer(marks[0])
+    }
+    const other = marks.length ? undefined : OPPOSITE.find(([m, route]) => m === method && route.test(path.split('?')[0]))
+    const undone = other && free().find((q) => q.method === other[2] && q.path.split('?')[0] === other[3](path.split('?')[0]) && (!/\/checkin$|\/log$/.test(q.path) || sameDay(q, path)))
     if (undone) { queue.remove(undone.id); return answer(undone.tmp ?? newTmp()) }
 
     const target = rule.kind === 'gone' ? Number(targetOf(rule, path)) : 0
@@ -56,12 +70,15 @@ export function hold(queue: PersistentQueue, write: Write, shown: Row | null): R
 
     const twin = free().find((q) => q.method === method && q.path === path && joins(rule, path, q.body, body))
     if (twin) {
-      const next: QueuedRequest = { ...twin, body: { ...(twin.body as Row), ...(body as Row) }, base: { ...baseOf(rule, path, body, shown), ...twin.base } }
+      const mark = newTmp()
+      const next: QueuedRequest = { ...twin, prev: { tmp: mark, body: twin.body, base: twin.base }, body: { ...(twin.body as Row), ...(body as Row) }, base: { ...baseOf(rule, path, body, shown), ...twin.base } }
       // Voltou ao que era antes: não há mais nada a enviar.
       const back = rule.kind === 'edit' && Object.keys(next.body as Row).every((k) => next.base && k in next.base && same((next.body as Row)[k], next.base[k]))
-      if (back) queue.remove(twin.id)
-      else queue.change(next)
-      return answer(twin.tmp ?? 0)
+      if (back) { queue.remove(twin.id); return answer(twin.tmp ?? 0) }
+      queue.change(next)
+      // Editar: o número é só a marca do Desfazer, e vale para esta mudança. Nos outros casos ele é também o id do item
+      // criado, que não pode trocar no meio do caminho.
+      return answer(rule.kind === 'edit' ? mark : (twin.tmp ?? 0))
     }
   }
   const item = queue.enqueue({ ...write, tmp: newTmp(), base: baseOf(rule, path, body, shown) ?? undefined })

@@ -16,6 +16,7 @@ import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
 import { norm } from '../lib/log'
 import { shelfTone } from '../lib/normalize'
+import { undoAction } from '../lib/submit'
 import type { Book, Shelf } from '../types'
 
 /** As 8 cores do shell antigo, agora guardadas como matiz (ou "neutral" para o cinza). */
@@ -69,10 +70,17 @@ function ShelfForm({ shelf, onClose }: { shelf: Shelf | null; onClose: () => voi
     setSaving(true)
     try {
       const body = { name: name.trim(), description: description.trim(), accent: color }
-      if (shelf) await frierenApi.updateShelf(shelf.id, body)
-      else await frierenApi.createShelf(body)
+      // A ação inversa: a editada recebe os valores de antes (a cor como estava no banco); a nova sai.
+      let back: () => Promise<unknown>
+      if (shelf) {
+        await frierenApi.updateShelf(shelf.id, body)
+        back = () => frierenApi.updateShelf(shelf.id, { name: shelf.name, description: shelf.description, accent: shelf.accent })
+      } else {
+        const { id } = await frierenApi.createShelf(body)
+        back = () => frierenApi.deleteShelf(id)
+      }
       frieren.reload()
-      toast(shelf ? 'Estante atualizada' : 'Estante criada', { tone: 'success' })
+      toast(shelf ? 'Estante atualizada' : 'Estante criada', { tone: 'success', undo: undoAction(back, frieren.reload) })
       kept.done()
       onClose()
     } catch (e) {
@@ -235,6 +243,12 @@ function AddBooks({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
       await frierenApi.addToShelf(shelf.id, b.id)
       setAdded((cur) => [...cur, b.id])
       frieren.reload()
+      toast(`${b.title} entrou em ${shelf.name}`, {
+        undo: undoAction(async () => {
+          await frierenApi.removeFromShelf(shelf.id, b.id)
+          setAdded((cur) => cur.filter((id) => id !== b.id))
+        }, frieren.reload),
+      })
     } catch { toast('Não foi possível adicionar.', { tone: 'error' }) }
   }
 

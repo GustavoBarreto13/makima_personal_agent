@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Modal } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { useMarin } from '../context'
+import { undoAction } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 import { marinApi } from '../marinApi'
 
@@ -16,18 +17,22 @@ export function AddToListModal({ animeId, title, onClose }: { animeId: string; t
   // `busy` trava os botões enquanto uma gravação está em andamento (evita adicionar duas vezes).
   const [busy, setBusy] = useState(false)
 
-  // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa e fecha o modal.
-  const finish = (listName: string) => {
+  // Fecha o fluxo com sucesso: recarrega o app (contagens das listas), avisa com Desfazer e fecha o modal.
+  const finish = (message: string, undo?: () => Promise<unknown>) => {
     marin.reload()
-    toast(`${title} entrou em “${listName}”`, { tone: 'success' })
+    toast(message, { tone: 'success', undo: undo && undoAction(undo, marin.reload) })
     onClose()
   }
 
   // Adiciona o anime a uma lista que já existe; em erro mantém o modal aberto mostrando a causa.
   const add = async (listId: string, listName: string) => {
     setBusy(true)
-    try { await marinApi.addToList(listId, animeId); finish(listName) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível adicionar à lista.'); setBusy(false) }
+    try {
+      const { created } = await marinApi.addToList(listId, animeId)
+      // Já estava na lista: nada mudou, e oferecer Desfazer tiraria o que a pessoa já tinha.
+      if (created === false) finish(`${title} já estava em “${listName}”`)
+      else finish(`${title} entrou em “${listName}”`, () => marinApi.removeFromList(listId, animeId))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível adicionar à lista.'); setBusy(false) }
   }
 
   // Cria a lista e já coloca o anime nela. Se o servidor não devolver o id, trata como falha para não deixar lista vazia sem aviso.
@@ -37,9 +42,10 @@ export function AddToListModal({ animeId, title, onClose }: { animeId: string; t
     setBusy(true)
     try {
       const made = await marinApi.createList({ name: n })
-      if (!made.id) throw new Error('Não foi possível criar a lista.')
-      await marinApi.addToList(made.id, animeId)
-      finish(n)
+      const id = made.id
+      if (!id) throw new Error('Não foi possível criar a lista.')
+      await marinApi.addToList(id, animeId)
+      finish(`${title} entrou em “${n}”`, () => marinApi.deleteList(id))
     } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível criar a lista.'); setBusy(false) }
   }
 

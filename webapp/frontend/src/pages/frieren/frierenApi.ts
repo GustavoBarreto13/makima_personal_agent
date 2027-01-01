@@ -15,7 +15,7 @@ export interface IsbnHit { owned: { id: number; title: string; status: string } 
 interface Ok { status: 'ok'; message?: string }
 
 /** O que uma gravação mudou no livro. O app só guarda e devolve a `undo` (ver agents/frieren/undo.py). */
-export interface UndoStep { before: Record<string, unknown>; after: Record<string, unknown>; created: string[]; last_log: string | null }
+export interface UndoStep { before: Record<string, unknown>; after: Record<string, unknown>; created: string[]; edited?: unknown[]; last_log: string | null }
 /** Gravação que dá para desfazer. Sem `undo` quando ficou na fila, esperando internet. */
 type Undoable = Ok & { undo?: UndoStep }
 
@@ -87,7 +87,8 @@ export const frierenApi = {
     api.get<{ status: 'ok'; results: GoogleBook[] }>(`/api/books/search-google?q=${encodeURIComponent(q)}`).then((r) => r.results ?? []),
   /** Sincroniza os mangás com a lista do MyAnimeList (delta; `full` reprocessa tudo). */
   syncMal: (full = false) => api.post<SyncResult>('/api/books/sync-mal', { full }),
-  add: (body: AddBookBody) => api.post<Ok>('/api/books', body),
+  /** Devolve o `id` do livro novo (para desfazer); livro repetido é erro. */
+  add: (body: AddBookBody) => api.post<Ok & { id: string }>('/api/books', body),
   delete: (id: string) => api.del<Ok>(`/api/books/${id}`),
   /** Desfaz a exclusão (o livro só tinha sido marcado como apagado). */
   restore: (id: string) => api.post<Ok>(`/api/books/${id}/restore`, {}),
@@ -100,8 +101,8 @@ export const frierenApi = {
     api.post<Undoable>(`/api/books/${id}/finish`, body),
   /** Desfaz as gravações (na ordem em que aconteceram), todas ou nenhuma. 409 se o livro mudou depois. */
   undo: (id: string, steps: UndoStep[]) => api.post<Ok>(`/api/books/${id}/undo`, { steps }),
-  startReread: (id: string) => api.post<Ok & { current_cycle?: number }>(`/api/books/${id}/reread`, {}),
-  cancelReread: (id: string) => api.del<Ok>(`/api/books/${id}/reread`),
+  startReread: (id: string) => api.post<Undoable & { current_cycle?: number }>(`/api/books/${id}/reread`, {}),
+  cancelReread: (id: string) => api.del<Undoable>(`/api/books/${id}/reread`),
 
   // ── sessões de leitura ──
   log: (id: string, body: { current_page: number; session_notes?: string; log_date?: string; reread?: boolean }) =>
@@ -109,7 +110,7 @@ export const frierenApi = {
   sessions: (limit = 1000) =>
     api.get<{ status: 'ok'; activity: ApiSession[] }>(`/api/books/activity?limit=${limit}`).then((r) => (r.activity ?? []).map(normalizeSession)),
   updateSession: (bookId: string, logId: string, body: { current_page?: number; session_notes?: string; log_date?: string }) =>
-    api.patch<Ok>(`/api/books/${bookId}/logs/${logId}`, body),
+    api.patch<Undoable>(`/api/books/${bookId}/logs/${logId}`, body),
   deleteSession: (bookId: string, logId: string) => api.del<Ok>(`/api/books/${bookId}/logs/${logId}`),
   /** Desfaz a exclusão de uma sessão, regravando-a com os mesmos valores (inclusive o ID). */
   restoreSession: (bookId: string, log: { id: string; date: string; page_start: number; page_end: number; pages_read: number; session_notes: string; cycle?: number; is_reread?: boolean }) =>
@@ -141,8 +142,10 @@ export const frierenApi = {
 
   // ── marcações coloridas ──
   bullets: (bookId: string) => api.get<{ status: 'ok'; bullets: Bullet[] }>(`/api/books/${bookId}/bullets`).then((r) => r.bullets ?? []),
-  createBullet: (bookId: string, body: { content: string; color: BulletColor; page_number?: number | null }) =>
+  /** `position` só no Desfazer da exclusão, para a marcação voltar ao mesmo lugar. */
+  createBullet: (bookId: string, body: { content: string; color: BulletColor; page_number?: number | null; position?: number }) =>
     api.post<{ status: 'ok'; bullet: Bullet }>(`/api/books/${bookId}/bullets`, body),
+  /** `page_number: null` tira a página. */
   updateBullet: (id: string, body: Partial<{ content: string; color: BulletColor; page_number: number | null }>) =>
     api.patch<{ status: 'ok'; bullet: Bullet }>(`/api/books/bullets/${id}`, body),
   deleteBullet: (id: string) => api.del<Ok>(`/api/books/bullets/${id}`),

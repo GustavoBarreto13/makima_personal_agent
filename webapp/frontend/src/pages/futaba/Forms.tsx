@@ -4,6 +4,7 @@ import { useFormDraft } from '../../lib/useFormDraft'
 import { createPerson, resolveNames, searchPeople, type Resolution } from './people'
 import {
   get,
+  inOrder,
   post,
   patch,
   today,
@@ -142,9 +143,10 @@ export function AddGame({
       added(item.local_id)
       return
     }
-    let id = ''
+    let game = {} as Game // preenchido quando o servidor responde
+    const tags = initial?.tags
     run(
-      async () => {
+      () => inOrder(async () => {
         const res = await post<{ game: Game }>('', {
           title: item?.title ?? q.trim(),
           igdb_id: item?.igdb_id,
@@ -154,12 +156,13 @@ export function AddGame({
           enrich_metadata: !!item,
           price_paid: initial?.price,
         })
-        id = res.game.id
-        // Tags da captura rápida vão junto (add_game não as recebe); se o jogo já existia, somam às dele.
-        if (initial?.tags?.length) await patch('/' + id, { tags: [...new Set([...(res.game.tags ?? []), ...initial.tags])] })
+        game = res.game
+        return res
       },
+      // Tags da captura rápida vão junto (add_game não as recebe); se o jogo já existia, somam às dele.
+      ...(tags?.length ? [() => patch('/' + game.id, { tags: [...new Set([...(game.tags ?? []), ...tags])] })] : [])),
       'Jogo no catálogo',
-      () => added(id),
+      () => added(game.id),
     )
   }
   return (
@@ -310,11 +313,11 @@ export function Session({
           }
           setFormError(null)
           run(
-            kept.saving(async () => {
-              if (change.status || change.tags || draft.price != null) await patch('/' + id, change)
-              if (draft.id) await patch('/logs/' + draft.id, body)
-              else if (log) await post('/logs', { ...body, game_id: id })
-            }),
+            // O jogo primeiro, depois a sessão; o Desfazer do aviso devolve as duas gravações de uma vez.
+            kept.saving(() => inOrder(
+              ...(change.status || change.tags || draft.price != null ? [() => patch('/' + id, change)] : []),
+              ...(draft.id ? [() => patch('/logs/' + draft.id, body)] : log ? [() => post('/logs', { ...body, game_id: id })] : []),
+            )),
             log ? 'Sessão salva' : 'Jogo atualizado',
           )
         }}

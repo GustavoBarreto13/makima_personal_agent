@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Button, Field, Icon, Img, Input, Modal } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { useMarin } from '../context'
+import { undoAction } from '../lib/undo'
 import { marinApi } from '../marinApi'
 import type { SearchResult } from '../types'
 
@@ -45,18 +46,14 @@ export function AddAnimeForm({ initialTitle = '', onClose }: { initialTitle?: st
     try {
       const made = await marinApi.add(r.malId)
       marin.reload()
-      if (made.restored && made.id) {
-        // Tinha sido removido: voltou com sessões, nota e listas. O Desfazer só remove de novo, sem apagar nada disso.
-        const id = made.id
-        toast(`${r.title} voltou ao catálogo com o histórico`, {
-          tone: 'success',
-          undo: () => {
-            void marinApi.deleteAnime(id).then(() => { marin.reload(); marin.goto('catalog') })
-              .catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
-          },
-        })
-      } else toast(`${r.title} adicionado ao catálogo`, { tone: 'success' })
-      if (made.id) open(made.id); else onClose()
+      const id = made.id
+      // `restored`: tinha sido removido e voltou com sessões, nota e listas. Nos dois casos o Desfazer remove, sem apagar
+      // histórico. Quem já estava no catálogo nunca chega aqui: o servidor recusa com erro.
+      toast(made.restored ? `${r.title} voltou ao catálogo com o histórico` : `${r.title} adicionado ao catálogo`, {
+        tone: 'success',
+        undo: id ? undoAction(() => marinApi.deleteAnime(id), () => { marin.reload(); marin.goto('catalog') }) : undefined,
+      })
+      if (id) open(id); else onClose()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Não foi possível adicionar o anime.', { tone: 'error' })
       setAdding(null)

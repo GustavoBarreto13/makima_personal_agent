@@ -181,6 +181,16 @@ def forget_quote(book_id: str, content: str, quote_id: str | None = None) -> Non
         logger.warning("Frieren: não consegui tirar a marcação do livro %s da nota.", book_id, exc_info=True)
 
 
+def forget_review(book_id: str) -> None:
+    """Desfazer deixou o livro sem resenha: esvazia a seção na nota (o push só escreve texto, nunca apaga)."""
+    try:
+        from agents.kurisu.notes import entities  # noqa: PLC0415
+
+        entities.rewrite_section(AGENT, TYPE, str(book_id), "resenha", lambda _text: "")
+    except Exception:  # noqa: BLE001
+        logger.warning("Frieren: não consegui tirar a resenha do livro %s da nota.", book_id, exc_info=True)
+
+
 def forget_session(book_id: str, iso: str) -> None:
     """A sessão mudou de dia na Frieren: tira da nota o texto da data antiga (o push põe o da data nova)."""
     try:

@@ -22,7 +22,7 @@ import { AGENT_TABS } from '../../lib/agentTabs'
 import { api } from '../../lib/api'
 import { useLoad } from '../makima/lib'
 import { ScreenBoundary } from '../akane/components/ScreenBoundary'
-import { get, base, today, type Game, type Request, type Draft } from './games'
+import { get, base, sendUndo, today, undoSteps, type Game, type Request, type Draft } from './games'
 import { AddGame, Session, Edit } from './Forms'
 import { Home } from './Home'
 import { Revision,  Catalog, Diary, Releases, Stats, Lists, Connections } from './Views'
@@ -81,6 +81,8 @@ export function FutabaShell() {
   const [rev, refresh] = useState(0)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
+  const here = useRef(sub) // página aberta agora: o Desfazer é tocado depois, quando `sub` já pode ser outro
+  here.current = sub
   const {
     state,
     retry,
@@ -100,22 +102,54 @@ export function FutabaShell() {
       goto('inicio', true)
     }
   }, [part, id, goto])
-  const run: Request = (operation, message = 'Salvo', after = close, undo) => {
-    if (lock.current) return
+  // Faz uma gravação por vez e recarrega as telas quando ela termina.
+  const write = async (operation: () => Promise<unknown>) => {
     lock.current = true
     setBusy(true)
-    void operation()
-      .then(() => {
-        reload()
-        refresh((r) => r + 1)
+    try {
+      const result = await operation()
+      reload()
+      refresh((r) => r + 1)
+      return result
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+  // Toque em Desfazer. Se não deu (sem internet, ou outra gravação no meio), o aviso de erro traz o Desfazer de novo;
+  // só o conflito (409) não traz, porque o item já mudou e tentar outra vez daria no mesmo.
+  const revert = (undo: () => Promise<unknown>) => {
+    const again = () => revert(undo)
+    if (lock.current) {
+      toast('Ainda estou salvando. Tente desfazer de novo.', { undo: again })
+      return
+    }
+    void write(undo)
+      .then((result) => {
+        // O jogo ou a lista tinha acabado de ser criado e deixou de existir: sai da página dele.
+        const { id: gone, gone: left } = (result ?? {}) as { id?: string; gone?: boolean }
+        const [screen, open] = here.current.split('/')
+        if (left && open === gone) goto(screen === 'listas' ? 'listas' : 'catalogo')
+        toast('Desfeito', { tone: 'success' })
+      })
+      .catch((e) =>
+        toast(e instanceof Error ? e.message : 'Não foi possível desfazer.', {
+          tone: 'error',
+          undo: (e as { status?: number })?.status === 409 ? undefined : again,
+        }),
+      )
+  }
+  const run: Request = (operation, message = 'Salvo', after = close, undo) => {
+    if (lock.current) return
+    void write(operation)
+      .then((result) => {
         after()
-        toast(message, { tone: 'success', undo })
+        const steps = undoSteps(result)
+        const waiting = (result as { queued?: boolean } | null)?.queued // na fila do aparelho: nada a desfazer ainda
+        const back = steps.length ? () => sendUndo(steps) : waiting ? undefined : undo
+        toast(message, { tone: 'success', undo: back && (() => revert(back)) })
       })
       .catch((e) => toast(e instanceof Error ? e.message : 'Não foi possível salvar.', { tone: 'error' }))
-      .finally(() => {
-        lock.current = false
-        setBusy(false)
-      })
   }
   const actions = { games, go, run, open, busy, list: prefs.layout === 'list' }
   const form = { run, close, busy }

@@ -55,6 +55,8 @@ _MARIN_INSTRUCTION = """
       • status válidos: 'assistindo', 'completo', 'quero_assistir', 'pausado', 'abandonado'
     - Dar nota: use rate_anime(anime_id_or_query, score)
       • Escala MAL: 0.0–10.0, passo 0.5. Score 0 = remover nota
+    - Remover do catálogo: use delete_anime(anime_id_or_query); para trazer de volta, restore_anime(anime_id_or_query)
+      • O histórico, a nota e as listas voltam junto. Ao remover, avise que dá para desfazer
     - Ver animes em progresso: use get_currently_watching()
     - Ver fila de espera: use get_watchlist()
     - Ver histórico: use get_watch_history(anime_id_or_query?, limit=50)

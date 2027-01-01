@@ -9,7 +9,7 @@ import {
   Tag, hueFromName, type MenuItem,
 } from '../../../design'
 import { ItemNoteField } from '../../kurisu/components/ItemNoteField'
-import { akaneApi } from '../akaneApi'
+import { akaneApi, type Previous } from '../akaneApi'
 import { AddToListModal } from '../components/AddToListModal'
 import { CatalogEditor } from '../components/CatalogEditor'
 import { MatchPicker } from '../components/MatchPicker'
@@ -17,6 +17,7 @@ import { SessionEditor } from '../components/SessionEditor'
 import { useAkane } from '../context'
 import { countryName, languageName } from '../lib/names'
 import { deleteSession } from '../lib/sessions'
+import { undoWith } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 import type { DiaryEntry, Movie, TmdbResult, VaultItem, VaultType } from '../types'
 
@@ -55,36 +56,45 @@ export function MovieDetail({ id }: { id: string }) {
   const diary: DiaryEntry[] = state.data.diary.map((e) => ({ ...e, movie_id: movie.id, movie_title: movie.title, poster_url: movie.poster_url, poster_palette: movie.poster_palette }))
   const watched = movie.status === 'watched'
 
-  // Executa uma ação de escrita: recarrega a tela no sucesso e avisa com toast; no erro, mostra mensagem genérica.
-  const act = async (run: () => Promise<unknown>, done: string) => {
-    try { await run(); akane.reload(); toast(done, { tone: 'success' }) } catch { toast('Não foi possível concluir. Tente de novo.', { tone: 'error' }) }
-  }
-  // Curtir/descurtir: manda o valor invertido do atual.
-  const toggleLike = () => act(() => akaneApi.like(movie.id, !movie.liked), movie.liked ? 'Curtida removida' : 'Curtido')
-  // Alterna entre 'visto' e 'quero ver'; o toast oferece Desfazer devolvendo o status anterior.
-  const toggleStatus = async () => {
-    const next = watched ? 'watchlist' : 'watched'
+  // Executa uma ação de escrita: recarrega a tela no sucesso e avisa com Desfazer; no erro, mostra mensagem genérica.
+  // `undo` recebe o que o servidor anotou sobre a mudança (`previous`).
+  const act = async (run: () => Promise<{ status: string; previous?: Previous }>, done: string, undo: (previous?: Previous) => Promise<unknown>) => {
     try {
-      await akaneApi.updateStatus(movie.id, next)
+      const { previous } = await run()
       akane.reload()
-      toast(next === 'watchlist' ? 'Voltou para o Quero ver' : 'Marcado como visto', { tone: 'success', undo: () => { void akaneApi.updateStatus(movie.id, movie.status).then(akane.reload) } })
-    } catch { toast('Não foi possível mudar a situação.', { tone: 'error' }) }
+      toast(done, { tone: 'success', undo: undoWith(() => undo(previous), akane.reload) })
+    } catch { toast('Não foi possível concluir. Tente de novo.', { tone: 'error' }) }
   }
-  // Exclusão é destrutiva: sempre pede confirmação antes e volta para a lista no fim.
+  // Curtir/descurtir: manda o valor invertido do atual; desfazer manda o que era.
+  const toggleLike = () => act(() => akaneApi.like(movie.id, !movie.liked), movie.liked ? 'Curtida removida' : 'Curtido', () => akaneApi.like(movie.id, movie.liked))
+  // Alterna entre 'visto' e 'quero ver'. Sem `previous` (gravado sem internet), o Desfazer manda a situação anterior.
+  const toggleStatus = () => act(
+    () => akaneApi.updateStatus(movie.id, watched ? 'watchlist' : 'watched'),
+    watched ? 'Voltou para o Quero ver' : 'Marcado como visto',
+    (previous) => (previous ? akaneApi.undoChange(movie.id, previous) : akaneApi.updateStatus(movie.id, movie.status)),
+  )
+  // Rebusca os dados no TMDB. Isso troca o que você corrigiu à mão, por isso também tem Desfazer.
+  const refresh = () => act(() => akaneApi.refreshMetadata(movie.id), 'Dados atualizados pelo TMDB', async (previous) => { if (previous) await akaneApi.undoChange(movie.id, previous) })
+  // Excluir tira o filme de vários lugares: pede confirmação antes e volta para a lista no fim.
   const remove = async () => {
     const ok = await confirm({
       title: `Excluir “${movie.title}”?`,
-      body: 'O filme sai do catálogo, das listas e das estatísticas. Não dá para desfazer por aqui.',
+      body: 'O filme sai do catálogo, das listas e das estatísticas. Você poderá desfazer logo depois.',
       confirmLabel: 'Excluir',
       danger: true,
     })
     if (!ok) return
-    try { await akaneApi.delete(movie.id); akane.reload(); toast('Filme excluído'); back() } catch { toast('Não foi possível excluir o filme.', { tone: 'error' }) }
+    try {
+      await akaneApi.delete(movie.id)
+      akane.reload()
+      toast('Filme excluído', { undo: undoWith(() => akaneApi.restore(movie.id), akane.reload) })
+      back()
+    } catch { toast('Não foi possível excluir o filme.', { tone: 'error' }) }
   }
 
   const items: MenuItem[] = [
     { id: 'edit', label: 'Editar dados', onSelect: () => setDialog('edit') },
-    { id: 'refresh', label: 'Atualizar dados do TMDB', onSelect: () => { void act(() => akaneApi.refreshMetadata(movie.id), 'Dados atualizados pelo TMDB') } },
+    { id: 'refresh', label: 'Atualizar dados do TMDB', onSelect: () => { void refresh() } },
     { id: 'match', label: 'Trocar filme (outro título do TMDB)', onSelect: () => setDialog('match') },
     { id: 'delete', label: 'Excluir filme', onSelect: () => { void remove() } },
   ]
@@ -175,7 +185,7 @@ export function MovieDetail({ id }: { id: string }) {
                 <div><Button icon="add" onClick={() => setDialog('vault')}>Guardar conteúdo</Button></div>
                 {vault.length === 0
                   ? <EmptyState icon="library" title="O Cofre está vazio" hint="Guarde vídeos-ensaio, artigos e críticas sobre este filme." />
-                  : <div className="ds-list">{vault.map((v) => <VaultRow key={v.id} item={v} movieId={movie.id} />)}</div>}
+                  : <div className="ds-list">{vault.map((v) => <VaultRow key={v.id} item={v} />)}</div>}
               </div>
             ),
           },
@@ -192,17 +202,17 @@ export function MovieDetail({ id }: { id: string }) {
 
 /** Uma linha do Cofre (vídeo/artigo/ensaio/crítica) com botão de remover. */
 // Linha de um item do Cofre (link, vídeo, ensaio…) com abrir e remover.
-function VaultRow({ item, movieId }: { item: VaultItem; movieId: string }) {
+function VaultRow({ item }: { item: VaultItem }) {
   const akane = useAkane()
   const kind = VAULT_TYPES.find((t) => t.value === item.type)
-  // Remove com confirmação; o Desfazer do toast recria o item com os mesmos dados.
+  // Remove com confirmação; o Desfazer do toast devolve o mesmo item, no mesmo lugar.
   const remove = async () => {
     const ok = await confirm({ title: 'Remover do Cofre?', body: `“${item.title}” sai do Cofre deste filme. Você poderá desfazer logo depois.`, confirmLabel: 'Remover', danger: true })
     if (!ok) return
     try {
-      await akaneApi.deleteVault(item.id)
+      const { kept } = await akaneApi.deleteVault(item.id)
       akane.reload()
-      toast('Removido do Cofre', { undo: () => { void akaneApi.addVault(movieId, { type: item.type, title: item.title, url: item.url ?? undefined, source: item.source ?? undefined }).then(akane.reload) } })
+      toast('Removido do Cofre', { undo: undoWith(() => akaneApi.restoreVault(item.id, kept), akane.reload) })
     } catch { toast('Não foi possível remover.', { tone: 'error' }) }
   }
   return (
@@ -238,9 +248,9 @@ function VaultModal({ movieId, onClose }: { movieId: string; onClose: () => void
     let source: string | undefined
     try { source = url.trim() ? new URL(url.trim()).hostname.replace(/^www\./, '') : undefined } catch { source = undefined }
     try {
-      await akaneApi.addVault(movieId, { type, title: title.trim(), ...(url.trim() ? { url: url.trim() } : {}), ...(source ? { source } : {}) })
+      const made = await akaneApi.addVault(movieId, { type, title: title.trim(), ...(url.trim() ? { url: url.trim() } : {}), ...(source ? { source } : {}) })
       akane.reload()
-      toast('Guardado no Cofre', { tone: 'success' })
+      toast('Guardado no Cofre', { tone: 'success', undo: undoWith(() => akaneApi.deleteVault(made.id), akane.reload) })
       onClose()
     } catch { setErrors({ form: 'Não foi possível guardar. Tente de novo.' }); setSaving(false) }
   }

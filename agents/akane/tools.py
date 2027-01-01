@@ -2270,14 +2270,23 @@ def delete_list(list_id: str) -> dict:
         list_id: UUID da lista.
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e `kept` (cópia da lista e dos filmes, para `restore_list` em
+        `agents/akane/undo.py`), ou "error".
     """
-    rows = run_select("SELECT name FROM movie_lists WHERE id = %(id)s", {"id": list_id})
+    rows = run_select(
+        """
+        SELECT to_jsonb(l) AS list,
+               COALESCE((SELECT jsonb_agg(jsonb_build_object('movie_id', i.movie_id, 'position', i.position))
+                           FROM movie_list_items i WHERE i.list_id = l.id), '[]'::jsonb) AS items
+        FROM movie_lists l WHERE l.id = %(id)s
+        """,
+        {"id": list_id},
+    )
     if not rows:
         return _err("Lista não encontrada.")
 
     run_dml("DELETE FROM movie_lists WHERE id = %(id)s", {"id": list_id})
-    return _ok(message=f"Lista '{rows[0]['name']}' removida.")
+    return _ok(message=f"Lista '{rows[0]['list']['name']}' removida.", kept=rows[0])
 
 
 def add_to_list(list_id: str, movie_id: str, position: int | None = None) -> dict:
@@ -2289,7 +2298,7 @@ def add_to_list(list_id: str, movie_id: str, position: int | None = None) -> dic
         position: Posição na lista (opcional).
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e `already` (True se o filme já estava na lista), ou "error".
     """
     # Verifica se a lista existe
     if not run_select("SELECT id FROM movie_lists WHERE id = %(id)s", {"id": list_id}):
@@ -2298,15 +2307,18 @@ def add_to_list(list_id: str, movie_id: str, position: int | None = None) -> dic
     if not run_select("SELECT id FROM movies WHERE id = %(id)s AND deleted = FALSE", {"id": movie_id}):
         return _err("Filme não encontrado.")
 
+    already = bool(run_select(
+        "SELECT 1 FROM movie_list_items WHERE list_id = %(lid)s AND movie_id = %(mid)s", {"lid": list_id, "mid": movie_id}))
     run_dml(
         """
         INSERT INTO movie_list_items (movie_id, list_id, position)
         VALUES (%(mid)s, %(lid)s, %(pos)s)
-        ON CONFLICT (movie_id, list_id) DO UPDATE SET position = EXCLUDED.position
+        -- Já estava na lista: sem posição nova, fica a que tinha (antes o lugar no ranking se perdia).
+        ON CONFLICT (movie_id, list_id) DO UPDATE SET position = COALESCE(EXCLUDED.position, movie_list_items.position)
         """,
         {"mid": movie_id, "lid": list_id, "pos": position},
     )
-    return _ok(message="Filme adicionado à lista.")
+    return _ok(message="Filme adicionado à lista.", already=already)
 
 
 def remove_from_list(list_id: str, movie_id: str) -> dict:
@@ -2447,15 +2459,16 @@ def delete_vault_item(vault_id: str) -> dict:
         vault_id: ID do item.
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e `kept` (cópia do item, para `restore_vault_item` em `agents/akane/undo.py`), ou "error".
     """
-    rows = run_select("SELECT movie_id, title FROM movie_vault_items WHERE id = %(id)s", {"id": vault_id})
+    rows = run_select("SELECT to_jsonb(v) AS item FROM movie_vault_items v WHERE id = %(id)s", {"id": vault_id})
     if not rows:
         return _err("Item do Cofre não encontrado.")
+    item = rows[0]["item"]
 
     run_dml("DELETE FROM movie_vault_items WHERE id = %(id)s", {"id": vault_id})
-    _push_note(rows[0]["movie_id"])
-    return _ok(message=f"'{rows[0]['title']}' removido do Cofre.")
+    _push_note(item["movie_id"])
+    return _ok(message=f"'{item['title']}' removido do Cofre.", kept=item)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

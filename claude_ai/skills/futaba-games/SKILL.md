@@ -13,7 +13,7 @@ Jogoteca pessoal (PostgreSQL + IGDB + sync Steam/Xbox). Tools do conector **maki
 - Use `futaba_search_game` antes de `futaba_add_game` quando o título não estiver claro para resolver
   o `igdb_id` certo. Nunca invente `game_id`.
 - Nota vai de **0.5 a 5.0**, em passos de 0.5 (`futaba_rate_game`).
-- `futaba_delete_game` apaga (soft delete): confirme antes de chamar.
+- `futaba_delete_game` apaga (soft delete): confirme antes de chamar. Para trazer de volta: `futaba_restore_game` (ID ou título exato).
 - "Anota que…" sobre um jogo: `kurisu_anotar_no_item` com `agente="futaba"`, `tipo="game"` e o
   `game_id` (ou `futaba_set_game_notes` / `futaba_set_game_review`).
 

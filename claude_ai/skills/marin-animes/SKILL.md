@@ -17,7 +17,7 @@ Catálogo de animes (estilo MyAnimeList; PostgreSQL + Jikan/AniList + MAL). Tool
 - `marin_log_watch` avança os episódios e infere datas de início e fim.
 - **Reassistir:** `marin_start_rewatch(query)` (ou `marin_log_watch` direto num anime completo) e
   `marin_cancel_rewatch(query)` para encerrar sem apagar o diário.
-- `marin_delete_anime` é soft delete: confirme antes.
+- `marin_delete_anime` é soft delete: confirme antes. Para trazer de volta, com o histórico: `marin_restore_anime` (título ou ID).
 - `marin_sync_mal` empurra para o MyAnimeList em segundo plano. Se falhar, o que foi gravado aqui
   continua valendo.
 - Ao concluir, confirme episódio, nota e status.

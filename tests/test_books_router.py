@@ -119,7 +119,7 @@ def test_restaurar_sessao_com_os_mesmos_valores(mock_restore):
 
 # ─── formato e unidade de progresso (capítulos, volumes) ──────────────────────
 
-@patch(f"{R}.add_book", return_value="<b>Berserk</b> adicionado.")
+@patch(f"{R}.add_book_entry", return_value={"status": "ok", "id": "b9"})
 def test_adicionar_livro_repassa_formato_e_unidade(mock_add):
     r = client.post("/api/books", json={"title": "Berserk", "format": "quadrinho", "progress_unit": "volumes", "total_pages": 42})
     assert r.status_code == 201
@@ -127,7 +127,7 @@ def test_adicionar_livro_repassa_formato_e_unidade(mock_add):
     assert kwargs["format"] == "quadrinho" and kwargs["progress_unit"] == "volumes" and kwargs["total_pages"] == 42
 
 
-@patch(f"{R}.add_book", return_value="<b>Duna</b> adicionado.")
+@patch(f"{R}.add_book_entry", return_value={"status": "ok", "id": "b9"})
 def test_adicionar_livro_sem_formato_deixa_o_padrao_para_a_tool(mock_add):
     client.post("/api/books", json={"title": "Duna"})
     assert mock_add.call_args.kwargs["format"] is None and mock_add.call_args.kwargs["progress_unit"] is None

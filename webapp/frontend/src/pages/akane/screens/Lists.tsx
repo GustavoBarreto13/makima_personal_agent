@@ -12,6 +12,7 @@ import { akaneApi } from '../akaneApi'
 import { ListForm } from '../components/ListForm'
 import { useAkane } from '../context'
 import { makeListsSchema } from '../lib/schemas'
+import { undoWith } from '../lib/undo'
 import { useLoad } from '../lib/useLoad'
 import type { MovieList } from '../types'
 
@@ -89,28 +90,19 @@ export function ListDetail({ id }: { id: string }) {
     try {
       await akaneApi.removeFromList(list.id, f.id)
       akane.reload()
-      toast(`${f.title} saiu da lista`, { undo: () => { void akaneApi.addToList(list.id, f.id, f.position ?? undefined).then(akane.reload) } })
+      toast(`${f.title} saiu da lista`, { undo: undoWith(() => akaneApi.addToList(list.id, f.id, f.position ?? undefined), akane.reload) })
     } catch { toast('Não foi possível tirar o filme da lista.', { tone: 'error' }) }
   }
 
-  // Excluir a lista pede confirmação; o Desfazer recria a lista e devolve os filmes (na ordem, se for ranking).
+  // Excluir a lista pede confirmação; o Desfazer devolve a mesma lista, com os filmes na ordem.
   const removeList = async () => {
     const ok = await confirm({ title: `Excluir a lista “${list.name}”?`, body: 'Só a lista é apagada; os filmes continuam no catálogo. Você poderá desfazer logo depois.', confirmLabel: 'Excluir', danger: true })
     if (!ok) return
     try {
-      await akaneApi.deleteList(list.id)
+      const { kept } = await akaneApi.deleteList(list.id)
       akane.reload()
       back()
-      toast('Lista excluída', {
-        undo: () => {
-          void (async () => {
-            const made = await akaneApi.createList({ name: list.name, description: list.description, ranked: list.ranked })
-            // Ranking guarda a posição (1, 2, 3…); lista comum não tem posição.
-            if (made.id) for (const [i, f] of films.entries()) await akaneApi.addToList(made.id, f.id, list.ranked ? i + 1 : undefined)
-            akane.reload()
-          })().catch(() => toast('Não foi possível desfazer.', { tone: 'error' }))
-        },
-      })
+      toast('Lista excluída', { undo: undoWith(() => akaneApi.restoreList(list.id, kept), akane.reload) })
     } catch { toast('Não foi possível excluir a lista.', { tone: 'error' }) }
   }
 

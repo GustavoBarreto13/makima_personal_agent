@@ -6,12 +6,15 @@ trazia tudo de volta. Este módulo guarda essas sessões numa tabela (`movie_dia
 - a sincronização olha ali antes de gravar e respeita a sua escolha;
 - o Desfazer de "Excluir sessão" devolve a sessão inteira, com a mesma origem e na mesma ordem do dia.
 
-Também desfaz o registro de uma sessão, devolvendo o filme a como estava (Quero ver, nota e coração).
+Também desfaz o registro de uma sessão, devolvendo o filme a como estava (Quero ver, nota e coração), e a edição de uma
+sessão, devolvendo também o "visto por último" e tirando a anotação do dia antigo.
 
 Usage:
-    from agents.akane.diary_undo import restore_diary_entry, undo_log_watch
+    from agents.akane.diary_undo import restore_diary_entry, undo_diary_edit, undo_log_watch, with_edit_undo
     restore_diary_entry(diary_id)
     undo_log_watch(diary_id, previous)   # `previous` é o que log_watch devolveu
+    feito = with_edit_undo(diary_id, lambda: update_diary_entry(diary_id, rating=4))
+    undo_diary_edit(diary_id, feito["previous"])
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import json
 import os
 import threading
 from datetime import date
-from typing import Any
+from typing import Any, Callable
 
 from agents.db import get_conn, run_dml
 
@@ -45,6 +48,9 @@ _ENTRY_COLUMNS = (
     "id, movie_id, movie_title, watched_date, rating, rewatch, review, tags, letterboxd_uri, source, "
     "watch_location_id, created_at"
 )
+
+# Colunas da sessão que a edição pode mudar.
+_EDIT_COLUMNS = ("watched_date", "rating", "rewatch", "review", "tags", "watch_location_id")
 
 
 def ensure_removed_table() -> None:
@@ -206,6 +212,7 @@ def undo_log_watch(diary_id: str, previous: dict) -> dict:
     """
     from agents.akane.tools import _push_note, _touch_calendar  # noqa: PLC0415 — evita import em círculo
     from agents.komi.integration import unlink_all  # noqa: PLC0415 — contrato da Komi (spec 077)
+    from agents.kurisu.notes import entities  # noqa: PLC0415 — evita import em círculo
 
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -242,6 +249,136 @@ def undo_log_watch(diary_id: str, previous: dict) -> dict:
                 },
             )
     if review:
+        # O push só escreve, nunca apaga. Sem tirar este dia da nota, a resenha desfeita voltaria ao filme quando a nota
+        # fosse salva. O push seguinte repõe o texto de outra sessão do mesmo dia, se houver.
+        entities.drop_session("akane", "movie", movie_id, str(day))
         _push_note(movie_id)
     _touch_calendar()
     return {"status": "ok", "message": "Registro desfeito."}
+
+
+def _edit_photo(cur: Any, diary_id: str) -> dict[str, Any] | None:
+    """Ler tudo o que editar uma sessão pode mudar: ela, as pessoas e a contagem do filme"""
+    cur.execute(
+        f"""
+        SELECT jsonb_build_object(
+            'session', jsonb_build_object({", ".join(f"'{c}', d.{c}" for c in _EDIT_COLUMNS)}),
+            'people', COALESCE((SELECT jsonb_agg(pl.person_id ORDER BY pl.person_id) FROM person_links pl
+                                 WHERE pl.entity_type = 'movie_diary_entry' AND pl.entity_id = d.id), '[]'::jsonb),
+            'film', jsonb_build_object('times_watched', COALESCE(m.times_watched, 0), 'last_watched_date', m.last_watched_date))
+        FROM diary_entries d JOIN movies m ON m.id = d.movie_id WHERE d.id = %s
+        """,
+        (diary_id,),
+    )
+    row = cur.fetchone()
+    return row[0] if row else None
+
+
+def with_edit_undo(diary_id: str, action: Callable[[], dict]) -> dict:
+    """Editar uma sessão e anotar como desfazer
+
+    Args:
+        diary_id: Sessão que vai mudar.
+        action: A edição (`update_diary_entry` já com os argumentos).
+
+    Returns:
+        A resposta da edição com `previous` a mais (`before` e `after`), ou o erro como veio.
+    """
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            before = _edit_photo(cur, diary_id)
+    result = action()
+    if before is None or result.get("status") != "ok":
+        return result
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            after = _edit_photo(cur, diary_id)
+    return {**result, "previous": {"before": before, "after": after}} if after else result
+
+
+def undo_diary_edit(diary_id: str, previous: dict[str, Any]) -> dict:
+    """Devolver uma sessão editada a como estava
+
+    Args:
+        diary_id: Sessão editada.
+        previous: O que `with_edit_undo` devolveu.
+
+    Returns:
+        Dict com status "ok", ou "error" (`conflict: True` se a sessão mudou de novo depois).
+    """
+    from agents.akane.tools import _push_note, _touch_calendar  # noqa: PLC0415 — evita import em círculo
+    from agents.komi.integration import sync_people  # noqa: PLC0415 — contrato da Komi (spec 077)
+    from agents.kurisu.notes import entities  # noqa: PLC0415 — evita import em círculo
+
+    before, after = previous["before"], previous["after"]
+    old, new = before["session"], after["session"]
+    ensure_removed_table()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            # FOR UPDATE segura a sessão: dois toques em Desfazer não se misturam.
+            cur.execute("SELECT movie_id FROM diary_entries WHERE id = %s FOR UPDATE", (diary_id,))
+            row = cur.fetchone()
+            if not row:
+                return {"status": "error", "message": "Essa sessão não está mais no diário."}
+            movie_id = row[0]
+            now = _edit_photo(cur, diary_id)
+            # O banco não aceita duas sessões com o mesmo endereço do Letterboxd no mesmo dia: se o dia antigo já foi
+            # ocupado por outra, também é um conflito.
+            cur.execute(
+                "SELECT 1 FROM diary_entries d JOIN diary_entries x ON x.letterboxd_uri = d.letterboxd_uri AND x.id <> d.id "
+                "WHERE d.id = %s AND x.watched_date = %s",
+                (diary_id, old["watched_date"]),
+            )
+            if cur.fetchone() or now["session"] != new or now["people"] != after["people"]:
+                return {"status": "error", "conflict": True, "message": "A sessão mudou depois disso. Nada foi desfeito."}
+
+            # O local pode ter sido apagado nesse meio-tempo; a sessão volta sem ele em vez de falhar.
+            sets = ", ".join(f"{c} = p.{c}" for c in _EDIT_COLUMNS if c != "watch_location_id")
+            cur.execute(
+                f"""
+                UPDATE diary_entries d
+                SET {sets},
+                    watch_location_id = (SELECT l.id FROM movie_watch_locations l WHERE l.id = p.watch_location_id)
+                FROM jsonb_populate_record(NULL::diary_entries, %(old)s::jsonb) p WHERE d.id = %(id)s
+                """,
+                {"id": diary_id, "old": json.dumps(old)},
+            )
+            sync_people(cur, "movie_diary_entry", diary_id, before["people"])
+
+            # A sessão voltou ao dia antigo: sai a anotação que esta edição criou ("saiu deste dia"). Só a mais nova,
+            # porque uma edição anterior pode ter deixado outra igual.
+            if old["watched_date"] != new["watched_date"]:
+                cur.execute(
+                    """
+                    DELETE FROM movie_diary_removed WHERE diary_id = (
+                        SELECT diary_id FROM movie_diary_removed
+                        WHERE movie_id = %s AND watched_date = %s AND diary_id LIKE 'moved-%%'
+                        ORDER BY created_at DESC LIMIT 1)
+                    """,
+                    (movie_id, old["watched_date"]),
+                )
+
+            # A contagem volta pela diferença, para não perder uma sessão registrada depois da edição. "Visto por último"
+            # é a maior data das sessões; a data antiga do filme só entra na conta se ninguém a mudou desde então.
+            cur.execute(
+                """
+                UPDATE movies
+                SET times_watched = GREATEST(0, COALESCE(times_watched, 0) + %(delta)s),
+                    last_watched_date = GREATEST(
+                        (SELECT MAX(watched_date) FROM diary_entries WHERE movie_id = %(movie)s),
+                        CASE WHEN last_watched_date IS NOT DISTINCT FROM %(after)s::date THEN %(before)s::date END),
+                    updated_at = NOW()
+                WHERE id = %(movie)s
+                """,
+                {
+                    "movie": movie_id, "delta": before["film"]["times_watched"] - after["film"]["times_watched"],
+                    "before": before["film"]["last_watched_date"], "after": after["film"]["last_watched_date"],
+                },
+            )
+    # A resenha saiu deste dia (ou nem existia): tira da nota, pelo mesmo motivo de `undo_log_watch`.
+    if new["review"] and (not old["review"] or old["watched_date"] != new["watched_date"]):
+        entities.drop_session("akane", "movie", movie_id, new["watched_date"])
+    if old["review"] or new["review"]:
+        _push_note(movie_id)
+    _touch_calendar()
+    return {"status": "ok", "message": "Edição desfeita."}

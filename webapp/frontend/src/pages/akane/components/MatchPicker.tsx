@@ -8,6 +8,7 @@ import { toast } from '../../../design/headless/toast'
 import { akaneApi } from '../akaneApi'
 import { useAkane } from '../context'
 import { useFilmSearch } from '../lib/useFilmSearch'
+import { undoWith } from '../lib/undo'
 import type { Movie, TmdbResult } from '../types'
 
 export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => void }) {
@@ -25,10 +26,10 @@ export function MatchPicker({ movie, onClose }: { movie: Movie; onClose: () => v
     })
     if (!ok) return
     try {
-      await akaneApi.refreshMetadata(movie.id, r.tmdb_id)
+      const { previous } = await akaneApi.refreshMetadata(movie.id, r.tmdb_id)
       // Recarrega o catálogo para a tela refletir o filme novo (título, pôster, sinopse).
       akane.reload()
-      toast('Filme atualizado com os dados do TMDB', { tone: 'success' })
+      toast('Filme atualizado com os dados do TMDB', { tone: 'success', undo: previous && undoWith(() => akaneApi.undoChange(movie.id, previous), akane.reload) })
       onClose()
     } catch { toast('Não foi possível trocar o filme.', { tone: 'error' }) }
   }

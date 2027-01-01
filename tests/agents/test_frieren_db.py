@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from agents.frieren import mal_sync, tools  # noqa: E402
 from agents.frieren.tools_stats import get_books_home, get_stats_payload  # noqa: E402
+from agents.kurisu.notes import entities, sections  # noqa: E402
 from tests.agents.db_testing import banco_temporario  # noqa: E402
 from webapp.backend.main import app  # noqa: E402
 
@@ -25,8 +26,8 @@ client = TestClient(app)
 
 @pytest.fixture(scope="module", autouse=True)
 def _banco():
-    """Banco só deste arquivo, com as tabelas da Frieren."""
-    with banco_temporario("frieren_pytest", ["agents/frieren/schema_pg.sql"]):
+    """Banco só deste arquivo, com as tabelas da Frieren e do Caderno (que guarda a nota de cada livro)."""
+    with banco_temporario("frieren_pytest", ["agents/frieren/schema_pg.sql", "agents/kurisu/notes/schema_pg.sql"]):
         yield
 
 
@@ -46,12 +47,10 @@ def _livro(book_id: str, title: str = "Duna", **campos) -> str:
 
 
 def _estado(book_id: str) -> tuple:
-    """Tudo o que o Desfazer precisa devolver: situação, datas, nota, releitura e as sessões."""
+    """Tudo o que o Desfazer precisa devolver: a linha inteira do livro (menos os carimbos de hora) e as sessões."""
     livro = tools.run_select(
-        "SELECT status, date_started, date_finished, date_abandoned, rating, is_rereading, current_cycle, reread_count, "
-        "reread_dates FROM books WHERE id = %(b)s", {"b": book_id})[0]
-    sessoes = tools.run_select(
-        "SELECT id, page_start, page_end, cycle FROM reading_logs WHERE book_id = %(b)s ORDER BY id", {"b": book_id})
+        "SELECT to_jsonb(b) - 'updated_at' - 'local_updated_at' AS b FROM books b WHERE id = %(b)s", {"b": book_id})[0]["b"]
+    sessoes = tools.run_select("SELECT * FROM reading_logs WHERE book_id = %(b)s ORDER BY id", {"b": book_id})
     return livro, sessoes
 
 
@@ -125,12 +124,22 @@ def test_desfazer_devolve_o_livro_exatamente_ao_estado_de_antes():
         ({**lido, "is_rereading": True, "current_cycle": 2}, [log(80)]),         # releitura aberta pelo botão: continua
         ({**lido, "is_rereading": True, "current_cycle": 3, "reread_count": 1,
           "reread_dates": [date(2025, 1, 1)]}, [log(90), fim]),                  # terminou a segunda releitura
+        (lido, [("post", "reread", None)]),                                      # botão Reler
+        ({**lido, "is_rereading": True, "current_cycle": 2}, [("delete", "reread", None)]),  # cancelou a releitura
+        # "Editar livro": troca a unidade e o total, preenche o que estava vazio, esvazia o que tinha valor e muda a situação.
+        ({"rating": 3, "genre": "Ficção", "price": 49.9},
+         [("patch", "metadata", {"title": "Outro", "progress_unit": "chapters", "first_unit": 24, "total_pages": 36,
+                                 "store_url": "https://loja.example", "notes": "x", "clear": ["genre", "price", "rating"]}),
+          ("patch", "status", {"status": "pausado"})]),
     ]
     for i, (campos, acoes) in enumerate(casos):
         bid = _livro(f"b{i}", f"Livro {i}", **campos)
         antes = _estado(bid)
-        passos = [_ok(getattr(client, verbo)(f"/api/books/{bid}/{rota}", json=corpo))["undo"] for verbo, rota, corpo in acoes]
+        passos = [_ok(client.request(verbo, f"/api/books/{bid}/{rota}", json=corpo))["undo"] for verbo, rota, corpo in acoes]
         assert _estado(bid) != antes, i
+        # Pedido guardado sem internet por uma versão antiga do app: não conhecia as sessões corrigidas.
+        for passo in passos:
+            assert passo.pop("edited") == []
         _ok(client.post(f"/api/books/{bid}/undo", json={"steps": passos}))
         assert _estado(bid) == antes, i
 
@@ -142,6 +151,48 @@ def test_desfazer_recusa_se_o_livro_mudou_depois():
     antes = _estado("b1")
     assert client.post("/api/books/b1/undo", json={"steps": [passo]}).status_code == 409
     assert _estado("b1") == antes
+
+
+def test_desfazer_a_edicao_da_sessao_devolve_tudo_e_nao_apaga_edicao_mais_nova():
+    _livro("b1")
+    _ok(client.post("/api/books/b1/log", json={"current_page": 50}))
+    log_id = _ok(client.post("/api/books/b1/log", json={"current_page": 90}))["log_id"]
+    antes = _estado("b1")
+    rota = f"/api/books/b1/logs/{log_id}"
+    passo = _ok(client.patch(rota, json={"current_page": 80, "session_notes": "errei", "log_date": "2026-01-02"}))["undo"]
+    _ok(client.patch(rota, json={"current_page": 85}))
+    nova = _estado("b1")
+    assert client.post("/api/books/b1/undo", json={"steps": [passo]}).status_code == 409 and _estado("b1") == nova
+    _ok(client.patch(rota, json={"current_page": 80}))
+    _ok(client.post("/api/books/b1/undo", json={"steps": [passo]}))
+    assert _estado("b1") == antes
+
+
+def test_desfazer_tira_o_texto_novo_da_nota_do_caderno():
+    # Se o texto ficasse na nota, salvá-la depois o traria de volta ao livro.
+    _livro("com-nota")
+    log_id = _ok(client.post("/api/books/com-nota/log", json={"current_page": 50, "log_date": "2026-01-02"}))["log_id"]
+    passos = [
+        _ok(client.patch("/api/books/com-nota/metadata", json={"notes": "resenha nova"}))["undo"],
+        _ok(client.patch(f"/api/books/com-nota/logs/{log_id}", json={"session_notes": "sessão nova"}))["undo"],
+        _ok(client.post("/api/books/com-nota/log", json={"current_page": 60, "log_date": "2026-01-03", "session_notes": "outro dia"}))["undo"],
+    ]
+    texto = lambda: entities.get_item_note("frieren", "book", "com-nota")["note"]["body_md"]  # noqa: E731
+    assert all(t in texto() for t in ("resenha nova", "sessão nova", "outro dia"))
+    _ok(client.post("/api/books/com-nota/undo", json={"steps": passos}))
+    nota = sections.parse_item_note(texto(), 2026)
+    assert not nota.review and not any(s.text for s in nota.sessions)
+
+
+def test_restaurar_livro_apagado_no_chat_pergunta_quando_ha_mais_de_um():
+    for bid, titulo in (("d1", "Duna"), ("d2", "Duna"), ("m", "Duna: Messias")):
+        tools.delete_book(_livro(bid, titulo))
+    ativos = lambda: [b["id"] for b in tools.run_select("SELECT id FROM books WHERE deleted = FALSE ORDER BY id")]  # noqa: E731
+    resposta = tools.restore_deleted_book("duna")
+    assert "d1" in resposta and "d2" in resposta and ativos() == []
+    tools.restore_deleted_book("d1")
+    tools.restore_deleted_book("messias")
+    assert ativos() == ["d1", "m"]
 
 
 def test_li_ate_a_pagina_sem_titulo_continua_a_releitura_aberta():

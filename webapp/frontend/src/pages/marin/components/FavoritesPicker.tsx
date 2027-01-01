@@ -5,6 +5,7 @@ import { Button, EmptyState, Icon, Input, Modal } from '../../../design'
 import { toast } from '../../../design/headless/toast'
 import { useMarin } from '../context'
 import { norm } from '../lib/log'
+import { undoAction } from '../lib/undo'
 import { marinApi } from '../marinApi'
 import type { Anime } from '../types'
 
@@ -33,7 +34,8 @@ export function FavoritesPicker({ current, onClose }: { current: Anime[]; onClos
     try {
       await marinApi.setFavorites(picked)
       marin.reload()
-      toast('Favoritos atualizados', { tone: 'success' })
+      // `current` são os favoritos de quando a janela abriu, na ordem: regravá-los desfaz a troca inteira.
+      toast('Favoritos atualizados', { tone: 'success', undo: undoAction(() => marinApi.setFavorites(current.map((a) => a.id)), marin.reload) })
       onClose()
     } catch {
       toast('Não foi possível salvar os favoritos.', { tone: 'error' })

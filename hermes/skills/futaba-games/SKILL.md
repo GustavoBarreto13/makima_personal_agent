@@ -14,3 +14,4 @@ Use o servidor MCP `futaba` (`/mcp/futaba`) sempre que o usuário falar sobre jo
 3. **Runs / NG+**: use `start_new_run(query, label, build_notes)` para preservar a data original de conclusão.
 4. **Sync sob demanda**: use `sync_steam(full=False)` ou `sync_xbox(full=False)`.
 5. **Lembrete de lançamento/jogatina**: use `create_game_reminder(game_query, when, note)`.
+6. **Trazer de volta um jogo excluído**: use `restore_game(ID ou título exato)`; ele volta com sessões, notas, Runs e Cofre.

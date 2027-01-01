@@ -35,7 +35,7 @@ from webapp.backend.deps import require_user
 
 # Funções de mutação — retornam strings HTML como confirmação ou descrição de erro
 from agents.frieren.tools import (
-    add_book,           # Adiciona livro ao catálogo (enriquece via Google Books)
+    add_book_entry,     # Adiciona livro ao catálogo (enriquece via Google Books) e devolve o ID dele
     log_reading_by_id,  # Registra uma sessão de leitura no livro do ID
     finish_book_by_id,       # Marca livro como lido (pelo ID — não confunde edições de mesmo título)
     update_book_status_by_id, # Troca o status pelo ID e mantém as datas coerentes (abandono etc.)
@@ -307,11 +307,18 @@ class RestoreLogBody(BaseModel):
     is_reread: bool = False
 
 
+class EditedLog(BaseModel):
+    """Sessão corrigida por uma gravação: como era e como ficou."""
+    before: dict[str, Any]
+    after: dict[str, Any]
+
+
 class UndoStep(BaseModel):
     """O que uma gravação mudou, devolvido por ela mesma em `undo` (`agents/frieren/undo.py`)."""
     before: dict[str, Any]
     after: dict[str, Any]
     created: list[str] = []          # sessões criadas pela gravação
+    edited: list[EditedLog] = []     # sessões corrigidas por ela (ausente em pedidos antigos da fila sem internet)
     last_log: Optional[str] = None   # sessão mais nova do livro logo depois dela
 
 
@@ -325,13 +332,14 @@ class CreateBulletBody(BaseModel):
     content: str                          # Texto da marcação (obrigatório, não-vazio)
     color: str                            # rosa | amarelo | verde | azul | laranja
     page_number: Optional[int] = None     # Página de referência (opcional)
+    position: Optional[int] = None        # Lugar na lista (só o Desfazer da exclusão manda; sem ele, vai para o fim)
 
 
 class UpdateBulletBody(BaseModel):
     """Corpo da requisição para editar uma marcação existente (campos opcionais)."""
     content: Optional[str] = None         # Novo texto da marcação
     color: Optional[str] = None           # Nova cor (deve ser válida)
-    page_number: Optional[int] = None     # Novo número de página
+    page_number: Optional[int] = None     # Novo número de página (null tira a página; omitir não mexe)
 
 
 class UpdateLogBody(BaseModel):
@@ -883,14 +891,14 @@ def add_book_endpoint(
         user: Dados do usuário autenticado.
 
     Returns:
-        Dicionário com "status": "ok" e mensagem HTML de confirmação.
+        Dicionário com "status": "ok", o "id" do livro novo (o app usa para desfazer) e mensagem HTML de confirmação.
 
     Raises:
         HTTPException: 400 se o livro já existir ou o status for inválido.
         HTTPException: 401 se o usuário não estiver autenticado.
     """
     # Chama a tool da Frieren passando todos os campos do body
-    msg = add_book(
+    return _dict_check(add_book_entry(
         title=body.title,
         status=body.status,
         google_books_id=body.google_books_id,
@@ -905,9 +913,7 @@ def add_book_endpoint(
         format=body.format,
         progress_unit=body.progress_unit,
         first_unit=body.first_unit,
-    )
-    # Verifica se a tool retornou uma mensagem de erro e converte para HTTP 400 se sim
-    return _books_check(msg)
+    ))
 
 
 @router.post("/{book_id}/log", status_code=201)
@@ -1026,9 +1032,9 @@ def update_status_endpoint(
 
 @router.post("/{book_id}/undo")
 def undo_endpoint(book_id: str, body: UndoBody, user: dict = Depends(require_user)) -> dict:
-    """Desfazer registrar leitura, terminar, trocar a situação ou a nota, com o `undo` que cada gravação devolveu.
+    """Desfazer uma gravação no livro (leitura, situação, releitura, edição), com o `undo` que ela devolveu.
 
-    O livro volta exatamente ao que era: situação, datas, nota, releitura e sessões criadas.
+    O livro volta exatamente ao que era: situação, datas, nota, releitura, dados editados e sessões criadas ou corrigidas.
 
     Args:
         book_id: ID do livro.
@@ -1076,13 +1082,13 @@ def restore_book_endpoint(book_id: str, user: dict = Depends(require_user)) -> d
 @router.post("/{book_id}/reread")
 def start_reread_endpoint(book_id: str, user: dict = Depends(require_user)) -> dict:
     """Iniciar uma nova rodada de releitura para um livro já concluído."""
-    return _dict_check(start_reread_by_id(book_id))
+    return with_undo(book_id, lambda: _dict_check(start_reread_by_id(book_id)))
 
 
 @router.delete("/{book_id}/reread")
 def cancel_reread_endpoint(book_id: str, user: dict = Depends(require_user)) -> dict:
     """Cancelar uma releitura em andamento sem apagar sessões do diário."""
-    return _dict_check(cancel_reread_by_id(book_id))
+    return with_undo(book_id, lambda: _dict_check(cancel_reread_by_id(book_id)))
 
 
 @router.post("/{book_id}/logs/restore", status_code=201)
@@ -1134,8 +1140,7 @@ def update_metadata_endpoint(
     # model_dump(exclude_none=True) gera um dict apenas com os campos enviados,
     # ignorando os que ficaram None (não foram informados no body).
     # Isso garante que a tool só atualize o que o usuário quis alterar.
-    # _books_check converte erro da tool em HTTP 400. O `undo` da resposta cobre só a nota e as datas;
-    # título, capa e os outros dados não entram nele.
+    # _books_check converte erro da tool em HTTP 400.
     return with_undo(book_id, lambda: _books_check(update_book_metadata_by_id(book_id, **body.model_dump(exclude_none=True))))
 
 
@@ -1239,7 +1244,7 @@ def update_log_endpoint(
         user: Dados do usuário autenticado (injetado pela dependência de sessão).
 
     Returns:
-        Dicionário com "status": "ok" e mensagem de confirmação.
+        Dicionário com "status": "ok", mensagem de confirmação e `undo` (para `POST /{book_id}/undo`).
 
     Raises:
         HTTPException: 404 se o log não for encontrado.
@@ -1251,7 +1256,11 @@ def update_log_endpoint(
     # Rejeita body vazio logo de entrada para evitar UPDATE sem SET
     if body.current_page is None and body.session_notes is None and body.log_date is None:
         raise HTTPException(status_code=400, detail="Nenhum campo para atualizar.")
+    return with_undo(book_id, lambda: _edit_log(log_id, body))
 
+
+def _edit_log(log_id: str, body: UpdateLogBody) -> dict:
+    """Validar e gravar a edição da sessão. Mesmos erros de `update_log_endpoint`."""
     # Busca o log atual junto com o total de páginas do livro.
     # O JOIN com books é necessário para validar se current_page não ultrapassa total_pages.
     # Usamos %s (psycopg2 positional) — run_select aceita lista de parâmetros.
@@ -1382,6 +1391,7 @@ def create_bullet_endpoint(
         content=body.content,
         color=body.color,
         page_number=body.page_number,
+        position=body.position,
     )
     # A tool retorna dict com status "ok"|"error" — converte "error" em HTTP 400
     if result.get("status") == "error":
@@ -1414,6 +1424,8 @@ def update_bullet_endpoint(
         content=body.content,
         color=body.color,
         page_number=body.page_number,
+        # null enviado de propósito = tirar a página; campo ausente = não mexer
+        clear_page="page_number" in body.model_fields_set and body.page_number is None,
     )
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message"))

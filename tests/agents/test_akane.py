@@ -55,6 +55,12 @@ from agents.akane.tools import (  # noqa: E402
     list_watch_locations,
     update_diary_entry,
 )
+from agents.akane.tools import (  # noqa: E402
+    add_to_list, add_vault_item, create_list, delete_list, delete_vault_item, get_favorites, get_list, get_vault,
+    set_favorites, update_movie_catalog, update_movie_status,
+)
+from agents.akane.diary_undo import undo_diary_edit, with_edit_undo  # noqa: E402
+from agents.akane.undo import restore_list, restore_movie, restore_vault_item, undo_change, with_undo  # noqa: E402
 from agents.komi.tools import create_person  # noqa: E402
 
 # Caminho do schema da Akane
@@ -513,3 +519,80 @@ def test_etiqueta_da_sessao_aparece_em_etiquetas_e_no_filme():
     log_watch(movie_id, watched_date="2026-06-02", tags=["coreano"])
     assert [(t["name"], t["count"]) for t in get_tags()["tags"]] == [("coreano", 1)]
     assert [(m["id"], m["tags"]) for m in list_movies(tag="coreano")] == [(movie_id, ["coreano"])]
+
+
+def _session(diary_id: str) -> dict:
+    """A sessão inteira, como está no banco."""
+    return run_select("SELECT to_jsonb(d) AS s FROM diary_entries d WHERE id = %(id)s", {"id": diary_id})[0]["s"]
+
+
+def test_desfazer_edicao_devolve_a_sessao_o_visto_por_ultimo_e_a_anotacao_do_dia():
+    """Editar tudo e desfazer volta ao estado exato; se a sessão mudou de novo, nada é desfeito."""
+    movie = _add_mock_movie()
+    log_watch(movie, watched_date="2026-01-05")
+    place = create_watch_location("Cinema", "cinema")["location"]["id"]
+    name = f"Pessoa {movie[:8]}"  # nome único: a tabela da Komi não é recriada entre os testes
+    friend = create_person(name, category="amigos")["id"]
+    diary = log_watch(movie, watched_date="2026-01-10", companion_ids=[friend], watch_location_id=place)["diary_id"]
+    before, film = _session(diary), _film(movie)
+
+    def edit(**fields: object) -> dict:
+        return with_edit_undo(diary, lambda: update_diary_entry(diary, **fields))
+
+    done = edit(watched_date="2026-01-02", rating=4.0, review="Boa", tags=["sci-fi"], companion_ids=[],
+                watch_location_id=None, set_watch_location=True)
+    assert undo_diary_edit(diary, done["previous"])["status"] == "ok"
+    assert _session(diary) == before
+    assert get_diary()[0]["companions"] == [{"id": friend, "name": name}]
+    after = _film(movie)
+    assert (after["last_watched_date"], after["times_watched"]) == (film["last_watched_date"], film["times_watched"])
+    # Sem isto, o Letterboxd deixaria de reconhecer o dia 10 desta sessão.
+    assert run_select("SELECT 1 FROM movie_diary_removed WHERE movie_id = %(id)s", {"id": movie}) == []
+
+    first = edit(rating=3.0)
+    edit(rating=5.0)
+    assert undo_diary_edit(diary, first["previous"])["conflict"] is True
+    assert _session(diary)["rating"] == 5
+
+
+def test_desfazer_mudanca_do_filme_devolve_campos_vazios_e_respeita_mudanca_nova():
+    """Situação e dados voltam iguais (até a data do Quero ver e o que era vazio); mudança mais nova não se perde."""
+    movie = _add_mock_movie()
+    before = _film(movie)
+    seen = with_undo(movie, lambda: update_movie_status(movie, "watched"))
+    edited = with_undo(movie, lambda: update_movie_catalog(movie, title="Outro", runtime=90, overview="Texto"))
+    set_like(movie, True)  # curtir não é conflito: o Desfazer não toca no coração
+    for done in (edited, seen):
+        assert undo_change(movie, done["previous"])["status"] == "ok"
+    assert {**_film(movie), "updated_at": None} == {**before, "liked": True, "updated_at": None}
+
+    back = with_undo(movie, lambda: update_movie_status(movie, "watched"))
+    update_movie_status(movie, "watchlist")
+    assert undo_change(movie, back["previous"])["conflict"] is True
+
+
+def test_desfazer_exclusoes_devolve_filme_lista_e_cofre_iguais():
+    """O filme volta com tudo que era dele; lista e item do Cofre voltam com o mesmo ID, data e ordem."""
+    movie, other = _add_mock_movie(), _add_mock_movie("Her", 2013)
+    log_watch(movie)
+    set_favorites([movie])
+    ranking = create_list("Top", "melhores", accent="red", ranked=True)["id"]
+    add_to_list(ranking, other, 1)
+    add_to_list(ranking, movie, 7)
+    assert add_to_list(ranking, movie)["already"] is True  # repetir não perde a posição 7
+    old = add_vault_item(movie, "video", "Antigo")["id"]
+    add_vault_item(movie, "essay", "Novo")
+    snapshot = lambda: (get_list(ranking), get_vault(movie), get_favorites(), get_movie_detail(movie)["diary"])  # noqa: E731
+    row = lambda: run_select("SELECT * FROM movie_lists")  # noqa: E731
+    before, list_row = snapshot(), row()
+
+    delete_movie(movie)
+    # A lista é excluída com um filme escondido dentro: ele também precisa voltar a ela.
+    kept_list = delete_list(ranking)["kept"]
+    assert restore_list(ranking, kept_list)["status"] == restore_movie(movie)["status"] == "ok"
+    assert restore_vault_item(old, delete_vault_item(old)["kept"])["status"] == "ok"
+    assert snapshot() == before and row() == list_row
+
+    delete_movie(movie)
+    _add_mock_movie()  # o mesmo filme, adicionado de novo
+    assert restore_movie(movie)["conflict"] is True

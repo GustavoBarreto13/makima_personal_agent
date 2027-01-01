@@ -15,6 +15,7 @@ import { frierenApi } from '../frierenApi'
 import { domainOf, normalizeUrl } from '../lib/normalize'
 import { makeLibrarySchema, makeToReadSchema, makeWishlistSchema, withStatusOrder } from '../lib/schemas'
 import { STATUS, TO_READ } from '../lib/status'
+import { undoAction, undoOf } from '../lib/submit'
 import { unitCount } from '../lib/units'
 import type { Book } from '../types'
 
@@ -155,9 +156,9 @@ function StoreLink({ book }: { book: Book }) {
     setSaving(true)
     try {
       // Vazio apaga de verdade (o shell antigo mandava "nada" e o link antigo continuava no banco).
-      await frierenApi.updateMetadata(book.id, url ? { store_url: normalizeUrl(url) } : { clear: ['store_url'] })
+      const done = await frierenApi.updateMetadata(book.id, url ? { store_url: normalizeUrl(url) } : { clear: ['store_url'] })
       frieren.reload()
-      toast(url ? 'Link da loja salvo' : 'Link removido', { tone: 'success' })
+      toast(url ? 'Link da loja salvo' : 'Link removido', { tone: 'success', undo: undoAction(undoOf(frierenApi, book.id, [done]), frieren.reload) })
       setEditing(false)
     } catch {
       toast('Não foi possível salvar o link.', { tone: 'error' })

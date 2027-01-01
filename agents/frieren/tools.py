@@ -788,19 +788,40 @@ def add_book(
             de numeração contínua: o Vol. 2 pode começar no capítulo 24 e ``total_pages`` ser 36
             (o último). Ignorado quando a unidade é páginas.
     """
+    return add_book_entry(
+        title, status, google_books_id=google_books_id, author=author, total_pages=total_pages, person_ids=person_ids,
+        isbn=isbn, cover_url=cover_url, description=description, genre=genre, language=language,
+        published_year=published_year, format=format, progress_unit=progress_unit, first_unit=first_unit,
+    )["message"]
+
+
+def add_book_entry(
+    title: str, status: str = "quero_ler", *, google_books_id: str | None = None, author: str | None = None,
+    total_pages: int | None = None, person_ids: list[str] | None = None, isbn: str | None = None,
+    cover_url: str | None = None, description: str | None = None, genre: str | None = None,
+    language: str | None = None, published_year: int | None = None, format: str | None = None,
+    progress_unit: str | None = None, first_unit: int | None = None,
+) -> dict:
+    """Adicionar um livro e devolver também o ID dele (o webapp precisa do ID para oferecer o Desfazer).
+
+    Args: os mesmos de `add_book`.
+
+    Returns:
+        ``{"status": "ok", "id", "message"}`` ou ``{"status": "error", "message"}`` (inclusive se o livro já existia).
+    """
     # ── 0. Valida formato, unidade e capítulo inicial ─────────────────────────
     book_format, progress_unit, erro_fmt = _resolve_format_unit(format, progress_unit)
     if erro_fmt:
-        return erro_fmt
+        return _log_error(erro_fmt)
     erro_inicio = _check_first_unit(first_unit)
     if erro_inicio:
-        return erro_inicio
+        return _log_error(erro_inicio)
     # Em páginas não existe "capítulo inicial": o livro sempre começa do zero.
     first_unit = 1 if progress_unit == "pages" else (first_unit or 1)
 
     # ── 1. Valida o status informado ──────────────────────────────────────────
     if status not in VALID_STATUSES:
-        return (
+        return _log_error(
             f"Status inválido: <b>{status}</b>. "
             f"Use um dos seguintes: {', '.join(VALID_STATUSES)}."
         )
@@ -817,14 +838,14 @@ def add_book(
         )
         if existentes:
             existente = existentes[0]
-            return (
+            return _log_error(
                 f"<b>{existente['title']}</b> já está no catálogo "
                 f"com status <b>{existente['status']}</b>."
             )
     else:
         existente = _find_book_by_query(title)
         if existente and _norm(existente["title"]) == _norm(title):
-            return (
+            return _log_error(
                 f"<b>{existente['title']}</b> já está no catálogo "
                 f"com status <b>{existente['status']}</b>."
             )
@@ -959,10 +980,10 @@ def add_book(
     autor_final  = meta.get("author") or "autor desconhecido"
     paginas_txt  = f" ({unit_label(progress_unit, meta.get('total_pages'))})" if meta.get("total_pages") else ""
 
-    return (
+    return {"status": "ok", "id": book_id, "message": (
         f"<b>{titulo_final}</b> de {autor_final}{paginas_txt} "
         f"adicionado ao catálogo com status <b>{status}</b>."
-    )
+    )}
 
 
 def _get_last_logged_book() -> dict | None:
@@ -2537,12 +2558,51 @@ def restore_book(book_id: str) -> dict:
     )
     if affected == 0:
         return {"status": "error", "message": "Livro não encontrado entre os excluídos."}
+    # Excluir tirou o mangá da lista do MyAnimeList: devolve também lá, com situação, nota e posição.
+    _after_local_change(book_id, undo=True)
     try:
         from agents.kaguya import gcal_mirror as _gm
         _gm.mark_dirty("frieren")
     except Exception:
         pass
     return {"status": "ok"}
+
+
+def restore_deleted_book(book_query: str) -> str:
+    """Traz de volta ao catálogo um livro apagado com delete_book, com sessões, nota, estantes e marcações.
+
+    Use quando o usuário se arrepender de apagar um livro. Se mais de um livro apagado combinar com o título, nada é
+    restaurado: a resposta lista as opções com o ID, e basta chamar de novo passando o ID escolhido pelo usuário.
+
+    Args:
+        book_query: Título (inteiro ou parte) do livro apagado, ou o ID dele.
+
+    Returns:
+        Confirmação com o título, a lista de opções, ou aviso de que não há livro apagado com esse título.
+    """
+    rows = run_select(
+        f"""
+        SELECT id, title, author, to_char(updated_at AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS day
+          FROM books
+         WHERE deleted = TRUE AND (id = %(id)s OR {_norm_sql_col("title")} LIKE %(like)s)
+         ORDER BY updated_at DESC
+        """,
+        {"id": book_query.strip(), "like": f"%{_norm(book_query)}%"},
+    )
+    # O título exato (ou o ID) ganha do parecido: "Duna" não fica em dúvida com "Duna: Messias".
+    exact = [r for r in rows if r["id"] == book_query.strip() or _norm(r["title"]) == _norm(book_query)]
+    found = exact or rows
+    if not found:
+        return f"Nenhum livro apagado combina com '<b>{book_query}</b>'."
+    if len(found) > 1:
+        options = "\n".join(
+            f"• <b>{r['title']}</b> — {r['author'] or 'autor desconhecido'}, apagado em {r['day']} (ID {r['id']})" for r in found[:5]
+        )
+        return f"Há mais de um livro apagado com esse título. Qual deles?\n{options}"
+    result = restore_book(found[0]["id"])
+    if result["status"] == "error":
+        return f"❌ {result['message']}"
+    return f"↩️ <b>{found[0]['title']}</b> voltou ao catálogo."
 
 
 def restore_reading_log(
@@ -2758,6 +2818,7 @@ def create_book_bullet(
     content: str,
     color: str,
     page_number: int | None = None,
+    position: int | None = None,
 ) -> dict:
     """Cria uma marcação para um livro.
 
@@ -2766,6 +2827,7 @@ def create_book_bullet(
         content: Texto da marcação (não pode ser vazio).
         color: Uma das cores válidas (rosa, amarelo, verde, azul, laranja).
         page_number: Número da página de referência (opcional).
+        position: Lugar na lista. Só o Desfazer da exclusão informa; sem ele, a marcação vai para o fim.
 
     Returns:
         dict com status e a marcação criada (ou mensagem de erro).
@@ -2789,7 +2851,7 @@ def create_book_bullet(
         "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM book_bullets WHERE book_id = %s",
         [book_id],
     )
-    next_pos = pos_row[0]["next_pos"]
+    next_pos = pos_row[0]["next_pos"] if position is None else position
 
     rows = run_select("""
         INSERT INTO book_bullets(id, book_id, content, color, page_number, position)
@@ -2806,6 +2868,7 @@ def update_book_bullet(
     content: str | None = None,
     color: str | None = None,
     page_number: int | None = None,
+    clear_page: bool = False,
 ) -> dict:
     """Atualiza uma marcação existente (só os campos informados).
 
@@ -2814,6 +2877,7 @@ def update_book_bullet(
         content: Novo texto (opcional).
         color: Nova cor (opcional; deve ser válida).
         page_number: Novo número de página (opcional).
+        clear_page: True tira a página (None em `page_number` quer dizer "não mexer").
 
     Returns:
         dict com status e a marcação atualizada (ou mensagem de erro).
@@ -2836,6 +2900,8 @@ def update_book_bullet(
     if page_number is not None:
         updates.append("page_number = %s")
         params.append(page_number)
+    elif clear_page:
+        updates.append("page_number = NULL")
 
     if not updates:
         return {"status": "error", "message": "Nenhum campo fornecido para atualizar."}

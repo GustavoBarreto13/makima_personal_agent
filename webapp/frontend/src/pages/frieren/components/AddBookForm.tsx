@@ -7,6 +7,7 @@ import { toast } from '../../../design/headless/toast'
 import { useFrieren } from '../context'
 import { frierenApi } from '../frierenApi'
 import { STATUS } from '../lib/status'
+import { undoAction } from '../lib/submit'
 import { defaultUnitFor, FORMATS, formatLabel, UNITS, unitName, validateRange, type BookFormat, type ProgressUnit, type RangeText } from '../lib/units'
 import { UnitRangeFields } from './UnitRangeFields'
 import type { BookStatus, GoogleBook } from '../types'
@@ -57,7 +58,7 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
     setSaving(true); setError('')
     try {
       // Os metadados da edição escolhida vão junto: o servidor não precisa rebuscar (e não troca de edição).
-      await frierenApi.add({
+      const { id } = await frierenApi.add({
         title,
         status,
         format,
@@ -78,7 +79,8 @@ export function AddBookForm({ initialTitle = '', onClose }: { initialTitle?: str
         } : {}),
       })
       frieren.reload()
-      toast(`${title} entrou na biblioteca`, { tone: 'success' })
+      // Livro repetido cai no erro abaixo, então aqui ele é sempre novo: desfazer é tirá-lo.
+      toast(`${title} entrou na biblioteca`, { tone: 'success', undo: undoAction(() => frierenApi.delete(id), frieren.reload) })
       onClose()
     } catch (e) {
       // A mensagem do servidor já diz o motivo (ex.: "já está no catálogo").

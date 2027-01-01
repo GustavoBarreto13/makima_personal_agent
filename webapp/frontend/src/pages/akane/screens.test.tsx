@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { todayISO } from '../../design/core/format'
 import { mockLayoutApis, mockMatchMedia, setMockWidth } from '../../design/test-utils'
 import { __resetToasts } from '../../design/headless/toast'
+import { ApiError } from '../../lib/api'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), heatmap: vi.fn(), watchLocations: vi.fn(), tmdbSearch: vi.fn(), add: vi.fn(), logWatch: vi.fn(), like: vi.fn(),
@@ -16,6 +17,7 @@ const api = vi.hoisted(() => ({
   setNotes: vi.fn(), refreshMetadata: vi.fn(), updateCatalog: vi.fn(), lists: vi.fn(), listDetail: vi.fn(), createList: vi.fn(),
   updateList: vi.fn(), deleteList: vi.fn(), addToList: vi.fn(), removeFromList: vi.fn(), tags: vi.fn(), statsPayload: vi.fn(),
   addVault: vi.fn(), deleteVault: vi.fn(), updateDiaryEntry: vi.fn(), createWatchLocation: vi.fn(),
+  undoChange: vi.fn(), undoDiaryEdit: vi.fn(), restore: vi.fn(), restoreList: vi.fn(), restoreVault: vi.fn(), deleteWatchLocation: vi.fn(),
 }))
 vi.mock('./akaneApi', () => ({ akaneApi: api }))
 // As anotações moram na nota do filme no Caderno (spec 080, fatia 3b): a página lê e grava pela API da Kurisu.
@@ -71,13 +73,17 @@ beforeEach(() => {
   api.watchLocations.mockResolvedValue({ status: 'ok', locations: [] })
   api.detail.mockResolvedValue(DETAIL)
   api.like.mockResolvedValue({ status: 'ok' })
-  api.updateStatus.mockResolvedValue({ status: 'ok' })
+  api.updateStatus.mockResolvedValue({ status: 'ok', previous: { before: { status: 'watched' } } })
+  api.undoChange.mockResolvedValue({ status: 'ok' })
+  api.undoDiaryEdit.mockResolvedValue({ status: 'ok' })
+  api.restore.mockResolvedValue({ status: 'ok' })
+  api.restoreList.mockResolvedValue({ status: 'ok' })
   api.setNotes.mockResolvedValue({ status: 'ok' })
   api.logWatch.mockResolvedValue({ status: 'ok', diary_id: 'd-new' })
   api.deleteDiary.mockResolvedValue({ status: 'ok' })
   api.restoreDiary.mockResolvedValue({ status: 'ok' })
   api.delete.mockResolvedValue({ status: 'ok' })
-  api.addVault.mockResolvedValue({ status: 'ok' })
+  api.addVault.mockResolvedValue({ status: 'ok', id: 'v-new' })
   api.updateDiaryEntry.mockResolvedValue({ status: 'ok' })
   api.createWatchLocation.mockImplementation(async (name: string, kind: string) => ({ status: 'ok', created: true, location: { id: 'l-new', name, kind } }))
   api.deleteVault.mockResolvedValue({ status: 'ok' })
@@ -85,7 +91,7 @@ beforeEach(() => {
   api.listDetail.mockResolvedValue(LIST_DETAIL)
   api.createList.mockResolvedValue({ status: 'ok', id: 'l-new' })
   api.updateList.mockResolvedValue({ status: 'ok' })
-  api.deleteList.mockResolvedValue({ status: 'ok' })
+  api.deleteList.mockResolvedValue({ status: 'ok', kept: { list: {}, items: [] } })
   api.addToList.mockResolvedValue({ status: 'ok' })
   api.removeFromList.mockResolvedValue({ status: 'ok' })
   api.tags.mockResolvedValue({ status: 'ok', tags: [{ name: 'anime', count: 2, person: false }, { name: 'Ana', count: 1, person: true }] })
@@ -134,7 +140,7 @@ describe('detalhe do filme', () => {
     await user.click(screen.getByRole('button', { name: 'Voltar ao Quero ver' }))
     await waitFor(() => expect(api.updateStatus).toHaveBeenCalledWith('m1', 'watchlist'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.updateStatus).toHaveBeenLastCalledWith('m1', 'watched'))
+    await waitFor(() => expect(api.undoChange).toHaveBeenCalledWith('m1', { before: { status: 'watched' } }))
   })
 
   it('Sessões e Notas já aparecem na primeira página, sem clicar em aba nenhuma', async () => {
@@ -196,6 +202,20 @@ describe('detalhe do filme', () => {
     expect(api.updateDiaryEntry.mock.calls[0][1]).toMatchObject({ watch_location_id: null })
   })
 
+  it('desfazer a edição da sessão: conexão que cai deixa tentar de novo; recusa do servidor mostra o motivo', async () => {
+    const previous = { before: { session: { rating: 5 } } }
+    api.updateDiaryEntry.mockResolvedValue({ status: 'ok', previous })
+    api.undoDiaryEdit.mockRejectedValueOnce(new Error('sem rede')).mockRejectedValueOnce(new ApiError('A sessão mudou depois disso.', 409))
+    const user = await detail()
+    await user.click(screen.getByRole('button', { name: /Editar sessão de/ }))
+    await user.click(within(await screen.findByRole('dialog', { name: /Editar sessão/ })).getByRole('button', { name: 'Salvar' }))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await screen.findByText('Não foi possível desfazer.')
+    await user.click(screen.getByRole('button', { name: /Desfazer/ }))
+    expect(await screen.findByText('A sessão mudou depois disso.')).toBeTruthy()
+    expect(api.undoDiaryEdit.mock.calls).toEqual([['dd1', previous], ['dd1', previous]])
+  })
+
   it('Cofre: título é obrigatório, link precisa ser http(s) e o item guardado vai com o domínio', async () => {
     const user = await detail()
     await user.click(screen.getByRole('tab', { name: /Cofre/ }))
@@ -220,15 +240,16 @@ describe('detalhe do filme', () => {
     await waitFor(() => expect(api.addToList).toHaveBeenCalledWith('l1', 'm1'))
   })
 
-  it('excluir o filme avisa que não dá para desfazer, e volta para Filmes', async () => {
+  it('excluir o filme pede confirmação, volta para Filmes e o Desfazer o devolve', async () => {
     const user = await detail()
     await user.click(screen.getByRole('button', { name: 'Mais ações do filme' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Excluir filme' }))
     const confirmDialog = await screen.findByRole('alertdialog')
-    expect(within(confirmDialog).getByText(/Não dá para desfazer/)).toBeTruthy()
     await user.click(within(confirmDialog).getByRole('button', { name: 'Excluir' }))
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('m1'))
     await waitFor(() => expect(window.location.hash).toBe('#filmes'))
+    await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
+    await waitFor(() => expect(api.restore).toHaveBeenCalledWith('m1'))
   })
 
   it('filme que não abre mostra o erro com "Tentar de novo" e um jeito de voltar', async () => {
@@ -270,14 +291,13 @@ describe('listas', () => {
     await waitFor(() => expect(api.addToList).toHaveBeenCalledWith('l1', 'm2', 2))
   })
 
-  it('excluir a lista confirma, apaga só a lista e o Desfazer a recria com os filmes', async () => {
+  it('excluir a lista confirma, apaga só a lista e o Desfazer devolve a mesma lista', async () => {
     const user = await openAt('#lista/l1', 'Paprika')
     await user.click(screen.getByRole('button', { name: 'Excluir lista' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Excluir' }))
     await waitFor(() => expect(api.deleteList).toHaveBeenCalledWith('l1'))
     await user.click(await screen.findByRole('button', { name: /Desfazer/ }))
-    await waitFor(() => expect(api.createList).toHaveBeenCalledWith({ name: 'Cinema japonês', description: 'Do anime ao drama', ranked: false }))
-    await waitFor(() => expect(api.addToList).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.restoreList).toHaveBeenCalledWith('l1', { list: {}, items: [] }))
   })
 
   it('sem listas convida a criar a primeira', async () => {

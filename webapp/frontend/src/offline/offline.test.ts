@@ -109,11 +109,28 @@ describe('guardar uma gravação', () => {
     expect(queue.size()).toBe(0)
   })
 
+  it('Desfazer a segunda mudança do mesmo item deixa a primeira na fila', () => {
+    put('PATCH', '/api/games/g1', { liked: true }, { id: 'g1', liked: false, status: 'backlog' })
+    const second = put('PATCH', '/api/games/g1', { status: 'playing' }, { id: 'g1', liked: true, status: 'backlog' })
+    const log = put('POST', '/api/games/logs', { game_id: 'g1', duration_minutes: 30 }) // o formulário grava os dois juntos
+    put('POST', '/api/games/fila/undo', { steps: [second.undo, log.undo] })
+    expect(queue.pending()).toHaveLength(1)
+    expect(queue.pending()[0]).toMatchObject({ body: { liked: true }, base: { liked: false } })
+    expect(queue.pending()[0].body).not.toHaveProperty('status')
+  })
+
   it('Desfazer cancela a gravação que ainda não saiu', () => {
     const r = put('POST', '/api/tasks/bulk', { task_ids: [5], action: 'complete' }) as { undo: unknown }
     put('POST', '/api/tasks/bulk/undo', { undo: r.undo })
     put('POST', '/api/tasks/7/complete', {})
     put('POST', '/api/tasks/7/reopen', {})
+    expect(queue.size()).toBe(0)
+    // Terminar um livro são duas gravações, desfeitas juntas. Com uma só delas na fila, nenhuma é cancelada.
+    const [read, done] = [put('POST', '/api/books/b1/log', { current_page: 300 }), put('POST', '/api/books/b1/finish', {})]
+    put('POST', '/api/books/b1/undo', { steps: [{ before: {}, after: {} }, done.undo] })
+    expect(queue.size()).toBe(3)
+    queue.remove(queue.pending()[2].id)
+    put('POST', '/api/books/b1/undo', { steps: [read.undo, done.undo] })
     expect(queue.size()).toBe(0)
   })
 

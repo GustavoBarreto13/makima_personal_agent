@@ -25,7 +25,8 @@ nota de anime, animes em exibição no momento, estatísticas.
   `log_watch` direto num anime completo, que inicia a nova rodada automaticamente) e
   `cancel_rewatch(query)` para encerrar sem apagar o diário. O anime mantém `status='completo'`
   com `is_rewatching=TRUE` (sincronizado com `is_rewatching`/`num_times_rewatched` do MAL).
-- `delete_anime` é soft delete — confirme explicitamente antes de chamar.
+- `delete_anime` é soft delete — confirme explicitamente antes de chamar. Para trazer de volta, com o
+  histórico: `restore_anime(título ou ID)`.
 - `sync_mal` dispara um push best-effort em background para o MyAnimeList — não é uma
   ação síncrona crítica; se falhar, a mutação local já feita continua válida.
 - Ao concluir, confirme na resposta: episódio/nota/status resultantes.

@@ -80,8 +80,8 @@ from agents.marin.tools import (
 # `get_stats`/`get_rewind` (formato antigo) seguem como tools do agente no Telegram/Hermes.
 from agents.marin.tools_stats import get_stats_payload
 
-# Desfazer de uma sessão recém-registrada: devolve o anime ao estado exato de antes.
-from agents.marin.undo import undo_log, with_undo
+# Desfazer: devolve o anime (ou a lista) ao estado exato de antes da gravação.
+from agents.marin.undo import list_photo, restore_list, undo_change, with_undo
 
 # Importação de run_select para a paginação de episódios (query thin sem lógica de domínio)
 from agents.db import run_select
@@ -136,16 +136,24 @@ class LogWatchBody(BaseModel):
 
 
 class PreviousState(BaseModel):
-    """O que um registro mudou, devolvido por ele mesmo em `previous` (`agents/marin/undo.py`)."""
-    before: dict[str, Any]                  # o anime antes do registro
+    """O que uma gravação mudou, devolvido por ela mesma em `previous` (`agents/marin/undo.py`)."""
+    before: dict[str, Any]                  # o anime antes da gravação
     after: dict[str, Any]                   # o anime logo depois: se já não está assim, o Desfazer recusa
-    episodes: list[list] = []               # [número, estava visto?, dia] de cada episódio que o registro marcou
+    episodes: list[list] = []               # [número, estava visto?, dia] de cada episódio que mudou
+    last_log: Optional[str] = None          # a sessão mais nova depois da gravação: se entrou outra, recusa
+    removed: Optional[dict[str, Any]] = None  # a sessão que a gravação apagou
 
 
-class UndoLogBody(BaseModel):
-    """Corpo da requisição para desfazer uma sessão recém-registrada."""
-    log_id: str
+class UndoBody(BaseModel):
+    """Corpo da requisição para desfazer uma gravação recém-feita no anime."""
+    log_id: Optional[str] = None            # a sessão que a gravação criou, se criou
     previous: PreviousState
+
+
+class RestoreListBody(BaseModel):
+    """A lista excluída, como `DELETE /lists/{id}` a devolveu em `previous`."""
+    list: dict[str, Any]
+    items: list[dict[str, Any]] = []
 
 
 class StatusBody(BaseModel):
@@ -450,6 +458,12 @@ def create_list_endpoint(body: CreateListBody, user: dict = Depends(require_user
     ))
 
 
+@router.post("/lists/restore", status_code=201)
+def restore_list_endpoint(body: RestoreListBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer a exclusão de uma lista, com o `previous` que a exclusão devolveu."""
+    return _check_result(restore_list(body.model_dump()))
+
+
 @router.get("/lists/{list_id}")
 def get_list_endpoint(list_id: str, user: dict = Depends(require_user)) -> dict:
     """Retornar o detalhe de uma lista com os animes que a compõem."""
@@ -464,8 +478,9 @@ def update_list_endpoint(list_id: str, body: UpdateListBody, user: dict = Depend
 
 @router.delete("/lists/{list_id}")
 def delete_list_endpoint(list_id: str, user: dict = Depends(require_user)) -> dict:
-    """Remover uma lista (cascade nos itens)."""
-    return _check_result(delete_list(list_id=list_id))
+    """Remover uma lista (cascade nos itens). `previous` é o que `POST /lists/restore` recebe de volta."""
+    previous = list_photo(list_id)
+    return {**_check_result(delete_list(list_id=list_id)), "previous": previous}
 
 
 @router.post("/lists/{list_id}/items", status_code=201)
@@ -518,9 +533,12 @@ def delete_log_endpoint(log_id: str, user: dict = Depends(require_user)) -> dict
         user: Usuário autenticado.
 
     Returns:
-        Dict com mensagem de confirmação.
+        Dict com mensagem de confirmação e `previous`, que `POST /{anime_id}/undo` recebe de volta.
     """
-    return _check_result(delete_watch_log(log_id=log_id))
+    rows = run_select("SELECT anime_id FROM watch_logs WHERE id = %(id)s", {"id": log_id})
+    if not rows:
+        return _check_result(delete_watch_log(log_id=log_id))  # responde "sessão não encontrada"
+    return _check_result(with_undo(rows[0]["anime_id"], lambda: delete_watch_log(log_id=log_id), removes=log_id))
 
 
 # ── Sync MAL ──────────────────────────────────────────────────────────────────
@@ -700,21 +718,24 @@ def log_watch_endpoint(
 
 
 @router.post("/{anime_id}/undo")
-def undo_log_endpoint(anime_id: str, body: UndoLogBody, user: dict = Depends(require_user)) -> dict:
-    """Desfazer uma sessão recém-registrada com o `previous` que ela devolveu. `409` se o anime mudou depois."""
-    return _check_result(undo_log(anime_id, body.log_id, body.previous.model_dump()))
+def undo_endpoint(anime_id: str, body: UndoBody, user: dict = Depends(require_user)) -> dict:
+    """Desfazer uma gravação com o `previous` que ela devolveu. `409` se o anime mudou depois.
+
+    Vale para registrar ou apagar sessão, situação, nota, etiquetas e iniciar ou cancelar a reassistida.
+    """
+    return _check_result(undo_change(anime_id, body.previous.model_dump(), body.log_id))
 
 
 @router.post("/{anime_id}/rewatch")
 def start_rewatch_endpoint(anime_id: str, user: dict = Depends(require_user)) -> dict:
     """Iniciar uma nova rodada de rewatch para um anime completo."""
-    return _check_result(start_rewatch(anime_id_or_query=anime_id))
+    return _check_result(with_undo(anime_id, lambda: start_rewatch(anime_id_or_query=anime_id)))
 
 
 @router.delete("/{anime_id}/rewatch")
 def cancel_rewatch_endpoint(anime_id: str, user: dict = Depends(require_user)) -> dict:
     """Cancelar um rewatch em andamento sem perder as sessões já registradas."""
-    return _check_result(cancel_rewatch(anime_id_or_query=anime_id))
+    return _check_result(with_undo(anime_id, lambda: cancel_rewatch(anime_id_or_query=anime_id)))
 
 
 @router.patch("/{anime_id}/status")
@@ -731,12 +752,9 @@ def update_status_endpoint(
         user: Usuário autenticado.
 
     Returns:
-        Dict com status "ok" ou "error".
+        Dict com status "ok" e `previous`, que `POST /{anime_id}/undo` recebe de volta.
     """
-    return _check_result(update_anime_status(
-        anime_id_or_query=anime_id,
-        status=body.status,
-    ))
+    return _check_result(with_undo(anime_id, lambda: update_anime_status(anime_id_or_query=anime_id, status=body.status)))
 
 
 @router.patch("/{anime_id}/score")
@@ -753,9 +771,10 @@ def rate_anime_endpoint(
         user: Usuário autenticado.
 
     Returns:
-        Dict com status "ok" e a nota definida.
+        Dict com status "ok", a nota definida e `previous`, que `POST /{anime_id}/undo` recebe de volta.
     """
-    return _check_result(rate_anime(anime_id_or_query=anime_id, score=body.score))
+    return _check_result(with_undo(
+        anime_id, lambda: rate_anime(anime_id_or_query=anime_id, score=body.score), ("score",)))
 
 
 @router.patch("/{anime_id}/notes")
@@ -798,13 +817,13 @@ def refresh_metadata_endpoint(anime_id: str, user: dict = Depends(require_user))
 @router.post("/{anime_id}/tags", status_code=201)
 def add_tag_endpoint(anime_id: str, body: TagBody, user: dict = Depends(require_user)) -> dict:
     """Adicionar uma etiqueta a um anime (spec 054, FR-004)."""
-    return _check_result(add_tag(anime_id_or_query=anime_id, tag=body.tag))
+    return _check_result(with_undo(anime_id, lambda: add_tag(anime_id_or_query=anime_id, tag=body.tag), ("tags",)))
 
 
 @router.delete("/{anime_id}/tags/{tag}")
 def remove_tag_endpoint(anime_id: str, tag: str, user: dict = Depends(require_user)) -> dict:
     """Remover uma etiqueta de um anime (spec 054, FR-004)."""
-    return _check_result(remove_tag(anime_id_or_query=anime_id, tag=tag))
+    return _check_result(with_undo(anime_id, lambda: remove_tag(anime_id_or_query=anime_id, tag=tag), ("tags",)))
 
 
 @router.patch("/{anime_id}/like")

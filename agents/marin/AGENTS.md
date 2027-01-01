@@ -243,14 +243,16 @@ Score 0 = remover avaliação (NULL no banco).
 | `get_lists()` / `get_list(list_id)` | Lista todas as coleções / detalhe + animes de uma (spec 054) |
 | `create_list(name, description?, accent?, ranked?)` | Cria coleção nova (spec 054) |
 | `update_list(list_id, **kwargs)` / `delete_list(list_id)` | Atualiza / remove coleção (spec 054) |
-| `add_to_list(list_id, anime_id, position?)` / `remove_from_list(list_id, anime_id)` | Gerencia membros da coleção (spec 054) |
+| `add_to_list(list_id, anime_id, position?)` / `remove_from_list(list_id, anime_id)` | Gerencia membros da coleção (spec 054). `created: False` = já estava; sem `position`, a posição que ele tinha fica |
 | `get_tags()` | Nuvem de etiquetas com contagem (spec 054) |
 | `add_tag(query, tag)` / `remove_tag(query, tag)` | Etiqueta/desetiqueta um anime, normalizado (spec 054) |
 | `get_rewind(year?)` | Retrospectiva anual — camada fina sobre `get_stats` (spec 054) |
 | `set_anime_liked(query, liked)` | Marca/desmarca o coração (spec 074) |
 | `get_favorites()` / `set_favorites(ids)` | Vitrine de até 4 favoritos do Início (spec 074) |
-| `restore_anime(id)` / `restore_watch_log(...)` | "Desfazer" do webapp: voltam um anime excluído (com as listas, na mesma posição, e reenviado ao MAL com situação, progresso e nota) e uma sessão apagada (mesmo ID), recalculando o progresso (spec 074; só webapp) |
-| `undo.with_undo(id, acao)` / `undo.undo_log(id, log_id, previous)` | Desfazer de um registro recém-feito (`undo.py`; só webapp): devolve o anime ao estado exato de antes, inclusive a rodada de reassistida |
+| `restore_anime(query)` | Desfaz `delete_anime`, no chat e no app: pelo ID, mal_id ou título. Volta com o histórico e as listas, na mesma posição, e é reenviado ao MAL com situação, progresso e nota. Pedaço de título que serve a mais de um removido é recusado com os nomes |
+| `restore_watch_log(...)` | Regrava uma sessão apagada (mesmo ID) e recalcula o progresso. Só webapp, reserva para quando não há `previous` (o normal é o `undo.py`, que é exato) |
+| `undo.with_undo(id, acao, campos?, removes?)` / `undo.undo_change(id, previous, log_id?)` | Desfazer de uma gravação recém-feita no anime (`undo.py`; só webapp) |
+| `undo.list_photo(id)` / `undo.restore_list(previous)` | Desfazer de lista excluída: mesmo ID, cor, data e posições (só webapp) |
 
 ### Helpers privados (não chamados pelo ADK)
 
@@ -415,6 +417,6 @@ O texto vive numa nota da Kurisu (`Animes/<Título>.md`); os campos da Marin sã
 - **Banco:** `anime` ganha `is_rewatching`, `rewatch_count`, `current_cycle` e `rewatch_dates DATE[]`; `watch_logs` ganha `cycle` e `is_rewatch` (`idx_logs_anime_cycle`).
 - **Modelo de estado:** o anime permanece com `status = 'completo'` enquanto `is_rewatching = TRUE` (paridade 1:1 com a API v2 do MyAnimeList: `is_rewatching` / `num_times_rewatched`), preservando `date_finished` original e a contagem de completos. `episodes_watched` acompanha a rodada ativa (`current_cycle`).
 - **Tools / API:** `start_rewatch(query)` (`POST /api/animes/{id}/rewatch`) e `cancel_rewatch(query)` (`DELETE /api/animes/{id}/rewatch`). Chamar `log_watch` num anime completo fora de rewatch inicia nova rodada automaticamente (e conclui na mesma transação se atingir `episodes_total`, ex.: filmes de 1 ep).
-- **Desfazer de um registro** (`undo.py`): `POST /{id}/log` devolve `previous` (o anime antes e depois, e os episódios marcados) e `POST /{id}/undo` volta tudo, fechando a rodada que o registro abriu sozinho e mantendo a que a pessoa abriu pelo botão. Se o progresso mudou depois, responde 409 e nada é desfeito; nota, coração e anotações não contam. `delete_watch_log` é outra coisa: apaga uma sessão qualquer e recalcula, sem fechar a rodada.
+- **Desfazer** (`undo.py`): registrar e apagar sessão, trocar situação, dar nota, etiquetar, iniciar e cancelar rewatch devolvem `previous` (as colunas que a ação muda, antes e depois, os episódios marcados, a sessão mais nova e a sessão apagada). `POST /{id}/undo` volta tudo e reenvia ao MAL; `log_id` só vai quando a gravação criou uma sessão. Se essas colunas mudaram ou entrou sessão mais nova, responde 409 e nada é desfeito; nota, etiquetas e progresso não atrapalham um ao outro. O formato antigo (`log_id` + `before`/`after`/`episodes`) continua aceito, porque pode estar na fila do app sem internet. Coração e edição de lista se desfazem gravando o valor antigo pela rota normal.
 - **Episódios:** durante `is_rewatching = TRUE`, `project_cycle_episodes` projeta `watched`/`watched_date` da rodada atual sem apagar `episodes.watched` histórico.
 - **MAL / Stats / Calendário:** `mal_sync.py` faz pull/push de `is_rewatching` e `num_times_rewatched`; `tools_stats.py` conta `rewatch_dates` em Completos e nos Recordes; `calendar_provider.py` exibe sessões e conclusões de rewatch com `🔁`.
