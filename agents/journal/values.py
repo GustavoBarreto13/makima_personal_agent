@@ -132,9 +132,9 @@ def _load(cur, assessment_id: int) -> dict | None:
 
 
 def get_domains() -> dict:
-    """O roteiro completo (introdução, 12 áreas com perguntas-guia, as 6 notas e a pergunta-chave)."""
-    return {"intro": list(VD.INTRO), "domains": [{**d, "questions": list(d["questions"])} for d in VD.DOMAINS],
-            "scores": list(VD.SCORES), "key_question": VD.KEY_QUESTION}
+    """O roteiro completo (introdução, 12 áreas com ajuda para começar, as 6 notas, as dicas por etapa e a pergunta-chave)."""
+    return {"intro": list(VD.INTRO), "domains": list(VD.DOMAINS), "scores": list(VD.SCORES),
+            "tips": VD.TIPS, "key_question": VD.KEY_QUESTION}
 
 
 def get_current() -> dict:

@@ -721,7 +721,7 @@ As cartas trazem `deliver_on`, `opened_at` e `hidden`. Com `hidden: true` (lacra
 
 | Método | Caminho | Descrição | Body / Query |
 |---|---|---|---|
-| `GET` | `/api/journal/values/domains` | O roteiro (intro, 12 áreas com perguntas, 6 notas, pergunta-chave). | — |
+| `GET` | `/api/journal/values/domains` | O roteiro: `intro`, `domains` (12 áreas; além de `about` e `questions`, a ajuda `not_about`, `start`, `stem`, `examples`, `action_hint`, `small_action` e, quando há, `neighbor` e `care`), `scores` (6 notas, com `low`/`high` = o que são 1 e 10), `tips` (dicas por etapa: `describe`, `score`, `diagnosis`, `narrative`, `commit`) e `key_question`. | — |
 | `GET` | `/api/journal/values/current` | Rascunho em andamento ou a última concluída (com diagnóstico). | — |
 | `POST` | `/api/journal/values` · `DELETE /values/draft` | Começa/retoma (refazer parte da anterior) · descarta o rascunho. | — |
 | `PATCH` | `/api/journal/values/{id}/areas/{key}` | Autosave de uma área (texto, narrativa, pular, notas 1–10). | `ValuesAreaBody` |

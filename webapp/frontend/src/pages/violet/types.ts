@@ -330,14 +330,40 @@ export interface ReflectPayload {
 // Chaves das pontuações avaliadas em cada domínio de valores.
 export type ScoreKey = 'possibility' | 'importance_now' | 'importance_general' | 'action' | 'satisfaction' | 'concern'
 
-// Definição de um domínio de vida no guia de valores.
-export interface ValuesDomain { key: string; label: string; about: string; questions: string[] }
+// Definição de um domínio de vida no guia de valores. Os campos de ajuda são opcionais porque a cópia do guia
+// guardada no app para usar sem internet pode ser de uma versão anterior.
+export interface ValuesDomain {
+  key: string
+  label: string
+  about: string
+  questions: string[]
+  /** O que a área não pergunta. */
+  not_about?: string
+  /** O que vai nesta área e o que vai na vizinha. */
+  neighbor?: string
+  /** Pergunta única para começar, a partir de uma lembrança concreta. */
+  start?: string
+  /** Começo de frase para fechar o texto. */
+  stem?: string
+  /** Finais possíveis para `stem`. */
+  examples?: string[]
+  /** Cuidado próprio da área. */
+  care?: string
+  /** O que conta como ação na hora da nota. */
+  action_hint?: string
+  /** Exemplo de ação pequena, com a versão do dia difícil. */
+  small_action?: string
+}
+
+// Etapas do assistente que têm dicas próprias.
+export type ValuesTipStep = 'describe' | 'score' | 'diagnosis' | 'narrative' | 'commit'
 
 // Guia estático de preenchimento da avaliação de valores.
 export interface ValuesGuide {
   intro: { title: string; body: string }[]
   domains: ValuesDomain[]
-  scores: { key: ScoreKey; label: string; help: string }[]
+  scores: { key: ScoreKey; label: string; help: string; low?: string; high?: string }[]
+  tips?: Partial<Record<ValuesTipStep, string[]>>
   key_question: string
 }
 

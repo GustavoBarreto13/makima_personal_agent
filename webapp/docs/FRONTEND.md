@@ -249,7 +249,8 @@ Celular: a faixa de seções começa por **Escrever · Arquivo · Refletir**; um
   fixados de 30 dias, um ano atrás, memory lane com dado), seções configuráveis; revisões semanais.
 - **Insights**: força da escrita (anel, tendência, série de 90 dias, meta semanal), horários, emoções × intensidade e o
   `StatsPage`. **Valores**: resumo, wizard guiado (intro → 12 áreas → notas → diagnóstico → narrativa → ações),
-  check-in semanal e histórico. **Pessoas/Tags/Coleções** filtram de verdade; a página de uma referência abre o item no agente dono.
+  check-in semanal e histórico. A ajuda de cada etapa vem do roteiro do servidor (`AreaHelp` e `Tips` em `screens/Values.tsx`); a posição fica
+  no navegador e, sem ela, `lib/valuesSteps.ts` acha a primeira tela incompleta. **Pessoas/Tags/Coleções** filtram de verdade; a página de uma referência abre o item no agente dono.
 
 **Testes:** `lib/*.test.ts` (markup, rotas, prefs antigas) e `VioletShell.test.tsx` (shell no jsdom com a API simulada:
 ler sem criar, escrever, `@`, `/`, fonte, Arquivo, Cartas, erro).

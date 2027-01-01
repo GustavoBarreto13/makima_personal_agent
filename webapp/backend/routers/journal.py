@@ -891,7 +891,7 @@ def delete_unsaid_endpoint(unsaid_id: int, user: dict = Depends(require_user)) -
 
 @router.get("/values/domains")
 def values_domains_endpoint(user: dict = Depends(require_user)) -> dict:
-    """O roteiro: introdução, 12 áreas com perguntas-guia, as 6 notas e a pergunta-chave."""
+    """O roteiro: introdução, 12 áreas com ajuda para começar, as 6 notas, as dicas por etapa e a pergunta-chave."""
     return journal_values.get_domains()
 
 

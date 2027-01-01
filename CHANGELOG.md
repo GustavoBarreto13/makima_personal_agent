@@ -33,6 +33,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Travar o celular no foco (spec 112):** ao começar um foco no app Android, ligue "Travar o celular". A Makima fica fixa e acesa na tela, com o disco grande e a árvore crescendo. Se sair, você tem 15 segundos para voltar; depois disso o foco para, com Desfazer. Pausar, apagar a tela e atender ligação não custam nada, e no fim o celular se solta sozinho.
 - **Salvar filtro (Kaguya):** o que você montou na Lista, no Quadro, na Matriz ou no Calendário vira um filtro da barra lateral.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
+- **Ajuda para preencher os Valores (Violet):** cada uma das 12 áreas agora diz o que entra, o que não entra, uma pergunta fácil para começar e exemplos de frase. As notas explicam o que é 1 e o que é 10, e o que conta como ação. O diagnóstico, as frases de direção e as ações também ganharam dicas, com um exemplo para o dia difícil.
 - **Adicionar filme no Quero ver (Akane):** o botão que faltava. Busque o título, toque no filme e ele entra na lista, com Desfazer. Aparece também com a lista vazia e no Ctrl+K. Filme que você já guardou ou já viu não duplica: abre a ficha dele.
 
 ### Changed
@@ -48,6 +49,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 
 ### Fixed
 - **Saúde fica na Makima:** a área de saúde dos Valores não entra mais no texto que vai para a IA no Conselho do Dia, na Revisão da semana, no resumo da manhã e no chat.
+- **Avaliação dos Valores (Violet):** a dica "isso parece um objetivo" não aparece mais por causa de palavras comuns como "conseguir". Fechar a página não faz mais voltar ao começo: ela abre onde você parou. No celular, os botões não cobrem mais o texto, e no monitor grande a tela usa o espaço todo.
 - **Calendário cortado no topo da Violet:** ao escolher o dia, só aparecia uma fatia do calendário. Agora ele abre inteiro, e o menu da fonte também.
 - **Compra internacional repetida (Nami):** o recibo do e-mail e a linha da fatura têm valores um pouco diferentes, e a mesma compra entrava duas vezes. Agora ela conta uma vez, com o valor que o banco cobrou. Sem a linha de IOF, a Nami pergunta.
 - **Limite do cartão e parcelas da fatura (Nami):** uma compra "4 de 6" importada agora traz também a 5 e a 6, sem repetir na fatura seguinte. O limite disponível desconta as parcelas que ainda vão ser cobradas, como no banco.

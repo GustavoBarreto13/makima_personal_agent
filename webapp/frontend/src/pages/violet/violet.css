@@ -369,9 +369,43 @@ span.vl-chip { cursor: default; }
 .vl-wz, .vl-wz-intro { display: grid; gap: var(--ds-space-3); max-width: var(--ds-w-prose); margin: var(--ds-space-4) auto 0; width: 100%; }
 .vl-wz h2, .vl-wz-intro h2 { margin: 0; font-family: var(--ds-font-title, var(--ds-font-display)); font-size: var(--ds-text-2xl); }
 .vl-wz-intro p { font-family: var(--ds-font-serif); font-size: 1.15rem; line-height: 1.7; margin: 0; }
-.vl-wz-questions { margin: 0; padding-left: 1.2em; color: var(--ds-ink-2); display: grid; gap: 4px; font-family: var(--ds-font-serif); font-style: italic; }
+.vl-wz p, .vl-wz h3 { margin: 0; }
+/* Escrever à esquerda e a ajuda ao lado; em telas estreitas a ajuda vai para baixo do texto. */
+.vl-wz-split { max-width: var(--ds-w-content); grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-5); align-items: start; }
+.vl-wz-main, .vl-wz-help { display: grid; gap: var(--ds-space-3); min-width: 0; align-content: start; }
+.vl-wz-start { font-family: var(--ds-font-serif); font-size: 1.15rem; line-height: 1.6; color: var(--ds-ink-1); }
+.vl-wz-tips { display: grid; gap: var(--ds-space-2); padding: var(--ds-space-3) var(--ds-space-4); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card); color: var(--ds-ink-2); font-size: var(--ds-text-sm); line-height: 1.55; }
+.vl-wz-tips h3 { display: flex; align-items: center; gap: 6px; font-size: var(--ds-text-sm); font-weight: 600; color: var(--ds-accent-deep); }
+.vl-wz-tips ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; list-style: disc; }
+.vl-wz-stem { font-family: var(--ds-font-serif); font-size: var(--ds-text-md); color: var(--ds-ink-1); }
+/* O próprio texto da pessoa, com as quebras de linha dela. */
+.vl-wz-own { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ds-font-serif); font-size: var(--ds-text-md); line-height: 1.6; color: var(--ds-ink-2); }
+.vl-wz-phrase { display: grid; gap: var(--ds-space-1); justify-items: start; }
+.vl-wz-phrase > .ds-field { width: 100%; }
+.vl-score-ends { display: flex; justify-content: space-between; gap: var(--ds-space-3); color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
+@media (min-width: 1100px) {
+  .vl-wz-split { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: var(--ds-space-6); }
+  .vl-wz-help { position: sticky; top: var(--ds-space-4); }
+}
+/* Monitor grande (2.560 × 1.440): usa a largura e a altura da janela, com letra maior. */
+@media (min-width: 1800px) {
+  .ds-page.vl-wz-page { max-width: 1840px; }
+  .vl-wz-page .vl-wz-split, .vl-wz-page .vl-wz-split + .vl-wz-nav { max-width: none; }
+  .vl-wz-page .vl-wz:not(.vl-wz-split), .vl-wz-page .vl-wz-intro, .vl-wz-page .vl-wz:not(.vl-wz-split) + .vl-wz-nav, .vl-wz-page .vl-wz-intro + .vl-wz-nav { max-width: 1100px; }
+  .vl-wz-page p, .vl-wz-page .ds-textarea, .vl-wz-page .ds-input { font-size: var(--ds-text-lg); line-height: 1.6; }
+  .vl-wz-page h2 { font-size: 2.4rem; }
+  .vl-wz-page .vl-wz-start, .vl-wz-page .vl-wz-intro p { font-size: 1.5rem; }
+  .vl-wz-page .vl-wz-tips { padding: var(--ds-space-4) var(--ds-space-5); }
+  .vl-wz-page .vl-wz-tips, .vl-wz-page .vl-wz-tips p, .vl-wz-page .vl-wz-tips h3, .vl-wz-page .vl-score small, .vl-wz-page .ds-field > label { font-size: var(--ds-text-md); }
+  .vl-wz-page .vl-score-ends { font-size: var(--ds-text-sm); }
+  .vl-wz-page .vl-wz-main .ds-textarea { min-height: 50vh; }
+  .vl-wz-page .vl-wz-scores { gap: var(--ds-space-5); }
+  .vl-wz-page .vl-score-1to10 button { min-height: 56px; font-size: var(--ds-text-md); }
+}
 .vl-quote-sm { margin: 0; color: var(--ds-ink-2); font-family: var(--ds-font-serif); font-style: italic; }
-.vl-wz-nav { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--ds-space-2); max-width: var(--ds-w-prose); margin: var(--ds-space-5) auto 0; padding: var(--ds-space-3) 0 calc(var(--ds-space-3) + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--ds-paper) 30%); }
+.vl-wz-nav { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; max-width: var(--ds-w-prose); margin: 0 auto; }
+/* Nas telas com ajuda ao lado, os botões acompanham a largura do conteúdo. */
+.vl-wz-split + .vl-wz-nav { max-width: var(--ds-w-content); }
 
 @media (max-width: 639px) {
   .vl-strength { grid-template-columns: 1fr; justify-items: start; }
@@ -381,10 +415,12 @@ span.vl-chip { cursor: default; }
   .vl-gapbars { grid-column: 1 / -1; grid-row: 2; }
   .vl-intensity { grid-template-columns: repeat(6, 1fr); }
   .vl-score-1to10 { grid-template-columns: repeat(5, 1fr); }
+  /* Voltar, Pular e Próximo cabem na mesma linha. */
+  .vl-wz-nav { gap: 0; }
+  .vl-wz-nav .ds-btn { padding-inline: var(--ds-space-3); }
   .vl-pin { grid-template-columns: 1fr 32px; }
   .vl-pinstrip { grid-column: 1 / -1; }
   .vl-hourrow { grid-template-columns: 80px 1fr 28px; }
-  .vl-wz-nav { bottom: 64px; }
 }
 
 /* ── Não ditos: o texto fica borrado até tocar (é íntimo) ── */

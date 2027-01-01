@@ -10,14 +10,15 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import {
-  Button, Chip, EmptyState, ErrorState, Field, Hero, Icon, Input, LoadingState, Page, ProgressBar, SectionHeader, Textarea, confirm, toast,
+  Button, Chip, EmptyState, ErrorState, Field, Hero, Icon, Input, LoadingState, MoreFields, Page, ProgressBar, SectionHeader, Textarea, confirm, toast,
 } from '../../../design'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../../kaguya/api'
 import { useViolet } from '../context'
 import { useLoad } from '../lib/useLoad'
+import { buildSteps, resumeIndex, stepId } from '../lib/valuesSteps'
 import { violetApi } from '../violetApi'
-import type { ScoreKey, ValuesArea, ValuesAssessment, ValuesGuide } from '../types'
+import type { ScoreKey, ValuesArea, ValuesAssessment, ValuesDomain, ValuesGuide, ValuesTipStep } from '../types'
 
 /** Roteador da aba Valores: histórico, assistente (rascunho/refazer) ou resumo da avaliação atual, conforme a rota. */
 // Componente principal da aba Valores que roteia entre resumo, assistente e histórico.
@@ -62,7 +63,7 @@ function ValuesSummary({ guide, assessment: a }: { guide: ValuesGuide; assessmen
         <div className="vl-twocol">
           {guide.intro.map((i) => <section key={i.title} className="vl-card"><h4 className="vl-card-title">{i.title}</h4><p>{i.body}</p></section>)}
         </div>
-        <p className="vl-muted">O resumo vira contexto do Conselho do Dia e da Revisão semanal: a Violet passa a cobrar pelo que você mesmo disse que valoriza.</p>
+        <p className="vl-muted">O resumo vira contexto do Conselho do Dia e da Revisão semanal: a Violet passa a levar em conta o que você mesmo disse que valoriza.</p>
       </Page>
     )
   }
@@ -213,7 +214,7 @@ function WeeklyCheckin({ guide, assessment }: { guide: ValuesGuide; assessment: 
 }
 
 // Seletor de nota de 1 a 10 como grupo de botões de rádio (acessível por teclado e leitor de tela).
-function ScorePicker({ value, onChange, label, caption }: { value: number | null; onChange: (n: number) => void; label: string; caption?: string }) {
+function ScorePicker({ value, onChange, label, caption, low, high }: { value: number | null; onChange: (n: number) => void; label: string; caption?: string; low?: string; high?: string }) {
   return (
     <div className="vl-score">
       {caption && <small className="vl-muted">{caption}</small>}
@@ -223,21 +224,58 @@ function ScorePicker({ value, onChange, label, caption }: { value: number | null
             style={{ ['--vl-level' as string]: n / 10 }} onClick={() => onChange(n)}>{n}</button>
         ))}
       </div>
+      {/* O que significam as duas pontas da escala. */}
+      {low && high && <div className="vl-score-ends"><span>1 = {low}</span><span>10 = {high}</span></div>}
     </div>
   )
 }
 
 // ── Wizard ──────────────────────────────────────────────────────────────────
 
-// Cada passo do assistente é uma tela; a lista de passos é montada a partir do roteiro (`guide`) e das áreas não puladas.
-type Step =
-  | { t: 'intro'; i: number }
-  | { t: 'describe'; key: string }
-  | { t: 'score'; key: string }
-  | { t: 'diagnosis' }
-  | { t: 'narrative' }
-  | { t: 'commit' }
-  | { t: 'done' }
+/** Dicas curtas da etapa, com o título dizendo para que servem. */
+// Lista de dicas que valem para a etapa inteira (vem do roteiro do servidor).
+function Tips({ guide, step, title }: { guide: ValuesGuide; step: ValuesTipStep; title: string }) {
+  const tips = guide.tips?.[step] ?? []
+  if (!tips.length) return null
+  return (
+    <section className="vl-wz-tips">
+      <h3><Icon name="idea" size={15} /> {title}</h3>
+      <ul>{tips.map((t) => <li key={t}>{t}</li>)}</ul>
+    </section>
+  )
+}
+
+/** Ajuda para escrever uma área: exemplos, perguntas e cuidados. No computador, começa aberta se a área ainda está vazia. */
+// Recolhida para quem já escreveu (não compete com o texto) e no celular (o botão Próximo fica à vista).
+function AreaHelp({ guide, domain: d, empty }: { guide: ValuesGuide; domain: ValuesDomain; empty: boolean }) {
+  // Guarda como a área estava ao abrir a tela: assim a ajuda não some no meio da primeira frase.
+  const [startOpen] = useState(() => empty && !window.matchMedia?.('(max-width: 639px)').matches)
+  return (
+    <aside className="vl-wz-help" aria-label={`Ajuda para ${d.label}`}>
+      <MoreFields filled={startOpen} label="Ajuda para escrever">
+        {d.stem && !!d.examples?.length && (
+          <section className="vl-wz-tips">
+            <h3><Icon name="edit" size={15} /> Para fechar com uma frase</h3>
+            <p className="vl-wz-stem">{d.stem}</p>
+            <ul>{d.examples.map((x) => <li key={x}>{x}</li>)}</ul>
+          </section>
+        )}
+        <section className="vl-wz-tips">
+          <h3><Icon name="help" size={15} /> Se quiser ir mais fundo</h3>
+          <ul>{d.questions.map((q) => <li key={q}>{q}</li>)}</ul>
+        </section>
+        {(d.neighbor || d.care) && (
+          <section className="vl-wz-tips">
+            <h3><Icon name="info" size={15} /> Nesta área</h3>
+            {d.neighbor && <p>{d.neighbor}</p>}
+            {d.care && <p>{d.care}</p>}
+          </section>
+        )}
+        <Tips guide={guide} step="describe" title="Vale para todas" />
+      </MoreFields>
+    </aside>
+  )
+}
 
 /** Assistente de uma pergunta por tela (bom no celular): salva cada resposta sozinho e retoma de onde parou. */
 // Fluxo passo a passo para preencher ou refazer a avaliação de valores.
@@ -258,24 +296,18 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
   }, [a])
 
   // Áreas puladas não ganham tela de notas (pular é permitido, sem culpa).
-  const steps: Step[] = useMemo(() => {
-    if (!a) return []
-    const active = a.areas.filter((x) => !x.skipped).map((x) => x.domain_key)
-    return [
-      ...guide.intro.map((_, i) => ({ t: 'intro', i }) as Step),
-      ...guide.domains.map((d) => ({ t: 'describe', key: d.key }) as Step),
-      ...active.map((key) => ({ t: 'score', key }) as Step),
-      { t: 'diagnosis' }, { t: 'narrative' }, { t: 'commit' }, { t: 'done' },
-    ]
-  }, [a, guide])
+  const steps = useMemo(() => (a ? buildSteps(guide, a.areas) : []), [a, guide])
 
-  // Retoma de onde parou (por avaliação, neste navegador).
-  const storeKey = a ? `violet:values:step:${a.id}` : ''
+  // Retoma de onde parou. O passo fica guardado neste navegador; em outro aparelho, vai para a primeira tela incompleta.
+  const storeKey = a ? `violet:values:at:${a.id}` : ''
   useEffect(() => {
-    if (!storeKey) return
-    try { const s = Number(sessionStorage.getItem(storeKey)); if (s > 0) setStepIdx(s) } catch { /* sem storage */ }
+    if (!a) return
+    let saved: string | null = null
+    try { saved = localStorage.getItem(storeKey) } catch { /* sem storage */ }
+    setStepIdx(resumeIndex(buildSteps(guide, a.areas), a.areas, guide.scores.map((s) => s.key), saved))
+    // Só ao abrir a avaliação: preencher uma área não pode mudar a tela sozinha.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeKey])
-  useEffect(() => { if (storeKey) try { sessionStorage.setItem(storeKey, String(stepIdx)) } catch { /* sem storage */ } }, [storeKey, stepIdx])
 
   if (!a || !steps.length) return <Page><LoadingState count={3} /></Page>
   const step = steps[Math.min(stepIdx, steps.length - 1)]
@@ -296,17 +328,23 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
     }, delay)
   }
 
-  // Avança sem passar do fim e volta ao topo (cada passo é uma tela nova).
-  const next = () => { setStepIdx((i) => Math.min(i + 1, steps.length - 1)); window.scrollTo?.({ top: 0 }) }
-  // Volta um passo (sem passar do início).
-  const back = () => setStepIdx((i) => Math.max(i - 1, 0))
+  // Vai para um passo (sem sair dos limites), guarda a posição e volta ao topo: cada passo é uma tela nova.
+  const goStep = (i: number) => {
+    const to = Math.max(0, Math.min(i, steps.length - 1))
+    setStepIdx(to)
+    try { localStorage.setItem(storeKey, stepId(steps[to])) } catch { /* sem storage */ }
+    window.scrollTo?.({ top: 0 })
+  }
+  // Avança e volta um passo.
+  const next = () => goStep(stepIdx + 1)
+  const back = () => goStep(stepIdx - 1)
   const phase = step.t === 'intro' ? 'Antes de começar' : step.t === 'describe' ? 'Fase I · As 12 áreas' : step.t === 'score' ? 'Fase II · As notas' : step.t === 'diagnosis' ? 'Diagnóstico' : 'Fase III · Consolidação'
 
   // Conclui a avaliação: limpa o passo lembrado e volta à tela de Valores.
   async function finish() {
     try {
       await violetApi.valuesComplete(a!.id)
-      try { sessionStorage.removeItem(storeKey) } catch { /* sem storage */ }
+      try { localStorage.removeItem(storeKey) } catch { /* sem storage */ }
       toast('Avaliação concluída — a Violet já usa isso nos conselhos.', { tone: 'success' })
       v.reload(); v.goto('values')
     } catch { toast('Não consegui concluir.', { tone: 'error' }) }
@@ -319,40 +357,50 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
   } else if (step.t === 'describe') {
     const d = domain(step.key), ar = area(step.key)
     body = (
-      <div className="vl-wz">
-        <h2>{d.label}</h2>
-        <p className="vl-muted">{d.about}</p>
-        <ul className="vl-wz-questions">{d.questions.map((q) => <li key={q}>{q}</li>)}</ul>
-        {ar.skipped ? (
-          <div className="vl-card"><p>Você pulou esta área.</p><Button onClick={() => patch(step.key, { skipped: false }, 0)}>Descrever mesmo assim</Button></div>
-        ) : (
-          <>
-            <Field label="O você ideal nesta área">
-              {(c) => (<Textarea {...c} autoFocus rows={6} value={ar.description ?? ''} onChange={(e) => patch(step.key, { description: e.target.value })}
-                placeholder="Escreva como se ninguém fosse ler, pensando no mundo ideal." />)}
-            </Field>
-            {ar.hints.map((h) => <p key={h} className="vl-hint"><Icon name="info" size={13} /> {h}</p>)}
-          </>
-        )}
+      <div className="vl-wz vl-wz-split" key={step.key}>
+        <div className="vl-wz-main">
+          <h2>{d.label}</h2>
+          <p>{d.about}</p>
+          {d.not_about && <p className="vl-muted">{d.not_about}</p>}
+          {ar.skipped ? (
+            <div className="vl-card"><p>Você pulou esta área.</p><Button onClick={() => patch(step.key, { skipped: false }, 0)}>Descrever mesmo assim</Button></div>
+          ) : (
+            <>
+              {d.start && <p className="vl-wz-start">{d.start}</p>}
+              <Field label="O você ideal nesta área">
+                {(c) => (<Textarea {...c} rows={8} value={ar.description ?? ''} onChange={(e) => patch(step.key, { description: e.target.value })}
+                  placeholder={d.stem ?? 'Escreva como se ninguém fosse ler, pensando no mundo ideal.'} />)}
+              </Field>
+              {ar.hints.map((h) => <p key={h} className="vl-hint"><Icon name="info" size={13} /> {h}</p>)}
+            </>
+          )}
+        </div>
+        {!ar.skipped && <AreaHelp guide={guide} domain={d} empty={!ar.description} />}
       </div>
     )
   } else if (step.t === 'score') {
     const d = domain(step.key), ar = area(step.key)
     body = (
-      <div className="vl-wz">
-        <h2>{d.label}</h2>
-        {ar.description && <p className="vl-quote-sm">“{ar.description}”</p>}
-        {guide.scores.map((s) => (
-          <Field key={s.key} label={s.label} hint={s.help}>
-            {() => (<ScorePicker label={`${s.label} em ${d.label}`} value={ar[s.key] ?? null} onChange={(n) => patch(step.key, { [s.key]: n }, 0)} />)}
-          </Field>
-        ))}
+      <div className="vl-wz vl-wz-split" key={step.key}>
+        <div className="vl-wz-main vl-wz-scores">
+          <h2>{d.label}</h2>
+          {guide.scores.map((s) => (
+            <Field key={s.key} label={s.label}>
+              {() => (<ScorePicker label={`${s.label} em ${d.label}`} caption={s.key === 'action' && d.action_hint ? `${s.help} ${d.action_hint}` : s.help} low={s.low} high={s.high} value={ar[s.key] ?? null} onChange={(n) => patch(step.key, { [s.key]: n }, 0)} />)}
+            </Field>
+          ))}
+        </div>
+        <aside className="vl-wz-help" aria-label="Ajuda para as notas">
+          <Tips guide={guide} step="score" title="Para dar as notas" />
+          {ar.description && <section className="vl-wz-tips"><h3><Icon name="edit" size={15} /> O que você escreveu</h3><p className="vl-wz-own">{ar.description}</p></section>}
+        </aside>
       </div>
     )
   } else if (step.t === 'diagnosis') {
     body = (
       <div className="vl-wz">
         <h2>O ponto cego</h2>
+        <Tips guide={guide} step="diagnosis" title="Como ler" />
         <p>Procure as áreas com <b>importância alta</b> (8 a 10) e <b>satisfação com a ação baixa</b> (1 a 4), ainda mais quando a preocupação é alta. Essa distância costuma ser a fonte da frustração ou da sensação de estagnação.</p>
         {a.diagnosis.alerts.length
           ? <div className="vl-chips">{a.diagnosis.alerts.map((k) => <span key={k} className="vl-pill vl-pill-warn">{domain(k).label}</span>)}</div>
@@ -365,11 +413,15 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
       <div className="vl-wz">
         <h2>Uma frase de direção por área</h2>
         <p className="vl-muted">A narrativa que vai orientar sua conduta. Curta, no presente, como um jeito de ser (não uma meta).</p>
+        <Tips guide={guide} step="narrative" title="Para escrever as frases" />
         {a.areas.filter((x) => !x.skipped).map((x) => (
-          <Field key={x.domain_key} label={domain(x.domain_key).label}>
-            {(c) => (<Input {...c} value={x.narrative ?? ''} onChange={(e) => patch(x.domain_key, { narrative: e.target.value })}
-              placeholder={x.description ? `Ex.: ${x.description.split(/[.!?\n]/)[0].slice(0, 90)}` : 'Ser…'} />)}
-          </Field>
+          <div key={x.domain_key} className="vl-wz-phrase">
+            <Field label={domain(x.domain_key).label}>
+              {(c) => (<Input {...c} value={x.narrative ?? ''} onChange={(e) => patch(x.domain_key, { narrative: e.target.value })}
+                placeholder="Ser alguém que…" />)}
+            </Field>
+            {x.description && <MoreFields label="Ver o que você escreveu"><p className="vl-wz-own">{x.description}</p></MoreFields>}
+          </div>
         ))}
       </div>
     )
@@ -379,14 +431,14 @@ function Wizard({ guide, initial }: { guide: ValuesGuide; initial: ValuesAssessm
     body = (
       <div className="vl-wz">
         <h2>Pronto</h2>
-        <p>Seu mapa fica salvo e passa a fazer parte do contexto da Violet: os conselhos e a revisão semanal vão comparar o que você faz com o que você disse que valoriza.</p>
+        <p>Seu mapa fica salvo e passa a fazer parte do contexto da Violet: os conselhos e a revisão semanal vão levar em conta o que você disse que valoriza. As ações aparecem na tela de Valores, e cada uma pode virar tarefa na Kaguya.</p>
         <Button variant="primary" icon="check" onClick={() => void finish()}>Concluir a avaliação</Button>
       </div>
     )
   }
 
   return (
-    <Page>
+    <Page className="vl-wz-page">
       <div className="vl-wz-top">
         <button type="button" className="ds-back-l" onClick={() => v.goto('values')}><Icon name="left" size={16} /> Valores</button>
         <span className="vl-muted ds-mono">{phase} · {stepIdx + 1}/{steps.length}</span>
@@ -415,6 +467,8 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   // Nome legível da área (cai na própria chave se não achar).
   const label = (k: string) => guide.domains.find((d) => d.key === k)?.label ?? k
+  // Exemplo de ação pequena da área, com a versão do dia difícil.
+  const example = (k: string) => guide.domains.find((d) => d.key === k)?.small_action
   // Salva a ação digitada da área e a junta aos compromissos.
   async function add(k: string) {
     const text = (drafts[k] ?? '').trim()
@@ -433,6 +487,7 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
     <div className="vl-wz">
       <h2>Ações compromissadas</h2>
       <p className="vl-muted">Escolha de 1 a 3 áreas críticas. Para cada uma: {guide.key_question.charAt(0).toLowerCase() + guide.key_question.slice(1)}</p>
+      <Tips guide={guide} step="commit" title="Para escolher" />
       <div className="vl-chips">
         {ranked.map((r) => (
           <Chip key={r.domain_key} on={chosen.includes(r.domain_key)} disabled={!chosen.includes(r.domain_key) && chosen.length >= 3}
@@ -453,6 +508,7 @@ function CommitStep({ guide, assessment: a, onChange }: { guide: ValuesGuide; as
               onChange={(e) => setDrafts({ ...drafts, [k]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(k) } }} />
             <Button icon="add" disabled={!(drafts[k] ?? '').trim()} onClick={() => void add(k)}>Adicionar</Button>
           </div>
+          {example(k) && <p className="vl-muted vl-small">Exemplo: {example(k)}</p>}
         </section>
       ))}
     </div>

@@ -167,6 +167,8 @@ def test_dicas_de_texto():
     assert VD.text_hints("familia", "quero ser um bom marido")
     assert any("objetivo" in h for h in VD.text_hints("carreira", "quero ser promovido"))
     assert VD.text_hints("amizades", "ser presente e leal") == []
+    # Bug de 01/01/2027: palavras comuns no meio de um valor faziam a dica de "objetivo" aparecer à toa.
+    assert VD.text_hints("familia", "quero conseguir ouvir melhor, sem perder a calma e sem virar o assunto") == []
 
 
 def test_checkin_trend():
