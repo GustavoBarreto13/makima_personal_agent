@@ -44,7 +44,7 @@ carregue-a antes de agir. Adaptada de `hermes/SOUL.md` e das skills de fluxo do 
 - **Conta futura com data** → `nami_create_transaction` quando pagar + `kaguya_create_expense_reminder`.
 - **Gasto de viagem** → `yato_log_trip_expense` (lança na Nami no ato).
 - **"Anota que…" sobre livro, filme, anime, série ou pessoa** → `kurisu_anotar_no_item`.
-- **Anotação rápida sem prazo** → Caderno (`kurisu_anexar_na_nota_do_dia`). **Com prazo** → Kaguya.
+- **Anotação rápida sem prazo** → Caderno (`kurisu_criar_nota`). **Com prazo** → Kaguya.
 - **Contar o dia inteiro ("despejo do dia")** → separe em itens por agente (gasto → Nami; tarefa →
   Kaguya; episódio, filme ou leitura → Marin, Akane, Mai ou Frieren; pessoa → Komi; sentimento e fatos →
   Violet), resolva ambiguidades **sem gravar**, mostre a lista curta por agente e termine com "Posso

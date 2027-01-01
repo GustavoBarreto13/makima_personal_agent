@@ -19,8 +19,7 @@ from mcp_servers.makima import registry
 
 CONFIG = Path(__file__).resolve().parents[1] / "hermes" / "config.yaml"
 CARD_WRITES = {f.__name__ for f in CARDS_WRITE_TOOLS}
-CADERNO = {"buscar_na_base", "anotar_no_item", "buscar_notas", "ler_nota", "criar_nota", "anexar_na_nota",
-           "anexar_na_nota_do_dia"}
+CADERNO = {"buscar_na_base", "anotar_no_item", "buscar_notas", "ler_nota", "criar_nota", "anexar_na_nota"}
 # Canais que processam texto que não vem do dono (e-mail, alerta, newsletter).
 CANAIS_SEM_ESCRITA = ("webhook", "cron")
 

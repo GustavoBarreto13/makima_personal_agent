@@ -30,7 +30,6 @@ def test_validacoes_sem_banco():
     assert C.buscar_notas("  ")["status"] == "error"
     assert C.criar_nota("  ")["status"] == "error"
     assert C.anexar_na_nota("x", " ")["status"] == "error"
-    assert C.anexar_na_nota_do_dia(" ")["status"] == "error"
 
 
 db = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL não definida")
@@ -70,15 +69,6 @@ def test_nome_repetido_nao_sobrescreve(banco):
     a = C.criar_nota("Ideia", "um")
     b = C.criar_nota("Ideia", "dois")
     assert a["path"] != b["path"] and b["path"].endswith("(2).md")
-
-
-@db
-def test_nota_do_dia_cria_e_acrescenta(banco):
-    r1 = C.anexar_na_nota_do_dia("primeira ideia", "2026-12-05")
-    r2 = C.anexar_na_nota_do_dia("segunda ideia", "2026-12-05")
-    assert r1["status"] == "ok" and r1["id"] == r2["id"] and r1["path"] == "Notas do dia/2026-12-05.md"
-    texto = C.ler_nota(r1["id"])["text"]
-    assert texto.index("primeira ideia") < texto.index("segunda ideia")
 
 
 @db

@@ -191,7 +191,7 @@ export function SideNav({ nav, onNavigate }: { nav: NavGroup[]; onNavigate: (id:
               <Item
                 entry={{ id: n.id, label: n.label, icon: n.icon, count: typeof n.count === 'number' ? n.count : undefined }}
                 // "Notas" só fica marcada quando nenhuma pasta, tag ou filtro está escolhido (senão a linha da pasta é a atual).
-                current={n.id === 'notes' ? view === 'notes' && filter.kind === 'all' : n.id === 'daily' ? false : n.id === view}
+                current={n.id === 'notes' ? view === 'notes' && filter.kind === 'all' : n.id === view}
                 onGo={() => onNavigate(n.id)}
               />
               {n.id === 'cards' && view === 'cards' && (

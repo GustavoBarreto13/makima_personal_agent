@@ -34,7 +34,6 @@ export function KurisuMenu({ spaces, onSpace, onClose }: Props) {
     <div ref={box} className="kr-x-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); onClose() } }}>
       <nav aria-label="Navegação do Caderno">
         {item('Início', 'home', () => k.goto('home'), { current: view === 'home' })}
-        {item('Hoje', 'calendar', () => void k.openDaily())}
         {item('Todas as notas', 'journal', () => k.pickFilter({ kind: 'all' }, 'search'), { stay: true, count: k.tree?.counts.all, current: list && filter.kind === 'all' })}
         {item('Fixadas', 'pin', () => k.pickFilter({ kind: 'pinned' }, 'search'), { stay: true, current: list && filter.kind === 'pinned' })}
         {k.prefs.space !== 'work' && item('Raiz', 'page', () => k.pickFilter({ kind: 'root' }, 'search'), { stay: true, count: k.tree?.counts.root, current: list && filter.kind === 'root' })}

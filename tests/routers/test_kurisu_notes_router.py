@@ -27,7 +27,7 @@ def tools(monkeypatch):
                  "delete_folder", "restore_version", "search_notes", "sync_name", "get_tree", "home", "quick_find",
                  "set_tree_order", "set_folder_space", "today_words", "restore_note", "create_folder", "rename_folder"):
         monkeypatch.setattr(router_mod.notes, nome, falsa(nome))
-    for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link", "daily_note",
+    for nome in ("backlinks", "unlinked_mentions", "link_mention", "suggest_notes", "resolve_link",
                  "list_templates", "save_as_template", "render_template"):
         monkeypatch.setattr(router_mod.connections, nome, falsa(nome))
     return chamadas, respostas
@@ -105,7 +105,7 @@ def test_idempotencia_cobre_post_e_patch_das_notas():
     assert not is_eligible("GET", "/api/kurisu/notes/3f2a")
 
 
-# ── fatia 2: links, backlinks, nota do dia e modelos ─────────────────────────────
+# ── fatia 2: links, backlinks e modelos ─────────────────────────────
 
 def test_suggest_nao_e_lido_como_id_de_nota(client_logado, tools):
     chamadas, _ = tools
@@ -138,10 +138,10 @@ def test_link_mention_com_posicao(client_logado, tools):
 
 def test_erro_de_regra_nas_rotas_novas_vira_400(client_logado, tools):
     _, respostas = tools
-    respostas["daily_note"] = {"status": "error", "message": "Data inválida. Use AAAA-MM-DD."}
-    r = client_logado.get("/api/kurisu/daily?date=ontem")
+    respostas["render_template"] = {"status": "error", "message": "Modelo não encontrado."}
+    r = client_logado.get("/api/kurisu/templates/x/render")
     assert r.status_code == 400
-    assert r.json()["detail"] == "Data inválida. Use AAAA-MM-DD."
+    assert r.json()["detail"] == "Modelo não encontrado."
 
 
 def test_criar_nota_repassa_o_modelo_e_sync_name_funciona(client_logado, tools):
@@ -502,7 +502,7 @@ def desfazer(monkeypatch):
     ("post", "/notes/a/versions/v/restore", {"base_hash": "h"}), ("post", "/folders", {"path": "A"}),
     ("patch", "/folders", {"path": "A", "new_path": "B"}), ("put", "/folders/space", {"path": "A", "space": "work"}),
     ("delete", "/folders", {"path": "A", "confirm": True}), ("put", "/tree/order", {"kind": "folder", "parent": "", "ordered": ["A"]}),
-    ("post", "/notes/a/link-mention", {"source_id": "b", "base_hash": "h", "all": True}), ("get", "/daily", None),
+    ("post", "/notes/a/link-mention", {"source_id": "b", "base_hash": "h", "all": True}),
     ("post", "/templates", {"note_id": "a"}),
 ])
 def test_toda_acao_de_organizacao_da_web_pede_desfazer(client_logado, tools, metodo, rota, corpo):

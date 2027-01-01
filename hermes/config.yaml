@@ -253,7 +253,6 @@ mcp_servers:
         - ler_nota
         - criar_nota
         - anexar_na_nota
-        - anexar_na_nota_do_dia
   journal:
     # Violet (diário). O pacote continua agents/journal/, por isso a chave é "journal".
     url: "http://makima-mcp:8090/mcp/journal"

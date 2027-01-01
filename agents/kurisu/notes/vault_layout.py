@@ -39,6 +39,8 @@ DEFAULTS: dict[str, str] = {
     "animes": "Animes",
     "pessoas": "Pessoas",
     "modelos": "Modelos",
+    # O recurso "nota do dia" saiu em jan/2027: nada mais é criado aqui. O nome continua porque as notas antigas são
+    # um diário, e a busca geral, o "Continuar" e os modos do Hoje precisam reconhecer a pasta para não mostrá-las.
     "diario": "Notas do dia",
 }
 

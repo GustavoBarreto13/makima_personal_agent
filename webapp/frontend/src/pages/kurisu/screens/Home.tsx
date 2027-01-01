@@ -46,7 +46,6 @@ export function Home() {
           <Button icon="edit" onClick={() => void k.newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') })}>Novo desenho</Button>
           <Button icon="code" onClick={() => void k.newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') })}>Nota de código</Button>
           <Button icon="sparkles" onClick={() => setAsking(true)}>Perguntar às notas</Button>
-          <Button variant="ghost" icon="calendar" onClick={() => void k.openDaily()}>Nota de hoje</Button>
         </>}
       />
       {asking && <AskDialog space={k.prefs.space} onClose={() => setAsking(false)} onOpenNote={(id) => k.openNote(id)} />}

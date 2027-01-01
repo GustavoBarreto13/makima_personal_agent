@@ -134,7 +134,7 @@ def test_mover_e_fixar(banco):
     assert T.list_notes()["items"][0]["pinned"] is True
 
 
-# ── fatia 2: links, backlinks, renomear sem quebrar, nota do dia e modelos ───────────────────────────────────
+# ── fatia 2: links, backlinks, renomear sem quebrar e modelos ───────────────────────────────────
 
 from agents.kurisu.notes import tools_links as TL  # noqa: E402
 
@@ -264,17 +264,9 @@ def test_sync_people_e_chamado_e_falha_da_komi_nao_derruba_o_salvamento(banco, m
     assert "de novo" in T.get_note(n["id"])["note"]["body_md"]                           # a nota foi gravada mesmo assim
 
 
-def test_nota_do_dia_e_idempotente_e_nao_segue_o_titulo(banco):
-    a = TL.daily_note("2026-12-04")
-    b = TL.daily_note("2026-12-04")
-    assert a["created"] is True and b["created"] is False and a["note"]["id"] == b["note"]["id"]
-    assert a["note"]["path"] == "Notas do dia/2026-12-04.md" and a["note"]["title"] == "04/12/2026"
-    assert a["note"]["follow_title"] is False and TL.daily_note("quarta")["status"] == "error"
-
-
 def test_modelos_semeiam_uma_vez_e_criar_a_partir_de_modelo_troca_variaveis(banco):
     nomes = [t["name"] for t in TL.list_templates()["items"]]
-    assert {"Reunião", "Estudo", "Nota do dia"} <= set(nomes)
+    assert {"Reunião", "Estudo"} <= set(nomes)
     modelo = next(t for t in TL.list_templates()["items"] if t["name"] == "Reunião")
     T.delete_note(modelo["id"])
     assert "Reunião" not in [t["name"] for t in TL.list_templates()["items"]]            # apagou, não volta

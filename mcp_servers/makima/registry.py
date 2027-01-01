@@ -40,7 +40,7 @@ from agents.kurisu.komi_tools import KOMI_KURISU_TOOLS as _KOMI_KURISU_TOOLS
 # Spec 080 — "anota que…": acrescenta texto à nota do Caderno de um livro/filme/anime/série/pessoa. Só no host MCP: o
 # kurisu_agent (ADK, legado) continua somente leitura e não recebe esta tool.
 from agents.kurisu.item_note_tools import ITEM_NOTE_TOOLS as _ITEM_NOTE_TOOLS
-# Spec 080, fatia 6 — criar/buscar/ler/acrescentar notas do Caderno (e à nota do dia). Mesma regra: só no host MCP.
+# Spec 080, fatia 6 — criar/buscar/ler/acrescentar notas do Caderno. Mesma regra: só no host MCP.
 from agents.kurisu.caderno_tools import CADERNO_TOOLS as _CADERNO_TOOLS
 
 # Spec 085 — porta externa do RAG local (só a biblioteca curada por padrão; ver agents/kurisu/rag_local/external_tools.py).

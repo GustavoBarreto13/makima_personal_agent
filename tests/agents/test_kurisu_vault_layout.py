@@ -66,16 +66,15 @@ def test_constantes_dos_modulos_acompanham_o_ambiente(monkeypatch):
     from agents.kurisu.notes import templates
 
     assert notes_bridge.FOLDER == "Filmes"
-    assert templates.TEMPLATES_FOLDER == "Modelos" and templates.DAILY_FOLDER == "Notas do dia"
+    assert templates.TEMPLATES_FOLDER == "Modelos"
     try:
         monkeypatch.setenv("KURISU_FOLDER_FILMES", "50 Mídia/Filmes")
-        monkeypatch.setenv("KURISU_FOLDER_DIARIO", "10 Diário")
+        monkeypatch.setenv("KURISU_FOLDER_MODELOS", "90 Sistema/Modelos")
         assert importlib.reload(notes_bridge).FOLDER == "50 Mídia/Filmes"
-        assert importlib.reload(templates).DAILY_FOLDER == "10 Diário"
-        assert templates.daily_path("2026-12-11") == "10 Diário/2026-12-11.md"
+        assert importlib.reload(templates).TEMPLATES_FOLDER == "90 Sistema/Modelos"
     finally:                                       # devolve os módulos ao estado padrão para não vazar para outros testes
         monkeypatch.delenv("KURISU_FOLDER_FILMES")
-        monkeypatch.delenv("KURISU_FOLDER_DIARIO")
+        monkeypatch.delenv("KURISU_FOLDER_MODELOS")
         importlib.reload(notes_bridge)
         importlib.reload(templates)
 

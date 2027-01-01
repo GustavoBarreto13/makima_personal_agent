@@ -375,7 +375,7 @@ manual por SSH (ou repetir o comando acima manualmente).
 | `skills/komi-pessoas/SKILL.md` | Regras de comportamento do domínio Komi (pessoas) | Semente — vive no volume |
 | `skills/lucy-email/SKILL.md` | Regras de comportamento do domínio Lucy (email) | Semente — vive no volume |
 | `skills/kurisu-conhecimento/SKILL.md` | Regras de comportamento do domínio Kurisu (conhecimento) | Semente — vive no volume |
-| `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia` — só acrescenta, nunca substitui nem apaga | Semente — vive no volume |
+| `skills/kurisu-caderno/SKILL.md` | Caderno de notas da Kurisu (spec 080): `buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota` — só acrescenta, nunca substitui nem apaga | Semente — vive no volume |
 | `skills/yato-viagens/SKILL.md` | Regras de comportamento do domínio Yato (viagens) | Semente — vive no volume |
 | `skills/rotinas-makima/SKILL.md` | Regras comuns dos crons "pensantes" (só leem e propõem; terminam com `enviar_aviso`) — spec 082 | Semente — vive no volume |
 | `skills/despejo-do-dia/`, `briefing-encontro/`, `tempo-livre/` | Meta-skills cross-domínio (Fase 2 da spec 082) | Semente — vive no volume |

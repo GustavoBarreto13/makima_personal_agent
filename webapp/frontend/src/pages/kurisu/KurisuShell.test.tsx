@@ -13,7 +13,7 @@ import type { ExplorerTree, HomePayload, NoteSummary } from './types'
 
 const api = vi.hoisted(() => ({
   home: vi.fn(), explorerTree: vi.fn(), move: vi.fn(), pin: vi.fn(), undo: vi.fn(), undoList: vi.fn(), list: vi.fn(), create: vi.fn(), get: vi.fn(), syncStatus: vi.fn(), search: vi.fn(),
-  daily: vi.fn(), createFolder: vi.fn(), templates: vi.fn(), today: vi.fn(),
+  createFolder: vi.fn(), templates: vi.fn(), today: vi.fn(),
 }))
 vi.mock('./kurisuApi', async () => {
   const real = await vi.importActual<typeof import('./kurisuApi')>('./kurisuApi')

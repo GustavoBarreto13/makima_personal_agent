@@ -23,9 +23,6 @@ from datetime import datetime
 from agents.kurisu.notes import vault_layout
 
 TEMPLATES_FOLDER = vault_layout.folder("modelos")   # KURISU_FOLDER_MODELOS (padrão "Modelos")
-DAILY_FOLDER = vault_layout.folder("diario")   # KURISU_FOLDER_DIARIO (padrão "Notas do dia")
-# Nome do modelo usado ao criar a nota do dia (precisa existir em `SEED`).
-DAILY_TEMPLATE = "Nota do dia"
 
 # Casa {{title}}, {{date}} e {{time}}, com formato opcional depois dos dois-pontos ({{date:DD/MM/YYYY}}).
 _VAR_RE = re.compile(r"\{\{\s*(title|date|time)(?::([^{}\n]+?))?\s*\}\}")
@@ -58,11 +55,6 @@ def render(body: str, title: str, now_local: datetime) -> str:
     return _VAR_RE.sub(swap, body or "")
 
 
-def daily_path(day_iso: str) -> str:
-    """Caminho da nota do dia (``Notas do dia/2026-12-04.md``)."""
-    return f"{DAILY_FOLDER}/{day_iso}.md"
-
-
 # Modelos que o caderno semeia na primeira vez em que a pasta ``Modelos/`` não existe. Depois disso são notas
 # comuns: o usuário edita, apaga e cria os seus.
 SEED: dict[str, str] = {
@@ -81,12 +73,6 @@ SEED: dict[str, str] = {
         "## Anotações\n\n\n"
         "## Dúvidas\n\n- \n\n"
         "## Resumo em uma frase\n\n"
-    ),
-    DAILY_TEMPLATE: (
-        "# {{date:DD/MM/YYYY}}\n\n"
-        "## Para hoje\n\n- [ ] \n\n"
-        "## Anotações\n\n\n"
-        "## Para lembrar\n\n"
     ),
 }
 

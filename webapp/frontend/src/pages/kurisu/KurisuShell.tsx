@@ -368,16 +368,6 @@ function KurisuApp() {
       pending: tabActions.pending(id), title: file ? fileLabel(file) : 'Nota', kind, attention: failed[id] ? 'error' : conflicts[id] ? 'conflict' : undefined }
   }), [tabs.state, explorer, sessions, kinds, failed, conflicts, tabActions.pending, listRev])
 
-  // Abre (criando se preciso) a nota do dia.
-  const openDaily = useCallback(async () => {
-    try {
-      const r = await kurisuApi.daily()
-      if (r.created) reload()
-      openNote(r.note.id, { intent: r.created ? 'created' : 'replace' })
-    } catch (e) {
-      toast(e instanceof Error && e.message ? e.message : 'Não foi possível abrir a nota de hoje. Confira a conexão.', { tone: 'error' })
-    }
-  }, [openNote, reload])
   // Abre o seletor de modelos.
   const newFromTemplate = useCallback(() => setTemplatePicker(true), [])
 
@@ -397,16 +387,15 @@ function KurisuApp() {
   const ctx = useMemo<KurisuCtx>(() => ({
     rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, setMode, pickFilter, dest, setDest,
     restructure, tabActions, tabs: documentTabs, closeTab, dropTab, moveTab: move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, openNotes, remapExpanded, openUndo, index, newNote, saver,
-    justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync,
+    justCreated, focusEnd, onOutcome, prefs, setPrefs, openQuick, newFromTemplate, newFolder, syncEnabled, openSync,
     zen: immersive, setZen,
-  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, tabActions, documentTabs, closeTab, dropTab, move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, openDaily, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
+  }), [rev, listRev, reload, today, route, goto, openNote, tree, treeState, retryTree, explorer, legacyNav, treeFailed, mode, pickFilter, dest, restructure, tabActions, documentTabs, closeTab, dropTab, move, reopenTab, sessions, seeNote, deck, conflicts, dismissConflict, remapExpanded, openUndo, index, newNote, saver, onOutcome, prefs, setPrefs, openQuick, newFromTemplate, newFolder, syncEnabled, openSync, immersive])
 
   // Menu lateral: cada item tem atalho de teclado (key) e contadores vindos da árvore.
   const nav: NavGroup[] = [{
     label: 'Caderno',
     items: [
       { id: 'home', label: 'Início', icon: 'home', key: 'h' },
-      { id: 'daily', label: 'Hoje', icon: 'calendar', key: 'd' },
       { id: 'notes', label: 'Notas', icon: 'journal', key: 'o', count: tree?.counts.all || undefined },
       { id: 'cards', label: 'Flashcards', icon: 'cards' },
       { id: 'graph', label: 'Grafo', icon: 'graph', key: 'f' },
@@ -426,11 +415,10 @@ function KurisuApp() {
     </Suspense>,
     graph: () => <Suspense fallback={<Page><LoadingState variant="stat" count={2} /></Page>}><Graph /></Suspense>,
   }
-  // "Hoje" não é uma tela: abre (ou cria) a nota do dia; os outros itens trocam de tela.
+  // Cada item do menu troca de tela.
   const onNavigate = (id: string) => {
-    if (id === 'daily') void openDaily()
     // De outra tela, "Notas" volta para a aba em que a pessoa estava.
-    else if (id === 'notes' && route.view !== 'notes' && tabs.state.active) goTab(tabs.state.active)
+    if (id === 'notes' && route.view !== 'notes' && tabs.state.active) goTab(tabs.state.active)
     else goto(id as ViewId)
   }
   // A lateral do Caderno é o explorador; a barra comum do shell só volta com servidor antigo.
@@ -488,7 +476,6 @@ function KurisuApp() {
           { id: 'kurisu.new', label: 'Nova nota', icon: 'add', keywords: 'criar escrever anotar caderno', run: () => void newNote() },
           { id: 'kurisu.drawing', label: 'Novo desenho', icon: 'edit', keywords: 'excalidraw desenhar diagrama esquema quadro', run: () => void newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') }) },
           { id: 'kurisu.codenote', label: 'Nova nota de código', icon: 'code', keywords: 'código sql python snippet script', run: () => void newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') }) },
-          { id: 'kurisu.daily', label: 'Nota de hoje', icon: 'calendar', keywords: 'diário dia hoje daily', run: () => void openDaily() },
           { id: 'kurisu.template', label: 'Nova nota a partir de modelo…', icon: 'add', keywords: 'modelo template reunião estudo', run: newFromTemplate },
           { id: 'kurisu.open', label: 'Abrir nota…', icon: 'search', keywords: 'buscar achar ir para nota', run: openQuick },
           { id: 'kurisu.trash', label: 'Ver a lixeira', icon: 'archive', keywords: 'apagadas restaurar', run: () => goto('trash') },

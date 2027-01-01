@@ -141,13 +141,11 @@ def test_criar_nota_desfaz_para_a_lixeira(banco):
     assert T.list_notes()["items"] == [] and [n["id"] for n in T.list_trash()["items"]] == [r["note"]["id"]]
 
 
-def test_modelo_e_nota_do_dia_tambem_se_desfazem(banco):
+def test_modelo_tambem_se_desfaz(banco):
     alvo, _ = _mundo()
-    for r in (L.save_as_template(alvo["id"], "Meu", undo=True), L.daily_note("2026-12-23", undo=True)):
-        _ok(U.undo([_ok(r)["undo_id"]]))
-        assert T.get_note(r["note"]["id"])["status"] == "error"
-    L.daily_note("2026-12-23")
-    assert L.daily_note("2026-12-23", undo=True)["undo_id"] is None     # já existia: não há o que desfazer
+    r = _ok(L.save_as_template(alvo["id"], "Meu", undo=True))
+    _ok(U.undo([r["undo_id"]]))
+    assert T.get_note(r["note"]["id"])["status"] == "error"
 
 
 def test_linkar_uma_e_todas(banco):
@@ -490,16 +488,14 @@ def test_lote_com_tarefas_da_ia_e_tudo_ou_nada(banco, monkeypatch):
     assert tarefas[1]["viva"] is True and tarefas[2]["viva"] is True
 
 
-@pytest.mark.parametrize("origem", ["create_note", "save_as_template", "daily_note"])
+@pytest.mark.parametrize("origem", ["create_note", "save_as_template"])
 def test_desfazer_refazer_de_criacao_protege_texto_escrito_depois(banco, origem):
     """M1: criar → desfazer → refazer → escrever → desfazer o Refazer devolve conflito e preserva o texto."""
     base = _nota("Base", "", "# Base\n\ncorpo")
     if origem == "create_note":
         r = _ok(T.create_note("Nova nota", "Ideias", undo=True))
-    elif origem == "save_as_template":
-        r = _ok(L.save_as_template(base["id"], "Modelo Novo", undo=True))
     else:
-        r = _ok(L.daily_note("2026-12-23", undo=True))
+        r = _ok(L.save_as_template(base["id"], "Modelo Novo", undo=True))
 
     d1 = _ok(U.undo([r["undo_id"]]))
     refeito = _ok(U.undo(d1["redo_ids"]))

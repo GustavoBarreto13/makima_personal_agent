@@ -796,7 +796,7 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
 - `lib/dates.ts` — instante ISO → dia local (nunca `slice(0, 10)`: UTC adianta o dia depois das 21h).
 - O editor vive em `src/design/ui/note-editor/` (CodeMirror 6, live preview, `FormatBar`); o motor puro em `src/design/core/notes.ts` (espelho de `agents/kurisu/notes/mdparse.py`).
 
-**Fatia 2 — links, `@`, `/`, modelos e nota do dia**
+**Fatia 2 — links, `@`, `/` e modelos**
 - `lib/tabLayout.ts` e `lib/useTabActions.ts` — clique comum reutiliza a aba ativa. Ctrl/Cmd+clique ou botão do meio abre outra, Ctrl+Alt+clique abre ao lado. Uma nota tem no máximo uma aba. A trava é independente dos favoritos. Edições da sessão continuam protegidas após o salvamento. Pendências, erros, conflitos e rascunhos de propriedades impedem a substituição e o fechamento em lote. O último lote pode ser desfeito pelo menu mesmo após recarregar.
 - `screens/Notes.tsx` — dois painéis com no mínimo 360 px cada e divisor de 8 px ajustável pelo ponteiro ou setas. Duplo clique ou Enter centraliza. F6 alterna o foco. Em telas estreitas a faixa se reúne temporariamente. A sessão guarda IDs, proporção e organização por conta e espaço. Cada nota tem editor, histórico e painel de propriedades próprios em `NoteSessions`.
 - `components/Connections.tsx` — painel "Conexões" no fim do texto (como no Obsidian): "Citada em N notas" (backlinks com a linha de contexto), "Citada sem link"
@@ -808,8 +808,7 @@ Rotas por hash: `#inicio`, `#notas[/pasta/<caminho>|/tag/<tag>|/sem-tag|/fixadas
   com aquele título (link tracejado = ainda não existe). `[[nota#Título]]` rola até o título.
 - Autocomplete do editor (`CompletionData` assíncrono): `[[` notas (e `#` títulos da nota escolhida), `@` pessoas da Komi (rotas da Violet), `/` em dois níveis
   (`/akane` → `/akane Matrix`) e `/modelo` (lista os modelos e insere o texto renderizado no servidor). `![[nota]]` vira um card com título e prévia (transclusão completa fica para a fatia 3).
-- **Modelos:** "Nova nota → De um modelo…" (`TemplatePicker`), "Salvar como modelo" no menu da nota e comando na paleta. **Nota de hoje:** item "Hoje" na navegação
-  (tecla `D`), botão no Início e comando na paleta (sem atalho global, para não conflitar com AltGr no teclado ABNT2).
+- **Modelos:** "Nova nota → De um modelo…" (`TemplatePicker`), "Salvar como modelo" no menu da nota e comando na paleta.
 
 **Fatia 3 / 3b / 3c — texto dos agentes na nota (Frieren, Akane, Marin, Mai e Komi)**
 - `lib/attachments.ts` — anexos (fatia 4): `sendAttachment(file)` valida (20 MB, imagem/PDF), envia e devolve o caminho com aviso em tela se falhar; `openAttachment(path)` baixa com `authFetch` e devolve um blob URL em cache (o `<img>` não manda o bearer do app). Ligados ao `NoteEditor` por `onAttach` e `preview.attachment` (`NoteWorkspace`, `useNoteCompletion`).

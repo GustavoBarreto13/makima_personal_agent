@@ -103,8 +103,7 @@ export const kurisuApi = {
   suggest: (query: string, limit = 8) => api.get<{ items: NoteSuggestion[] }>(`${BASE}/notes/suggest${q({ q: query, limit })}`),
   resolve: (target: string, from?: string) => api.get<{ note: NoteBrief | null }>(`${BASE}/resolve${q({ target, from })}`),
 
-  // ── nota do dia e modelos ──
-  daily: (date?: string) => api.get<{ created: boolean; note: Note } & Undoable>(`${BASE}/daily${q({ date })}`),
+  // ── modelos ──
   templates: () => api.get<{ items: TemplateItem[] }>(`${BASE}/templates`),
   /** Texto do modelo com `{{title}}`/`{{date}}`/`{{time}}` trocados, para inserir no cursor (`title` = a nota onde entra). */
   renderTemplate: (id: string, title: string) => api.get<{ text: string }>(`${BASE}/templates/${id}/render${q({ title })}`),

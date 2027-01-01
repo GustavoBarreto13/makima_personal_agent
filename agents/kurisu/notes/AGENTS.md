@@ -2,7 +2,7 @@
 
 Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu no webapp (`/kurisu`). As notas moram no
 **PostgreSQL** (tarefas originais em `specs/080-kurisu-caderno/tasks.md`). **Hoje:** CRUD, pastas (principal) e tags (secundárias), lixeira, versões e busca
-(fatia 1) + `[[links]]`, backlinks, menções sem link, `@` pessoas da Komi, `/` itens de outros agentes, modelos e nota do dia
+(fatia 1) + `[[links]]`, backlinks, menções sem link, `@` pessoas da Komi, `/` itens de outros agentes, modelos
 (fatia 2), textos e cartões dos agentes, anexos, espelho Git com o Obsidian, IA nas notas e a organização com Desfazer
 (spec 090).
 
@@ -25,7 +25,7 @@ Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu n
   o autocomplete insere o caminho quando o nome é ambíguo. Link sem alvo fica pendente (`target_id NULL`) e resolve ao criar,
   renomear ou restaurar a nota; mandar para a lixeira solta os links que apontam para ela.
 - **O `# Título` conduz o arquivo** (`follow_title`): o cliente chama `POST /notes/{id}/sync-name` só quando o título "assenta"
-  (cursor saiu da linha, blur, troca de nota ou 2,5 s parado). Renome manual para outro nome desliga o `follow_title`; nota do dia,
+  (cursor saiu da linha, blur, troca de nota ou 2,5 s parado). Renome manual para outro nome desliga o `follow_title`;
   modelos e cópias de conflito nascem com ele desligado. Edições por Git/Hermes não renomeiam.
 - **Renomear/mover (nota ou pasta) reescreve os links das outras notas na mesma transação** (fora de código, mantendo `#título`,
   `|apelido` e `!`), com versão (origem `agent`) e reindexação; devolve `rewritten_links`/`rewritten_notes`. Mesmo nome de arquivo
@@ -36,8 +36,9 @@ Caderno de notas em Markdown, estilo Obsidian/Bear, que é a página da Kurisu n
 - **Cor do texto/fundo (estilo Notion):** o arquivo guarda HTML que o Obsidian pinta (`<span style="color:#hex">`, `<mark style="background:#hex">`), com a paleta fixa de 9 cores de `webapp/frontend/src/design/core/noteColors.ts`. `mdparse.strip_colors` tira as etiquetas antes de tags, título, prévia, sumário e palavras (espelho `stripColors` no TS); `tools._derive` também tira da busca.
 - **Palavras do dia (schema v11):** `kurisu_word_log` (nota × dia local, `start_words`/`end_words`). `update_note` registra as gravações de texto das origens `WORD_LOG_SOURCES` (`web`, `hermes`, `ai`) e devolve `today_words`; `today_words()` alimenta `GET /api/kurisu/today` (contador e meta do dia na tela). Git e pontes não contam.
 - **Título padrão não é citação:** `tools_links._name_phrases` ignora notas chamadas "Sem título"/"Untitled" ao procurar menções sem link.
-- **Nota do dia:** `Notas do dia/AAAA-MM-DD.md`, idempotente, separada do diário da Violet. **Modelos** são notas comuns de `Modelos/`
-  (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD/MM/YYYY}}`); a pasta é semeada uma vez com 3 exemplos.
+- **Não há nota do dia** (removida em jan/2027, a pedido do Gustavo). As antigas seguem como notas comuns na pasta `diario` do `vault_layout`,
+  que a busca geral, o "Continuar" e os modos do Hoje continuam escondendo. **Modelos** são notas comuns de `Modelos/`
+  (`{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD/MM/YYYY}}`); a pasta é semeada uma vez com exemplos.
 - **Komi:** `komi_provider.py` (`entity_type "kurisu_note"`) põe as notas na Memória da pessoa; desvincular tira a menção do texto.
 
 ## Textos dos agentes na nota (fatia 3)
@@ -107,7 +108,7 @@ Quando `merge3` acusa conflito (mesmas linhas), `git_sync._ai_merge` pede ao Gem
 - **`propose(nota, ação)`** — `summary` | `links` | `tags` | `tasks`; **sempre proposta, nada é gravado**. Links: a IA escolhe entre candidatas **numeradas** (achadas por busca, sem a própria nota nem as já citadas), não digita título. Tags: passam por `mdparse.extract_tags` (só o que o editor reconhece; sem repetir as da nota). Tarefas: título + `due` validado (AAAA-MM-DD ou vazio). Nota com menos de 40 caracteres: erro.
 - **`accept(nota, ação, itens, base_hash)`** — o servidor **revalida tudo** (ids de nota existentes e ≠ a própria; tags e tarefas de novo pelos sanitizadores). Resumo/links/tags acrescentam um bloco ao **fim** (`## Resumo`, `## Relacionadas` com `[[nome do arquivo]]`, linha de `#tags`) com `source="ai"`; **hash velho = `conflict` sem gravar e sem cópia "(conflito …)"**. Tarefas só viram `create_task` da Kaguya aqui (import lazy, cross-agent só no aceite), com a descrição apontando para a nota.
 - O texto das notas vai ao modelo como **dado** (cada prompt manda ignorar instruções dentro dele). Falha do Gemini = `status: error` em português e nada gravado.
-- **Hermes**: `agents/kurisu/caderno_tools.py` (`buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`, `anexar_na_nota_do_dia`) — só acrescentam, origem `hermes`; registradas só em `mcp_servers/makima/registry.py` (o `kurisu_agent` ADK segue somente leitura). Skill: `hermes/skills/kurisu-caderno/SKILL.md`.
+- **Hermes**: `agents/kurisu/caderno_tools.py` (`buscar_notas`, `ler_nota`, `criar_nota`, `anexar_na_nota`) — só acrescentam, origem `hermes`; registradas só em `mcp_servers/makima/registry.py` (o `kurisu_agent` ADK segue somente leitura). Skill: `hermes/skills/kurisu-caderno/SKILL.md`.
 - **Exporter `caderno`** (`memory/exporters.py::export_caderno`, usado pelo indexador do RAG local): 1 doc por nota (sem frontmatter, título no topo, até 8.000 caracteres), fora `wiki/…`, `index.md`, `Modelos/`, lixeira e notas com menos de 20 caracteres. Alimenta o índice do RAG local; se o índice estiver fora do ar, a pergunta funciona só com a busca por texto.
 - Rotas: `POST /ask`, `POST /notes/{id}/ai/{action}` e `…/accept` (`webapp/docs/API.md`). Testes: `tests/agents/test_kurisu_ai.py`, `tests/agents/test_kurisu_caderno_tools.py`.
 
@@ -157,7 +158,7 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
 
 `tools_stats.py` — duas leituras só de consulta, sem escrever nada:
 
-- `get_stats_payload(year, month)`: o `StatsPayload` do DS (mesmo molde da Komi, reaproveita `period_bounds`/`compute_streaks`). KPIs: notas e palavras **escritas** no período (com o mesmo trecho do ano anterior), notas no Caderno e **órfãs** (sem ligação nem entrando nem saindo; a pasta `Notas do dia` não conta). Série/mapa de calor = notas **criadas ou editadas** por dia (par nota × dia). Rankings: mais linkadas (notas distintas que apontam), órfãs paradas há mais tempo, tags, pastas. Recordes: dia mais produtivo, maior sequência, sequência atual, nota mais longa. Dias em America/Sao_Paulo; lixeira fora; **o que veio do espelho Git (`last_source='git'`) não conta como escrita**, para importar o vault do Obsidian não virar "1.044 notas hoje".
+- `get_stats_payload(year, month)`: o `StatsPayload` do DS (mesmo molde da Komi, reaproveita `period_bounds`/`compute_streaks`). KPIs: notas e palavras **escritas** no período (com o mesmo trecho do ano anterior), notas no Caderno e **órfãs** (sem ligação nem entrando nem saindo; a pasta das notas do dia antigas não conta). Série/mapa de calor = notas **criadas ou editadas** por dia (par nota × dia). Rankings: mais linkadas (notas distintas que apontam), órfãs paradas há mais tempo, tags, pastas. Recordes: dia mais produtivo, maior sequência, sequência atual, nota mais longa. Dias em America/Sao_Paulo; lixeira fora; **o que veio do espelho Git (`last_source='git'`) não conta como escrita**, para importar o vault do Obsidian não virar "1.044 notas hoje".
 - `get_graph(note_id, depth, space, mode, tag, folder)` usa `build_graph` para reunir citações direcionais (`kurisu_note_links`) e associações exatas (`kurisu_note_tags`). O modo padrão preserva só as citações. Na expansão local, duas notas com a mesma tag ficam a um salto. A tag central inclui as subtags (`#curso` junta `#curso/calculo`), como a lista. O índice por tag evita materializar pares de notas. O corte preserva o centro e prioriza as notas mais próximas, depois as mais ligadas. Veja o contrato em `webapp/docs/API.md`.
 - Rotas `GET /stats` e `GET /graph`. Front: `screens/Stats.tsx` (`StatsPage`) e `screens/Graph.tsx` (carregado com `lazy`; disposição por forças determinística em `lib/graphLayout.ts`). Testes: `tests/agents/test_kurisu_stats.py`.
 
@@ -172,8 +173,8 @@ da mesma consulta das contagens, então `len(files) == counts.all` sempre; não 
 | `tools.py` | camada de lógica: `create/get/list/update/move/delete/restore/purge_note`, versões, pastas, `get_tree`, `search_notes`, `quick_find`, `home`, `sync_name`, `_index` (tudo que é derivado do texto) |
 | `journal.py` / `undo.py` | Desfazer da organização (spec 090): registro da ação (antes/depois) e a volta, com conferência de mudança concorrente; tabelas `kurisu_undo`/`kurisu_undo_texts` (schema v13) |
 | `links.py` | índice de links no banco (recebe o cursor da transação): `resolve_target` (caminho × nome, desempate), `write_links`/`write_refs`, `resolve_pending`, `release_links_to`, `link_text_for` (forma nova do alvo ao renomear: nome ou caminho) |
-| `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os 3 modelos de exemplo (`SEED`) e `daily_path` |
-| `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `daily_note`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
+| `templates.py` | motor PURO: variáveis `{{title}}`/`{{date}}`/`{{time}}`, os modelos de exemplo (`SEED`) |
+| `tools_links.py` | camada de lógica: `backlinks`, `unlinked_mentions`, `link_mention`, `suggest_notes`, `resolve_link`, `list_templates`, `render_template`, `save_as_template`, `strip_person_mention`/`rewrite_person_mentions` (Komi) |
 | `sections.py` | motor PURO (fatia 3): `parse_item_note`, datas de sessão, `replace_section`, `set_session`, `render_new_note`, `remove_quote` |
 | `attachments.py` | camada de lógica (fatia 4): `sniff`, `base_name`, `unique_name` (puros), `store`, `read`; tabela `kurisu_attachments` (schema v4) |
 | `git_sync.py` / `merge3.py` | espelho Git (fatia 5): cliente da API Git Data, ciclo `run`/`connect`/`status`; e o merge de 3 vias por linha (motor PURO, `MergeResult(text, conflict)`); tabela `kurisu_git_state` + colunas `git_*` (schema v5) |

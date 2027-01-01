@@ -1,6 +1,6 @@
 """Tools do Caderno para o Hermes (spec 080, fatia 6): criar, buscar, ler e acrescentar texto às notas.
 
-"Anota que preciso ligar pro contador" → ``anexar_na_nota_do_dia``; "cria uma nota sobre a reunião" → ``criar_nota``;
+"Anota que preciso ligar pro contador" ou "cria uma nota sobre a reunião" → ``criar_nota``;
 "o que eu anotei sobre foco?" → ``buscar_notas`` + ``ler_nota``. **Só acrescentam** (nunca substituem nem apagam o que a
 nota já tem) e gravam com origem ``hermes`` no histórico de versões.
 
@@ -90,7 +90,7 @@ def ler_nota(nota: str) -> dict:
 
 
 def criar_nota(titulo: str, texto: str = "", pasta: str = "") -> dict:
-    """Criar uma nota nova no Caderno.
+    """Criar uma nota nova no Caderno. É também o lugar de "anota aí", lembrete sem prazo e ideia do momento.
 
     Se já existe uma nota com esse nome na pasta, a nova ganha ``(2)`` — nunca sobrescreve. Pessoas podem ser citadas
     como ``@[Nome](komi:<id>)`` e outras notas como ``[[Nome da nota]]``.
@@ -138,31 +138,5 @@ def anexar_na_nota(nota: str, texto: str) -> dict:
     return {"status": "ok", "id": n["id"], "title": n["title"], "path": n["path"]}
 
 
-def anexar_na_nota_do_dia(texto: str, data: str = "") -> dict:
-    """Acrescentar texto à nota do dia do Caderno (``Notas do dia/AAAA-MM-DD``); cria a nota do dia se ainda não existe.
-
-    É o lugar de "anota aí", "lembrete rápido", "ideia do momento". Separada do diário da Violet.
-
-    Args:
-        texto: O que acrescentar, em Markdown (uma linha ou mais).
-        data: AAAA-MM-DD (vazio = hoje, fuso de São Paulo).
-
-    Returns:
-        ``{"status": "ok", "id", "title", "path"}`` ou ``{"status": "error", "message"}``.
-    """
-    from agents.kurisu.notes import tools_links  # noqa: PLC0415
-    if not (texto or "").strip():
-        return {"status": "error", "message": "Faltou o texto a acrescentar."}
-    # `None` = hoje no fuso de São Paulo; daily_note cria a nota do dia se ela ainda não existir.
-    d = tools_links.daily_note((data or "").strip() or None)
-    if d.get("status") != "ok":
-        return d
-    w = _append(d["note"], texto)
-    if w.get("status") != "ok":
-        return w
-    n = d["note"]
-    return {"status": "ok", "id": n["id"], "title": n["title"], "path": n["path"]}
-
-
 # Lista que o registry do MCP junta ao domínio `kurisu`; só funções que acrescentam, nenhuma apaga.
-CADERNO_TOOLS = [buscar_notas, ler_nota, criar_nota, anexar_na_nota, anexar_na_nota_do_dia]
+CADERNO_TOOLS = [buscar_notas, ler_nota, criar_nota, anexar_na_nota]

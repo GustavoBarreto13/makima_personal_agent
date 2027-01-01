@@ -39,6 +39,9 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Mai refeita (spec 106):** "Vi T2 E4" com um toque, linha rápida, favoritas e Desfazer em tudo.
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
+### Removed
+- **Nota diária do Caderno:** saiu do menu, do Início, da busca de comandos e dos bots. "Anota aí" agora cria uma nota comum. As notas diárias que já existiam continuam no lugar.
+
 ### Fixed
 - **Calendário cortado no topo da Violet:** ao escolher o dia, só aparecia uma fatia do calendário. Agora ele abre inteiro, e o menu da fonte também.
 - **Compra internacional repetida (Nami):** o recibo do e-mail e a linha da fatura têm valores um pouco diferentes, e a mesma compra entrava duas vezes. Agora ela conta uma vez, com o valor que o banco cobrou. Sem a linha de IOF, a Nami pergunta.

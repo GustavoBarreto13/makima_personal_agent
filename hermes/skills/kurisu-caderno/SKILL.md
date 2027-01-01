@@ -1,13 +1,13 @@
 ---
 name: kurisu-caderno
-description: "Caderno de notas (Kurisu): anota aí, lembra de (sem data), criar nota, acrescentar numa nota, o que eu escrevi sobre X, nota do dia."
+description: "Caderno de notas (Kurisu): anota aí, lembra de (sem data), criar nota, acrescentar numa nota, o que eu escrevi sobre X."
 ---
 
 # Skill: Kurisu — Caderno de notas
 
-O Caderno é o lugar das notas em Markdown do usuário (pastas, tags, `[[links]]`, nota do dia). As
-tools vêm do servidor MCP `kurisu` (`/mcp/kurisu`): `buscar_notas`, `ler_nota`, `criar_nota`,
-`anexar_na_nota` e `anexar_na_nota_do_dia`. Para a **wiki/base de conhecimento** (RAG local) use a skill
+O Caderno é o lugar das notas em Markdown do usuário (pastas, tags, `[[links]]`). As
+tools vêm do servidor MCP `kurisu` (`/mcp/kurisu`): `buscar_notas`, `ler_nota`, `criar_nota`
+e `anexar_na_nota`. Para a **wiki/base de conhecimento** (RAG local) use a skill
 `kurisu-conhecimento` (`buscar_na_base`); para o texto de **livros, filmes, animes, séries e pessoas**
 use `anotar_no_item` (ela também atualiza o campo do agente dono).
 
@@ -20,7 +20,7 @@ sobre X?", "abre a nota Y", "acrescenta isso na nota Z".
 
 | Pedido | Tool |
 |---|---|
-| anotação rápida, ideia, lembrete sem prazo | `anexar_na_nota_do_dia(texto)` |
+| anotação rápida, ideia, lembrete sem prazo | `criar_nota(titulo, texto)`, com um título curto tirado do texto |
 | nota nova com assunto próprio | `criar_nota(titulo, texto, pasta)` |
 | acrescentar a uma nota que já existe | `anexar_na_nota(nota, texto)` |
 | "o que eu anotei sobre X?" | `buscar_notas(consulta)` → `ler_nota(nota)` |
@@ -38,5 +38,5 @@ sobre X?", "abre a nota Y", "acrescenta isso na nota Z".
 - `criar_nota` nunca sobrescreve: nome repetido ganha ` (2)`. Se o usuário não disse a pasta, deixe vazio.
 - Ao responder com o que achou nas notas, cite o **título real** da nota; "não achei nas suas notas" é uma
   resposta válida — não complete com conhecimento geral como se fosse delas.
-- Confirme o que fez e onde ("anotei na nota do dia", "criei *Reunião com o contador* em Trabalho").
+- Confirme o que fez e onde ("criei *Reunião com o contador* em Trabalho").
 - Se a tool avisar que a nota mudou durante a escrita, tente de novo uma vez antes de reportar o erro.

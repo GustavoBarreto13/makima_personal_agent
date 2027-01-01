@@ -8,7 +8,7 @@ description: "Base de conhecimento (Kurisu): o que eu sei/estudei sobre X, wiki 
 Domínio de consulta à base de conhecimento pessoal (wiki do vault Obsidian, via RAG
 local). As tools vêm do servidor MCP `kurisu`: `buscar_na_base(query)` (consulta à wiki) e
 `anotar_no_item(...)` (acrescenta texto à nota de um item; ver "Anotar no Caderno").
-Notas soltas do Caderno (criar, acrescentar, nota do dia) ficam na skill `kurisu-caderno`.
+Notas soltas do Caderno (criar, acrescentar) ficam na skill `kurisu-caderno`.
 
 ## Quando usar
 

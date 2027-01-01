@@ -1,10 +1,10 @@
-"""Conexões do Caderno (spec 080, fatia 2): backlinks, menções sem link, sugestões, nota do dia e modelos.
+"""Conexões do Caderno (spec 080, fatia 2): backlinks, menções sem link, sugestões e modelos.
 
 Fica separado de ``tools.py`` (que cuida de gravar e renomear) e importa dele — nunca o contrário. Mesmo contrato:
 cada função devolve ``{"status": "ok" | "error", ...}`` com mensagem em português.
 
 Usage:
-    >>> from agents.kurisu.notes.tools_links import backlinks, daily_note
+    >>> from agents.kurisu.notes.tools_links import backlinks
     >>> backlinks(note_id)["items"][0]["links"][0]["context"]   # doctest: +SKIP
     'Veja [[Limites]] antes da prova'
 """
@@ -18,9 +18,6 @@ from agents.kurisu.notes import journal, links, mdparse, paths, rules, templates
 from agents.kurisu.notes.tools import (
     _cursor, _err, _fetch, _find_template, _full_by_id, _index, _insert_note, _iso, _snapshot, _summary, _sync_people, _taken, _tags_by_note, _with_undo,
 )
-
-# Formato AAAA-MM-DD; a validação real da data (ex.: 30/02) é feita depois com strptime.
-_ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _brief(row: dict) -> dict:
@@ -197,43 +194,7 @@ def resolve_link(target: str, from_id: str | None = None) -> dict:
         return {"status": "ok", "note": _brief(cur.fetchone())}
 
 
-# ── nota do dia e modelos ────────────────────────────────────────────────────────────────────────────────────
-
-
-def _today_sp() -> str:
-    """Data de hoje em America/Sao_Paulo (AAAA-MM-DD), nunca a do servidor em UTC."""
-    return datetime.now(rules.SP).strftime("%Y-%m-%d")
-
-
-def daily_note(day: str | None = None, undo: bool = False) -> dict:
-    """A nota do dia (``Notas do dia/AAAA-MM-DD.md``); cria na primeira vez, usando o modelo "Nota do dia".
-
-    Idempotente: pedir de novo devolve a mesma nota. Fica separada do diário da Violet.
-    """
-    day = (day or "").strip() or _today_sp()
-    if not _ISO_DAY.match(day):
-        return _err("Data inválida. Use AAAA-MM-DD.")
-    try:
-        when = datetime.strptime(day, "%Y-%m-%d")
-    except ValueError:
-        return _err("Essa data não existe.")
-    path = templates.daily_path(day)
-    now = rules.now_utc()
-    with _cursor() as cur:
-        cur.execute("SELECT id FROM kurisu_notes WHERE deleted_at IS NULL AND lower(path) = %s", (path.lower(),))
-        # Idempotente: se a nota do dia já existe devolve a mesma, em vez de criar outra.
-        hit = cur.fetchone()
-        if hit:
-            same = {"status": "ok", "created": False, "note": _full_by_id(cur, hit["id"])}
-            return {**same, "undo_id": None} if undo else same
-        rec = journal.Recorder(cur) if undo else None
-        model = _find_template(cur, templates.DAILY_TEMPLATE)
-        # Usa o modelo do usuário (editável na pasta Modelos); sem ele, cai no modelo embutido.
-        raw = model["body_md"] if model else templates.SEED[templates.DAILY_TEMPLATE]
-        local = now.astimezone(rules.SP)
-        body = templates.render(raw, day, when.replace(hour=local.hour, minute=local.minute))
-        note_id = _insert_note(cur, path, body, "web", now, follow_title=False)  # o nome é a data, não o título
-        return _with_undo({"status": "ok", "created": True, "note": _full_by_id(cur, note_id)}, rec, "note_create", f"Criar “{day}”", created=note_id)
+# ── modelos ────────────────────────────────────────────────────────────────────────────────────
 
 
 def _seed_group(cur, now: datetime, meta_key: str, models: dict[str, str]) -> None:

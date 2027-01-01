@@ -157,7 +157,7 @@ export function Notes() {
                   ? <NoteWorkspace noteId={id} onBack={() => (k.legacyNav ? k.goto({ view: 'notes', filter }) : side.show())} focus={focus}
                       onFocus={() => k.setZen(f => !f)} tooltipParent={root} panel={current ? panel : { ...panel, open: false }} panelSlot={current ? slot : null} />
                   : split ? <div className="kr-empty-pane"><Button className="kr-choose" variant="ghost" icon="search" onClick={k.openQuick}>Escolher nota</Button></div>
-                  : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} onDaily={() => void k.openDaily()} />}
+                  : <BlankSheet onNew={() => void k.newNote(k.legacyNav ? { folder: currentFolder } : undefined)} onFiles={!k.legacyNav && !side.open ? side.show : undefined} onOpen={k.openQuick} />}
               </div>
             </div>
           </Fragment>
@@ -178,7 +178,7 @@ export function Notes() {
 }
 
 /** Sem nota aberta: em vez de um aviso vazio, uma folha em branco na mesa, convidando a começar. */
-function BlankSheet({ onNew, onOpen, onDaily, onFiles }: { onNew: () => void; onOpen: () => void; onDaily: () => void; onFiles?: () => void }) {
+function BlankSheet({ onNew, onOpen, onFiles }: { onNew: () => void; onOpen: () => void; onFiles?: () => void }) {
   return (
     <div className="kr-canvas">
       <div className="kr-doc">
@@ -189,7 +189,6 @@ function BlankSheet({ onNew, onOpen, onDaily, onFiles }: { onNew: () => void; on
             <Button variant="primary" icon="add" onClick={onNew}>Nova nota</Button>
             <Button variant="ghost" icon="search" onClick={onOpen}>Abrir nota</Button>
             {onFiles && <Button variant="ghost" icon="files" onClick={onFiles}>Ver os arquivos</Button>}
-            <Button variant="ghost" icon="calendar" onClick={onDaily}>Nota de hoje</Button>
           </div>
           <p className="kr-blank-keys"><Kbd>N</Kbd> nova nota <span aria-hidden="true">·</span> <Kbd>Ctrl</Kbd> + <Kbd>O</Kbd> abrir uma nota</p>
         </section>

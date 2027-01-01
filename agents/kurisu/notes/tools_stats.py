@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from agents.kurisu.notes import rules, templates
+from agents.kurisu.notes import rules, vault_layout
 from agents.kurisu.notes.tools import _cursor, _err, _space_folders
 from agents.komi.tools_stats import MESES, compute_streaks, period_bounds
 
@@ -178,8 +178,8 @@ def get_stats_payload(year: int = 0, month: int | None = None, space: str | None
     if month is not None and not 1 <= month <= 12:
         return _err("month deve estar entre 1 e 12")
     inicio, fim, ini_ant, fim_ant = period_bounds(year, month, hoje)
-    # A pasta das notas do dia fica fora da conta de órfãs (elas raramente têm ligação).
-    daily_folder = templates.DAILY_FOLDER
+    # As notas do dia antigas (o recurso saiu em jan/2027) ficam fora da conta de órfãs: elas raramente têm ligação.
+    daily_folder = vault_layout.folder("diario")
     with _cursor() as cur:
         fl = _space_folders(cur, space)
         sp = {"sp": fl}

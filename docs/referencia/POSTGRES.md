@@ -2807,7 +2807,7 @@ Colunas novas em `kurisu_notes` (adicionadas por `ALTER … IF NOT EXISTS`; a mi
 | Coluna | Tipo | Notas |
 |---|---|---|
 | `link_key` | TEXT | nome do arquivo sem `.md`, NFC e minúsculo (acento mantido) — a chave que `[[Nota]]` procura; índice parcial entre notas ativas |
-| `follow_title` | BOOLEAN | o nome do arquivo acompanha o `# Título` (liga ao criar pela web; desliga em renome manual, cópia de conflito, nota do dia e modelos) |
+| `follow_title` | BOOLEAN | o nome do arquivo acompanha o `# Título` (liga ao criar pela web; desliga em renome manual, cópia de conflito e modelos) |
 | `has_people` | BOOLEAN | o texto tem `@[Nome](komi:id)`; evita chamar a Komi a cada salvamento de quem nunca citou ninguém |
 
 ### `kurisu_note_links`

@@ -1728,8 +1728,7 @@ Notas em Markdown no PostgreSQL. Todas as rotas exigem login. **Espaço (fatia 7
 | `POST` | `/api/kurisu/notes/{id}/sync-name` | O arquivo passa a seguir o `# Título` (só se `follow_title` estiver ligado e o nome mudar). Reescreve os links das outras notas. `{renamed, note, rewritten_links, rewritten_notes}` |
 | `POST` | `/api/kurisu/notes/{id}/move` | `{folder?, title?}`: mover e/ou renomear o arquivo. Reescreve, na mesma transação, os `[[links]]` das outras notas (fora de código; mantém `#título`, `\|apelido` e `!`). Devolve `rewritten_links` e `rewritten_notes` |
 | `GET` | `/api/kurisu/resolve` | `target`, `from` (id da nota de origem, opcional): a que nota `[[target]]` se refere; `{note: null}` se não existe |
-| `GET` | `/api/kurisu/daily` | `date` (AAAA-MM-DD, padrão hoje em America/Sao_Paulo): nota do dia em `Notas do dia/AAAA-MM-DD.md`; cria na primeira vez (usa `Modelos/Nota do dia.md` se existir); idempotente. Separada do diário da Violet |
-| `GET` | `/api/kurisu/templates` | Modelos (notas da pasta `Modelos/`); a primeira chamada semeia Reunião, Estudo e Nota do dia |
+| `GET` | `/api/kurisu/templates` | Modelos (notas da pasta `Modelos/`); a primeira chamada semeia Reunião, Estudo e os técnicos |
 | `GET` | `/api/kurisu/templates/{id}/render` | `title?`: texto do modelo com `{{title}}`, `{{date}}`, `{{time}}` (e `{{date:DD/MM/YYYY}}`) trocados, para inserir no cursor |
 | `POST` | `/api/kurisu/templates` | `{note_id, name?}`: guarda uma cópia da nota como modelo (201) |
 

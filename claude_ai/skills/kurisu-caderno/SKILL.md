@@ -1,20 +1,20 @@
 ---
 name: kurisu-caderno
-description: "Caderno de notas do Gustavo na Kurisu (conector MCP makima, tools kurisu_*): anota aí, lembra de (sem data), criar nota, acrescentar numa nota, o que eu escrevi sobre X, nota do dia."
+description: "Caderno de notas do Gustavo na Kurisu (conector MCP makima, tools kurisu_*): anota aí, lembra de (sem data), criar nota, acrescentar numa nota, o que eu escrevi sobre X."
 ---
 
 # Kurisu — Caderno de notas
 
-O Caderno guarda as notas em Markdown dele (pastas, tags, `[[links]]`, nota do dia). Tools do conector
-**makima**: `kurisu_buscar_notas`, `kurisu_ler_nota`, `kurisu_criar_nota`, `kurisu_anexar_na_nota` e
-`kurisu_anexar_na_nota_do_dia`. Para a wiki use `kurisu-conhecimento`. Adaptada de
+O Caderno guarda as notas em Markdown dele (pastas, tags, `[[links]]`). Tools do conector
+**makima**: `kurisu_buscar_notas`, `kurisu_ler_nota`, `kurisu_criar_nota` e
+`kurisu_anexar_na_nota`. Para a wiki use `kurisu-conhecimento`. Adaptada de
 `hermes/skills/kurisu-caderno/SKILL.md`.
 
 ## Escolher a tool
 
 | Pedido | Tool |
 |---|---|
-| anotação rápida, ideia, lembrete sem prazo | `kurisu_anexar_na_nota_do_dia(texto)` |
+| anotação rápida, ideia, lembrete sem prazo | `kurisu_criar_nota(titulo, texto)`, com um título curto tirado do texto |
 | nota nova com assunto próprio | `kurisu_criar_nota(titulo, texto, pasta)` |
 | acrescentar a uma nota existente | `kurisu_anexar_na_nota(nota, texto)` |
 | "o que eu anotei sobre X?" | `kurisu_buscar_notas(consulta)` → `kurisu_ler_nota(nota)` |
@@ -32,5 +32,5 @@ O Caderno guarda as notas em Markdown dele (pastas, tags, `[[links]]`, nota do d
 - `kurisu_criar_nota` nunca sobrescreve: nome repetido ganha ` (2)`. Sem pasta dita, deixe vazio.
 - Ao responder com o que achou, cite o **título real** da nota. "Não achei nas suas notas" é resposta
   válida: não complete com conhecimento geral como se fosse dele.
-- Confirme o que fez e onde ("anotei na nota do dia").
+- Confirme o que fez e onde ("criei *Ligar para o contador*").
 - Se a tool avisar que a nota mudou durante a escrita, tente de novo uma vez antes de reportar erro.

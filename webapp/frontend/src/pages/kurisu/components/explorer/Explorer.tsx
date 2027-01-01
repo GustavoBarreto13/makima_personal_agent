@@ -240,7 +240,6 @@ export function Explorer({ spaces, onSpace }: Props) {
             <IconButton icon="down" size={12} label="Mais jeitos de criar" aria-expanded={create} onClick={() => setCreate((v) => !v)} />
             {create && (
               <Menu className="ds-menu-r" label="Criar" onClose={() => setCreate(false)} items={[
-                { id: 'daily', label: 'Nota de hoje', onSelect: () => { void k.openDaily(); side.closeDrawer() } },
                 { id: 'drawing', label: 'Novo desenho', onSelect: () => { void k.newNote({ title: 'Novo desenho', body: drawingBody('Novo desenho') }); side.closeDrawer() } },
                 { id: 'code', label: 'Nota de código', onSelect: () => { void k.newNote({ title: 'Nova nota de código', body: codeNoteBody('Nova nota de código') }); side.closeDrawer() } },
                 { id: 'template', label: 'A partir de um modelo…', onSelect: k.newFromTemplate },

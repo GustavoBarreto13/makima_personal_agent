@@ -354,7 +354,7 @@ def undo_actions(body: UndoBody):
     return _check_result(undo.undo(body.ids))
 
 
-# ── Conexões: resolver link, nota do dia e modelos ────────────────────────────
+# ── Conexões: resolver link e modelos ────────────────────────────
 
 @router.get("/resolve")
 def resolve_link(target: str = Query(..., min_length=1, max_length=400), from_id: Optional[str] = Query(None, alias="from", max_length=64)):
@@ -362,15 +362,9 @@ def resolve_link(target: str = Query(..., min_length=1, max_length=400), from_id
     return _check_result(connections.resolve_link(target, from_id))
 
 
-@router.get("/daily")
-def daily(date: Optional[str] = Query(None, max_length=10)):
-    """Nota do dia (`Notas do dia/AAAA-MM-DD.md`); cria na primeira vez. Separada do diário da Violet."""
-    return _check_result(connections.daily_note(date, undo=True))
-
-
 @router.get("/templates")
 def list_templates():
-    """Modelos (notas da pasta `Modelos/`); na primeira vez semeia 3 de exemplo."""
+    """Modelos (notas da pasta `Modelos/`); na primeira vez semeia os de exemplo."""
     return _check_result(connections.list_templates())
 
 

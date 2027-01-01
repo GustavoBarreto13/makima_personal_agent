@@ -91,7 +91,7 @@ def test_todo_sql_emitido_tem_sintaxe_valida(sql_log):
         lambda: T.sync_name("n1"), lambda: TL.backlinks("n1"), lambda: TL.unlinked_mentions("n1"),
         lambda: TL.link_mention("n1", "n2", "h0", 0, 1), lambda: TL.link_mention("n1", "n2", "h0", all_mentions=True),
         lambda: TL.suggest_notes("li"), lambda: TL.suggest_notes(""), lambda: TL.resolve_link("Pasta/Nota", "n1"),
-        lambda: TL.daily_note("2026-12-04"), lambda: TL.list_templates(), lambda: TL.render_template("n1", "Minha nota"), lambda: TL.save_as_template("n1", "Meu modelo"),
+        lambda: TL.list_templates(), lambda: TL.render_template("n1", "Minha nota"), lambda: TL.save_as_template("n1", "Meu modelo"),
         lambda: T.create_note("Reunião", "", None, "web", "Reunião"), lambda: {"n": TL.migrate_v2(_Cur(sql_log))},
         # fatia 3: o SQL que passa pela ponte da Frieren é conferido contra um Postgres de verdade (test_kurisu_entities_db.py)
         lambda: E.get_item_note("frieren", "book", "b1"), lambda: E.read_item_text("frieren", "book", "b1", "resenha"),

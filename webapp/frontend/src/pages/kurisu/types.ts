@@ -159,7 +159,7 @@ export type NoteFilter =
   | { kind: 'folder'; path: string }
   | { kind: 'tag'; path: string }
 
-// ── links, conexões, modelos e nota do dia (fatia 2) ─────────────────────────────────────────────────────────────
+// ── links, conexões e modelos (fatia 2) ─────────────────────────────────────────────────────────────
 
 /** Nota citada por outra: o que o painel Conexões mostra. */
 export interface NoteBrief { id: string; title: string; path: string; folder: string; updated_at: string }

@@ -310,10 +310,6 @@ def test_modelos_de_exemplo_renderizam_sem_variavel_sobrando():
         assert mdparse.extract_title(saida) != "Sem título", nome
 
 
-def test_caminho_da_nota_do_dia():
-    assert templates.daily_path("2026-12-04") == "Notas do dia/2026-12-04.md"
-
-
 # ── cores do texto/fundo (estilo Notion): as etiquetas HTML não viram tag, título, prévia nem palavra ───────────
 
 _COR = '# Plano <span style="color:#D44C47">urgente</span>\n\nHoje <mark style="background:#FDEBEC"><span style="color:#D44C47">nada</span></mark> mais #real'
