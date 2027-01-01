@@ -221,3 +221,25 @@ def test_mapa_de_calor_marca_dias_com_favorito():
     d1, d2 = date(2026, 10, 1), date(2026, 10, 2)
     daily = build_daily({d2: 30, d1: 12}, {d2})
     assert daily == [{"date": "2026-10-01", "value": 12}, {"date": "2026-10-02", "value": 30, "mark": True}]
+
+
+def test_saude_nao_sai_no_texto_dos_valores(monkeypatch):
+    """O bloco que vai para a IA e para o chat nunca leva a área de saúde (spec 113)."""
+    from agents.journal import chat_tools
+    from agents.journal import values as V
+
+    def area(key):
+        return {"domain_key": key, "narrative": f"FRASE-{key}", "description": ""}
+
+    def rank(key):
+        return {"domain_key": key, "importance": 9, "action": 5, "satisfaction": 5, "concern": 5, "alert": True}
+
+    monkeypatch.setattr(V, "get_current", lambda: {"assessment": {
+        "status": "draft", "areas": [area("saude"), area("carreira")],
+        "diagnosis": {"ranked": [rank("saude"), rank("carreira")]},
+        "commitments": [{"domain_key": k, "text": f"ACAO-{k}", "task_id": None} for k in ("saude", "carreira")]}})
+    monkeypatch.setattr(V, "list_checkins", lambda n: [
+        {"week_start": "2027-01-04", "domain_key": "saude", "action": 3, "satisfaction": 3}])
+    texto = V.values_context_for_counsel() + str(chat_tools.compromissos_de_valores()["commitments"])
+    assert "FRASE-carreira" in texto and "ACAO-carreira" in texto
+    assert "saude" not in texto and "saúde" not in texto.lower()

@@ -96,7 +96,10 @@ A lista `Makima Project` usa 5 colunas no Kanban. Passe `column_id` em `kaguya_c
 ## Hábitos, metas, experimentos e foco
 
 - Hábitos: `kaguya_list_habits`, `kaguya_check_in_habit`, `kaguya_habit_status`, `kaguya_create_habit`, `kaguya_set_habit_reminders`.
-- Metas: `kaguya_create_goal`, `kaguya_add_milestone`, `kaguya_review_goal`.
+- Metas: `kaguya_create_goal`, `kaguya_add_milestone`, `kaguya_review_goal`. **A meta é dele:** grave com as palavras que ele usou;
+  não reescreva nem proponha uma pronta. Fez a meta: `kaguya_log_goal` (`kind="minimum"` numa semana ruim). Semana difícil: `kaguya_set_goal_week`.
+  Desfazer: `kaguya_restore_goal`, `kaguya_remove_goal_log`, `kaguya_undo_goal_review`, `kaguya_reopen_experiment`.
+  "Item de saúde (só no app)" é de propósito: não pergunte o que é.
 - Experimentos: `kaguya_create_experiment`, `kaguya_log_experiment`, `kaguya_review_experiment`. O check-in de um
   experimento é a ocorrência de uma tarefa recorrente: "vou acordar cedo por 5 dias" →
   `kaguya_create_experiment(..., create_task=True, due_time="06:30")`. Concluir a ocorrência = "fiz";

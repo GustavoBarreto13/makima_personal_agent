@@ -28,6 +28,7 @@ Contrato REST: ``specs/029-tasks-tiny-experiments/contracts/api-experiments.md``
 Regras/estados: ``specs/029-tasks-tiny-experiments/data-model.md``.
 """
 
+import json
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -35,7 +36,9 @@ from zoneinfo import ZoneInfo
 
 from agents.db import get_conn, run_select
 from agents.kaguya import experiment_adherence as ADH
+from agents.kaguya import experiment_analysis as EA
 from agents.kaguya import recurrence as rec_engine
+from agents.kaguya.goal_health import health_state
 from agents.kaguya.tz import now_sp as _tz_now_sp, today_sp as _tz_today_sp
 
 # Fuso do usuário (UTC-3). Toda derivação de "hoje" passa por aqui — nunca date.today() cru
@@ -47,13 +50,19 @@ _UNSET = object()
 
 # Conjuntos válidos — validamos aqui para devolver erro amigável (400) antes do CHECK do banco.
 _VALID_CADENCES = {"daily", "weekly"}
+# No banco ficam os nomes de sempre; na tela eles são "Continuar", "Deixar ir" e "Mudar" (spec 113).
 _VALID_VERDICTS = {"persist", "pause", "pivot"}
+_VALID_COMPARE = {"better", "same", "worse"}
 # Colunas persistidas de tiny_experiments (ordem estável nas respostas).
 _EXP_FIELDS = [
     "id", "title", "why", "hypothesis", "cadence", "start_date", "end_date",
     "status", "paused_at", "paused_period_days", "verdict", "review",
-    "goal_id", "series_id", "created_at", "updated_at",
+    "goal_id", "series_id", "about_health", "review_surprise", "review_compare", "ai_reading", "closed_on",
+    "close_snapshot", "created_at", "updated_at",
 ]
+# A meta ligada entra na leitura só se não estiver na lixeira (spec 113).
+_GOAL_JOIN = "LEFT JOIN goals g ON g.id = te.goal_id AND g.deleted_at IS NULL"
+_GOAL_EXTRA = "g.id AS live_goal_id, g.title AS goal_title, g.value_area AS goal_area, g.about_health AS goal_health"
 _EXP_COLUMNS = ", ".join(_EXP_FIELDS)
 # Versão qualificada com alias `te` — usada nas queries que fazem LEFT JOIN em `goals`
 # (Metas, spec 030), onde vários nomes de coluna colidem (id, title, why, status, review…).
@@ -101,7 +110,10 @@ def _serialize_experiment(row: dict, logs: Optional[list] = None, *, today: Opti
         paused_period_days=row.get("paused_period_days", 0),
         logs=[{"period_date": l["period_date"], "done": l["done"]} for l in log_rows],
         today=ref,
+        closed_on=row.get("closed_on"),
     )
+    # O experimento é de saúde se ele mesmo foi marcado assim ou se a meta dele é.
+    own, goal = row.get("about_health"), health_state(row.get("goal_area"), row.get("goal_health"))
 
     out = {
         "id": row["id"],
@@ -115,8 +127,15 @@ def _serialize_experiment(row: dict, logs: Optional[list] = None, *, today: Opti
         "verdict": row.get("verdict"),
         "review": row.get("review"),
         # Vínculo com uma Meta (spec 030) — opcional; `goal_title` vem do LEFT JOIN na leitura.
-        "goal_id": row.get("goal_id"),
+        "goal_id": row.get("live_goal_id"),
         "goal_title": row.get("goal_title"),
+        "about_health": own,
+        "is_health": True if own or goal else False if own is False or goal is False else None,
+        # Respostas opcionais do fim e a leitura da IA, só se foi pedida (spec 113).
+        "review_surprise": row.get("review_surprise"),
+        "review_compare": row.get("review_compare"),
+        "ai_reading": row.get("ai_reading"),
+        "closed_on": row["closed_on"].isoformat() if row.get("closed_on") else None,
         # Série da tarefa do check-in ("check-in = ocorrência"); sem série o check-in é manual.
         "series_id": str(row["series_id"]) if row.get("series_id") else None,
         "has_task": bool(row.get("series_id")),
@@ -133,6 +152,8 @@ def _serialize_experiment(row: dict, logs: Optional[list] = None, *, today: Opti
     if logs is not None:
         # Detalhe: anexa os check-ins ordenados (o chamador já ordenou por period_date).
         out["logs"] = [_serialize_log(l) for l in log_rows]
+        out["analysis"] = EA.analyze(log_rows, cadence=row["cadence"], done=derived["periods_done"],
+                                     expected=derived["periods_expected"])
     return out
 
 
@@ -410,6 +431,8 @@ def create_experiment(
     task_title: Optional[str] = None,
     due_time: Optional[str] = None,
     project_id: Optional[int] = None,
+    goal_id: Optional[int] = None,
+    about_health: Optional[bool] = None,
 ) -> dict:
     """Cria um experimento novo (US1) — opcionalmente já com a tarefa do check-in.
 
@@ -429,6 +452,8 @@ def create_experiment(
         task_title: Título da tarefa (padrão: a fórmula do experimento).
         due_time: Horário das ocorrências ``"HH:MM"`` (opcional).
         project_id: Lista da tarefa (padrão: Inbox).
+        goal_id: Meta (ou rascunho) a que ele pertence (opcional).
+        about_health: Se é sobre saúde (``None`` = não perguntado). Os dados de saúde não saem da Makima.
 
     Returns:
         ``{"status": "ok", "id": <int>, "task_id"?: <int>}`` ou ``{"status": "error", ...}``.
@@ -451,14 +476,19 @@ def create_experiment(
     task_id = None
     with get_conn() as conn:
         with conn.cursor() as cur:
+            if goal_id is not None:
+                cur.execute("SELECT 1 FROM goals WHERE id = %s AND deleted_at IS NULL", (goal_id,))
+                if not cur.fetchone():
+                    return {"status": "error", "message": "Meta não encontrada."}
             series_id = str(uuid.uuid4()) if create_task else None
             cur.execute(
                 """
-                INSERT INTO tiny_experiments (title, why, hypothesis, cadence, start_date, end_date, series_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO tiny_experiments (title, why, hypothesis, cadence, start_date, end_date, series_id,
+                                              goal_id, about_health)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (titulo, why, hypothesis, cadence, sd, ed, series_id),
+                (titulo, why, hypothesis, cadence, sd, ed, series_id, goal_id, about_health),
             )
             exp_id = cur.fetchone()[0]
             if create_task:
@@ -655,9 +685,9 @@ def list_experiments(include_completed: bool = False) -> list:
     where = "" if include_completed else "WHERE te.status <> 'completed'"
     exps = run_select(
         f"""
-        SELECT {_EXP_COLUMNS_Q}, g.title AS goal_title
+        SELECT {_EXP_COLUMNS_Q}, {_GOAL_EXTRA}
         FROM tiny_experiments te
-        LEFT JOIN goals g ON g.id = te.goal_id
+        {_GOAL_JOIN}
         {where}
         ORDER BY (te.status = 'completed'), te.start_date DESC, te.id DESC
         """
@@ -702,6 +732,7 @@ def list_experiments(include_completed: bool = False) -> list:
     for e in exps:
         item = _serialize_experiment(e, by_exp[e["id"]], today=hoje)
         item.pop("logs", None)
+        item.pop("analysis", None)
         item["task"] = live.get(str(e["series_id"])) if e.get("series_id") else None
         out.append(item)
     return out
@@ -723,9 +754,9 @@ def get_experiment(experiment_id: int) -> dict:
     _lazy_close()
     rows = run_select(
         f"""
-        SELECT {_EXP_COLUMNS_Q}, g.title AS goal_title
+        SELECT {_EXP_COLUMNS_Q}, {_GOAL_EXTRA}
         FROM tiny_experiments te
-        LEFT JOIN goals g ON g.id = te.goal_id
+        {_GOAL_JOIN}
         WHERE te.id = %(id)s
         """,
         {"id": experiment_id},
@@ -762,6 +793,7 @@ def update_experiment(
     cadence=_UNSET,
     start_date=_UNSET,
     end_date=_UNSET,
+    about_health=_UNSET,
 ) -> dict:
     """Edita um experimento (PATCH parcial — só os campos enviados são aplicados).
 
@@ -794,6 +826,8 @@ def update_experiment(
         sets.append("why = %(why)s"); params["why"] = why
     if hypothesis is not _UNSET:
         sets.append("hypothesis = %(hyp)s"); params["hyp"] = hypothesis
+    if about_health is not _UNSET:
+        sets.append("about_health = %(health)s"); params["health"] = about_health
     if cadence is not _UNSET:
         if cadence not in _VALID_CADENCES:
             return {"status": "error", "message": "Cadência inválida: use 'daily' ou 'weekly'."}
@@ -850,17 +884,23 @@ def update_experiment(
     return {"status": "ok", "message": "Experimento atualizado."}
 
 
-def delete_experiment(experiment_id: int) -> dict:
+def delete_experiment(experiment_id: int, with_task: bool = False) -> dict:
     """Exclui um experimento (**hard delete** — D3); o ``ON DELETE CASCADE`` apaga os check-ins.
 
     A tarefa do check-in fica (com a repetição limitada ao fim do experimento): excluir o
-    experimento nunca apaga tarefas.
+    experimento nunca apaga tarefas. A exceção é ``with_task=True``, usado pelo Desfazer da criação:
+    aí a tarefa que nasceu junto também vai para a lixeira.
     """
+    removed = None
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute("DELETE FROM tiny_experiments WHERE id = %s", (experiment_id,))
-            if cur.rowcount == 0:
+            cur.execute("DELETE FROM tiny_experiments WHERE id = %s RETURNING series_id", (experiment_id,))
+            row = cur.fetchone()
+            if not row:
                 return {"status": "error", "message": "Experimento não encontrado."}
+            if with_task and row[0]:
+                removed = _trash_live_task(cur, row[0])
+    _remove_event(removed)
     return {"status": "ok", "message": "Experimento excluído."}
 
 
@@ -1029,15 +1069,53 @@ def resume_experiment(experiment_id: int) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 # Revisão / encerramento — US2
 # ─────────────────────────────────────────────────────────────────────────────
-def review_experiment(experiment_id: int, verdict: str, review: str) -> dict:
-    """Encerra um experimento com a revisão: veredicto + aprendizado (US2, FR-010).
+def _trash_live_task(cur, series_id) -> Optional[int]:
+    """Encerrar a série do check-in: a ocorrência aberta vai para a lixeira e a repetição desliga.
 
-    Grava ``verdict`` e ``review`` e seta ``status = 'completed'``. Se estiver pausado, fecha o
-    intervalo de pausa antes da aderência final. Com tarefa do check-in, a série acaba: a
-    ocorrência aberta vai para a lixeira (restaurável) e a regra é desativada.
+    Returns:
+        Id da tarefa enviada para a lixeira, ou ``None`` se não havia ocorrência aberta.
+    """
+    live = _live_occurrence(cur, series_id)
+    if not live:
+        return None
+    cur.execute("UPDATE task_recurrences SET active = FALSE WHERE task_id = %s", (live[0],))
+    cur.execute("UPDATE tasks SET deleted_at = now(), updated_at = now() WHERE id = %s", (live[0],))
+    return live[0]
+
+
+def _remove_event(task_id: Optional[int]) -> None:
+    """Tirar o espelho da tarefa do Google Calendar (acessório: falhar aqui não atrapalha nada)."""
+    if not task_id:
+        return
+    try:
+        from agents.kaguya import gcal_sync as _gs  # noqa: PLC0415
+        _gs.remove_task_event(task_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def review_experiment(experiment_id: int, verdict: str, review: Optional[str] = None,
+                      surprise: Optional[str] = None, compare: Optional[str] = None) -> dict:
+    """Encerra um experimento. Quem escolhe o caminho é o usuário; nenhum texto é obrigatório.
+
+    Se estiver pausado, fecha o intervalo de pausa antes da conta final. Com tarefa do check-in, a série
+    acaba: a ocorrência aberta vai para a lixeira e a regra é desativada. Guarda uma foto de como tudo
+    estava, para :func:`reopen_experiment` desfazer.
+
+    Args:
+        experiment_id: Id do experimento.
+        verdict: ``"persist"`` (continuar) | ``"pivot"`` (mudar) | ``"pause"`` (deixar ir).
+        review: O que aprendeu (opcional).
+        surprise: O que surpreendeu (opcional).
+        compare: Fazer foi ``"better"``, ``"same"`` ou ``"worse"`` do que imaginava (opcional).
+
+    Returns:
+        Dicionário de status.
     """
     if verdict not in _VALID_VERDICTS:
-        return {"status": "error", "message": "Veredicto inválido: use persist, pause ou pivot."}
+        return {"status": "error", "message": "Escolha inválida: use persist, pause ou pivot."}
+    if compare is not None and compare not in _VALID_COMPARE:
+        return {"status": "error", "message": "Comparação inválida: use better, same ou worse."}
     hoje = _today()
     with get_conn() as conn:
         with conn.cursor() as cur:
@@ -1049,31 +1127,102 @@ def review_experiment(experiment_id: int, verdict: str, review: str) -> dict:
             extra_pausa = 0
             if exp["status"] == "paused" and exp["paused_at"]:
                 extra_pausa = max(0, (hoje - exp["paused_at"]).days)
+            removed = _trash_live_task(cur, exp["series_id"]) if exp["series_id"] else None
+            snapshot = {
+                "status": exp["status"], "paused_period_days": exp["paused_period_days"], "task_id": removed,
+                "paused_at": exp["paused_at"].isoformat() if exp["paused_at"] else None,
+            }
             cur.execute(
                 """
                 UPDATE tiny_experiments
-                SET status = 'completed', verdict = %s, review = %s, paused_at = NULL,
-                    paused_period_days = paused_period_days + %s, updated_at = now()
+                SET status = 'completed', verdict = %s, review = %s, review_surprise = %s, review_compare = %s,
+                    paused_at = NULL, paused_period_days = paused_period_days + %s, closed_on = %s,
+                    close_snapshot = %s, updated_at = now()
                 WHERE id = %s
                 """,
-                (verdict, review, extra_pausa, experiment_id),
+                (verdict, review, surprise, compare, extra_pausa, hoje, json.dumps(snapshot), experiment_id),
             )
-            removed = None
-            if exp["series_id"]:
-                live = _live_occurrence(cur, exp["series_id"])
-                if live:
-                    removed = live[0]
-                    cur.execute("UPDATE task_recurrences SET active = FALSE WHERE task_id = %s", (removed,))
-                    cur.execute(
-                        "UPDATE tasks SET deleted_at = now(), updated_at = now() WHERE id = %s", (removed,)
-                    )
-    if removed:
-        try:
-            from agents.kaguya import gcal_sync as _gs  # noqa: PLC0415
-            _gs.remove_task_event(removed)
-        except Exception:  # noqa: BLE001
-            pass
+    _remove_event(removed)
     return {"status": "ok", "id": experiment_id, "message": "Experimento concluído."}
+
+
+def reopen_experiment(experiment_id: int) -> dict:
+    """Reabre um experimento encerrado (Desfazer): volta a situação, a pausa e a tarefa de antes.
+
+    Os registros nunca saem do lugar e as respostas escritas continuam guardadas. A tarefa só volta se foi
+    o próprio encerramento que a mandou para a lixeira.
+
+    Args:
+        experiment_id: Id do experimento.
+
+    Returns:
+        Dicionário de status (erro se ele não estiver encerrado).
+    """
+    global _last_close_day
+    task_id = None
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            exp = _fetch_experiment(cur, experiment_id)
+            if not exp:
+                return {"status": "error", "message": "Experimento não encontrado."}
+            if exp["status"] != "completed":
+                return {"status": "error", "message": "Este experimento não está encerrado."}
+            # Os encerrados antes desta entrega não têm foto: voltam ativos, sem a tarefa.
+            before = exp["close_snapshot"] or {}
+            cur.execute(
+                """
+                UPDATE tiny_experiments
+                SET status = %s, paused_at = %s, paused_period_days = %s, verdict = NULL, closed_on = NULL,
+                    close_snapshot = NULL, updated_at = now()
+                WHERE id = %s
+                """,
+                (before.get("status", "active"), before.get("paused_at"),
+                 before.get("paused_period_days", exp["paused_period_days"]), experiment_id),
+            )
+            if before.get("task_id"):
+                cur.execute("UPDATE tasks SET deleted_at = NULL, updated_at = now() WHERE id = %s AND deleted_at IS NOT NULL",
+                            (before["task_id"],))
+                if cur.rowcount:
+                    task_id = before["task_id"]
+                    cur.execute("UPDATE task_recurrences SET active = TRUE WHERE task_id = %s", (task_id,))
+    # A tarefa pode voltar com um dia já vencido: a próxima leitura confere de novo.
+    _last_close_day = None
+    _push_tasks([task_id] if task_id else [])
+    return {"status": "ok", "id": experiment_id, "message": "Experimento reaberto."}
+
+
+def set_ai_reading(experiment_id: int, reading: Optional[dict]) -> dict:
+    """Guarda (ou tira, com ``None``) a leitura da IA que o usuário pediu para um experimento."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tiny_experiments SET ai_reading = %s, updated_at = now() WHERE id = %s",
+                        (json.dumps(reading) if reading else None, experiment_id))
+            if cur.rowcount == 0:
+                return {"status": "error", "message": "Experimento não encontrado."}
+    return {"status": "ok", "message": "Leitura guardada." if reading else "Leitura retirada."}
+
+
+def list_experiments_to_review() -> list:
+    """Experimentos que já terminaram, ainda sem revisão e com o convite não dispensado.
+
+    Returns:
+        Lista ``[{"id", "title", "end_date"}]``, do mais recente para o mais antigo. É uma **listagem**.
+    """
+    rows = run_select(
+        "SELECT id, title, end_date FROM tiny_experiments WHERE status = 'active' AND end_date < %(hoje)s "
+        "AND invite_dismissed_at IS NULL ORDER BY end_date DESC, id DESC", {"hoje": _today()})
+    return [{"id": r["id"], "title": r["title"], "end_date": r["end_date"].isoformat()} for r in rows]
+
+
+def set_review_invite(experiment_id: int, dismissed: bool) -> dict:
+    """Dispensa o convite para ver o resultado de um experimento, ou traz o convite de volta (Desfazer)."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE tiny_experiments SET invite_dismissed_at = CASE WHEN %s THEN now() END WHERE id = %s",
+                        (dismissed, experiment_id))
+            if cur.rowcount == 0:
+                return {"status": "error", "message": "Experimento não encontrado."}
+    return {"status": "ok", "message": "Convite dispensado." if dismissed else "Convite de volta."}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1089,8 +1238,9 @@ def list_experiments_due_today() -> list:
     segunda = ADH.monday_of(hoje)
     rows = run_select(
         """
-        SELECT e.id, e.title, e.cadence
+        SELECT e.id, e.title, e.cadence, e.status, e.about_health, g.value_area, g.about_health AS goal_health
         FROM tiny_experiments e
+        LEFT JOIN goals g ON g.id = e.goal_id AND g.deleted_at IS NULL
         WHERE e.status = 'active' AND e.series_id IS NULL
           AND e.start_date <= %(hoje)s AND e.end_date >= %(hoje)s
           AND NOT EXISTS (
@@ -1102,4 +1252,5 @@ def list_experiments_due_today() -> list:
         """,
         {"hoje": hoje, "seg": segunda},
     )
-    return [{"id": r["id"], "title": r["title"], "cadence": r["cadence"]} for r in rows]
+    return [{"id": r["id"], "title": r["title"], "cadence": r["cadence"], "status": r["status"],
+             "is_health": bool(r["about_health"] or health_state(r["value_area"], r["goal_health"]))} for r in rows]

@@ -19,6 +19,7 @@ describe('rotas por hash da Kaguya', () => {
     expect(routeFromHash('#filtro/5')).toEqual({ view: 'filter', id: 5 })
     expect(routeFromHash('#metas')).toEqual({ view: 'goals', id: undefined })
     expect(routeFromHash('#metas/4')).toEqual({ view: 'goals', id: 4 })
+    for (const path of ['metas/nova', 'metas/4/editar']) expect(hashFor(routeFromHash(`#${path}`))).toBe(path)
   })
 
   it('visões de data e built-ins GTD', () => {

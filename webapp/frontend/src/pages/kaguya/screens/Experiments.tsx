@@ -1,37 +1,34 @@
-// Experimentos (Tiny Experiments): testes com prazo. A aderência mede o esforço e perdoa uma falha isolada.
+// Experimentos (Tiny Experiments): testes pequenos, com dia para acabar. Qualquer resultado é informação.
 // Check-in = ocorrência: o experimento pode ter UMA tarefa recorrente, e cada ocorrência é o check-in do seu período
 // (concluir = fiz; o período passar sem concluir = não fiz). Sem tarefa, o check-in é manual ("Fiz hoje").
 // A lista traz ativos/pausados e concluídos; o detalhe (DetailPage do DS) tem a aba Check-ins — a tarefa no topo e a
-// linha do tempo dos períodos, editável — e a revisão de encerramento.
+// linha do tempo dos períodos, editável — e a aba Resultado (`components/ExperimentResult.tsx`).
 
 import { useCallback, useState } from 'react'
-import { Button, Chip, DetailPage, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Page, ProgressBar, SectionHeader, Textarea, confirm, toast } from '../../../design'
+import { Button, Chip, DetailPage, EmptyState, ErrorState, Field, Icon, Input, LoadingState, Page, ProgressBar, SectionHeader, confirm, toast } from '../../../design'
 import type { IconName } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
 import { ExperimentModal } from '../components/GoalModals'
+import { ExperimentResult, VERDICT_LABEL } from '../components/ExperimentResult'
 import { useKaguya } from '../context'
+import { reason } from '../lib/reason'
 import { useLoad } from '../lib/useLoad'
-import type { Experiment, ExperimentPeriod, ExperimentPeriodState, ExperimentTask, ExperimentVerdict, Task } from '../types'
+import type { Experiment, ExperimentPeriod, ExperimentPeriodState, ExperimentTask, Task } from '../types'
 
 // Cor de destaque do agente Kaguya.
 const HUE = getAgent('kaguya').hue
-// Veredictos possíveis ao encerrar um experimento.
-const VERDICTS: { value: ExperimentVerdict; label: string }[] = [{ value: 'persist', label: 'Persistir' }, { value: 'pause', label: 'Pausar' }, { value: 'pivot', label: 'Pivotar' }]
-const VERDICT_LABEL = Object.fromEntries(VERDICTS.map((v) => [v.value, v.label])) as Record<ExperimentVerdict, string>
-// Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500".
-const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
 // Rótulo da cadência para a tela.
 const cadenceLabel = (c: string) => (c === 'weekly' ? 'Semanal' : 'Diária')
-/** Texto curto do prazo do experimento (atrasado, termina hoje, faltam N dias). */
-export function expDeadline(e: Pick<Experiment, 'is_overdue' | 'days_remaining'>): string {
-  if (e.is_overdue) return `atrasado ${Math.abs(e.days_remaining)}d`
+/** Texto curto do fim do experimento, sem falar em atraso. */
+export function expDeadline(e: Pick<Experiment, 'days_remaining' | 'end_date'>): string {
   if (e.days_remaining === 0) return 'termina hoje'
-  if (e.days_remaining < 0) return 'encerrado'
-  return `faltam ${e.days_remaining}d`
+  return e.days_remaining < 0 ? `terminou em ${fmtDate(e.end_date)}` : `até ${fmtDate(e.end_date)}`
 }
+/** O teste chegou ao fim e ainda não foi encerrado: a pessoa pode ver como foi. */
+const isOver = (e: Experiment) => e.status === 'active' && e.days_remaining < 0
 
 // Rótulo e ícone de cada estado de um período do experimento (feito, perdido, hoje, futuro, pausado…).
 const STATE: Record<ExperimentPeriodState, { label: string; icon: IconName }> = {
@@ -54,7 +51,10 @@ async function doneToday(exp: Experiment, today: string): Promise<void> {
   await kaguyaApi.experiments.log(exp.id, { period_date: today, done: true })
 }
 
-/** Cartão de um experimento na lista: aderência, prazo e check-in rápido de hoje. */
+/** "Feito em 7 de 10 dias", sem porcentagem. */
+const doneText = (e: Experiment) => `Feito em ${e.periods_done} de ${e.periods_expected} ${e.cadence === 'weekly' ? 'semanas' : 'dias'}`
+
+/** Cartão de um experimento na lista: quantas vezes foi feito, o fim e o check-in rápido de hoje. */
 function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number) => void; onCheckin: (e: Experiment) => void }) {
   const done = exp.status === 'completed'
   return (
@@ -62,15 +62,14 @@ function Card({ exp, onOpen, onCheckin }: { exp: Experiment; onOpen: (id: number
       <div className="kn-goal-h">
         <button type="button" className="kn-goal-title" onClick={() => onOpen(exp.id)}>{exp.title}</button>
         {exp.status === 'paused' && <Chip on icon="pause">Pausado</Chip>}
-        {exp.is_overdue && <Chip on icon="warning">Atrasado</Chip>}
         {done && exp.verdict && <Chip on>{VERDICT_LABEL[exp.verdict]}</Chip>}
       </div>
       {exp.why && <p className="ds-hint">{exp.why}</p>}
-      <p className="ds-mono kn-goal-meta">{[cadenceLabel(exp.cadence), done ? `aderência final ${exp.adherence_pct}%` : expDeadline(exp), exp.has_task ? 'com tarefa' : 'check-in manual', exp.goal_title ? `meta: ${exp.goal_title}` : ''].filter(Boolean).join(' · ')}</p>
-      <ProgressBar value={exp.adherence_pct} label={`Aderência de ${exp.title}: ${exp.adherence_pct}% (${exp.periods_done} de ${exp.periods_expected})`} />
-      <p className="ds-hint">Aderência {exp.adherence_pct}% · {exp.periods_done}/{exp.periods_expected}</p>
+      <p className="ds-mono kn-goal-meta">{[cadenceLabel(exp.cadence), done ? '' : expDeadline(exp), exp.has_task ? 'com tarefa' : 'check-in manual', exp.goal_title ? `meta: ${exp.goal_title}` : ''].filter(Boolean).join(' · ')}</p>
+      <p>{doneText(exp)}</p>
       {done && exp.review && <p>“{exp.review}”</p>}
-      {exp.status === 'active' && (
+      {isOver(exp) && <div><Button onClick={() => onOpen(exp.id)}>Ver como foi</Button></div>}
+      {exp.status === 'active' && !isOver(exp) && (
         <div className="kn-quick-i">
           {exp.logged_current
             ? <Chip on icon="check">Registrado no período</Chip>
@@ -95,9 +94,9 @@ export function Experiments() {
     catch (err) { toast(reason(err, 'Não foi possível registrar o check-in.'), { tone: 'error' }) }
   }
   return (
-    <Page wide className="kn-page">
+    <Page wide className="kn-page kn-big">
       <div className="kn-quick">
-        <p className="ds-hint">Testes com prazo — a aderência mede o esforço e perdoa uma falha isolada.</p>
+        <p className="kn-note">Testes pequenos, com dia para acabar. Qualquer resultado mostra algo.</p>
         <Button variant="primary" icon="add" onClick={() => setModal(true)}>Novo experimento</Button>
       </div>
       {state.status === 'loading' && <LoadingState variant="card" count={3} />}
@@ -255,12 +254,9 @@ function PeriodRow({ exp, p, open, onToggle, onSaved }: { exp: Experiment; p: Ex
 export function ExperimentDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.experiments.get(id), [id, k.rev])
-  const [tab, setTab] = useState('checkins') // aba aberta
+  const [tab, setTab] = useState<string | null>(null) // aba escolhida (null = a que faz sentido agora)
   const [editing, setEditing] = useState(false) // modal de edição aberto?
   const [openPeriod, setOpenPeriod] = useState<string | null>(null) // período expandido na linha do tempo
-  const [verdict, setVerdict] = useState<ExperimentVerdict | null>(null) // veredito escolhido ao concluir (null = revisão fechada)
-  const [review, setReview] = useState('') // texto da revisão final
-  const [concluding, setConcluding] = useState(false) // concluindo (trava o botão)
   // Volta para a lista de experimentos.
   const back = useCallback(() => k.goto({ view: 'experiments' }), [k])
 
@@ -277,20 +273,11 @@ export function ExperimentDetail({ id }: { id: number }) {
   const task = exp.task && 'title' in exp.task ? exp.task : null
   const counts = periods.reduce((acc, p) => ({ ...acc, [p.state]: (acc[p.state] ?? 0) + 1 }), {} as Partial<Record<ExperimentPeriodState, number>>)
 
-  // Encerrar exige veredicto e aprendizado escritos (a revisão final).
-  const conclude = async () => {
-    if (!verdict) { toast('Escolha um veredicto.', { tone: 'error' }); return }
-    if (!review.trim()) { toast('Escreva o aprendizado.', { tone: 'error' }); return }
-    setConcluding(true)
-    await run(() => kaguyaApi.experiments.review(id, { verdict, review: review.trim() }), 'Não foi possível concluir o experimento.', 'Experimento concluído.')
-    setConcluding(false)
-  }
-
-  // Conteúdo da aba Check-ins: aderência e linha do tempo.
+  // Conteúdo da aba Check-ins: quantas vezes foi feito e a linha do tempo.
   const checkins = (
     <>
-      <ProgressBar value={exp.adherence_pct} label={`Aderência: ${exp.adherence_pct}%`} />
-      <p className="ds-hint">Aderência {exp.adherence_pct}% · {exp.periods_done}/{exp.periods_expected} períodos{counts.missed ? ` · ${counts.missed} não ${counts.missed === 1 ? 'feito' : 'feitos'}` : ''}</p>
+      <ProgressBar value={exp.periods_done} max={exp.periods_expected} label={doneText(exp)} />
+      <p className="ds-hint">{doneText(exp)}</p>
       {(exp.why || exp.hypothesis) && (
         <div>{exp.why && <p><b>Por quê:</b> {exp.why}</p>}{exp.hypothesis && <p><b>Hipótese:</b> {exp.hypothesis}</p>}</div>
       )}
@@ -315,35 +302,19 @@ export function ExperimentDetail({ id }: { id: number }) {
     </>
   )
 
-  const revisao = completed ? (
-    <>
-      {exp.verdict && <Chip on>{VERDICT_LABEL[exp.verdict]}</Chip>}
-      {exp.review ? <p>“{exp.review}”</p> : <p className="ds-hint">Sem texto de revisão.</p>}
-    </>
-  ) : (
-    <>
-      <p className="ds-hint">Encerrar com um veredicto e o que você aprendeu.{task ? ' A ocorrência que ainda estiver aberta vai para a lixeira.' : ''}</p>
-      <div className="kn-chips" role="group" aria-label="Veredicto">
-        {VERDICTS.map((v) => <Chip key={v.value} on={verdict === v.value} aria-pressed={verdict === v.value} onClick={() => setVerdict(v.value)}>{v.label}</Chip>)}
-      </div>
-      <Textarea aria-label="O que você aprendeu com este experimento?" rows={3} placeholder="O que você aprendeu com este experimento?" value={review} onChange={(e) => setReview(e.target.value)} />
-      <div><Button variant="primary" disabled={concluding} onClick={() => void conclude()}>{concluding ? 'Concluindo…' : 'Concluir experimento'}</Button></div>
-    </>
-  )
-
   return (
-    <Page wide className="kn-page">
+    <Page wide className="kn-page kn-big">
       <DetailPage
         backLabel="Experimentos"
         onBack={back}
         title={exp.title}
         subtitle={`${cadenceLabel(exp.cadence)} · ${fmtDate(exp.start_date)} → ${fmtDate(exp.end_date)}${!completed ? ` · ${expDeadline(exp)}` : ''}`}
-        chips={<>{exp.status === 'paused' && <Chip on icon="pause">Pausado</Chip>}{exp.is_overdue && <Chip on icon="warning">Atrasado</Chip>}{completed && <Chip on>Concluído</Chip>}{exp.goal_title && <Chip on icon="goal">{exp.goal_title}</Chip>}</>}
+        chips={<>{exp.status === 'paused' && <Chip on icon="pause">Pausado</Chip>}{completed && <Chip on>Concluído</Chip>}{exp.goal_title && <Chip on icon="goal">{exp.goal_title}</Chip>}</>}
         icon="experiment"
         hue={HUE}
         actions={(
           <>
-            {!completed && (exp.status === 'paused'
+            {!completed && !isOver(exp) && (exp.status === 'paused'
               ? <Button icon="play" onClick={() => void run(() => kaguyaApi.experiments.resume(id), 'Não foi possível retomar.', 'Experimento retomado.')}>Retomar</Button>
               : <Button icon="pause" onClick={() => void run(() => kaguyaApi.experiments.pause(id), 'Não foi possível pausar.', 'Experimento pausado.')}>Pausar</Button>)}
             <Button icon="edit" onClick={() => setEditing(true)}>Editar</Button>
@@ -351,9 +322,9 @@ export function ExperimentDetail({ id }: { id: number }) {
         )}
         tabs={[
           { id: 'checkins', label: 'Check-ins', content: checkins },
-          { id: 'revisao', label: 'Revisão', content: revisao },
+          { id: 'resultado', label: 'Resultado', content: <ExperimentResult exp={exp} /> },
         ]}
-        tab={tab}
+        tab={tab ?? (completed || isOver(exp) ? 'resultado' : 'checkins')}
         onTab={setTab}
       />
       {editing && <ExperimentModal experiment={exp} onClose={() => setEditing(false)} onSaved={k.reload} onDeleted={back} />}

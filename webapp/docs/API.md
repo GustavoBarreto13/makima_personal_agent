@@ -957,12 +957,16 @@ antes de hoje, fora do Meu Dia, nunca evento) e, em `eventos`, os eventos criado
 | `POST` | `/api/tasks/experiments` | Cria um experimento (400 se `end_date < start_date` ou cadência inválida). Com `create_task: true` (+ `task_title`, `due_time`, `project_id` opcionais) cria junto a tarefa recorrente do check-in. |
 | `GET` | `/api/tasks/experiments/{experiment_id}` | Detalhe (com `logs` e métricas derivadas). |
 | `PATCH` | `/api/tasks/experiments/{experiment_id}` | Edita (fórmula, why/hipótese, cadência, datas). |
-| `DELETE` | `/api/tasks/experiments/{experiment_id}` | Exclui (hard delete — check-ins vão junto por CASCADE). |
+| `DELETE` | `/api/tasks/experiments/{experiment_id}` | Exclui (hard delete — check-ins vão junto por CASCADE). O Desfazer da criação pede também a tarefa criada junto. |
 | `POST` | `/api/tasks/experiments/{experiment_id}/log` | Registra/atualiza o check-in de um período (upsert; permite backfill). |
 | `DELETE` | `/api/tasks/experiments/{experiment_id}/log` | Remove o check-in de um período (`?period_date=`). |
 | `POST` | `/api/tasks/experiments/{experiment_id}/pause` | Pausa um experimento ativo. |
 | `POST` | `/api/tasks/experiments/{experiment_id}/resume` | Retoma um experimento pausado. |
-| `POST` | `/api/tasks/experiments/{experiment_id}/review` | Encerra com a revisão (veredicto + aprendizado); a série da tarefa do check-in acaba. |
+| `GET` | `/api/tasks/experiments/to-review` | Terminados e ainda não vistos (o convite do Meu Dia). |
+| `POST` | `/api/tasks/experiments/{experiment_id}/review` | Encerra só com a escolha (`persist`/`pivot`/`pause`); aprendizado, surpresa e comparação são opcionais. A série da tarefa do check-in acaba. |
+| `POST` | `/api/tasks/experiments/{experiment_id}/reopen` | Desfaz o encerramento, com a tarefa. |
+| `POST` | `/api/tasks/experiments/{experiment_id}/invite` | Dispensa o convite, ou o traz de volta. |
+| `POST` / `DELETE` | `/api/tasks/experiments/{experiment_id}/reading` | Pede a leitura da IA (nunca em saúde) ou a tira. |
 | `POST` | `/api/tasks/experiments/{experiment_id}/task` | Usa uma tarefa existente (`{task_id}`) como o check-in: a repetição dela vira a do experimento. 400 se já houver tarefa. |
 | `DELETE` | `/api/tasks/experiments/{experiment_id}/task` | Desvincula a tarefa (ela e a repetição continuam; o check-in volta a ser manual). |
 
@@ -970,19 +974,26 @@ antes de hoje, fora do Meu Dia, nunca evento) e, em `eventos`, os eventos criado
 
 | Método | Rota | O que faz |
 |---|---|---|
-| `GET` | `/api/tasks/goals` | Lista as metas (`?include_completed=` para incluir encerradas). |
+| `GET` | `/api/tasks/goals` | Lista as metas (`?include_completed=` inclui encerradas; `?include_drafts=`, rascunhos). |
+| `GET` | `/api/tasks/goals/value-areas` | As áreas da Avaliação dos Valores com a própria frase. Fora da cópia sem internet. |
+| `POST` | `/api/tasks/goals/compare-value` | Compara a meta com o valor escolhido, por IA. Só a pedido; saúde não é enviada. |
+| `POST` | `/api/tasks/goals/experiment-ideas` | Até 3 ideias de teste por IA. Não grava nada. |
 | `GET` | `/api/tasks/goals/areas` | Contagem de metas ativas por área da vida. |
 | `GET` | `/api/tasks/goals/linkable` | Itens vinculáveis a uma meta (`?item_type=experiment\|task\|habit`). |
 | `POST` | `/api/tasks/goals` | Cria uma meta (400 se o prazo for inválido). |
 | `GET` | `/api/tasks/goals/{goal_id}` | Detalhe (com `milestones`, `movements` e progresso). |
 | `PATCH` | `/api/tasks/goals/{goal_id}` | Edita uma meta (título, métrica, prazo, área, `metric_current`, etc.). |
-| `DELETE` | `/api/tasks/goals/{goal_id}` | Exclui (hard delete; itens vinculados são desvinculados, nunca apagados). |
+| `DELETE` | `/api/tasks/goals/{goal_id}` | Manda para a lixeira. |
+| `POST` | `/api/tasks/goals/{goal_id}/restore` | Traz da lixeira com tudo. |
+| `POST` / `DELETE` | `/api/tasks/goals/{goal_id}/log` | Registra o dia (`normal` ou `minimum`) ou tira o registro; devolve o que havia antes. |
+| `PUT` | `/api/tasks/goals/{goal_id}/weeks/{week_start}` | Marca a semana como difícil ou anota o que atrapalhou. |
 | `POST` | `/api/tasks/goals/{goal_id}/milestones` | Adiciona um marco. |
 | `PATCH` | `/api/tasks/goals/{goal_id}/milestones/{milestone_id}` | Edita um marco (renomear, concluir/reabrir). |
 | `DELETE` | `/api/tasks/goals/{goal_id}/milestones/{milestone_id}` | Remove um marco. |
 | `POST` | `/api/tasks/goals/{goal_id}/link` | Vincula um item (experimento/tarefa/hábito) à meta. |
 | `POST` | `/api/tasks/goals/{goal_id}/unlink` | Desvincula um item (ele permanece na sua seção). |
-| `POST` | `/api/tasks/goals/{goal_id}/review` | Encerra a meta com a revisão (desfecho + aprendizado). |
+| `POST` | `/api/tasks/goals/{goal_id}/review` | Responde à pergunta leve: `continue`, `change`, `let_go` ou nada (dispensar). |
+| `DELETE` | `/api/tasks/goals/{goal_id}/reviews/{review_id}` | Desfaz a última resposta. |
 
 ### Spec 075 — espaço, agenda, edição em massa, histórico e planejamento
 

@@ -137,10 +137,12 @@ def _habits(today: date) -> list[str]:
 
 def _plans(today: date) -> list[str]:
     b = "/api/tasks"
+    # O texto dos valores (/goals/value-areas) fica de fora de propósito: ele não é copiado para o aparelho.
     out = [f"{b}/{k}?include_completed={c}" for k in ("experiments", "goals") for c in ("true", "false")]
-    out += [f"{b}/experiments/due-today", f"{b}/goals/areas"]
+    out += [f"{b}/goals?include_completed=true&include_drafts=true"]
+    out += [f"{b}/experiments/due-today", f"{b}/experiments/to-review", f"{b}/goals/areas"]
     out += [f"{b}/experiments/{i}" for i in _ids("SELECT id FROM tiny_experiments")]
-    return out + [f"{b}/goals/{i}" for i in _ids("SELECT id FROM goals")]
+    return out + [f"{b}/goals/{i}" for i in _ids("SELECT id FROM goals WHERE deleted_at IS NULL")]
 
 
 def _focus(today: date) -> list[str]:
@@ -261,7 +263,8 @@ CATALOG: dict[str, tuple[Group | Items, ...]] = {
     "kaguya": (
         Group(_TASKS + " events", _task_lists),
         Group("habits habit_checkins habit_schedules", _habits),
-        Group("tiny_experiments tiny_experiment_logs tiny_experiment_links goals goal_milestones goal_external_links", _plans),
+        Group("tiny_experiments tiny_experiment_logs tiny_experiment_links goals goal_milestones goal_external_links "
+              "goal_logs goal_weeks goal_reviews", _plans),
         Group("focus_sessions focus_prefs", _focus),
         Items(("/api/tasks/{id}", "/api/tasks/{id}/activity?limit=100", "/api/tasks/{id}/dependencies"), "tasks",
               "t.deleted_at IS NULL AND (t.completed_at IS NULL OR t.completed_at > %(since)s)",

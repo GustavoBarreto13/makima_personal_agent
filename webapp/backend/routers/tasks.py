@@ -13,6 +13,7 @@ Registrado em ``webapp/backend/main.py`` sob o prefixo ``/api/tasks``.
 Contrato: ``specs/011-tasks-mvp/contracts/api-tasks.md``.
 """
 
+import logging
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -100,7 +101,8 @@ from agents.kaguya.tools_habits import (
 from agents.kaguya.tools_experiments import (
     create_experiment, list_experiments, get_experiment, update_experiment,
     delete_experiment, log_experiment, remove_log, pause_experiment,
-    resume_experiment, review_experiment, list_experiments_due_today,
+    resume_experiment, review_experiment, reopen_experiment, list_experiments_due_today,
+    list_experiments_to_review, set_review_invite, set_ai_reading,
     get_task_experiment, attach_experiment_task, detach_experiment_task,
 )
 # Metas — spec 030 (camada de lógica em agents/kaguya/tools_goals.py).
@@ -111,7 +113,10 @@ from agents.kaguya.tools_goals import (
     # Vínculo externo (cross-agent) + métrica automática — spec 036
     list_goal_link_providers, search_goal_link_items,
     link_external_item, unlink_external_item, set_metric_mode,
+    # Lixeira, registros, semana difícil e pergunta do mês — spec 113
+    restore_goal, log_goal, remove_goal_log, set_goal_week, undo_goal_review,
 )
+from agents.kaguya import goal_ai
 # Revisão semanal guiada — spec 035 (camada de lógica em agents/kaguya/tools_review.py).
 from agents.kaguya.tools_review import (
     get_open_review, start_or_resume_review, mark_step_seen, complete_review,
@@ -127,6 +132,7 @@ from agents.kaguya.tools_focus import (
     get_focus_stats, get_focus_heatmap, get_focus_achievements, get_task_focus_summary,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -483,6 +489,8 @@ class CreateExperimentBody(BaseModel):
     task_title: Optional[str] = None
     due_time: Optional[str] = None                      # HH:MM
     project_id: Optional[int] = None                    # padrão: Inbox
+    goal_id: Optional[int] = None                       # meta ou rascunho a que pertence (spec 113)
+    about_health: Optional[bool] = None
 
 
 class UpdateExperimentBody(BaseModel):
@@ -504,9 +512,35 @@ class LogExperimentBody(BaseModel):
 
 
 class ReviewExperimentBody(BaseModel):
-    """Body da revisão de encerramento: veredicto + aprendizado (US2)."""
+    """Body do fim do experimento: só a escolha é obrigatória (spec 113)."""
     verdict: Literal["persist", "pause", "pivot"]
-    review: str
+    review: Optional[str] = None
+    surprise: Optional[str] = None
+    compare: Optional[Literal["better", "same", "worse"]] = None
+
+
+class ExperimentInviteBody(BaseModel):
+    """Body para dispensar (ou trazer de volta) o convite de ver o resultado."""
+    dismissed: bool
+
+
+class ExperimentReadingBody(BaseModel):
+    """Body do pedido de leitura por IA (com a resposta sobre saúde, quando a tela perguntou)."""
+    about_health: Optional[bool] = None
+
+
+class CompareValueBody(BaseModel):
+    """Body do pedido "Comparar com IA": a meta ainda na tela e a área escolhida."""
+    title: str
+    value_area: str
+    about_health: Optional[bool] = None
+
+
+class ExperimentIdeasBody(BaseModel):
+    """Body do pedido de ideias de experimento."""
+    title: str
+    value_area: Optional[str] = None
+    about_health: Optional[bool] = None
 
 
 class AttachExperimentTaskBody(BaseModel):
@@ -525,6 +559,15 @@ class CreateGoalBody(BaseModel):
     metric_unit: Optional[str] = None
     anti_goals: Optional[str] = None
     accountability: Optional[str] = None
+    # Plano da meta (spec 113): tudo opcional, sempre com as palavras do usuário.
+    value_area: Optional[str] = None
+    about_health: Optional[bool] = None
+    weekly_target: Optional[int] = None
+    weekly_current: Optional[int] = None
+    minimum_text: Optional[str] = None
+    starter_text: Optional[str] = None
+    obstacle_text: Optional[str] = None
+    draft: Optional[bool] = None
 
 
 class UpdateGoalBody(BaseModel):
@@ -538,6 +581,15 @@ class UpdateGoalBody(BaseModel):
     deadline: Optional[str] = None
     anti_goals: Optional[str] = None
     accountability: Optional[str] = None
+    # Plano da meta (spec 113): tudo opcional, sempre com as palavras do usuário.
+    value_area: Optional[str] = None
+    about_health: Optional[bool] = None
+    weekly_target: Optional[int] = None
+    weekly_current: Optional[int] = None
+    minimum_text: Optional[str] = None
+    starter_text: Optional[str] = None
+    obstacle_text: Optional[str] = None
+    draft: Optional[bool] = None
 
 
 class AddMilestoneBody(BaseModel):
@@ -569,9 +621,23 @@ class SetMetricModeBody(BaseModel):
 
 
 class ReviewGoalBody(BaseModel):
-    """Body da revisão de encerramento de meta: desfecho + aprendizado (US3)."""
-    outcome: Literal["achieved", "missed", "revise"]
-    review: str
+    """Body da pergunta leve sobre a meta; sem ``decision``, só dispensa (spec 113)."""
+    decision: Optional[Literal["continue", "change", "let_go"]] = None
+    feels_good: Optional[bool] = None
+    note: Optional[str] = None
+    new_deadline: Optional[str] = None
+
+
+class LogGoalBody(BaseModel):
+    """Body de "Fiz hoje" (``done_on`` vazio = hoje)."""
+    done_on: Optional[str] = None
+    kind: Literal["normal", "minimum"] = "normal"
+
+
+class GoalWeekBody(BaseModel):
+    """Body da semana da meta: difícil ou não, e o que atrapalhou."""
+    hard: Optional[bool] = None
+    note: Optional[str] = None
 
 
 class MarkStepSeenBody(BaseModel):
@@ -1596,6 +1662,12 @@ def experiments_due_today_route(user: dict = Depends(require_user)) -> list[dict
     return list_experiments_due_today()  # listagem — sem _check_result
 
 
+@router.get("/experiments/to-review")
+def experiments_to_review_route(user: dict = Depends(require_user)) -> list[dict]:
+    """Experimentos que terminaram e ainda não foram vistos (convite discreto do Meu Dia)."""
+    return list_experiments_to_review()  # listagem — sem _check_result
+
+
 @router.post("/experiments", status_code=201)
 def create_experiment_route(body: CreateExperimentBody, user: dict = Depends(require_user)) -> dict:
     """Cria um experimento (400 se ``end_date < start_date`` ou cadência inválida)."""
@@ -1619,9 +1691,13 @@ def update_experiment_route(
 
 
 @router.delete("/experiments/{experiment_id}")
-def delete_experiment_route(experiment_id: int, user: dict = Depends(require_user)) -> dict:
+def delete_experiment_route(
+    experiment_id: int,
+    with_task: bool = Query(False, description="Leva junto a tarefa do check-in (Desfazer da criação)"),
+    user: dict = Depends(require_user),
+) -> dict:
     """Exclui um experimento (hard delete — os check-ins vão junto por CASCADE)."""
-    return _check_result(delete_experiment(experiment_id))
+    return _check_result(delete_experiment(experiment_id, with_task))
 
 
 @router.post("/experiments/{experiment_id}/log")
@@ -1660,8 +1736,36 @@ def resume_experiment_route(experiment_id: int, user: dict = Depends(require_use
 def review_experiment_route(
     experiment_id: int, body: ReviewExperimentBody, user: dict = Depends(require_user)
 ) -> dict:
-    """Encerra um experimento com a revisão (veredicto + aprendizado)."""
-    return _check_result(review_experiment(experiment_id, body.verdict, body.review))
+    """Encerra um experimento com a escolha do usuário (as respostas são opcionais)."""
+    return _check_result(review_experiment(experiment_id, body.verdict, body.review, body.surprise, body.compare))
+
+
+@router.post("/experiments/{experiment_id}/reopen")
+def reopen_experiment_route(experiment_id: int, user: dict = Depends(require_user)) -> dict:
+    """Reabre um experimento encerrado (Desfazer), com a tarefa do check-in."""
+    return _check_result(reopen_experiment(experiment_id))
+
+
+@router.post("/experiments/{experiment_id}/invite")
+def experiment_invite_route(
+    experiment_id: int, body: ExperimentInviteBody, user: dict = Depends(require_user)
+) -> dict:
+    """Dispensa o convite para ver o resultado, ou traz de volta."""
+    return _check_result(set_review_invite(experiment_id, body.dismissed))
+
+
+@router.post("/experiments/{experiment_id}/reading")
+def experiment_reading_route(
+    experiment_id: int, body: ExperimentReadingBody, user: dict = Depends(require_user)
+) -> dict:
+    """Leitura por IA dos registros, só quando pedida. Saúde nunca é enviada."""
+    return _check_result(goal_ai.experiment_reading(experiment_id, body.about_health))
+
+
+@router.delete("/experiments/{experiment_id}/reading")
+def remove_experiment_reading_route(experiment_id: int, user: dict = Depends(require_user)) -> dict:
+    """Tira a leitura da IA guardada no experimento."""
+    return _check_result(set_ai_reading(experiment_id, None))
 
 
 @router.post("/experiments/{experiment_id}/task")
@@ -1687,16 +1791,41 @@ def detach_experiment_task_route(experiment_id: int, user: dict = Depends(requir
 @router.get("/goals")
 def list_goals_route(
     include_completed: bool = Query(False, description="Inclui as metas encerradas"),
+    include_drafts: bool = Query(False, description="Inclui os rascunhos"),
     user: dict = Depends(require_user),
 ) -> list[dict]:
-    """Lista as metas (ativas; encerradas se ``include_completed``)."""
-    return list_goals(include_completed)  # listagem — sem _check_result
+    """Lista as metas (ativas; encerradas e rascunhos só se pedidos)."""
+    return list_goals(include_completed, include_drafts)  # listagem — sem _check_result
 
 
 @router.get("/goals/areas")
 def goal_areas_route(user: dict = Depends(require_user)) -> list[dict]:
     """Contagem de metas ativas por área da vida (SC-006)."""
     return list_goal_areas()  # listagem — sem _check_result
+
+
+@router.get("/goals/value-areas")
+def goal_value_areas_route(user: dict = Depends(require_user)) -> dict:
+    """As 12 áreas da Avaliação dos Valores, só para ler ao lado da meta (spec 113)."""
+    # A Violet é dona dos valores. Se ela falhar, a meta continua funcionando sem o texto.
+    try:
+        from agents.journal.values import areas_for_goals  # noqa: PLC0415
+        return areas_for_goals()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("metas: valores indisponíveis (%s)", type(exc).__name__)
+        return {"available": False, "areas": []}
+
+
+@router.post("/goals/compare-value")
+def goal_compare_value_route(body: CompareValueBody, user: dict = Depends(require_user)) -> dict:
+    """Compara a meta com o valor escolhido por IA, só quando pedido. Saúde nunca é enviada."""
+    return _check_result(goal_ai.compare_value(**body.model_dump()))
+
+
+@router.post("/goals/experiment-ideas")
+def goal_experiment_ideas_route(body: ExperimentIdeasBody, user: dict = Depends(require_user)) -> dict:
+    """Até 3 ideias de experimento, só quando pedidas. Nada é criado aqui."""
+    return _check_result(goal_ai.experiment_ideas(**body.model_dump()))
 
 
 @router.get("/goals/linkable")
@@ -1728,7 +1857,7 @@ def goal_link_search_route(
 @router.post("/goals", status_code=201)
 def create_goal_route(body: CreateGoalBody, user: dict = Depends(require_user)) -> dict:
     """Cria uma meta (400 se o prazo for inválido; 422 se faltar título/prazo)."""
-    return _check_result(create_goal(**body.model_dump(exclude_unset=True)))
+    return _check_result(create_goal(**{**body.model_dump(exclude_unset=True), "draft": bool(body.draft)}))
 
 
 @router.get("/goals/{goal_id}")
@@ -1747,8 +1876,37 @@ def update_goal_route(goal_id: int, body: UpdateGoalBody, user: dict = Depends(r
 
 @router.delete("/goals/{goal_id}")
 def delete_goal_route(goal_id: int, user: dict = Depends(require_user)) -> dict:
-    """Exclui uma meta (hard delete; itens vinculados são desvinculados, nunca apagados)."""
+    """Manda uma meta para a lixeira (``/restore`` traz tudo de volta)."""
     return _check_result(delete_goal(goal_id))
+
+
+@router.post("/goals/{goal_id}/restore")
+def restore_goal_route(goal_id: int, user: dict = Depends(require_user)) -> dict:
+    """Traz de volta uma meta excluída (Desfazer)."""
+    return _check_result(restore_goal(goal_id))
+
+
+@router.post("/goals/{goal_id}/log")
+def log_goal_route(goal_id: int, body: LogGoalBody, user: dict = Depends(require_user)) -> dict:
+    """Registra que a meta foi feita num dia (normal ou o mínimo)."""
+    return _check_result(log_goal(goal_id, body.done_on, body.kind))
+
+
+@router.delete("/goals/{goal_id}/log")
+def remove_goal_log_route(
+    goal_id: int,
+    done_on: str = Query(..., description="Dia do registro (AAAA-MM-DD)"),
+    restore: Optional[Literal["normal", "minimum"]] = Query(None, description="Volta ao registro que havia antes"),
+    user: dict = Depends(require_user),
+) -> dict:
+    """Tira o registro de um dia, ou devolve o anterior (Desfazer)."""
+    return _check_result(remove_goal_log(goal_id, done_on, restore))
+
+
+@router.put("/goals/{goal_id}/weeks/{week_start}")
+def goal_week_route(goal_id: int, week_start: str, body: GoalWeekBody, user: dict = Depends(require_user)) -> dict:
+    """Marca a semana atual ou a anterior como difícil, ou guarda o que atrapalhou."""
+    return _check_result(set_goal_week(goal_id, week_start, **body.model_dump(exclude_unset=True)))
 
 
 @router.post("/goals/{goal_id}/milestones", status_code=201)
@@ -1809,8 +1967,14 @@ def set_goal_metric_mode_route(
 
 @router.post("/goals/{goal_id}/review")
 def review_goal_route(goal_id: int, body: ReviewGoalBody, user: dict = Depends(require_user)) -> dict:
-    """Encerra uma meta com a revisão (desfecho + aprendizado)."""
-    return _check_result(review_goal(goal_id, body.outcome, body.review))
+    """Guarda a resposta à pergunta leve sobre a meta; "deixar ir" encerra."""
+    return _check_result(review_goal(goal_id, **body.model_dump()))
+
+
+@router.delete("/goals/{goal_id}/reviews/{review_id}")
+def undo_goal_review_route(goal_id: int, review_id: int, user: dict = Depends(require_user)) -> dict:
+    """Desfaz a última resposta (e reabre a meta, se ela foi encerrada por ela)."""
+    return _check_result(undo_goal_review(goal_id, review_id))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -117,7 +117,7 @@ function ReflectStream() {
           <header className="vl-card-head"><Icon name="goal" size={16} /><h3>Foco</h3><span className="vl-muted">metas da Kaguya</span></header>
           {r.focus.map((g) => (
             <button key={g.id} type="button" className="vl-goal" onClick={() => v.openLink(g.deep_link)}>
-              <span className="vl-goal-top"><b>{g.title}</b><span className="vl-muted ds-mono">{g.is_overdue ? 'atrasada' : g.days_remaining != null ? `${g.days_remaining} dias` : ''}</span></span>
+              <span className="vl-goal-top"><b>{g.title}</b><span className="vl-muted ds-mono">{g.days_remaining != null && g.days_remaining >= 0 ? `${g.days_remaining} dias` : ''}</span></span>
               <ProgressBar value={g.progress_pct ?? 0} label={`${g.progress_pct ?? 0}% de ${g.title}`} />
               {g.why && <small className="vl-muted">{g.why}</small>}
             </button>

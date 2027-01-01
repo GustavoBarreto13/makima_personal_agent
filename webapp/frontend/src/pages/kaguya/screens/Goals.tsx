@@ -1,38 +1,33 @@
-// Metas: a direção com prazo. A lista agrupa as ATIVAS por área da vida (com contagem) e põe as encerradas num bloco à
-// parte, com o desfecho. O detalhe (DetailPage do DS) tem o progresso (métrica + marcos), os movimentos vinculados
-// (experimentos, tarefas, hábitos e itens de outros agentes) e a revisão de encerramento.
+// Metas: a direção, nas palavras da pessoa. A lista agrupa as abertas por área e põe rascunhos e encerradas à parte. O
+// detalhe (DetailPage do DS) tem a semana com "Fiz hoje", os marcos, os movimentos vinculados e a pergunta leve sobre
+// seguir com ela. Nada aqui fala em atraso, falha ou sequência. Escrever e editar ficam em `GoalEditor.tsx`.
 
 import { useCallback, useState } from 'react'
 import {
-  Button, Chip, DetailPage, EmptyState, ErrorState, Icon, IconButton, Img, Input, LoadingState, NumberInput, Page, ProgressBar, SectionHeader, Select, Textarea, toast,
+  Button, Chip, DetailPage, EmptyState, ErrorState, Icon, IconButton, Img, Input, LoadingState, NumberInput, Page, ProgressBar, SectionHeader, Select, toast,
 } from '../../../design'
 import { getAgent } from '../../../design/core/agents'
 import { fmtDate } from '../../../design/core/format'
 import { kaguyaApi } from '../api'
-import { ExperimentModal, GoalModal } from '../components/GoalModals'
+import { ExperimentModal } from '../components/GoalModals'
+import { GoalReview } from '../components/GoalReview'
+import { GoalWeek, logGoal, weekText } from '../components/GoalWeek'
+import { VERDICT_LABEL } from '../components/ExperimentResult'
 import { useKaguya } from '../context'
+import { reason } from '../lib/reason'
 import { useLoad } from '../lib/useLoad'
+import { VALUE_LABEL } from '../lib/valueAreas'
 import type { Goal, GoalOutcome, LinkableItem, MovementType } from '../types'
 
 // Cor de destaque do agente Kaguya (vem do cadastro de agentes do Design System).
 const HUE = getAgent('kaguya').hue
-// Desfechos possíveis ao encerrar uma meta (valores que o backend aceita).
-const OUTCOMES: { value: GoalOutcome; label: string }[] = [{ value: 'achieved', label: 'Atingida' }, { value: 'missed', label: 'Não atingida' }, { value: 'revise', label: 'Revisar' }]
-const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.map((o) => [o.value, o.label])) as Record<GoalOutcome, string>
+// Como uma meta terminou. Os três primeiros são de metas antigas, com nomes que não julgam.
+const OUTCOME_LABEL: Record<GoalOutcome, string> = { achieved: 'Cheguei lá', missed: 'Encerrada', revise: 'Mudou', let_go: 'Deixei ir' }
 // Tipos de "movimento": itens que podem ser vinculados a uma meta para fazê-la andar.
 const MOVEMENTS: { value: MovementType; label: string }[] = [{ value: 'experiment', label: 'Experimento' }, { value: 'task', label: 'Tarefa' }, { value: 'habit', label: 'Hábito' }]
-// Usa a mensagem do erro quando é útil; esconde o genérico "HTTP 500" atrás do texto padrão.
-const reason = (e: unknown, fallback: string) => (e instanceof Error && e.message && !/^HTTP \d+$/.test(e.message) ? e.message : fallback)
 
-/** Texto curto do prazo da meta (atrasada, vence hoje, faltam N dias).
- *
- * `is_overdue` vem antes de tudo porque dias negativos também significam atraso. */
-export function deadlineText(g: Pick<Goal, 'is_overdue' | 'days_remaining'>): string {
-  if (g.is_overdue) return `atrasada ${Math.abs(g.days_remaining)}d`
-  if (g.days_remaining === 0) return 'vence hoje'
-  if (g.days_remaining < 0) return 'encerrada'
-  return `faltam ${g.days_remaining}d`
-}
+/** Área mostrada: a dos valores ou, nas metas antigas, o texto livre. */
+const areaOf = (g: Pick<Goal, 'value_area' | 'life_area'>): string => (g.value_area ? VALUE_LABEL[g.value_area] ?? '' : g.life_area?.trim() ?? '')
 
 /** Resume o progresso numérico: métrica (atual/alvo + unidade) e marcos concluídos, separados por " · ". */
 export function metricSummary(g: Pick<Goal, 'metric_target' | 'metric_current' | 'metric_unit' | 'milestones_total' | 'milestones_done'>): string {
@@ -42,89 +37,97 @@ export function metricSummary(g: Pick<Goal, 'metric_target' | 'metric_current' |
   return parts.join(' · ')
 }
 
-/** Cartão de uma meta na lista: título (abre o detalhe), motivo, métrica, prazo e barra de progresso. */
-function GoalCard({ goal, onOpen }: { goal: Goal; onOpen: (id: number) => void }) {
+/** Cartão de uma meta na lista: título (abre o detalhe), a semana e "Fiz hoje". */
+function GoalCard({ goal, onOpen, reload }: { goal: Goal; onOpen: (id: number) => void; reload: () => void }) {
   const closed = goal.status === 'closed'
+  const numbers = metricSummary(goal)
   return (
     <article className={`kn-goal${closed ? ' kn-goal-closed' : ''}`} aria-label={goal.title}>
       <div className="kn-goal-h">
         <button type="button" className="kn-goal-title" onClick={() => onOpen(goal.id)}>{goal.title}</button>
-        {goal.is_overdue && <Chip on icon="warning">Atrasada</Chip>}
         {closed && goal.outcome && <Chip on>{OUTCOME_LABEL[goal.outcome]}</Chip>}
       </div>
-      {goal.why && <p className="ds-hint">{goal.why}</p>}
-      <p className="ds-mono kn-goal-meta">{[metricSummary(goal), !closed ? deadlineText(goal) : ''].filter(Boolean).join(' · ')}</p>
-      <ProgressBar value={goal.progress_pct ?? 0} label={goal.progress_pct == null ? 'Meta sem progresso medido' : `Progresso de ${goal.title}: ${goal.progress_pct}%`} />
+      {goal.status === 'active' && <p>{weekText(goal)}</p>}
+      {goal.total_done > 0 && <p className="kn-note">Você já fez isto {goal.total_done} {goal.total_done === 1 ? 'vez' : 'vezes'}.</p>}
+      {numbers && <p className="ds-mono kn-goal-meta">{numbers}</p>}
+      {goal.status === 'draft' && <div><Button icon="edit" onClick={() => onOpen(goal.id)}>Continuar escrevendo</Button></div>}
+      {goal.status === 'active' && (goal.logged_today
+        ? <div><Chip on icon="check" onClick={() => onOpen(goal.id)}>{goal.logged_today === 'minimum' ? 'Mínimo feito hoje' : 'Feito hoje'}</Chip></div>
+        : <div><Button icon="check" onClick={() => void logGoal(goal, 'normal', reload)}>Fiz hoje</Button></div>)}
     </article>
   )
 }
 
-/** Tela de Metas: lista as ativas (e as encerradas) e abre o modal de criação. */
+/** Tela de Metas: as abertas por área, os rascunhos e as encerradas. */
 export function Goals() {
   const k = useKaguya()
-  const { state, retry } = useLoad(() => kaguyaApi.goals.list(true), [k.rev])
-  const [modal, setModal] = useState(false) // modal de nova meta aberto?
+  const { state, retry } = useLoad(() => kaguyaApi.goals.list(true, true), [k.rev])
   // Abre o detalhe de uma meta.
   const open = (id: number) => k.goto({ view: 'goals', id })
+  // Escrever uma meta é uma página própria.
+  const create = () => k.goto({ view: 'goals', mode: 'new' })
 
   return (
-    <Page wide className="kn-page">
+    <Page wide className="kn-page kn-big">
       <div className="kn-quick">
-        <p className="ds-hint">A direção com prazo — poucas metas ativas por vez, cada uma com seus movimentos.</p>
-        <Button variant="primary" icon="add" onClick={() => setModal(true)}>Nova meta</Button>
+        <p className="kn-note">Uma direção para seguir, no seu ritmo. Poucas de cada vez já basta.</p>
+        <Button variant="primary" icon="add" onClick={create}>Nova meta</Button>
       </div>
       {state.status === 'loading' && <LoadingState variant="card" count={3} />}
       {state.status === 'error' && <ErrorState onRetry={retry} />}
       {state.status === 'ok' && (() => {
         const goals = state.data
         const active = goals.filter((g) => g.status === 'active')
+        const drafts = goals.filter((g) => g.status === 'draft')
         const closed = goals.filter((g) => g.status === 'closed')
         if (goals.length === 0) {
-          return <EmptyState icon="goal" title="Nenhuma meta ainda" hint="Crie a primeira para dar direção aos seus experimentos, tarefas e hábitos." action={<Button variant="primary" icon="add" onClick={() => setModal(true)}>Nova meta</Button>} />
+          return <EmptyState icon="goal" title="Nenhuma meta ainda" hint="Escreva uma do seu jeito. Se preferir, comece por um teste pequeno em Experimentos." action={<Button variant="primary" icon="add" onClick={create}>Nova meta</Button>} />
         }
         const byArea = new Map<string, Goal[]>()
-        for (const g of active) byArea.set(g.life_area?.trim() || '', [...(byArea.get(g.life_area?.trim() || '') ?? []), g])
+        for (const g of active) byArea.set(areaOf(g), [...(byArea.get(areaOf(g)) ?? []), g])
         // “Sem área” por último.
         const areas = [...byArea.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
         return (
-          <>
+          <div className="kn-areas">
             {areas.map((a) => (
               <section key={a || 'sem'} aria-label={a || 'Sem área'}>
-                <SectionHeader title={a || 'Sem área'} mono={`${byArea.get(a)!.length} ativa(s)`} />
-                <div className="kn-goals">{byArea.get(a)!.map((g) => <GoalCard key={g.id} goal={g} onOpen={open} />)}</div>
+                <SectionHeader title={a || 'Sem área'} mono={`${byArea.get(a)!.length}`} />
+                <div className="kn-goals">{byArea.get(a)!.map((g) => <GoalCard key={g.id} goal={g} onOpen={open} reload={k.reload} />)}</div>
               </section>
             ))}
+            {drafts.length > 0 && (
+              <section aria-label="Rascunhos">
+                <SectionHeader title="Rascunhos" mono={`${drafts.length}`} />
+                <div className="kn-goals">{drafts.map((g) => <GoalCard key={g.id} goal={g} onOpen={open} reload={k.reload} />)}</div>
+              </section>
+            )}
             {closed.length > 0 && (
               <section aria-label="Encerradas">
                 <SectionHeader title="Encerradas" mono={`${closed.length}`} />
-                <div className="kn-goals">{closed.map((g) => <GoalCard key={g.id} goal={g} onOpen={open} />)}</div>
+                <div className="kn-goals">{closed.map((g) => <GoalCard key={g.id} goal={g} onOpen={open} reload={k.reload} />)}</div>
               </section>
             )}
-          </>
+          </div>
         )
       })()}
-      {modal && <GoalModal onClose={() => setModal(false)} onSaved={k.reload} />}
     </Page>
   )
 }
 
-/** Detalhe de uma meta: progresso/métrica/marcos, movimentos vinculados e revisão que a encerra. */
+/** Detalhe de uma meta: a semana, métrica e marcos, movimentos vinculados e a pergunta sobre seguir com ela. */
 export function GoalDetail({ id }: { id: number }) {
   const k = useKaguya()
   const { state, retry } = useLoad(() => kaguyaApi.goals.get(id), [id, k.rev])
   const [tab, setTab] = useState('progresso') // aba aberta
-  const [editing, setEditing] = useState(false) // modal de edição aberto?
+  const [rethinking, setRethinking] = useState(false) // a pessoa abriu a pergunta sobre a meta
   const [newExp, setNewExp] = useState(false) // modal de novo experimento (já vinculado à meta)
   const [metric, setMetric] = useState<string | null>(null) // valor digitado da métrica (null = usa o valor salvo)
   const [milestone, setMilestone] = useState('') // título do novo marco
   const [linkType, setLinkType] = useState<MovementType>('experiment') // tipo de movimento a vincular
   const [linkItem, setLinkItem] = useState('') // id do item escolhido para vincular (texto do select)
-  const [outcome, setOutcome] = useState<GoalOutcome | null>(null) // desfecho escolhido ao encerrar
-  const [review, setReview] = useState('') // texto da revisão ao encerrar
   const [extProvider, setExtProvider] = useState('') // provedor externo escolhido (vazio = o primeiro)
   const [extQuery, setExtQuery] = useState('') // texto da busca no provedor externo
   const [extResults, setExtResults] = useState<{ id: string; label: string; sublabel?: string | null }[]>([]) // resultados da busca externa
-  const [reviewing, setReviewing] = useState(false) // revisão de encerramento aberta?
   // Itens que podem ser vinculados (do tipo escolhido) e provedores externos de vínculo.
   const linkables = useLoad<LinkableItem[]>(() => kaguyaApi.goals.linkable(linkType), [linkType, k.rev])
   const providers = useLoad(() => kaguyaApi.goals.linkProviders(), [])
@@ -152,23 +155,35 @@ export function GoalDetail({ id }: { id: number }) {
     if (Number.isNaN(v)) { toast('Valor inválido.', { tone: 'error' }); return }
     void run(() => kaguyaApi.goals.update(id, { metric_current: v }), 'Não foi possível atualizar a métrica.', 'Métrica atualizada.').then(() => setMetric(null))
   }
-  // Encerrar a meta exige desfecho e aprendizado escritos (é a revisão final).
-  const submitReview = async () => {
-    if (!outcome) { toast('Escolha um desfecho.', { tone: 'error' }); return }
-    if (!review.trim()) { toast('Escreva o aprendizado.', { tone: 'error' }); return }
-    setReviewing(true)
-    await run(() => kaguyaApi.goals.review(id, { outcome, review: review.trim() }), 'Não foi possível encerrar a meta.', 'Meta encerrada.')
-    setReviewing(false)
-  }
+  const edit = () => k.goto({ view: 'goals', id, mode: 'edit' })
+  // Reabrir = desfazer a última resposta, que foi a que encerrou a meta.
+  const reopen = () => run(() => kaguyaApi.goals.undoReview(id, goal.last_review_id!), 'Não foi possível reabrir.', 'Meta aberta de novo.')
+  const numbers = metricSummary(goal)
+  // Uma pergunta por vez: com esta aberta, a da semana passada espera.
+  const asking = goal.status === 'active' && (goal.review_invite != null || rethinking)
 
-  // Conteúdo da aba Progresso: métrica e marcos.
+  // Conteúdo da aba Acompanhar: a semana, o que a pessoa escreveu, métrica e marcos.
   const progresso = (
-    <>
-      <ProgressBar value={goal.progress_pct ?? 0} label={goal.progress_pct == null ? 'Meta sem progresso medido' : `Progresso: ${goal.progress_pct}%`} />
+    <div className="kn-er">
+      <div className="kn-er-col">
+      {asking && <GoalReview key={goal.last_review_id ?? 0} goal={goal} onClose={() => setRethinking(false)} />}
+      {goal.status === 'active' && <GoalWeek goal={goal} onEdit={edit} askLastWeek={!asking} />}
+      {goal.status === 'draft' && <p>Rascunho: ele fica guardado enquanto você testa. Para valer como meta, toque em “Continuar escrevendo”.</p>}
+      {goal.status === 'draft' && mv.experiments.length > 0 && (
+        <section className="kn-ge-box" aria-label="Seu teste">
+          <h3>Seu teste</h3>
+          {mv.experiments.map((e) => <div key={e.id} className="kn-ge-ask"><span>{e.title}</span><Button onClick={() => k.goto({ view: 'experiments', id: e.id })}>Abrir o teste</Button></div>)}
+        </section>
+      )}
+      {closed && goal.total_done > 0 && <p className="kn-gw-total">Você fez isto <b>{goal.total_done} {goal.total_done === 1 ? 'vez' : 'vezes'}</b>.</p>}
+      {closed && goal.review && <p><b>O que você percebeu:</b> {goal.review}</p>}
       {goal.why && <p><b>Por quê:</b> {goal.why}</p>}
-      {goal.anti_goals && <p><b>Anti-metas:</b> {goal.anti_goals}</p>}
-      {goal.accountability && <p><b>Accountability:</b> {goal.accountability}</p>}
+      {goal.anti_goals && <p><b>O que evitar:</b> {goal.anti_goals}</p>}
+      {goal.accountability && <p><b>Com quem contar:</b> {goal.accountability}</p>}
+      {numbers && goal.progress_pct != null && <ProgressBar value={goal.progress_pct} label={numbers} />}
+      </div>
 
+      <div className="kn-er-col">
       {goal.metric_target != null && !closed && (
         <section aria-label="Métrica">
           <SectionHeader title="Métrica" />
@@ -189,7 +204,7 @@ export function GoalDetail({ id }: { id: number }) {
       )}
 
       <section aria-label="Marcos">
-        <SectionHeader title="Marcos" mono={`${goal.milestones_done}/${goal.milestones_total}`} />
+        <SectionHeader title="Marcos" mono={goal.milestones_total ? `${goal.milestones_done}/${goal.milestones_total}` : undefined} />
         <ul className="kn-ms">
           {(goal.milestones ?? []).map((m) => (
             <li key={m.id} className={m.done ? 'kn-ms-done' : ''}>
@@ -210,7 +225,8 @@ export function GoalDetail({ id }: { id: number }) {
           </div>
         )}
       </section>
-    </>
+      </div>
+    </div>
   )
 
   // Botão de desvincular um item; o item continua existindo, só deixa de contar para a meta.
@@ -223,7 +239,7 @@ export function GoalDetail({ id }: { id: number }) {
       {mv.experiments.length > 0 && (
         <section aria-label="Experimentos vinculados"><SectionHeader title="Experimentos" />
           <ul className="kn-sublist">{mv.experiments.map((e) => (
-            <li key={e.id}><button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: e.id })}><span className="kn-title">{e.title}</span></button><span className="ds-mono">{e.status} · {e.adherence_pct}%</span>{!closed && unlink('experiment', e.id, e.title)}</li>
+            <li key={e.id}><button type="button" className="kn-main" onClick={() => k.goto({ view: 'experiments', id: e.id })}><span className="kn-title">{e.title}</span></button><span className="ds-mono">{e.verdict ? VERDICT_LABEL[e.verdict] : e.status === 'paused' ? 'Pausado' : 'Em andamento'}</span>{!closed && unlink('experiment', e.id, e.title)}{e.review && <p className="kn-note kn-sub-note">Você aprendeu: {e.review}</p>}</li>
           ))}</ul>
         </section>
       )}
@@ -297,38 +313,28 @@ export function GoalDetail({ id }: { id: number }) {
     </>
   )
 
-  const revisao = closed ? (
-    <>
-      {goal.outcome && <Chip on>{OUTCOME_LABEL[goal.outcome]}</Chip>}
-      {goal.review ? <p>“{goal.review}”</p> : <p className="ds-hint">Sem texto de revisão.</p>}
-    </>
-  ) : (
-    <>
-      <p className="ds-hint">Encerrar a meta com um desfecho e o que você aprendeu.</p>
-      <div className="kn-chips" role="group" aria-label="Desfecho">
-        {OUTCOMES.map((o) => <Chip key={o.value} on={outcome === o.value} aria-pressed={outcome === o.value} onClick={() => setOutcome(o.value)}>{o.label}</Chip>)}
-      </div>
-      <Textarea aria-label="O que você aprendeu com esta meta?" rows={3} placeholder="O que você aprendeu com esta meta?" value={review} onChange={(e) => setReview(e.target.value)} />
-      <div><Button variant="primary" disabled={reviewing} onClick={() => void submitReview()}>{reviewing ? 'Encerrando…' : 'Encerrar meta'}</Button></div>
-    </>
-  )
-
   return (
-    <Page wide className="kn-page">
+    <Page wide className="kn-page kn-big">
       <DetailPage
         backLabel="Metas"
         onBack={back}
         title={goal.title}
-        subtitle={`Prazo ${fmtDate(goal.deadline)}${!closed ? ` · ${deadlineText(goal)}` : ''}`}
-        chips={<>{goal.life_area && <Chip on>{goal.life_area}</Chip>}{goal.is_overdue && <Chip on icon="warning">Atrasada</Chip>}{closed && goal.outcome && <Chip on>{OUTCOME_LABEL[goal.outcome]}</Chip>}</>}
+        subtitle={`Até ${fmtDate(goal.deadline)}`}
+        chips={<>{areaOf(goal) && <Chip on>{areaOf(goal)}</Chip>}{goal.status === 'draft' && <Chip on>Rascunho</Chip>}{closed && goal.outcome && <Chip on>{OUTCOME_LABEL[goal.outcome]}</Chip>}</>}
         icon="goal"
         hue={HUE}
-        actions={<Button icon="edit" onClick={() => setEditing(true)}>Editar</Button>}
-        tabs={[{ id: 'progresso', label: 'Progresso', content: progresso }, { id: 'movimentos', label: 'Movimentos', content: movimentos }, { id: 'revisao', label: 'Revisão', content: revisao }]}
+        actions={closed
+          ? goal.last_review_id != null && <Button icon="undo" onClick={() => void reopen()}>Reabrir</Button>
+          : (
+            <>
+              <Button icon="edit" variant={goal.status === 'draft' ? 'primary' : 'default'} onClick={edit}>{goal.status === 'draft' ? 'Continuar escrevendo' : 'Editar'}</Button>
+              {goal.status === 'active' && <Button variant="ghost" onClick={() => { setTab('progresso'); setRethinking(true) }}>Repensar a meta</Button>}
+            </>
+          )}
+        tabs={[{ id: 'progresso', label: 'Acompanhar', content: progresso }, { id: 'movimentos', label: 'Movimentos', content: movimentos }]}
         tab={tab}
         onTab={setTab}
       />
-      {editing && <GoalModal goal={goal} onClose={() => setEditing(false)} onSaved={k.reload} onDeleted={back} />}
       {newExp && <ExperimentModal goalId={id} onClose={() => setNewExp(false)} onSaved={k.reload} />}
     </Page>
   )

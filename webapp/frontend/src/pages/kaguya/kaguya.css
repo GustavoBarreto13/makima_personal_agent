@@ -530,3 +530,77 @@
 .kn-period-future .kn-period-d, .kn-period-future .kn-period-s { color: var(--ds-ink-4); }
 .kn-period-paused .kn-period-dot { background: var(--ds-warn-tint); color: var(--ds-warn); }
 .kn-period-edit { display: flex; flex-direction: column; gap: var(--ds-space-2); padding: 0 4px var(--ds-space-3) 34px; }
+
+/* ── Metas e valores (spec 113) ── */
+/* Texto de apoio: legível (não é letra miúda) e mais calmo que o texto principal. */
+.kn-note { margin: 0; color: var(--ds-ink-3); font-size: var(--ds-text-sm); }
+.kn-sub-note { flex-basis: 100%; }
+.kn-sublist li:has(.kn-sub-note) { flex-wrap: wrap; }
+/* Ícone e texto na mesma linha. */
+.kn-ic { display: flex; align-items: center; gap: var(--ds-space-2); }
+/* Áreas lado a lado quando cabem. */
+.kn-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: var(--ds-space-5); }
+/* Campo dentro de um cartão claro precisa de contorno para aparecer. */
+.kn-ge-box :is(input, textarea, select), .kn-ge-result :is(input, textarea) { border-color: var(--ds-line-2); background: var(--ds-card-2); }
+/* Escrever a meta: o texto à esquerda (ou em cima, no celular) e a ajuda ao lado. */
+.kn-ge { display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); align-items: start; gap: var(--ds-space-5); }
+.kn-ge-main, .kn-ge-side, .kn-er-col { display: flex; flex-direction: column; gap: var(--ds-space-4); min-width: 0; }
+.kn-ge-title { font-family: var(--ds-font-display); font-size: var(--ds-text-lg); field-sizing: content; }
+.kn-ge-actions { padding-block-start: var(--ds-space-2); }
+.kn-ge-box { display: flex; flex-direction: column; gap: var(--ds-space-3); padding: var(--ds-space-4); border: 1px solid var(--ds-line); border-radius: var(--ds-r-lg); background: var(--ds-card); }
+.kn-ge-box h3, .kn-er-h { margin: 0; color: var(--ds-ink-1); font-family: var(--ds-font-display); font-size: var(--ds-text-lg); }
+.kn-ge-box h4 { margin: 0; color: var(--ds-ink-1); }
+.kn-ge-box p, .kn-ge-result p, .kn-gw p, .kn-er p { margin: 0; }
+.kn-chips { align-items: center; }
+.kn-ge-box ul, .kn-ge-result ul { display: flex; flex-direction: column; gap: var(--ds-space-2); margin: 0; padding-inline-start: var(--ds-space-4); }
+.kn-ge-quote { margin: 0; padding: var(--ds-space-3); border-radius: var(--ds-r-md); background: var(--ds-accent-tint); color: var(--ds-ink-1); white-space: pre-line; }
+.kn-ge-tgl { display: flex; align-items: center; gap: var(--ds-space-2); }
+.kn-ge-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+.kn-ge-result { display: flex; flex-direction: column; gap: var(--ds-space-3); padding: var(--ds-space-3); border-radius: var(--ds-r-md); background: var(--ds-card-2); }
+/* Os cinco pontos: claro fica quieto; o que falta traz a pergunta. */
+.kn-ge-box .kn-pts { padding: 0; list-style: none; }
+.kn-pts li { display: flex; gap: var(--ds-space-2); color: var(--ds-ink-1); }
+.kn-pts svg { flex: none; margin-block-start: 3px; color: var(--ds-accent); }
+.kn-pts li > div > span:not(.ds-sr-only) { display: block; color: var(--ds-ink-2); }
+.kn-pts .kn-pt-ok, .kn-pts .kn-pt-ok b { color: var(--ds-ink-3); font-weight: 500; }
+.kn-pts .kn-pt-ok svg { color: var(--ds-success); }
+.kn-ideas { display: flex; flex-direction: column; gap: var(--ds-space-2); margin: 0; padding: 0; list-style: none; }
+.kn-ideas button { width: 100%; min-height: 44px; padding: var(--ds-space-3); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card); color: var(--ds-ink-1); font: inherit; text-align: start; cursor: pointer; }
+.kn-ideas button:hover { border-color: var(--ds-accent); }
+.kn-ideas button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
+/* A semana da meta. */
+.kn-gw { display: flex; flex-direction: column; gap: var(--ds-space-3); }
+.kn-gw-total { color: var(--ds-ink-1); font-family: var(--ds-font-display); font-size: var(--ds-text-xl); }
+.kn-gw-plan { display: grid; grid-template-columns: auto 1fr; gap: var(--ds-space-2) var(--ds-space-4); margin: 0; }
+.kn-gw-plan dt { color: var(--ds-ink-3); }
+.kn-gw-plan dd { margin: 0; color: var(--ds-ink-1); }
+/* Resultado do experimento: o que os registros mostram ao lado das perguntas. */
+.kn-er { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--ds-space-5); }
+.kn-er-fig { display: flex; flex-direction: column; gap: var(--ds-space-2); margin: 0; }
+.kn-er-bars { display: flex; align-items: flex-end; gap: 4px; block-size: 140px; margin: 0; padding: 0; list-style: none; }
+.kn-er-bars li { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; max-width: 44px; block-size: 100%; color: var(--ds-ink-3); font-size: var(--ds-text-xs); }
+.kn-er-bars i { inline-size: 100%; border-radius: var(--ds-r-xs) var(--ds-r-xs) 0 0; background: var(--ds-accent); }
+.kn-er-notes { display: flex; flex-direction: column; gap: var(--ds-space-2); margin: var(--ds-space-2) 0 0; padding: 0; list-style: none; }
+.kn-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ds-space-2); padding: var(--ds-space-3) var(--ds-space-4); border: 1px solid var(--ds-line); border-radius: var(--ds-r-md); background: var(--ds-card); }
+.kn-invite p { margin: 0; }
+/* Numa coluna só, a ordem é escrever, conferir e salvar: a ajuda vem antes dos botões. */
+@media (max-width: 900px) {
+  .kn-ge { display: flex; flex-direction: column; align-items: stretch; gap: var(--ds-space-4); }
+  .kn-ge-main, .kn-ge-side { display: contents; }
+  .kn-ge-side > * { order: 1; }
+  .kn-ge-last { order: 2; }
+}
+/* No celular, o ícone grande do topo empurrava o "Fiz hoje" para fora da tela. */
+@media (max-width: 640px) { .kn-big .ds-dcover { display: none; } }
+@media (max-width: 640px) { .kn-gw-plan { grid-template-columns: 1fr; gap: 2px; } .kn-gw-plan dd { margin-block-end: var(--ds-space-2); } }
+/* Monitor grande (2.560 px): usa a largura toda, com letra maior. Na meta: escrever, conferir e valores lado a lado. */
+@media (min-width: 1900px) {
+  .kn-page.kn-big { max-inline-size: none; max-width: none; font-size: var(--ds-text-lg); }
+  .kn-big :is(.kn-note, .kn-gw-plan, .kn-pts, .kn-ideas, .kn-goal p, .kn-ge-box p, .ds-btn, .ds-chip, input, textarea, select) { font-size: var(--ds-text-lg); }
+  .kn-big :is(.kn-ge-title, .kn-goal-title, .kn-ge-box h3) { font-size: var(--ds-text-xl); }
+  .kn-big .kn-ge { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr); }
+  .kn-big .ds-field > label { font-size: var(--ds-text-md, 14px); }
+  .kn-big .kn-ge-main .kn-ge-title { min-height: 180px; }
+  .kn-big .kn-ge-side { display: contents; }
+  .kn-big .kn-areas { grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); }
+}

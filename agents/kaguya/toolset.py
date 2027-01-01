@@ -57,13 +57,18 @@ from agents.kaguya.tools_tasks import get_task
 from agents.kaguya.tools_contexts import list_contexts
 # Metas, experimentos, foco, grupos, modo férias, fila do Inbox e edição em massa — tudo que o webapp faz (spec 075).
 from agents.kaguya.tools_goals import (
-    create_goal, list_goals, get_goal, update_goal, delete_goal, add_milestone, update_milestone,
-    link_movement, unlink_movement, review_goal,
+    create_goal, delete_goal, restore_goal, add_milestone, update_milestone,
+    link_movement, unlink_movement, review_goal, undo_goal_review,
+    log_goal, remove_goal_log, set_goal_week,
 )
 from agents.kaguya.tools_experiments import (
-    create_experiment, list_experiments, get_experiment, update_experiment, log_experiment,
-    pause_experiment, resume_experiment, review_experiment, list_experiments_due_today,
+    create_experiment, update_experiment, log_experiment,
+    pause_experiment, resume_experiment, review_experiment, reopen_experiment,
     attach_experiment_task, detach_experiment_task,
+)
+# As leituras passam por aqui para o conteúdo de saúde não sair da Makima (spec 113).
+from agents.kaguya.hermes_goals import (
+    list_goals, get_goal, update_goal, list_experiments, get_experiment, list_experiments_due_today,
 )
 from agents.kaguya import tools_focus as _focus
 from agents.kaguya.tools_focus import get_focus_today, get_focus_stats
@@ -149,10 +154,12 @@ TOOLS = [
     # Revisão por cadência e onde o planejamento está falhando
     list_projects_due_review, get_planning_insights,
     # Metas (áreas, marcos, vínculos, revisão) e Tiny Experiments (check-in, pausa, veredicto, vínculos)
-    create_goal, list_goals, get_goal, update_goal, delete_goal, add_milestone, update_milestone,
-    link_movement, unlink_movement, review_goal,
+    create_goal, list_goals, get_goal, update_goal, delete_goal, restore_goal, add_milestone, update_milestone,
+    link_movement, unlink_movement, review_goal, undo_goal_review,
+    # Registro da meta e semana difícil (spec 113)
+    log_goal, remove_goal_log, set_goal_week,
     create_experiment, list_experiments, get_experiment, update_experiment, log_experiment,
-    pause_experiment, resume_experiment, review_experiment, list_experiments_due_today,
+    pause_experiment, resume_experiment, review_experiment, reopen_experiment, list_experiments_due_today,
     attach_experiment_task, detach_experiment_task,
     # Foco gamificado (Pomodoro): iniciar, concluir, desistir, e o resumo
     start_focus_session, finish_focus_session, cancel_focus_session, get_active_focus_session,

@@ -139,6 +139,7 @@ def summary(
     paused_period_days: int = 0,
     logs: Iterable[Mapping] = (),
     today: Optional[date] = None,
+    closed_on: Optional[date] = None,
 ) -> dict:
     """Resume os campos DERIVADOS de um experimento a partir dos seus check-ins.
 
@@ -159,12 +160,16 @@ def summary(
         paused_period_days: Acumulador de dias já pausados (fechados).
         logs: Iterável de check-ins ``{"period_date": date, "done": bool}``.
         today: Data de referência (padrão: hoje, fuso do sistema).
+        closed_on: Dia em que foi encerrado (``None`` = ainda aberto). A conta de períodos para nele;
+            sem isso, um experimento encerrado antes do prazo continuaria "perdendo" dias.
 
     Returns:
         Dicionário com ``periods_done``, ``periods_expected``, ``adherence_pct``,
         ``logged_current``, ``days_remaining`` e ``is_overdue``.
     """
     ref = today or _tz_today_sp()
+    if closed_on is not None:
+        ref = min(ref, closed_on)
 
     # Fim efetivo: nunca contamos períodos além de hoje nem além do fim (capa em min(hoje,end)).
     effective_end = min(ref, end_date)

@@ -116,24 +116,25 @@ def _direcao() -> dict:
     """Ler a "direção leve" do usuário: no máximo 1 meta ativa, os experimentos em andamento e os valores (spec 088, T032).
 
     Metas são só direção, nunca cobrança (hoje: 0 metas, 1 experimento). Cada leitura é isolada: se uma falhar, a
-    seção some e o digest segue. Dado de valores é pessoal e fica só dentro da Makima.
+    seção some e o digest segue. Este texto vai para o Hermes, então nada de saúde entra: nem a área dos valores,
+    nem meta ou experimento de saúde (ou que ainda não sabemos se é; spec 113).
 
     Returns:
         ``{"meta": {...}|None, "experimentos": [...], "valores": str}`` (vazios quando não há nada).
     """
     out: dict = {"meta": None, "experimentos": [], "valores": ""}
     try:
-        from agents.kaguya import tools_goals  # noqa: PLC0415
-        metas = tools_goals.list_goals() or []
+        from agents.kaguya import hermes_goals  # noqa: PLC0415
+        metas = hermes_goals.goals_for_auto()
         if metas:
             m = metas[0]
             out["meta"] = {"titulo": m.get("title"), "progresso_pct": m.get("progress_pct")}
     except Exception as exc:  # noqa: BLE001 — acessório
         logger.warning("digest: sem metas (%s)", exc)
     try:
-        from agents.kaguya import tools_experiments  # noqa: PLC0415
+        from agents.kaguya import hermes_goals  # noqa: PLC0415
         out["experimentos"] = [{"id": e.get("id"), "titulo": e.get("title") or e.get("action")}
-                               for e in (tools_experiments.list_experiments() or [])][:2]
+                               for e in hermes_goals.experiments_for_auto()][:2]
     except Exception as exc:  # noqa: BLE001 — acessório
         logger.warning("digest: sem experimentos (%s)", exc)
     try:

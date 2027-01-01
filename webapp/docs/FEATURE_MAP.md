@@ -49,6 +49,15 @@ Para cada tela tocada na tarefa (ou na rotina pós-release):
 4. Para telas com múltiplos estados (carregando, vazio, erro, troca de filtro), conferir o **State Chart** entregue pelo `Forja` contra os estados reais na tela.
 5. Filtros: em toda tela é o mesmo painel ao lado da lista (folha no celular), com contagem por opção e Limpar com Desfazer (spec 110; `DESIGN_SYSTEM.md`, "Filtros ao lado da lista").
 
+### Kaguya · Metas que combinam com os valores (spec 113)
+
+- **Nova meta (`/kaguya/metas/nova`):** a pessoa escreve; a tela pergunta o que falta e mostra a frase do valor escolhido. Nunca muda o texto nem impede de salvar.
+- **IA só no toque:** comparar com o valor, ideias de teste e leitura do experimento. Saúde nunca é enviada.
+- **Testar antes:** a meta vira rascunho só quando o teste é confirmado; Desfazer leva os dois.
+- **Semana ruim:** "Semana difícil" e "Fiz o mínimo" deixam a semana cuidada. Sem sequência, falha ou atraso.
+- **Fim do experimento:** Continuar, Mudar ou Deixar ir; escrever é opcional. O próximo só existe se for salvo. Convite único no Meu Dia.
+- **Desfazer em tudo:** criar, editar, excluir, registrar, semana, revisão e encerramento.
+
 ### Nami · Metas, regras, entradas e avisos (spec 092)
 
 - **Metas (`#metas`):** "Separei" não é gasto; usar o dinheiro da meta lança o gasto e tira da meta numa ação só, sem mudar o livre; meta de dívida anda só com pagamento real; nada fica negativo; no Início, até 3, depois de "Lançar".

@@ -261,7 +261,8 @@ def test_fluxo_da_avaliacao_dos_valores():
     b = V.start_assessment()["assessment"]
     assert next(x for x in b["areas"] if x["domain_key"] == "saude")["importance_now"] == 9
     assert V.checkin("saude", 6, 6)["status"] == "ok"
-    assert "saude" not in V.values_context_for_counsel() and "Autocuidado" in V.values_context_for_counsel()
+    # Saúde nunca entra no texto que vai para a IA, nem com alerta, compromisso e check-in (spec 113).
+    assert not any(s in V.values_context_for_counsel() for s in ("saude", "Autocuidado", "caminhar 3x"))
 
 
 # ─── contexto da IA (sem chamar o Gemini) ───────────────────────────────────────

@@ -101,7 +101,10 @@ def forca_da_escrita(meta_semanal: int = 5) -> dict:
 def refletir(date: Optional[str] = None) -> dict:
     """O Refletir do dia: pergunta do dia, gema e ideia do dia, metas em foco, ontem, a semana,
     um ano atrás e uma lembrança aleatória (Memory lane)."""
-    return _reflect(_date.fromisoformat(date) if date else T._today_sp())
+    out = _reflect(_date.fromisoformat(date) if date else T._today_sp())
+    # Esta resposta vai para o chat (fora da Makima): meta de saúde fica só na tela do app.
+    out["focus"] = [g for g in out.get("focus") or [] if not g.get("is_health")]
+    return out
 
 
 def listar_cartas(status: Optional[str] = None, pessoa_id: Optional[str] = None, busca: Optional[str] = None) -> list:
@@ -125,10 +128,18 @@ def padroes_emocionais(desde: Optional[str] = None, ate: Optional[str] = None) -
     return _patterns(desde, ate)
 
 
+# Avisa o chat de que algo ficou de fora, para ele não dizer que a pessoa "não escreveu nada" sobre saúde.
+_SO_NO_APP = "A área de saúde fica só no app e não entra nesta resposta."
+
+
 def resumo_dos_valores() -> dict:
-    """Resumo da Avaliação dos Valores (áreas que importam, alertas, compromissos e check-ins)."""
+    """Resumo da Avaliação dos Valores (áreas que importam, alertas, compromissos e check-ins).
+
+    A área de saúde nunca vem aqui: ela só aparece dentro do app.
+    """
     texto = values.values_context_for_counsel()
-    return {"status": "ok", "resumo": texto or "A Avaliação dos Valores ainda não foi feita (webapp: /violet/valores)."}
+    return {"status": "ok", "resumo": texto or "A Avaliação dos Valores ainda não foi feita (webapp: /violet/valores).",
+            "aviso": _SO_NO_APP}
 
 
 def checkin_de_valores(area: str, acao: int, satisfacao: int) -> dict:
@@ -141,9 +152,9 @@ def checkin_de_valores(area: str, acao: int, satisfacao: int) -> dict:
 
 
 def compromissos_de_valores() -> dict:
-    """Ações compromissadas da última Avaliação dos Valores."""
-    cur = values.get_current().get("assessment") or {}
-    return {"status": "ok", "commitments": cur.get("commitments") or []}
+    """Ações compromissadas da última Avaliação dos Valores (as de saúde só aparecem dentro do app)."""
+    cur = values.get_current().get("assessment")
+    return {"status": "ok", "commitments": values.public_commitments(cur), "aviso": _SO_NO_APP}
 
 
 # Lista exposta ao Hermes pelo domínio MCP `journal` (junto das tools de agents/journal/tools.py).

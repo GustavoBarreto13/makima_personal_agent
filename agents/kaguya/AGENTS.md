@@ -37,6 +37,11 @@ agents/kaguya/
 ├── tools_experiments.py  # camada de lógica: Tiny Experiments (CRUD + check-in = ocorrência da tarefa + pausa + review) — spec 029
 ├── goal_progress.py      # motor PURO (sem banco): progresso de meta (métrica + marcos) — spec 030
 ├── tools_goals.py        # camada de lógica: Metas (CRUD + marcos + vínculo de movimentos + review) — spec 030
+├── goal_week.py          # motor PURO: a semana da meta (feita, difícil, cuidada) e quando perguntar — spec 113
+├── goal_health.py        # o que é de saúde (meta, experimento, área) e fica só na Makima — spec 113
+├── experiment_analysis.py # motor PURO: o que os registros de um experimento mostram, sem dizer causa — spec 113
+├── goal_ai.py            # porta única da IA das metas: só a pedido, nunca em saúde — spec 113
+├── hermes_goals.py       # leituras de metas e experimentos sem o conteúdo de saúde, para o Hermes — spec 113
 ├── goal_link_providers.py    # registry: vínculo de meta com outro agente (search/resolve) — spec 036
 ├── habit_source_providers.py # registry: fonte automática de hábito (get_activity) — spec 036
 ├── focus_stats.py        # motor PURO (sem banco): agrega sessões de foco (dia/hora/desfecho/streak/ranking) — spec 037 + 062
@@ -440,7 +445,7 @@ Calculado na leitura, nada persistido (gate puro em `tests/agents/test_kaguya_go
 
 Camada de lógica (`tools_goals.py`): `create_goal`, `list_goals(include_completed)`, `get_goal`
 (com `milestones` + `movements`), `update_goal` (sentinela `_UNSET`; inclui `metric_current`),
-`delete_goal` (**hard delete** — marcos por CASCADE, itens por SET NULL), `add_milestone`/
+`delete_goal` (lixeira desde a spec 113; os itens vinculados continuam), `add_milestone`/
 `update_milestone`/`delete_milestone`, `list_goal_areas` (contagem de ativas por área — SC-006),
 `link_movement`/`unlink_movement`/`list_linkable_items` (vínculo de movimentos) e `review_goal`
 (encerra). "Hoje" sempre em **UTC-3**.
@@ -451,6 +456,24 @@ apaga os itens (FR-010/SC-005). `get_goal.movements` agrega os três tipos por `
 `get_experiment`/`get_habit` para o status derivado. Persistência: 2 tabelas em `schema_tasks_pg.sql`
 (`goals`, `goal_milestones`) + as 3 colunas `goal_id` (migração idempotente — a de `tiny_experiments`
 é o gancho D5 que a 029 reservou). A 029 **não muda** (só ganha a coluna).
+
+### Metas que combinam com os valores (spec 113)
+
+**A meta é da pessoa.** A Kaguya pergunta, confere e sugere testes; nunca escreve, completa ou reescreve a meta. O título é gravado como foi digitado.
+
+- **Campos:** `value_area` (chave de uma das 12 áreas da Violet; o texto do valor nunca é copiado), `weekly_target`/`weekly_current`,
+  `minimum_text` (semana ruim), `starter_text`, `obstacle_text` e `about_health`. `status` ganhou `draft` (meta guardada enquanto a pessoa testa).
+- **Semana** (`goal_week.py`, segunda a domingo): `log_goal(kind="normal"|"minimum")` grava um registro por dia; `set_goal_week(hard, note)` marca a
+  semana difícil. O mínimo conta igual. "Cuidada" é calculada, nunca gravada. Nada devolve sequência, falha ou atraso (`is_overdue` saiu da meta).
+- **Revisão:** `review_goal(decision="continue"|"change"|"let_go")`, no máximo um convite por mês e um no fim do prazo.
+- **Fim do experimento:** `get_experiment` traz `analysis` (`experiment_analysis.py`); `review_experiment` guarda a foto em `close_snapshot` e
+  `reopen_experiment` desfaz, inclusive a tarefa do check-in.
+- **Desfazer:** `delete_goal` manda para a lixeira (`deleted_at`) e `restore_goal` traz de volta; `update_goal`, `log_goal` e `set_goal_week` devolvem
+  `previous`; `undo_goal_review` desfaz a revisão.
+- **Saúde** (`goal_health.py`): é de saúde se a pessoa marcou, se a área é a de saúde ou se a meta do experimento é. O conteúdo não vai para a IA,
+  o Hermes, o digest nem o contexto da Violet: quem lê de fora usa `hermes_goals.py` (`goals_for_auto`, `experiments_for_auto`), que troca por "Item de saúde (só no app)".
+- **IA** (`goal_ai.py`): três pedidos (comparar com o valor, ideias de teste, ler o experimento), só no toque. Sem resposta sobre saúde, ela pergunta
+  antes (`needs_health_answer`) e nada é enviado. Falhou, a tela continua sem ela.
 
 ### Metas e Hábitos cross-agent (spec 036) — `goal_link_providers.py` + `habit_source_providers.py`
 

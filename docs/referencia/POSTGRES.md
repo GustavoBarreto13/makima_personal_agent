@@ -51,7 +51,7 @@ diferentes.
 |---|---|---|
 | **Finanças** | Agente Nami | `transactions`, `nami_inbox`, `nami_merchant_rules`, `nami_settings`, `nami_undo`, `card_invoice_plans`, `nami_debt_plan`, `nami_debt_plan_months`, `nami_goals`, `nami_goal_entries`, `nami_instructions`, `nami_tip_sources`, `nami_tips`, `nami_tip_suggestions`, `nami_comprovantes`, `nami_valores_esperados`, `nami_boletos`, `nami_notice_log`, `nami_bank_arrivals`, `subscriptions`, `installment_groups`, `accounts`, `credit_cards`, `loans`, `budgets`, `shopping_lists`, `shopping_list_items`, `personal_loans` *(+ `financings` legada, migrada p/ `loans` na spec 046)* |
 | **Livros** | Agente Frieren | `books`, `reading_logs`, `shelves`, `book_shelves`, `book_bullets`, `book_favorites`, `frieren_mal_state` |
-| **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
+| **Tarefas / hábitos / experimentos / metas / foco / digest** | Agente Kaguya | `task_project_groups`, `task_projects`, `task_columns`, `tasks`, `task_recurrences`, `task_tags`, `task_tag_links`, `task_filters`, `kanban_views`, `habits`, `habit_checkins`, `habit_schedules`, `calendar_prefs`, `birthday_sync_links`, `tiny_experiments`, `tiny_experiment_logs`, `goals`, `goal_milestones`, `goal_logs`, `goal_weeks`, `goal_reviews`, `goal_external_links`, `task_contexts`, `task_weekly_reviews`, `focus_sessions`, `focus_prefs`, `myday_prefs`, `kaguya_schedule_prefs`, `kaguya_schedule_overrides`, `task_dependencies`, `task_templates`, `task_activity`, `app_reminder_log`, `kaguya_digests` |
 | **Filmes** | Agente Akane | `movies`, `movie_watch_locations`, `diary_entries`, `movie_diary_removed`, `movie_lists`, `movie_list_items`, `movie_vault_items`, `movie_people`, `movie_favorites`, `akane_cinemas`, `akane_showtime_alerts` |
 | **Animes** | Agente Marin | `anime`, `watch_logs`, `episodes`, `mal_sync_state`, `anime_lists`, `anime_list_items`, `anime_favorites` |
 | **Séries de TV** | Agente Mai | `series`, `seasons`, `series_episodes`, `series_episode_watches`, `series_watch_logs` |
@@ -102,6 +102,9 @@ erDiagram
     habits ||--o{ habit_schedules : "habit_id (FK)"
     tiny_experiments ||--o{ tiny_experiment_logs : "experiment_id (FK)"
     goals ||--o{ goal_milestones : "goal_id (FK)"
+    goals ||--o{ goal_logs : "goal_id (FK)"
+    goals ||--o{ goal_weeks : "goal_id (FK)"
+    goals ||--o{ goal_reviews : "goal_id (FK)"
     goals ||--o{ tiny_experiments : "goal_id (FK)"
     goals ||--o{ tasks : "goal_id (FK)"
     goals ||--o{ habits : "goal_id (FK)"
@@ -1244,6 +1247,10 @@ calculada **na leitura** pelo motor puro `experiment_adherence.py` — nunca per
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
 
+**Colunas da spec 113** (todas opcionais): `about_health` BOOLEAN (NULL = não perguntado) · `review_surprise` TEXT · `review_compare` TEXT
+(`better`/`same`/`worse`) · `ai_reading` JSONB (leitura da IA, só se pedida) · `closed_on` DATE (a conta de dias para aqui) · `close_snapshot` JSONB
+(como estava antes de encerrar, para reabrir) · `invite_dismissed_at` TIMESTAMPTZ (convite do Meu Dia dispensado).
+
 **CHECKs:** `cadence IN ('daily','weekly')` · `status IN ('active','paused','completed')` ·
 `verdict IN ('persist','pause','pivot')` · `end_date >= start_date`.
 
@@ -1293,19 +1300,34 @@ persistido. Encerra com uma revisão (desfecho + aprendizado).
 | `deadline` | DATE | NÃO | — | Prazo da meta. |
 | `anti_goals` | TEXT | SIM | — | O que evitar no caminho. |
 | `accountability` | TEXT | SIM | — | Nota de responsabilização. |
-| `status` | TEXT | NÃO | `'active'` | Ciclo de vida: `active` → `closed` (terminal). |
-| `outcome` | TEXT | SIM | — | Desfecho da revisão: `achieved` \| `missed` \| `revise`. |
+| `status` | TEXT | NÃO | `'active'` | `draft` (guardada enquanto testa) → `active` → `closed` (a revisão pode ser desfeita). |
+| `outcome` | TEXT | SIM | — | Desfecho: `let_go` (spec 113) ou, nas antigas, `achieved` \| `missed` \| `revise`. |
 | `review` | TEXT | SIM | — | Aprendizado registrado na revisão. |
 | `created_at` | TIMESTAMPTZ | NÃO | `NOW()` | Criação. |
 | `updated_at` | TIMESTAMPTZ | NÃO | `NOW()` | Atualização. |
 | `metric_mode` | TEXT | NÃO | `'manual'` | `manual` (editável) ou `auto` (valor calculado na leitura a partir dos vínculos externos, spec 036). |
+| `value_area` | TEXT | SIM | — | *(spec 113)* Chave da área da Avaliação dos Valores. O texto do valor nunca é copiado. |
+| `about_health` | BOOLEAN | SIM | — | *(spec 113)* "É sobre saúde?" (NULL = não perguntado). |
+| `weekly_target` / `weekly_current` | SMALLINT | SIM | — | *(spec 113)* Vezes por semana: o que quer (1–7) e o que já faz (0–7). |
+| `minimum_text` / `starter_text` / `obstacle_text` | TEXT | SIM | — | *(spec 113)* O mínimo da semana ruim, o começo de 2 minutos e o "se travar, então". |
+| `deleted_at` | TIMESTAMPTZ | SIM | — | *(spec 113)* Lixeira: o Desfazer traz tudo de volta. |
 
-**CHECKs:** `status IN ('active','closed')` · `outcome IN ('achieved','missed','revise')`.
+**CHECKs:** `status IN ('draft','active','closed')` · `outcome IN ('achieved','missed','revise','let_go')`.
 **Índices:** `idx_goals_active` — parcial em `(status) WHERE status = 'active'`.
 
 **Vínculo meta↔movimento:** as tabelas `tiny_experiments`, `tasks` e `habits` ganharam uma coluna
 `goal_id` (FK → `goals(id)` `ON DELETE SET NULL`). Um item pertence a **no máximo uma** meta, e
 excluir a meta apenas **desvincula** os itens — nunca os apaga.
+
+### `goal_logs`, `goal_weeks` e `goal_reviews` *(spec 113)*
+
+O dia a dia da meta. As três somem com a meta (`ON DELETE CASCADE`).
+
+| Tabela | Chave | Colunas |
+|---|---|---|
+| `goal_logs` | (`goal_id`, `done_on`) | `kind` (`normal` \| `minimum`), `created_at`. Um registro por dia (America/Sao_Paulo). |
+| `goal_weeks` | (`goal_id`, `week_start`) | `week_start` é sempre segunda; `hard` (semana difícil); `note` (o que atrapalhou; `''` = preferiu não responder). |
+| `goal_reviews` | `id` | `feels_good`, `note`, `decision` (`continue` \| `change` \| `let_go`; NULL = dispensada), `previous` JSONB (para o Desfazer), `created_at`. Índice `idx_goal_reviews_goal`. |
 
 ### `goal_milestones` *(spec 030)*
 

@@ -15,6 +15,8 @@ export interface Route {
   view: ViewId
   id?: number
   key?: string
+  /** Meta: escrevendo uma nova (`metas/nova`) ou editando (`metas/4/editar`). */
+  mode?: 'new' | 'edit'
   /** Tarefa aberta no painel de detalhe (#…/t/88). */
   taskId?: number
 }
@@ -53,7 +55,10 @@ export function routeFromHash(hash: string): Route {
 
   for (const [view, name] of Object.entries(PLAIN)) if (name === head) return withTaskId({ view: view as ViewId })
   for (const [view, name] of Object.entries(WITH_ID)) {
-    if (name === head) return withTaskId({ view: view as ViewId, id: toId(parts[1]) })
+    if (name !== head) continue
+    if (view === 'goals' && parts[1] === 'nova') return withTaskId({ view, mode: 'new' })
+    if (view === 'goals' && toId(parts[1]) !== undefined && parts[2] === 'editar') return withTaskId({ view, id: toId(parts[1]), mode: 'edit' })
+    return withTaskId({ view: view as ViewId, id: toId(parts[1]) })
   }
   if (head === 'visao') return withTaskId({ view: 'date', key: isDateKey(parts[1] ?? '') ? parts[1] : 'all' })
   if (head === 'gtd' && parts[1]) return withTaskId({ view: 'gtd', key: parts[1] })
@@ -65,6 +70,8 @@ export function hashFor(route: Route): string {
   let base: string
   if (route.view === 'date') base = `visao/${route.key ?? 'all'}`
   else if (route.view === 'gtd') base = `gtd/${route.key ?? ''}`
+  else if (route.view === 'goals' && route.mode === 'new') base = 'metas/nova'
+  else if (route.view === 'goals' && route.mode === 'edit' && route.id !== undefined) base = `metas/${route.id}/editar`
   else if (WITH_ID[route.view]) base = route.id !== undefined ? `${WITH_ID[route.view]}/${route.id}` : WITH_ID[route.view]!
   else base = PLAIN[route.view] ?? 'hoje'
   return route.taskId !== undefined ? `${base}/t/${route.taskId}` : base
@@ -72,7 +79,7 @@ export function hashFor(route: Route): string {
 
 /** Mesma tela (ignora a tarefa aberta no painel) — para o painel abrir sem recarregar a lista. */
 export function sameScreen(a: Route, b: Route): boolean {
-  return a.view === b.view && a.id === b.id && a.key === b.key
+  return a.view === b.view && a.id === b.id && a.key === b.key && a.mode === b.mode
 }
 
 /** A mesma rota com outra tarefa aberta no painel (ou sem nenhuma). */

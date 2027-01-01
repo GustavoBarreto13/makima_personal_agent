@@ -656,6 +656,13 @@ export interface Experiment {
   // Vínculo com uma Meta (spec 030) — opcional; goal_title vem do JOIN na leitura.
   goal_id: number | null
   goal_title: string | null
+  // Saúde e fim do experimento (spec 113). `is_health` null = ainda não sabemos: a tela pergunta antes de usar a IA.
+  about_health: boolean | null
+  is_health: boolean | null
+  review_surprise: string | null
+  review_compare: ExperimentCompare | null
+  ai_reading: ExperimentReading | null
+  closed_on: string | null
   // Tarefa do check-in: cada ocorrência é o check-in de um período. Sem ela, o check-in é manual.
   has_task: boolean
   series_id: string | null
@@ -671,9 +678,46 @@ export interface Experiment {
   // Presentes só no detalhe (GET /experiments/{id}):
   logs?: ExperimentLog[]
   periods?: ExperimentPeriod[]
+  analysis?: ExperimentAnalysis
   /** Detalhe: resumo da tarefa; lista: só a ocorrência aberta ({id, due_date}). */
   task?: ExperimentTask | { id: number; due_date: string | null } | null
 }
+
+/** Comparação opcional no fim do experimento: melhor, igual ou pior que antes. */
+export type ExperimentCompare = 'better' | 'same' | 'worse'
+
+/** Um padrão que os registros mostram, sempre com os dias que o mostram. */
+export interface ExperimentPattern {
+  kind: 'halves_feeling' | 'weekend_feeling' | 'halves_done' | 'weekend_done'
+  a: { avg: number; dates: string[] }
+  b: { avg: number; dates: string[] }
+}
+
+/** O que os registros mostram (contas feitas no servidor, sem IA). */
+export interface ExperimentAnalysis {
+  done: number
+  expected: number
+  enough: boolean
+  feelings: { date: string; value: number }[]
+  notes: { date: string; text: string }[]
+  pattern: ExperimentPattern | null
+}
+
+/** Leitura da IA, guardada só quando a pessoa pediu. */
+export interface ExperimentReading {
+  observations: { text: string; dates: string[] }[]
+  question: string | null
+  created_at: string
+}
+
+/** Resposta do pedido de leitura. */
+export interface ReadingResult { status: AiStatus; reading?: ExperimentReading; message?: string }
+
+/** Situação de um pedido à IA: `health` = nada foi enviado. */
+export type AiStatus = 'ok' | 'needs_health_answer' | 'health' | 'unavailable' | 'error'
+
+/** Experimento que terminou e ainda não foi visto. */
+export interface ExperimentToReview { id: number; title: string; end_date: string }
 
 // Item mínimo de "experimentos de hoje" (US3, GET /experiments/due-today).
 export interface ExperimentDue {
@@ -683,10 +727,46 @@ export interface ExperimentDue {
 }
 
 // ── Metas (spec 030) ───────────────────────────────────────────────────────────
-// Estado de uma meta (ativa ou encerrada).
-export type GoalStatus = 'active' | 'closed'
-// Desfecho da revisão (US3): atingida / não atingida / revisar.
-export type GoalOutcome = 'achieved' | 'missed' | 'revise'
+// Estado de uma meta (rascunho, ativa ou encerrada).
+export type GoalStatus = 'draft' | 'active' | 'closed'
+// Como a meta terminou. Hoje só existe "deixei ir"; os outros três são de metas antigas.
+export type GoalOutcome = 'achieved' | 'missed' | 'revise' | 'let_go'
+// Resposta à pergunta leve sobre a meta (spec 113).
+export type GoalDecision = 'continue' | 'change' | 'let_go'
+// Registro de um dia: fez como queria ou fez o mínimo. Os dois valem.
+export type GoalLogKind = 'normal' | 'minimum'
+
+/** Uma semana da meta. `cared` = a semana está cuidada (ritmo feito, mínimo feito ou semana difícil com algo feito). */
+export interface GoalWeek { start: string; done: number; target: number | null; hard: boolean; cared: boolean }
+
+/** O plano da meta, todo opcional, sempre com as palavras de quem escreveu. */
+export interface GoalPlan {
+  value_area: string | null
+  about_health: boolean | null
+  weekly_target: number | null
+  weekly_current: number | null
+  minimum_text: string | null
+  starter_text: string | null
+  obstacle_text: string | null
+}
+
+/** Campos que a tela grava em uma meta. */
+export type GoalBody = Partial<GoalPlan> & Partial<{
+  title: string; deadline: string; why: string | null; life_area: string | null
+  metric_target: number | null; metric_unit: string | null; metric_current: number | null
+  anti_goals: string | null; accountability: string | null; draft: boolean
+}>
+
+/** Uma área da Avaliação dos Valores, só para ler ao lado da meta. */
+export interface ValueArea { key: string; label: string; text: string; importance: number | null }
+export interface ValueAreas { available: boolean; areas: ValueArea[] }
+
+/** Comparação da meta com o valor, pedida à IA. */
+export interface ValueCompare { status: AiStatus; matches?: { goal: string; value: string; why: string }[]; questions?: string[]; message?: string }
+
+/** Ideias de experimento (no máximo 3). */
+export interface ExperimentIdea { title: string; days: number }
+export interface IdeasResult { status: AiStatus; ideas?: ExperimentIdea[]; message?: string }
 // Tipo de um item de execução vinculável (movimento).
 export type MovementType = 'experiment' | 'task' | 'habit'
 
@@ -716,7 +796,7 @@ export interface GoalExternalGroup {
 
 // Itens vinculados a uma meta, agrupados por tipo, cada um com status mínimo (FR-009).
 export interface GoalMovements {
-  experiments: { id: number; title: string; status: string; adherence_pct: number }[]
+  experiments: { id: number; title: string; status: string; is_health: boolean | null; adherence_pct: number; verdict?: ExperimentVerdict | null; review?: string | null; review_surprise?: string | null }[]
   tasks: { id: number; title: string; completed: boolean }[]
   habits: { id: number; name: string; consistency: number }[]
   external?: Record<string, GoalExternalGroup>  // chave = provider_id (spec 036)
@@ -733,7 +813,7 @@ export type GoalMetricMode = 'manual' | 'auto'
 
 // Uma meta. As métricas de progresso são DERIVADAS (calculadas na leitura no backend). `metric_*`
 // ausentes => sem métrica numérica; o progresso vem só dos marcos (ou é qualitativo).
-export interface Goal {
+export interface Goal extends GoalPlan {
   id: number
   title: string
   why: string | null
@@ -755,7 +835,14 @@ export interface Goal {
   milestones_pct: number | null // % dos marcos (null = sem marcos)
   progress_pct: number | null   // progresso combinado (null = meta direcional)
   days_remaining: number        // deadline - hoje (negativo = atrasada)
-  is_overdue: boolean           // ativa e prazo vencido
+  // Acompanhamento (spec 113): nada aqui conta falha, sequência ou o que faltou.
+  is_health: boolean | null
+  week: GoalWeek
+  previous_week: GoalWeek & { note: string | null; ask: boolean }
+  total_done: number
+  logged_today: GoalLogKind | null
+  last_review_id: number | null
+  review_invite: 'month' | 'deadline' | null
   created_at: string
   updated_at: string
   // Presente só no detalhe (GET /goals/{id}):

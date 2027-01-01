@@ -407,6 +407,7 @@ def create_nutrition_experiment(title: str, hypothesis: str = "", action: str = 
                 title=title, start_date=start.isoformat(), end_date=end.isoformat(),
                 hypothesis=(hypothesis or "").strip() or None, cadence="daily",
                 create_task=True, task_title=(action or "").strip() or title, project_id=project_id,
+                about_health=True,  # experimento da Nutrição é sempre de saúde: não sai da Makima
             )
     except Exception:  # noqa: BLE001
         logger.warning("Maomao: falha ao criar experimento na Kaguya.", exc_info=True)

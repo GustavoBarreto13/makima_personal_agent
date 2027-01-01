@@ -20,7 +20,7 @@ import { focusChanged } from '../../focusBell/bell'
 import { writeOrQueue } from '../../lib/offlineWrites'
 import { todayLocalISO } from '../violet/dateUtils'  // "hoje" no fuso local (helper canônico do projeto)
 import type { StatsPayload } from '../../design/core/stats'
-import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, TaskExperimentInfo, Goal, GoalAreaCount, LinkableItem, MovementType, GoalOutcome, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, FocusActivity, TaskFocusSummary, TimedThing, CheckInBefore, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
+import type { Sidebar, Task, Column, ColumnKind, Tag, TodayResponse, RecurrenceMode, Filter, FilterRules, FilterTasksResponse, Habit, HabitHeatDay, HabitSourceProvider, HabitSchedule, MyDayResponse, Calendar, CalEvent, CalendarPref, AggregateResponse, KanbanView, KanbanViewDisplay, Person, GroupBoard, Experiment, ExperimentDue, ExperimentCadence, ExperimentVerdict, ExperimentCompare, ExperimentToReview, ReadingResult, TaskExperimentInfo, Goal, GoalBody, GoalDecision, GoalLogKind, ValueAreas, ValueCompare, IdeasResult, GoalAreaCount, LinkableItem, MovementType, GoalLinkProvider, GoalExternalItem, GoalMetricMode, GtdStatus, TaskContext, InboxDecision, InboxQueueResponse, DateViewKey, DateViewCounts, WeeklyReview, LastReview, WaitingReviewItem, CompleteReviewResult, ReviewStep, FocusPrefs, FocusSession, FocusDayStats, FocusWeekStats, FocusHistoryEntry, FocusStats, FocusHeatDay, FocusAchievement, FocusActivity, TaskFocusSummary, TimedThing, CheckInBefore, FinishFocusResult, WorkContext, ArchivedProject, SchedulePrefs, ScheduleOverride, Dependencies, BulkAction, BulkUndo, CompletedPage, ActivityEvent, TrashItem, TemplateInfo, TagCount, DueReviewProject, ArchivedHabit } from './types'
 
 /** Avisa todas as janelas que o foco mudou: o sinal do fim é remarcado na hora (spec 111). */
 const told = <T,>(change: Promise<T>): Promise<T> => change.then((r) => { focusChanged(); return r })
@@ -357,14 +357,15 @@ export const kaguyaApi = {
     get: (id: number) => api.get<Experiment>(`${BASE}/experiments/${id}`),
     create: (body: {
       title: string; start_date: string; end_date: string
-      why?: string | null; hypothesis?: string | null; cadence?: ExperimentCadence
+      why?: string | null; hypothesis?: string | null; cadence?: ExperimentCadence; goal_id?: number | null; about_health?: boolean | null
       create_task?: boolean; task_title?: string | null; due_time?: string | null; project_id?: number | null
     }) => api.post<MutationResult>(`${BASE}/experiments`, body),
     update: (id: number, body: Partial<{
       title: string; why: string | null; hypothesis: string | null
-      cadence: ExperimentCadence; start_date: string; end_date: string
+      cadence: ExperimentCadence; start_date: string; end_date: string; about_health: boolean | null
     }>) => api.patch<MutationResult>(`${BASE}/experiments/${id}`, body),
-    del: (id: number) => api.del<MutationResult>(`${BASE}/experiments/${id}`),
+    // `withTask` leva junto a tarefa do check-in: é o Desfazer de quando os dois acabaram de nascer.
+    del: (id: number, withTask = false) => api.del<MutationResult>(`${BASE}/experiments/${id}${withTask ? '?with_task=true' : ''}`),
     // Check-in de um período (upsert; backfill dentro do intervalo).
     log: (id: number, body: { period_date: string; done: boolean; feeling?: number | null; note?: string | null }) =>
       api.post<MutationResult>(`${BASE}/experiments/${id}/log`, body),
@@ -372,9 +373,16 @@ export const kaguyaApi = {
       api.del<MutationResult>(`${BASE}/experiments/${id}/log?period_date=${periodDate}`),
     pause: (id: number) => api.post<MutationResult>(`${BASE}/experiments/${id}/pause`, {}),
     resume: (id: number) => api.post<MutationResult>(`${BASE}/experiments/${id}/resume`, {}),
-    // Revisão de encerramento: veredicto + aprendizado (US2).
-    review: (id: number, body: { verdict: ExperimentVerdict; review: string }) =>
+    // Fim do experimento: só a escolha é obrigatória (spec 113).
+    review: (id: number, body: { verdict: ExperimentVerdict; review?: string | null; surprise?: string | null; compare?: ExperimentCompare | null }) =>
       api.post<MutationResult>(`${BASE}/experiments/${id}/review`, body),
+    reopen: (id: number) => api.post<MutationResult>(`${BASE}/experiments/${id}/reopen`, {}),
+    // Convite discreto do Meu Dia para ver como foi; dispensar tem volta.
+    toReview: () => api.get<ExperimentToReview[]>(`${BASE}/experiments/to-review`),
+    dismissInvite: (id: number, dismissed = true) => api.post<MutationResult>(`${BASE}/experiments/${id}/invite`, { dismissed }),
+    // Leitura por IA, só quando pedida.
+    reading: (id: number, aboutHealth?: boolean) => api.post<ReadingResult>(`${BASE}/experiments/${id}/reading`, { about_health: aboutHealth ?? null }),
+    removeReading: (id: number) => api.del<MutationResult>(`${BASE}/experiments/${id}/reading`),
     // Tarefa do check-in: usar uma existente / desvincular; e o experimento visto da tarefa.
     attachTask: (id: number, taskId: number) =>
       api.post<MutationResult>(`${BASE}/experiments/${id}/task`, { task_id: taskId }),
@@ -385,26 +393,35 @@ export const kaguyaApi = {
   // ── Metas — spec 030 ────────────────────────────────────────────────────────
   // CRUD + marcos + vínculo de movimentos + revisão. O progresso vem calculado na leitura.
   goals: {
-    list: (includeCompleted = false) =>
-      api.get<Goal[]>(`${BASE}/goals?include_completed=${includeCompleted}`),
+    list: (includeCompleted = false, includeDrafts = false) =>
+      api.get<Goal[]>(`${BASE}/goals?include_completed=${includeCompleted}${includeDrafts ? '&include_drafts=true' : ''}`),
+    // As 12 áreas dos valores, só leitura. Fica fora da cópia offline de propósito.
+    valueAreas: () => api.get<ValueAreas>(`${BASE}/goals/value-areas`),
+    // IA só por toque: comparar com o valor e pedir ideias de experimento.
+    compareValue: (body: { title: string; value_area: string; about_health?: boolean | null }) =>
+      api.post<ValueCompare>(`${BASE}/goals/compare-value`, body),
+    experimentIdeas: (body: { title: string; value_area?: string | null; about_health?: boolean | null }) =>
+      api.post<IdeasResult>(`${BASE}/goals/experiment-ideas`, body),
     // Contagem de metas ativas por área da vida (SC-006).
     areas: () => api.get<GoalAreaCount[]>(`${BASE}/goals/areas`),
     // Itens vinculáveis de um tipo (com linked_goal_id para avisar reatribuição).
     linkable: (itemType: MovementType) =>
       api.get<LinkableItem[]>(`${BASE}/goals/linkable?item_type=${itemType}`),
     get: (id: number) => api.get<Goal>(`${BASE}/goals/${id}`),
-    create: (body: {
-      title: string; deadline: string
-      why?: string | null; life_area?: string | null
-      metric_target?: number | null; metric_unit?: string | null
-      anti_goals?: string | null; accountability?: string | null
-    }) => api.post<MutationResult>(`${BASE}/goals`, body),
-    update: (id: number, body: Partial<{
-      title: string; why: string | null; life_area: string | null
-      metric_target: number | null; metric_unit: string | null; metric_current: number | null
-      deadline: string; anti_goals: string | null; accountability: string | null
-    }>) => api.patch<MutationResult>(`${BASE}/goals/${id}`, body),
+    create: (body: GoalBody & { title: string; deadline: string }) => api.post<MutationResult>(`${BASE}/goals`, body),
+    // Devolve `previous` (os campos como estavam), para o Desfazer.
+    update: (id: number, body: GoalBody) => api.patch<MutationResult & { previous?: GoalBody }>(`${BASE}/goals/${id}`, body),
+    // Excluir manda para a lixeira; `restore` traz tudo de volta.
     del: (id: number) => api.del<MutationResult>(`${BASE}/goals/${id}`),
+    restore: (id: number) => api.post<MutationResult>(`${BASE}/goals/${id}/restore`, {}),
+    // "Fiz hoje" e "Fiz o mínimo"; `previous` diz o que havia no dia.
+    log: (id: number, kind: GoalLogKind = 'normal') =>
+      api.post<MutationResult & { done_on: string; previous: GoalLogKind | null }>(`${BASE}/goals/${id}/log`, { kind }),
+    removeLog: (id: number, doneOn: string, restore?: GoalLogKind | null) =>
+      api.del<MutationResult>(`${BASE}/goals/${id}/log?done_on=${doneOn}${restore ? `&restore=${restore}` : ''}`),
+    // Semana difícil e o que atrapalhou (só a semana atual e a anterior).
+    setWeek: (id: number, monday: string, body: { hard?: boolean; note?: string | null }) =>
+      api.put<MutationResult & { previous: { hard: boolean; note: string | null } }>(`${BASE}/goals/${id}/weeks/${monday}`, body),
     // Marcos.
     addMilestone: (goalId: number, title: string) =>
       api.post<MutationResult>(`${BASE}/goals/${goalId}/milestones`, { title }),
@@ -417,9 +434,10 @@ export const kaguyaApi = {
       api.post<MutationResult>(`${BASE}/goals/${goalId}/link`, { item_type: itemType, item_id: itemId }),
     unlink: (goalId: number, itemType: MovementType, itemId: number) =>
       api.post<MutationResult>(`${BASE}/goals/${goalId}/unlink`, { item_type: itemType, item_id: itemId }),
-    // Revisão de encerramento (US3).
-    review: (id: number, body: { outcome: GoalOutcome; review: string }) =>
-      api.post<MutationResult>(`${BASE}/goals/${id}/review`, body),
+    // Pergunta leve sobre a meta; sem `decision`, só deixa para depois.
+    review: (id: number, body: { decision?: GoalDecision; feels_good?: boolean | null; note?: string | null; new_deadline?: string | null }) =>
+      api.post<MutationResult & { review_id: number }>(`${BASE}/goals/${id}/review`, body),
+    undoReview: (id: number, reviewId: number) => api.del<MutationResult>(`${BASE}/goals/${id}/reviews/${reviewId}`),
     // Vínculo externo (cross-agent) + métrica automática — spec 036.
     linkProviders: () => api.get<GoalLinkProvider[]>(`${BASE}/goals/link-providers`),
     searchLinkItems: (providerId: string, q: string) =>

@@ -39,6 +39,7 @@ import { Eisenhower } from './screens/Eisenhower'
 import { Focus } from './screens/Focus'
 import { Experiments, ExperimentDetail } from './screens/Experiments'
 import { GoalDetail, Goals } from './screens/Goals'
+import { GoalEditor } from './screens/GoalEditor'
 import { Habits } from './screens/Habits'
 import { Organize } from './screens/Organize'
 import { GroupBoardScreen, KanbanScreen } from './screens/Kanban'
@@ -222,7 +223,7 @@ export function KaguyaShell() {
       case 'focus': return <Focus />
       case 'habits': return <Habits />
       case 'organize': return <Organize />
-      case 'goals': return route.id !== undefined ? <GoalDetail id={route.id} /> : <Goals />
+      case 'goals': return route.mode ? <GoalEditor id={route.mode === 'edit' ? route.id : undefined} /> : route.id !== undefined ? <GoalDetail id={route.id} /> : <Goals />
       case 'experiments': return route.id !== undefined ? <ExperimentDetail id={route.id} /> : <Experiments />
       case 'stats': return <Stats />
       case 'logbook': return <Logbook />

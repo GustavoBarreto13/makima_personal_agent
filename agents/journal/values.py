@@ -424,8 +424,46 @@ def _task_status(task_ids: list[int]) -> dict[int, str]:
         return {}
 
 
+# Área que nunca sai da Makima: o texto de saúde não vai para IA de fora, chat nem resumo automático.
+PRIVATE_AREA = "saude"
+
+
+def public_commitments(assessment: dict | None) -> list[dict]:
+    """Listar os compromissos da avaliação que podem sair da Makima (todos, menos os de saúde).
+
+    Args:
+        assessment: A avaliação devolvida por :func:`get_current` (ou ``None``).
+
+    Returns:
+        Lista de compromissos sem a área de saúde.
+    """
+    return [c for c in (assessment or {}).get("commitments") or [] if c.get("domain_key") != PRIVATE_AREA]
+
+
+def areas_for_goals() -> dict:
+    """Ler as 12 áreas para a tela de metas da Kaguya (só leitura, nunca muda a avaliação).
+
+    O texto é a frase de direção; sem ela, o texto da área. Vale também a avaliação em rascunho.
+
+    Returns:
+        ``{"available": bool, "areas": [{"key", "label", "text", "importance"}]}``. Sem avaliação,
+        ``available`` é falso e as áreas vêm só com o nome.
+    """
+    assessment = get_current().get("assessment")
+    by_key = {a["domain_key"]: a for a in (assessment or {}).get("areas", [])}
+    areas = []
+    for d in VD.DOMAINS:
+        a = by_key.get(d["key"]) or {}
+        text = (a.get("narrative") or a.get("description") or "").strip()
+        areas.append({"key": d["key"], "label": d["label"], "text": text, "importance": a.get("importance")})
+    return {"available": assessment is not None, "areas": areas}
+
+
 def values_context_for_counsel() -> str:
     """Bloco compacto com os valores para os prompts do Conselho e da Revisão semanal.
+
+    Este texto sai da Makima (vai para a IA e para o Hermes). Por isso a área de saúde fica de fora por
+    inteiro: frase, notas, compromissos e check-ins.
 
     Traz as narrativas das áreas que importam (importância 7+), as áreas de alerta, os
     compromissos com o status da tarefa na Kaguya e os últimos check-ins. Vazio se a pessoa
@@ -443,21 +481,22 @@ def values_context_for_counsel() -> str:
     lines = [f"(avaliação {'em andamento' if a['status'] == 'draft' else 'concluída em ' + (a.get('completed_at') or '')[:10]})"]
     # Inclui no contexto da IA apenas áreas com importância >= 7 para manter o prompt focado no essencial.
     for r in a["diagnosis"]["ranked"]:
-        if (r["importance"] or 0) < 7:
+        if (r["importance"] or 0) < 7 or r["domain_key"] == PRIVATE_AREA:
             continue
         area = next(x for x in a["areas"] if x["domain_key"] == r["domain_key"])
         frase = (area.get("narrative") or area.get("description") or "").strip()
         lines.append(f"- {labels[r['domain_key']]}: importância {r['importance']}, ação {r['action']}, "
                      f"satisfação {r['satisfaction']}, preocupação {r['concern']}"
                      + (" [ALERTA]" if r["alert"] else "") + (f" — \"{frase[:200]}\"" if frase else ""))
-    status = _task_status([c["task_id"] for c in a.get("commitments", []) if c.get("task_id")])
-    if a.get("commitments"):
+    commitments = public_commitments(a)
+    status = _task_status([c["task_id"] for c in commitments if c.get("task_id")])
+    if commitments:
         lines.append("Compromissos assumidos:")
-        for c in a["commitments"]:
+        for c in commitments:
             st = status.get(c["task_id"], "sem tarefa") if c.get("task_id") else "não virou tarefa"
             lines.append(f"- {labels.get(c['domain_key'], c['domain_key'])}: {c['text']} ({st})")
     try:
-        trend = VD.checkin_trend(list_checkins(6))
+        trend = VD.checkin_trend([c for c in list_checkins(6) if c["domain_key"] != PRIVATE_AREA])
         if trend:
             lines.append("Check-ins semanais (satisfação da última semana vs. média anterior):")
             for k, t in trend.items():

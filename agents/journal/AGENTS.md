@@ -20,7 +20,7 @@ Gerencia o diário pessoal (Violet) em bullet journal. Acesso direto ao PostgreS
 | `tools_stats.py` | Insights no contrato `StatsPayload` + blocos `strength` e `emotions` (só webapp) |
 | `emotion_patterns.py` | análise emocional camada 1 — **puro** `analyze`/`summarize` + `get_emotion_patterns` (banco) |
 | `values_diagnosis.py` | **puro** — roteiro da Avaliação dos Valores (12 áreas, 6 notas, textos), alertas, gap, evolução, check-ins |
-| `values.py` | persistência da avaliação + `values_context_for_counsel()` (bloco que o Conselho e a Revisão semanal leem) |
+| `values.py` | persistência da avaliação + `values_context_for_counsel()` (bloco que o Conselho e a Revisão semanal leem; **nunca** traz a área de saúde) + `areas_for_goals()` (as áreas com a própria frase, só para a tela de metas da Kaguya) |
 | `chat_tools.py` | tools pensadas para o chat (`escrever_no_diario` resolve `@`/`/`, `buscar_referencias`, `sugerir_pessoas`…) |
 | `calendar_provider.py`, `habit_provider.py` | fontes do Calendar Hub e do hábito automático da Kaguya |
 

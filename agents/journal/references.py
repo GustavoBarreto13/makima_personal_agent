@@ -87,7 +87,7 @@ def _search_kaguya(q: str, limit: int) -> list[dict]:
         logger.warning("refs kaguya/hábitos: %s", exc)
     try:
         for g in run_select(
-            "SELECT id, title FROM goals WHERE status = 'active' AND title ILIKE %(q)s ORDER BY title LIMIT %(n)s",
+            "SELECT id, title FROM goals WHERE status = 'active' AND deleted_at IS NULL AND title ILIKE %(q)s ORDER BY title LIMIT %(n)s",
             {"q": f"%{termo}%", "n": limit},
         ):
             out.append({"entity_type": "goal", "id": g["id"], "label": g["title"], "sublabel": "meta",

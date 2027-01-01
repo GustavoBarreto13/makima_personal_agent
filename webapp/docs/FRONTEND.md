@@ -299,7 +299,7 @@ com Desfazer), arte **"Shuchiin aristocrático"** (`art/shuchiin.css`: vinho e d
 escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
 
 - **Rotas por hash** (`lib/routes.ts`): `#hoje`, `#lista/12`, `#kanban/12`, `#grupo/3` (quadro) / `#grupo-lista/3`, `#matriz/12` (Matriz de Eisenhower de uma lista) / `#matriz-grupo/3` (de um grupo), `#visao/inbox|all|tomorrow|next7`,
-  `#gtd/waiting`, `#filtro/5`, `#calendario`, `#eisenhower`, `#habitos`, `#metas[/id]`, `#experimentos[/id]`, `#foco`, `#concluidas`,
+  `#gtd/waiting`, `#filtro/5`, `#calendario`, `#eisenhower`, `#habitos`, `#metas[/id]`, `#metas/nova`, `#metas/<id>/editar`, `#experimentos[/id]`, `#foco`, `#concluidas`,
   `#estatisticas`, `#organizar`, `#etiquetas`, `#templates`, `#arquivadas`, `#lixeira`; o sufixo `/t/88` abre a tarefa no painel.
 - **Espaço global** (Tudo · Trabalho · Pessoal) na barra superior: filtra todas as telas pelo `?space=`; a barra lateral, o digest e
   o Meu Dia respeitam.
@@ -348,6 +348,10 @@ escopo dinâmico `kaguya:*` — o lint aceita o prefixo).
   semanal e processamento do Inbox (wizard com teclas 1–6).
 - **Estatísticas**: `StatsPage` + aba **Planejamento** (onde o plano falha). **Foco**, **Hábitos** (com arquivados), **Metas**,
   **Experimentos** em `DetailPage`.
+- **Metas e valores (spec 113)**: `screens/GoalEditor.tsx` é a página de escrever. `lib/goalCheck.ts` confere na hora, sem IA, e só pergunta;
+  `components/GoalValue.tsx` mostra a frase da Violet ao lado; `ExperimentIdeas.tsx` é o "Testar antes". No detalhe, `GoalWeek.tsx` (Fiz hoje,
+  Fiz o mínimo, Semana difícil) e `GoalReview.tsx`, uma pergunta por vez. `ExperimentResult.tsx` é o fim do experimento. Nenhum texto fala em
+  atraso, falha, sequência ou aderência. A classe `kn-big` usa a largura toda e letra maior a partir de 1.900px.
 - **Timer do foco (spec 111)**: `components/TimeDial.tsx` desenha o disco de 60 minutos (contas em `lib/focusDial.ts`, repetidas no `NowWidget.kt`).
   Aparece no timer flutuante, em `/janela/foco`, no widget do computador e no Hoje. `src/focusBell/` toca o sinal: `FocusBell` fica na raiz do
   `App`, marca um cronômetro por fim e só uma janela toca. Toda mudança em `kaguyaApi.focus` avisa as outras janelas. No app Android o site não

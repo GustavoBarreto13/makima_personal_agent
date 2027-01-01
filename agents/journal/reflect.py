@@ -155,7 +155,8 @@ def _focus() -> list[dict]:
     return [
         {"id": g["id"], "title": g["title"], "why": g.get("why"), "life_area": g.get("life_area"),
          "progress_pct": g.get("progress_pct"), "days_remaining": g.get("days_remaining"),
-         "is_overdue": g.get("is_overdue"), "deep_link": f"/kaguya/metas/{g['id']}"}
+         # Só a tela do app mostra a meta de saúde; o chat usa esta marca para deixá-la de fora.
+         "is_health": g.get("is_health"), "deep_link": f"/kaguya/metas/{g['id']}"}
         # Máximo de 5 metas para a seção não ficar enorme.
         for g in goals[:5]
     ]

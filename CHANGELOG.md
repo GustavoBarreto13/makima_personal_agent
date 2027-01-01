@@ -12,6 +12,8 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 ## [Unreleased]
 
 ### Added
+- **Metas que combinam com os seus valores (spec 113):** você escreve a meta do seu jeito, e a Kaguya só pergunta o que pode ficar mais claro e mostra ao lado o que você escreveu na Violet. Se quiser, toque para comparar com IA ou testar antes com um experimento pequeno. Cada meta pode ter um mínimo para a semana ruim, e o mínimo conta igual.
+- **Ver como foi um experimento:** no fim, a Kaguya mostra quantas vezes você fez, como se sentiu e algo a observar. Você escolhe Continuar, Mudar ou Deixar ir, e escrever é opcional. Tudo tem Desfazer.
 - **Salário no quinto dia útil (Nami):** no começo e em Recorrentes, escolha Dia fixo ou Dia útil. A data muda sozinha a cada mês, contando o sábado e pulando domingo e feriado nacional. Editar um recorrente agora tem Desfazer.
 - **Importar fatura em Excel, PDF ou foto (Nami):** além de CSV e OFX. A Nami confere a soma com o total da fatura e, quando a leitura comum não basta, a IA lê. Parcelas das próximas faturas ficam de fora, e tudo continua passando por Pra conferir. Os pagamentos da fatura também entram: saem da conta e abatem o cartão, sem contar como gasto e sem repetir.
 - **Widgets de todos os agentes (spec 098):** escreva, conclua e veja o dia direto na tela inicial. Captura rápida, tarefas, agenda e Maomao são os principais; cada widget guarda os próprios filtros e nunca mostra diário ou saúde.
@@ -34,6 +36,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Adicionar filme no Quero ver (Akane):** o botão que faltava. Busque o título, toque no filme e ele entra na lista, com Desfazer. Aparece também com a lista vazia e no Ctrl+K. Filme que você já guardou ou já viu não duplica: abre a ficha dele.
 
 ### Changed
+- **Metas sem cobrança:** saíram "atrasada", "não atingida" e a porcentagem de aderência. Excluir uma meta agora tem Desfazer.
 - **Foco:** quem chega ao fim do tempo já ganha a árvore, sem precisar tocar em Concluir. O hábito ligado ao foco também é marcado.
 - **Formulários no celular (spec 105):** o essencial primeiro e o resto em "Mais detalhes", com salvar perto do polegar.
 - **Hábito "Fechar o dia na Maomao" se marca sozinho:** conta quando há uma refeição registrada ("não comi" também vale) e você respondeu estresse ou cansaço. O lembrete de qualquer hábito automático não toca mais se ele já foi cumprido.
@@ -44,6 +47,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Nota diária do Caderno:** saiu do menu, do Início, da busca de comandos e dos bots. "Anota aí" agora cria uma nota comum. As notas diárias que já existiam continuam no lugar.
 
 ### Fixed
+- **Saúde fica na Makima:** a área de saúde dos Valores não entra mais no texto que vai para a IA no Conselho do Dia, na Revisão da semana, no resumo da manhã e no chat.
 - **Calendário cortado no topo da Violet:** ao escolher o dia, só aparecia uma fatia do calendário. Agora ele abre inteiro, e o menu da fonte também.
 - **Compra internacional repetida (Nami):** o recibo do e-mail e a linha da fatura têm valores um pouco diferentes, e a mesma compra entrava duas vezes. Agora ela conta uma vez, com o valor que o banco cobrou. Sem a linha de IOF, a Nami pergunta.
 - **Limite do cartão e parcelas da fatura (Nami):** uma compra "4 de 6" importada agora traz também a 5 e a 6, sem repetir na fatura seguinte. O limite disponível desconta as parcelas que ainda vão ser cobradas, como no banco.

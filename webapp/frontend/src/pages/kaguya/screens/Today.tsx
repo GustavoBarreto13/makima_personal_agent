@@ -90,6 +90,9 @@ function TodayBody({ data }: { data: MyDayResponse }) {
 
   // Blocos opcionais: se a consulta falhar, a seção só não aparece (o resto do dia continua).
   const due = useLoad<ExperimentDue[]>(() => safe(() => kaguyaApi.experiments.dueToday(), []), [k.rev])
+  // Experimentos que terminaram e ainda não foram vistos: a tela convida para um só, o mais recente.
+  const over = useLoad(() => safe(() => kaguyaApi.experiments.toReview(), []), [k.rev])
+  const invite = over.state.status === 'ok' ? over.state.data[0] : undefined
   // Estatísticas de foco acumuladas no dia atual.
   const focusToday = useLoad(() => safe(() => kaguyaApi.focus.today(), null), [k.rev])
   // Histórico de foco dos últimos 7 dias para exibir a sequência.
@@ -122,6 +125,14 @@ function TodayBody({ data }: { data: MyDayResponse }) {
       toast('Experimento registrado.', { tone: 'success', undo: () => { void kaguyaApi.experiments.removeLog(e.id, k.today).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } })
       k.reload()
     } catch (err) { toast(reason(err, 'Não foi possível registrar o experimento.'), { tone: 'error' }) }
+  }
+  // Dispensa o convite de ver como foi um experimento (com Desfazer).
+  const dismissInvite = async (id: number) => {
+    try {
+      await kaguyaApi.experiments.dismissInvite(id)
+      toast('Tudo bem. O resultado continua em Experimentos.', { undo: () => { void kaguyaApi.experiments.dismissInvite(id, false).then(k.reload).catch(() => toast('Não foi possível desfazer.', { tone: 'error' })) } })
+      k.reload()
+    } catch (err) { toast(reason(err, 'Não foi possível dispensar.'), { tone: 'error' }) }
   }
   // Remove um hábito da seleção do Meu Dia.
   const removeHabit = (id: number) => kaguyaApi.removeHabitFromMyDay(id).then(k.reload).catch(() => toast('Não foi possível tirar o hábito do Meu Dia.', { tone: 'error' }))
@@ -237,6 +248,16 @@ function TodayBody({ data }: { data: MyDayResponse }) {
         <div className="kn-day">
           <div className="kn-day-main">
             <QuickAddBar due={k.today} myDay placeholder="Adicionar ao Meu Dia — Enter para criar" />
+
+            {invite && (
+              <section className="kn-invite" aria-label="Experimento que terminou">
+                <p>“{invite.title}” terminou. Quer ver como foi?</p>
+                <div className="kn-chips">
+                  <Button size="sm" onClick={() => k.goto({ view: 'experiments', id: invite.id })}>Ver como foi</Button>
+                  <Button size="sm" variant="ghost" onClick={() => void dismissInvite(invite.id)}>Agora não</Button>
+                </div>
+              </section>
+            )}
 
             {due.state.status === 'ok' && due.state.data.length > 0 && (
               <section aria-labelledby="kn-exp">

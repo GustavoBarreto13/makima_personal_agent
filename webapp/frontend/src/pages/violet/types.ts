@@ -306,7 +306,7 @@ export interface ReflectPayload {
   prompt: { index: number; text: string }
   gem: { id: number; content: string; date: string; font: Font | null } | null
   idea: { id: number; content: string; date: string; font: Font | null } | null
-  focus: { id: number; title: string; why: string | null; life_area: string | null; progress_pct: number | null; days_remaining: number | null; is_overdue: boolean; deep_link: string }[]
+  focus: { id: number; title: string; why: string | null; life_area: string | null; progress_pct: number | null; days_remaining: number | null; deep_link: string }[]
   yesterday: { date: string; entry: DayEntry | null }
   week: {
     since: string; until: string

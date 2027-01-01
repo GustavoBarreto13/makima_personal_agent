@@ -1089,3 +1089,65 @@ UPDATE tasks t SET effort = 3
  WHERE t.effort IS NULL AND EXISTS (
     SELECT 1 FROM task_tag_links l JOIN task_tags g ON g.id = l.tag_id
      WHERE l.task_id = t.id AND LOWER(g.name) = 'alta-energia');
+
+
+-- ============================================================================
+-- Metas que combinam com os valores (spec 113)
+-- ----------------------------------------------------------------------------
+-- Tudo aqui é opcional e pode rodar de novo sem mudar nada: nenhuma meta antiga é convertida.
+-- O texto do valor NUNCA é copiado para a meta: fica só a chave da área (ex.: 'carreira').
+-- ============================================================================
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS value_area     TEXT;         -- uma das 12 áreas da Avaliação dos Valores
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS about_health   BOOLEAN;      -- "é sobre saúde?" (NULL = não perguntado)
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS weekly_target  SMALLINT CHECK (weekly_target BETWEEN 1 AND 7);
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS weekly_current SMALLINT CHECK (weekly_current BETWEEN 0 AND 7);
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS minimum_text   TEXT;         -- a versão mínima, para a semana ruim
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS starter_text   TEXT;         -- o começo de 2 minutos
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS obstacle_text  TEXT;         -- "se travar, então"
+ALTER TABLE goals ADD COLUMN IF NOT EXISTS deleted_at     TIMESTAMPTZ;  -- lixeira: o Desfazer traz tudo de volta
+
+-- Meta pode nascer como rascunho ("quero testar antes") e pode ser "deixada ir".
+ALTER TABLE goals DROP CONSTRAINT IF EXISTS goals_status_check;
+ALTER TABLE goals ADD CONSTRAINT goals_status_check CHECK (status IN ('draft', 'active', 'closed'));
+ALTER TABLE goals DROP CONSTRAINT IF EXISTS goals_outcome_check;
+ALTER TABLE goals ADD CONSTRAINT goals_outcome_check CHECK (outcome IN ('achieved', 'missed', 'revise', 'let_go'));
+
+-- Cada dia em que a meta foi feita. Um registro por dia: toque repetido não conta duas vezes.
+CREATE TABLE IF NOT EXISTS goal_logs (
+    goal_id     INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    done_on     DATE NOT NULL,                      -- dia em São Paulo
+    kind        TEXT NOT NULL DEFAULT 'normal' CHECK (kind IN ('normal', 'minimum')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (goal_id, done_on)
+);
+
+-- O que a pessoa disse sobre uma semana (segunda a domingo). Semana "cuidada" não é gravada: é calculada.
+CREATE TABLE IF NOT EXISTS goal_weeks (
+    goal_id     INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    week_start  DATE NOT NULL,                      -- sempre uma segunda-feira
+    hard        BOOLEAN NOT NULL DEFAULT FALSE,     -- semana difícil: vale o mínimo
+    note        TEXT,                               -- "o que atrapalhou?" ('' = preferiu não responder)
+    PRIMARY KEY (goal_id, week_start)
+);
+
+-- A pergunta leve do mês e do fim do prazo. Dispensar também grava uma linha, para não voltar antes da hora.
+CREATE TABLE IF NOT EXISTS goal_reviews (
+    id          SERIAL PRIMARY KEY,
+    goal_id     INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    feels_good  BOOLEAN,                            -- "está te fazendo bem?" (opcional)
+    note        TEXT,
+    decision    TEXT CHECK (decision IN ('continue', 'change', 'let_go')),  -- NULL = dispensada
+    previous    JSONB NOT NULL DEFAULT '{}'::jsonb, -- como a meta estava antes, para o Desfazer
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_goal_reviews_goal ON goal_reviews (goal_id, id DESC);
+
+-- Fim do experimento: respostas opcionais, leitura da IA (só se pedida) e a foto para reabrir.
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS about_health        BOOLEAN;
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS review_surprise     TEXT;
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS review_compare      TEXT
+    CHECK (review_compare IN ('better', 'same', 'worse'));
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS ai_reading          JSONB;
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS closed_on           DATE;  -- a conta de dias para aqui
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS close_snapshot      JSONB; -- como estava antes de encerrar
+ALTER TABLE tiny_experiments ADD COLUMN IF NOT EXISTS invite_dismissed_at TIMESTAMPTZ;

@@ -222,9 +222,9 @@ def kaguya() -> dict:
         return list_habits()
 
     def goals():
-        """Lista as metas da Kaguya (import lazy para evitar dependência circular)."""
-        from agents.kaguya.tools_goals import list_goals  # noqa: PLC0415
-        return list_goals()
+        """Lista as metas da Kaguya que podem ir para a IA: as de saúde ficam só na Makima (spec 113)."""
+        from agents.kaguya.hermes_goals import goals_for_auto  # noqa: PLC0415
+        return goals_for_auto()
 
     return {"tasks": _safe(tasks, {"hoje": [], "atrasadas": []}), "habits": _safe(habits, []), "goals": _safe(goals, [])}
 
@@ -250,8 +250,8 @@ def bloco_kaguya(k: dict) -> str:
     gs = k.get("goals") or []
     if gs:
         linhas.append("Metas ativas: " + "; ".join(
-            f"{g.get('title')} ({g.get('progress_pct')}%, {g.get('days_remaining')} dias restantes"
-            + (", ATRASADA" if g.get("is_overdue") else "") + ")"
+            # Sem prazo vencido nem porcentagem: meta é direção, e a IA não deve cobrar por ela.
+            f"{g.get('title')} (feita {g.get('total_done') or 0} vezes até hoje)"
             + (f" — por quê: {g['why'][:120]}" if g.get("why") else "") for g in gs[:6]))
     return "\n".join(linhas) or "(nada relevante na Kaguya)"
 
