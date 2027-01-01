@@ -92,18 +92,50 @@ def _transferencias(cur: Any, origem: tuple, linhas: list[dict]) -> set[int]:
     return set(casar_um_a_um(opcoes))
 
 
-def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tuple[Counter, Counter, list[dict]]:
+def _usar_valor_da_fatura(cur: Any, gasto: dict, valor: Decimal) -> dict | None:
+    """Trocar o valor do recibo que veio por e-mail pelo que o banco cobrou
+
+    Args:
+        cur: Cursor da transação.
+        gasto: Pendência criada pelo e-mail, já lançada ou não.
+        valor: Valor da linha da fatura.
+
+    Returns:
+        ``{id, nome, antes, depois}``, com os valores em texto para o recibo do Desfazer; None se o dono já tinha mudado o valor.
+    """
+    row = _travar(cur, gasto["id"])        # espera um "Tá certo" que esteja no meio
+    if row is None or row["valor"] != gasto["valor"]:
+        return None
+    if row["transaction_id"]:
+        cur.execute("UPDATE transactions SET valor = %s, updated_at = NOW() WHERE id = %s AND valor = %s AND deleted = FALSE",
+                    (valor, row["transaction_id"], row["valor"]))
+        if cur.rowcount == 0:
+            return None        # corrigido à mão no extrato: vale o que o dono escreveu
+    cur.execute("UPDATE nami_inbox SET valor = %s WHERE id = %s", (valor, gasto["id"]))
+    return {"id": gasto["id"], "nome": gasto["merchant"], "antes": str(gasto["valor"]), "depois": str(valor)}
+
+
+def _voltar_valores(cur: Any, corrigidas: list[dict]) -> None:
+    """Devolver o valor do e-mail, só onde ninguém mudou depois"""
+    for c in sorted(corrigidas, key=lambda c: c["id"]):
+        cur.execute("UPDATE nami_inbox SET valor = %s WHERE id = %s AND valor = %s RETURNING transaction_id", (c["antes"], c["id"], c["depois"]))
+        if (r := cur.fetchone()) and r["transaction_id"]:
+            cur.execute("UPDATE transactions SET valor = %s, updated_at = NOW() WHERE id = %s AND valor = %s", (c["antes"], r["transaction_id"], c["depois"]))
+
+
+def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tuple[Counter, Counter, list[dict], list[dict]]:
     """Conciliar o arquivo inteiro de uma vez
 
     Returns:
-        ``(contagem, motivos das que ficaram de fora, amostra das novas)``.
+        ``(contagem, motivos das que ficaram de fora, amostra das novas, compras do e-mail que passaram ao valor da fatura)``.
     """
     travar_entradas(cur)
+    corrigidas: list[dict] = []
     conta, motivos, amostra = Counter(), Counter(li["motivo"] for li in linhas if li["kind"] == "fora"), []
     # Ordem fixa pelo conteúdo: embaralhar o arquivo não pode mudar nada.
     uteis = sorted((li for li in linhas if li["kind"] != "fora"), key=lambda li: (li["data"], li["valor"], li["merchant"] or "", li["kind"], li["parcela"], li["ref"]))
     if not uteis:
-        return conta, motivos, amostra
+        return conta, motivos, amostra, corrigidas
     chave = origem[0] or origem[1]
     refs = {f"{chave}:{li['ref']}" for li in uteis}
     # Compra parcelada pode ter começado até 4 anos antes da parcela que está no arquivo. Numa fatura antiga é o contrário: a
@@ -127,6 +159,8 @@ def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tu
         conta[{"novo": "novas", "talvez": "talvez"}.get(veredito, "ja_estavam")] += 1
         if qual is not None and veredito == "certo" and parcela:
             qual["parcelas"].add(parcela)
+        elif qual is not None and veredito == "certo" and qual["valor"] != mov["valor"] and (mudou := _usar_valor_da_fatura(cur, qual, mov["valor"])):
+            corrigidas.append(mudou)
         if id:
             amostra.append({"nome": mov["merchant"], "valor": float(mov["valor"]), "data": li["data"].isoformat(), "kind": li["kind"]})
             if mov["installments"] > 1:
@@ -141,7 +175,7 @@ def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tu
     # 1) Compras à vista, entradas e estornos: todas juntas.
     simples = [li for li in restam if li["parcelas"] == 1]
     movs = [movimento(li) for li in simples]
-    todos = [c for v in {m["valor"] for m in movs} for c in candidatos.get(v, [])]
+    todos = [c for v in candidatos.values() for c in v]
     for li, mov, (veredito, qual) in zip(simples, movs, conciliar_conjunto(movs, todos)):
         gravar(li, mov, veredito, qual)
     # 2) Parceladas, da primeira parcela em diante: a 2/3 pode ser da compra que a 1/3 acabou de trazer.
@@ -159,7 +193,7 @@ def _passar_linhas(cur: Any, linhas: list[dict], origem: tuple, lote: str) -> tu
             else:
                 # Última parcela, ou uma fatura mais antiga de uma compra que já conheço: entra só o que foi cobrado.
                 gravar(li, movimento(li, merchant=f"{li['merchant'] or 'Compra'} ({n} de {li['parcelas']})"), "novo", None)
-    return conta, motivos, amostra
+    return conta, motivos, amostra, corrigidas
 
 
 @com_banco
@@ -174,10 +208,11 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
         gravar: False só mostra o que aconteceria.
 
     Returns:
-        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "pagamentos", "amostra", "aviso", "undo_token"}``.
+        ``{"status": "ok", "novas", "talvez", "ja_estavam", "fora", "fora_motivos", "pagamentos", "corrigidas", "amostra", "aviso", "undo_token"}``.
         `fora_motivos` diz quantas ficaram de fora por fatura (pagamento sem cartão conhecido), no_saldo, propria, saldo, futura, registrada ou ilegivel; `aviso` pede uma
         conferida quando a soma do PDF não bate; `pagamentos` resume os da fatura, que entram direto como transferência
-        (``{"quantos", "total", "conta", "abateu"}``, ver `pagamentos_fatura.py`); `undo_token` só vem quando algo mudou.
+        (``{"quantos", "total", "conta", "abateu"}``, ver `pagamentos_fatura.py`); `corrigidas` lista as compras que vieram do e-mail e
+        passam a ter o valor cobrado na fatura (``{"nome", "antes", "depois"}``); `undo_token` só vem quando algo mudou.
     """
     if bool(account_id) == bool(card_id):
         return erro("invalid", "Diga de qual conta ou de qual cartão é o arquivo.")
@@ -189,22 +224,23 @@ def importar(conteudo: bytes, nome: str, account_id: str = "", card_id: str = ""
     if any(li["data"] and (li["data"] > amanha + timedelta(days=366) or li["data"].year < 2000) for li in linhas):
         return erro("invalid", "Há datas estranhas neste arquivo. Confira se ele é a fatura ou o extrato.")
     origem, lote, token = (_texto_limpo(account_id) or None, _texto_limpo(card_id) or None), str(uuid.uuid4()), None
-    conta, motivos, amostra = Counter(), Counter(), []
+    conta, motivos, amostra, corrigidas = Counter(), Counter(), [], []
     try:
         with cursor_dict() as cur:
             if _origem_ativa(cur, *origem) is None:
                 return erro("invalid", "Não achei essa conta ou esse cartão.")
-            conta, motivos, amostra = _passar_linhas(cur, linhas, origem, lote)
+            conta, motivos, amostra, corrigidas = _passar_linhas(cur, linhas, origem, lote)
             pagamentos, transferencias = registrar_pagamentos(cur, linhas, origem, motivos)
             if not gravar:
                 raise _SoOlhar
             cur.execute("SELECT 1 FROM nami_comprovantes WHERE batch_id = %s LIMIT 1", (lote,))
             if cur.fetchone() or transferencias:
-                token = guardar_undo(cur, "importacao", {"lote": lote, "nome": _texto_limpo(nome)[:80], "pagamentos": transferencias})
+                token = guardar_undo(cur, "importacao", {"lote": lote, "nome": _texto_limpo(nome)[:80], "pagamentos": transferencias, "corrigidas": corrigidas})
     except _SoOlhar:
         pass
     return {"status": "ok", **{c: conta[c] for c in ("novas", "talvez", "ja_estavam")}, "fora": sum(motivos.values()),
-            "fora_motivos": {m: n for m, n in motivos.items() if n}, "pagamentos": pagamentos, "amostra": amostra[:AMOSTRA], "aviso": aviso, "undo_token": token}
+            "fora_motivos": {m: n for m, n in motivos.items() if n}, "pagamentos": pagamentos,
+            "corrigidas": [{"nome": c["nome"], "antes": float(c["antes"]), "depois": float(c["depois"])} for c in corrigidas], "amostra": amostra[:AMOSTRA], "aviso": aviso, "undo_token": token}
 
 
 def _desfazer_importacao(cur: Any, p: dict) -> tuple:
@@ -230,6 +266,7 @@ def _desfazer_importacao(cur: Any, p: dict) -> tuple:
     cur.execute("UPDATE nami_inbox SET talvez_de = NULL WHERE talvez_de->>'id' = ANY(%s)", (saem,))
     cur.execute("DELETE FROM nami_inbox WHERE id = ANY(%s)", (saem,))
     desfazer_pagamentos(cur, p.get("pagamentos", []))        # recibo de antes desta regra não tem a lista
+    _voltar_valores(cur, p.get("corrigidas", []))
     mensagem = "Importação desfeita." + (f" Mantive {len(ficam)} que também chegaram por outro caminho." if ficam else "")
     return True, mensagem, lambda: reabrir_lembretes(lembretes)
 

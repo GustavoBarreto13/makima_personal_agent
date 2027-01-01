@@ -163,7 +163,8 @@ def registrar_movimento(cur: Any, lido: dict, *, source: str, ref: str, ocorreu:
     norm = " ".join(_norm(lido["merchant"] or "").split()) or None
     account_id, card_id = origem or _sugerir_origem(cur, lido["forma"], lido["card_last4"], norm, banco_da({"app_package": app}))
     mov = {**lido, "valor": centavos(lido["valor"]), "data": dia, "account_id": account_id, "card_id": card_id, "source": source}
-    possiveis = carregar_candidatos(cur, dia, dia).get(mov["valor"], []) if mov["valor"] is not None else []
+    # Todos os valores, e não só o igual: o recibo de uma compra internacional difere um pouco do que a fatura cobrou.
+    possiveis = [c for v in carregar_candidatos(cur, dia, dia).values() for c in v] if mov["valor"] is not None else []
     if source == "banco":
         # Aviso contra aviso ou contra gasto digitado continua sendo pergunta (US 1, cenário 7): a caixa já a faz na leitura.
         possiveis = [c for c in possiveis if c["tipo"] == "inbox" and "banco" not in c["fontes"]]

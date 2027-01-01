@@ -120,6 +120,8 @@ O que já estava na Nami não repete: dá para trazer o Excel agora e o PDF quan
 
 **Pagamentos da fatura:** entram junto, saindo da conta ligada ao cartão, e não contam como gasto. Se você pagou uma fatura de antes de usar a Nami, só o saldo da conta muda. A prévia mostra tudo antes de gravar.
 
+**Compra de fora que já veio pelo e-mail:** o recibo traz o preço da loja, e o banco cobra um pouco diferente por causa do câmbio. Com a linha de IOF na fatura, a Nami entende que é a mesma compra e fica com o valor da fatura. Sem ela, pergunta. A prévia mostra o valor de antes e o de depois.
+
 **Quem lê:** primeiro, regras fixas dentro da própria Makima. Se a soma de um PDF não bater com o total da fatura, se as colunas forem diferentes ou se for uma foto, a **IA do Google (Gemini)** lê o arquivo. Nesse caso ele vai inteiro para o Google, inclusive compras de farmácia. Se a tela pedir uma conferida, olhe os valores antes de aceitar.
 
 O Excel do Itaú já foi testado com uma fatura real. O PDF do Itaú e os arquivos do Nubank ainda não **(a confirmar)**.

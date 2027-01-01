@@ -27,6 +27,8 @@ JANELA_DIAS = 2             # diferença máxima de data para parecer repetido
 DIFERENCA_DE_VALOR = 0.20   # com o nome igual: até 20% de diferença (conta de luz varia)
 DIFERENCA_SEM_NOME = 0.05   # sem o nome, o valor precisa ser quase o mesmo
 DIFERENCA_PARCELA_FORTE = 0.02  # parcela de empréstimo: até 2% já pesa uma vez só no livre (FR-051)
+DIFERENCA_DE_CAMBIO = 0.10  # recibo por e-mail x fatura: o banco converte a moeda e cobra um pouco diferente
+MAIOR_IOF = 0.07            # o IOF de compra internacional nunca passou disso; acima, a linha é de outra compra
 
 # Palavras que aparecem em qualquer pagamento e não ajudam a reconhecer ninguém.
 _GENERICAS = {"conta", "pagamento", "pago", "compra", "loja", "para", "ltda", "eireli", "brasil", "com", "www", "renda",
@@ -38,6 +40,10 @@ _NOMES_COMUNS = _GENERICAS | {
     "tv", "streaming", "assinatura", "mensalidade", "plano", "saude", "seguro", "carro", "academia", "escola", "faculdade", "curso",
     "mercado", "farmacia", "cartao", "emprestimo", "financiamento", "parcela", "imposto", "iptu", "ipva", "salario", "bolsa", "pix",
     "boleto", "transferencia"}
+
+
+# Quem só processa o pagamento, ou aparece em toda linha internacional: não diz qual é a loja.
+_INTERMEDIARIOS = {"paypal", "pagseguro", "mercadopago", "picpay", "stripe", "internacional", "international", "iof"}
 
 
 def parecidos(a: str | None, b: str | None) -> bool:
@@ -72,6 +78,21 @@ def tem_o_nome(loja: str | None, conta: str | None) -> bool:
     palavras, alvo = _palavras(loja), "".join(_palavras(conta))
     # Junta cada sequência de palavras vizinhas da loja e compara com o nome da conta.
     return bool(alvo) and any("".join(palavras[i:j]) == alvo for i in range(len(palavras)) for j in range(i + 1, len(palavras) + 1))
+
+
+def mesma_marca(a: str | None, b: str | None) -> bool:
+    """Dizer se dois nomes têm em comum a palavra que identifica a loja
+
+    O recibo traz o nome da empresa e a fatura traz um apelido, às vezes cortado e colado em outra palavra. É mais solto que
+    `parecidos`; por isso só serve junto com data, valor e cartão.
+
+    Example:
+        >>> mesma_marca("Stream", "PAYPAL *STREAMINTER"), mesma_marca("PayPal", "PAYPAL *STREAMINTER")
+        (True, False)
+    """
+    pa, pb = ([p for p in _palavras(n) if len(p) >= 4 and p not in _NOMES_COMUNS | _INTERMEDIARIOS] for n in (a, b))
+    # Palavra curta só vale inteira: "uber" não pode combinar com qualquer coisa que comece igual.
+    return any(x == y or (min(len(x), len(y)) >= 5 and (x.startswith(y) or y.startswith(x))) for x in pa for y in pb)
 
 
 def _fora_do_cartao(item: dict) -> bool:
@@ -553,6 +574,36 @@ def _serve(mov: dict, c: dict) -> bool:
             and (mov["source"] != "import" or not c.get("importado_em") or mov["data"] in c["importado_em"]))
 
 
+def _lado_da_fatura(mov: dict, c: dict) -> dict | None:
+    """Quando um gasto só se conhece pelo e-mail e o outro veio da fatura ou do extrato, dizer qual é o da fatura
+
+    Returns:
+        `mov`, `c` ou None, se não for esse o caso. Entre outras fontes, valor diferente é compra diferente.
+    """
+    if mov["source"] == "import" and c["fontes"] == {"email"} and not c.get("importado_em"):
+        return mov
+    if mov["source"] == "email" and "import" in c["fontes"] and "email" not in c["fontes"]:
+        return c
+    return None
+
+
+def _quase_igual(mov: dict, c: dict) -> bool:
+    """Dizer se o recibo do e-mail e a linha da fatura podem ser a mesma compra, cobrada com outro valor"""
+    fatura = _lado_da_fatura(mov, c)
+    return (fatura is not None and c["status"] != "ignored" and mov["kind"] == c["kind"] == "gasto" and mov["installments"] == c["installments"] == 1
+            and abs((c["data"] - mov["data"]).days) <= JANELA_DIAS and _mesma_origem(c, mov) is not False
+            and abs(float(c["valor"] - mov["valor"])) <= DIFERENCA_DE_CAMBIO * float(fatura["valor"])
+            # A linha do IOF também leva o nome da loja, mas é o imposto, não a compra.
+            and "iof" not in _palavras(fatura["merchant"]) and mesma_marca(mov["merchant"], c["merchant"]))
+
+
+def _tem_iof(fatura: dict, iofs: list[dict]) -> bool:
+    """Dizer se existe a linha de IOF desta compra: é a prova de que ela foi internacional"""
+    loja = set(_palavras(fatura["merchant"]))
+    return any(loja <= set(_palavras(i["merchant"])) and 0 < i["valor"] <= float(fatura["valor"]) * MAIOR_IOF
+               and abs((i["data"] - fatura["data"]).days) <= JANELA_DIAS for i in iofs)
+
+
 def _conciliar_em_ordem(movs: list[dict], candidatos: list[dict]) -> list[tuple[str, dict | None]]:
     """Dizer, para várias movimentações de uma vez, quais já são gastos conhecidos (FR-016 a FR-018)
 
@@ -562,6 +613,9 @@ def _conciliar_em_ordem(movs: list[dict], candidatos: list[dict]) -> list[tuple[
 
     Combina: mesmo valor em centavos, mesmo sentido, mesmas parcelas, até 2 dias e mesma origem quando as duas são
     conhecidas. A loja só desempata.
+
+    Exceção: o recibo do e-mail traz o preço da loja, e a fatura traz o que o banco cobrou depois de converter a moeda. Entre
+    essas duas fontes, a mesma loja com valor até 10% diferente é certa se houver a linha de IOF; sem ela, vira pergunta.
 
     Args:
         movs: Cada uma com `kind`, `valor` (Decimal), `data`, `merchant`, `installments`, `account_id`, `card_id` e `source`.
@@ -610,9 +664,14 @@ def _conciliar_em_ordem(movs: list[dict], candidatos: list[dict]) -> list[tuple[
             querem.setdefault(c["id"], []).append(n)
     fechar("certo", {n: [opcao(n, cs[0])] for n, cs in sobra.items() if len(cs) == 1 and len(querem[cs[0]["id"]]) == 1
                      and loja(movs[n], cs[0]) is None and _mesma_origem(cs[0], movs[n])})
-    # 3) Dúvidas, só com o que sobrou. Uma ignorada nunca vira pergunta.
+    # 3) Compra internacional: recibo do e-mail x linha da fatura, com valor um pouco diferente e a linha de IOF como prova.
+    iofs = [x for x in [*movs, *candidatos] if x["valor"] is not None and "iof" in _palavras(x["merchant"])]
+    quase = {n: [c for c in candidatos if c["id"] not in usados and _quase_igual(movs[n], c)] for n in abertas()}
+    fechar("certo", {n: [opcao(n, c) for c in cs if _tem_iof(_lado_da_fatura(movs[n], c), iofs)] for n, cs in quase.items()})
+    # 4) Dúvidas, só com o que sobrou. Uma ignorada nunca vira pergunta.
     fechar("talvez", {n: [opcao(n, c) for c in livres[n] if c["id"] not in usados and c["status"] != "ignored"] for n in abertas()})
-    # 4) Dois e-mails podem falar da mesma compra (loja e banco): se o gasto já tem um, pergunta.
+    fechar("talvez", {n: [opcao(n, c) for c in quase.get(n, []) if c["id"] not in usados] for n in abertas()})
+    # 5) Dois e-mails podem falar da mesma compra (loja e banco): se o gasto já tem um, pergunta.
     for n in abertas():
         if movs[n]["source"] == "email":
             repetido = next((c for c in sorted(possiveis[n], key=lambda c: opcao(n, c)) if c["status"] != "ignored" and loja(movs[n], c)), None)

@@ -40,6 +40,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Yato refeito (spec 107):** em viagem, a próxima atividade aparece com o mapa e o gasto em uma linha. Lugares podem ficar sem dia, e encolher as datas pergunta antes.
 
 ### Fixed
+- **Compra internacional repetida (Nami):** o recibo do e-mail e a linha da fatura têm valores um pouco diferentes, e a mesma compra entrava duas vezes. Agora ela conta uma vez, com o valor que o banco cobrou. Sem a linha de IOF, a Nami pergunta.
 - **Limite do cartão e parcelas da fatura (Nami):** uma compra "4 de 6" importada agora traz também a 5 e a 6, sem repetir na fatura seguinte. O limite disponível desconta as parcelas que ainda vão ser cobradas, como no banco.
 - **Foco no celular:** pausado, o widget e o aviso somavam a pausa ao tempo que faltava. O aviso do fim do foco saía sem som.
 - **Filtros da Kaguya:** as regras avançadas não se perdem ao fechar nem ao sair da tela; "Só no Meu Dia" traz só o de hoje; Quadro e Calendário dizem quais filtros estão ligados; as contagens não misturam subtarefas com tarefas; e o filtro de Lista não some mais ao voltar para a tela.

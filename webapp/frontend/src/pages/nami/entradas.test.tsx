@@ -27,7 +27,7 @@ vi.setConfig({ testTimeout: 60_000 })
 
 const BOLETO = { id: 'b1', cobrador: 'Condomínio Sol', valor: 287.45, vencimento: '2026-12-28', saude: 'nao', conta_fixa: null, tem_pdf: true, aviso: null }
 const entradas = (patch: object) => ent.get.mockResolvedValue({ boletos: [], boletos_total: 0, drive_ligado: true, contas: [], ...patch })
-const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 3, fora_motivos: { fatura: 2, ilegivel: 1 }, pagamentos: { quantos: 0, total: 0, conta: null, abateu: 0 }, amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], aviso: 'A soma não bate.', undo_token: null }
+const RESULT = { novas: 12, talvez: 0, ja_estavam: 30, fora: 3, fora_motivos: { fatura: 2, ilegivel: 1 }, pagamentos: { quantos: 0, total: 0, conta: null, abateu: 0 }, corrigidas: [], amostra: [{ nome: 'Padaria', valor: 8.5, data: '2026-12-20', kind: 'gasto' }], aviso: 'A soma não bate.', undo_token: null }
 
 beforeAll(() => { mockMatchMedia(false); mockLayoutApis() })
 beforeEach(() => { resetApi(api); Object.values(ent).forEach((f) => f.mockReset()); ent.savedBoletos.mockResolvedValue({ items: [] }); entradas({}); window.location.hash = '' })
@@ -82,6 +82,17 @@ it('importar: só grava depois da prévia, erro do servidor não grava e o arqui
   await waitFor(() => expect(ent.importar).toHaveBeenLastCalledWith(expect.any(File), { card_id: 'c1' }, true))
   await click(/desfazer/i)
   await waitFor(() => expect(ent.undo).toHaveBeenCalledWith('imp'))
+})
+
+it('importar: valor do e-mail trocado pelo da fatura aparece antes, mesmo quando é só isso que muda', async () => {
+  ent.importar.mockResolvedValue({ ...RESULT, novas: 0, amostra: [], aviso: null, corrigidas: [{ nome: 'Stream', antes: 10, depois: 10.6 }] })
+  mount('importar')
+  fireEvent.change(await screen.findByLabelText('Arquivo do banco'), { target: { files: [new File(['x'], 'fatura.csv')] } })
+  fireEvent.change(await screen.findByLabelText('De onde é?'), { target: { value: 'card_id:c1' } })
+  await click('Ver o que vai entrar')
+  await screen.findByText(/1 compra que veio do e-mail fica com o valor da fatura: Stream, de R\$\s?10,00 para R\$\s?10,60/)
+  await click('Registrar')
+  await screen.findByText('Pronto: 1 valor corrigido.')
 })
 
 it('importar: pagamento da fatura aparece antes e pode ser registrado mesmo sem compra nova', async () => {

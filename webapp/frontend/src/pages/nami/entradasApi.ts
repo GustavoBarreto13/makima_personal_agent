@@ -36,6 +36,8 @@ export interface ImportResult {
   fora_motivos: Partial<Record<'fatura' | 'no_saldo' | 'propria' | 'saldo' | 'futura' | 'registrada' | 'ilegivel', number>>
   /** Pagamentos da fatura: entram direto, como transferência. `conta`: de onde saiu; `abateu`: quanto a dívida do cartão caiu. */
   pagamentos: { quantos: number; total: number; conta: string | null; abateu: number }
+  /** Compras que vieram do e-mail e passam a ter o valor que o banco cobrou (compra internacional). */
+  corrigidas: { nome: string | null; antes: number; depois: number }[]
   amostra: { nome: string | null; valor: number; data: string; kind: 'gasto' | 'entrada' | 'estorno' }[]
   /** Vem quando a leitura merece uma conferida: a soma não bateu, ou a IA leu sem um total para comparar. */
   aviso: string | null

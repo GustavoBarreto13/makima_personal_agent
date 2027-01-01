@@ -388,6 +388,39 @@ def test_pagamento_da_fatura_sai_da_conta_e_so_abate_o_que_a_nami_conhece():
     assert run_select("SELECT deleted FROM transactions WHERE id = 'a'")[0]["deleted"] is False and tools.restore_transfer("x")["status"] == "error"
 
 
+def test_compra_internacional_do_email_e_da_fatura_e_uma_so_com_o_valor_cobrado():
+    """O recibo traz o preço da loja; a fatura, o convertido. Com a linha de IOF é certo; sem ela, pergunta; e compra de outro tanto é outra."""
+    gastos = lambda: sorted((c["name"], float(c["valor"])) for c in run_select("SELECT name, valor FROM transactions WHERE NOT deleted"))  # noqa: E731
+    compra_fora, iof = "2026-12-20,PAYPAL *STREAMINTER,10.60", "2026-12-20,IOF INTERNACIONAL - PAYPAL *STREAMINTER,0.37"
+    # E-mail primeiro, já confirmado: a fatura não cria outra, corrige o valor, e o Desfazer volta ao de antes.
+    email(loja="Stream", valor=10)
+    inbox.accept_inbox([caixa()["items"][0]["id"]])
+    assert gastos() == [("Stream", 10.0)]
+    previa = fatura([compra_fora, iof], gravar=False)
+    assert nums(previa) == (1, 0, 1, 0) and previa["corrigidas"] == [{"nome": "Stream", "antes": 10.0, "depois": 10.6}] and gastos() == [("Stream", 10.0)]
+    feita = fatura([compra_fora, iof])
+    assert gastos() == [("Stream", 10.6)] and caixa()["total"] == 1        # na caixa, só o IOF
+    assert nums(fatura([compra_fora, iof])) == (0, 0, 2, 0)
+    assert ent.desfazer_entrada(feita["undo_token"])["changed"] and gastos() == [("Stream", 10.0)] and caixa()["total"] == 0
+    # Valor corrigido à mão no extrato vale mais que o da fatura.
+    run_dml("UPDATE transactions SET valor = 10.55")
+    assert fatura([compra_fora, iof])["corrigidas"] == [] and gastos() == [("Stream", 10.55)]
+    # Fatura primeiro: o e-mail que chega depois não cria nada.
+    zerar()
+    fatura([compra_fora, iof])
+    assert email(loja="Stream", valor=10)["veredito"] == "certo" and caixa()["total"] == 2
+    # Sem o IOF pode ser outra compra: pergunta. Com valor distante, de outra loja ou de outro dia, nem isso.
+    for linha, esperado in ((compra_fora, (0, 1, 0, 0)), ("2026-12-20,PAYPAL *STREAMINTER,13.00", (1, 0, 0, 0)),
+                            ("2026-12-20,PAYPAL *JOGOS,10.60", (1, 0, 0, 0)), ("2026-12-10,PAYPAL *STREAMINTER,10.60", (1, 0, 0, 0))):
+        zerar()
+        email(loja="Stream", valor=10)
+        assert nums(fatura([linha])) == esperado, linha
+    # Duas compras na fatura e um recibo só: junta a do mesmo dia, e a outra continua existindo.
+    zerar()
+    email(loja="Stream", valor=10)
+    assert nums(fatura(["2026-12-21,PAYPAL *STREAMINTER,10.50", "2026-12-19,PAYPAL *STREAMINTER,10.60", iof])) == (2, 0, 1, 0)
+
+
 def test_embaralhar_o_arquivo_nao_muda_o_que_a_pessoa_ve():
     lojas = ["Padaria Sol", "Farmacia Azul", "Mercado Bom"]
     for semente in range(6):
