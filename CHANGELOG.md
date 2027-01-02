@@ -34,6 +34,7 @@ As versões 0.1.0–0.61.0 foram marcadas retroativamente sobre o histórico da 
 - **Salvar filtro (Kaguya):** o que você montou na Lista, no Quadro, na Matriz ou no Calendário vira um filtro da barra lateral.
 - **Lugar para experimentos (spec 104):** em Preferências, um por vez e por 14 dias. Ainda sem nenhum ligado.
 - **Ajuda para preencher os Valores (Violet):** cada uma das 12 áreas agora diz o que entra, o que não entra, uma pergunta fácil para começar e exemplos de frase. As notas explicam o que é 1 e o que é 10, e o que conta como ação. O diagnóstico, as frases de direção e as ações também ganharam dicas, com um exemplo para o dia difícil.
+- **Apagar baralho (Flashcards):** a opção que faltava, no menu ⋯ de cada baralho. Antes de apagar, a Kurisu diz quantos cards e baralhos de dentro vão junto; o Desfazer traz tudo de volta.
 - **Adicionar filme no Quero ver (Akane):** o botão que faltava. Busque o título, toque no filme e ele entra na lista, com Desfazer. Aparece também com a lista vazia e no Ctrl+K. Filme que você já guardou ou já viu não duplica: abre a ficha dele.
 
 ### Changed

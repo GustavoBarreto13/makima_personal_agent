@@ -8,7 +8,8 @@ import { __resetToasts } from '../../../design/headless/toast'
 import { mockLayoutApis, mockMatchMedia } from '../../../design/test-utils'
 import { cardsApi, type Deck } from './api/cardsApi'
 import DecksScreen from './DecksScreen'
-import { __resetUndo } from './undo'
+import { __resetUndo, undo } from './undo'
+import { choose } from './menu.testkit'
 
 const deck = (id: number, name: string, today: number, more: Partial<Deck> = {}): Deck =>
   ({ id, name, card_count: 900, new_count: 880, learning_count: 0, review_due_count: 0, today_count: today, ...more })
@@ -101,4 +102,36 @@ it('Reativar todos age só nos desativados e não pede confirmação', async () 
   await screen.findByText('2 cards reativados.')
   expect(ids.mock.calls[0][0].q).toBe('did:1 is:suspended')
   expect(bulk.mock.calls[0][0]).toMatchObject({ suspended: false, card_ids: [8, 9] })
+})
+
+it('Apagar baralho avisa tudo o que vai junto, só apaga depois do sim, e o Desfazer traz de volta', async () => {
+  const del = vi.spyOn(cardsApi, 'deleteDeck').mockResolvedValue({ duplicate: false, revision_id: 30, cards: 1800 })
+  const back = vi.spyOn(cardsApi, 'undoStructure').mockResolvedValue({})
+  open()
+  await choose('Opções de Japonês', 'Apagar baralho')
+  let ask = await screen.findByRole('alertdialog')
+  // 900 cards do baralho e 900 do que está dentro dele.
+  expect(ask.textContent).toMatch(/1\.?800 cards e 1 baralho de dentro/)
+  await act(async () => { fireEvent.click(within(ask).getByRole('button', { name: 'Cancelar' })) })
+  expect(del).not.toHaveBeenCalled()
+  await choose('Opções de Japonês', 'Apagar baralho')
+  ask = await screen.findByRole('alertdialog')
+  await act(async () => { fireEvent.click(within(ask).getByRole('button', { name: 'Apagar baralho' })) })
+  await screen.findByText('“Japonês” foi apagado.')
+  expect(del).toHaveBeenCalledExactlyOnceWith(1)
+  await act(() => undo())
+  expect(back).toHaveBeenCalledWith('decks', 30)
+})
+
+it('Apagar baralho sem resposta: o Desfazer descobre se apagou e reverte', async () => {
+  const del = vi.spyOn(cardsApi, 'deleteDeck').mockRejectedValueOnce(new TypeError('rede')).mockResolvedValue({ duplicate: true, revision_id: 30 })
+  const back = vi.spyOn(cardsApi, 'undoStructure').mockResolvedValue({})
+  open()
+  await choose('Opções de Inglês', 'Apagar baralho')
+  const ask = await screen.findByRole('alertdialog')
+  await act(async () => { fireEvent.click(within(ask).getByRole('button', { name: 'Apagar baralho' })) })
+  await screen.findByText(/A resposta não chegou/)
+  await act(() => undo())
+  expect(del).toHaveBeenCalledTimes(2)
+  expect(back).toHaveBeenCalledWith('decks', 30)
 })

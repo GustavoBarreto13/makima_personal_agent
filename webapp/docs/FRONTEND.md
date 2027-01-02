@@ -714,6 +714,7 @@ Rotas por hash: `#notificacoes[/lidas]` (padrão), `#newsletters[/lidas]`, `#arq
 
 - O título diz quantos cards há para hoje: `today_count` de `GET /decks`, calculado no servidor com os limites do dia. É uma conta, não a fila: irmãos que a fila esconderia ainda contam. Com revisões acumuladas, o painel de retomada traz os botões e o topo fica sem eles.
 - Baralhos sempre abertos. O menu ⋯ conta, ao abrir, quantos cards **Desativar todos** e **Reativar todos** mudariam. O resto mora no menu **Mais**.
+- **Apagar baralho** (menu ⋯, só com internet) usa `DELETE /decks/{id}`: confirma com a soma de cards e baralhos de dentro e oferece Desfazer (`deck_delete` no `undo.ts`). Filtrado não confirma, porque os cards só voltam para a origem. Resposta perdida vira `lostDeck`.
 
 **Tela de cards (`BrowserScreen`)**
 

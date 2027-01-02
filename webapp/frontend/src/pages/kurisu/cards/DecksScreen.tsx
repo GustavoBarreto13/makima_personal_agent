@@ -9,7 +9,7 @@ import { DeckPresetModal } from './DeckPresetModal'
 import { ExportDialog } from './ExportDialog'
 import { FilteredDeckModal } from './FilteredDeckModal'
 import { ImportDialog } from './ImportDialog'
-import { exclusive, explainSave, isFinal, useUndo } from './undo'
+import { exclusive, explainSave, isFinal, offerUndo, track, useUndo } from './undo'
 import { UndoButton } from './UndoButton'
 import { useBulk } from './useBulk'
 import { useKept } from './useKept'
@@ -39,7 +39,7 @@ const todayOf = (d: Deck) => d.today_count ?? d.learning_count + d.review_due_co
 const readable = (name: string) => name.split('::').join(' / ')
 type Offline = ReturnType<typeof useOfflineDecks>
 /** O que as linhas de baralho pedem à tela. */
-interface Asks { options: (deck: Deck) => void; all: (deck: Deck, kind: 'off' | 'on') => void }
+interface Asks { options: (deck: Deck) => void; all: (deck: Deck, kind: 'off' | 'on') => void; remove: (deck: Deck) => void }
 /** Busca dos cards que a ação mudaria: desativar só alcança os ativos, e reativar só os desativados. */
 const affected = (deck: Deck, kind: 'off' | 'on'): BrowserQuery =>
   ({ q: `${deckTerm(deck.id)} ${kind === 'off' ? '-' : ''}is:suspended`, mode: 'cards', sort: 'created', order: 'asc' })
@@ -57,6 +57,8 @@ function DeckMenu({ deck, asks, offline, local, onClose }: { deck: Deck; asks: A
   const items = [
     ...local ? [] : [{ id: 'options', label: 'Opções do baralho', onSelect: () => asks.options(deck) }, mass('off', 'Desativar todos'), mass('on', 'Reativar todos')],
     offlineItem(deck.id, offline), offlineCleanup(deck.id, offline),
+    // Por último, longe das opções do dia a dia. Sem internet não aparece: quem apaga é o servidor.
+    ...local ? [] : [{ id: 'delete', label: 'Apagar baralho', onSelect: () => asks.remove(deck) }],
   ].filter(item => item !== undefined)
   return <Menu label={'Opções de ' + readable(deck.name)} items={items} onClose={onClose} />
 }
@@ -148,6 +150,31 @@ export default function DecksScreen() {
       toast(isFinal(err) ? explainSave(err) : 'A resposta não chegou. Confira a lista e, se mudou, use o Desfazer.')
     }
   }
+  /** Apaga o baralho e os que estão dentro dele. O servidor só marca como apagado, e por isso o Desfazer traz tudo de volta. */
+  async function remove(deck: Deck) {
+    const name = readable(deck.name)
+    // O baralho filtrado só pega cards emprestados: eles voltam para casa, nada se perde e não precisa confirmar.
+    if (!deck.is_filtered) {
+      // O servidor conta os cards de cada baralho sem os filhos: aqui somamos tudo o que vai junto, para avisar o tamanho certo.
+      const inside = decks.filter(d => d.name.startsWith(deck.name + '::'))
+      const cards = [deck, ...inside].reduce((sum, d) => sum + (d.is_filtered ? 0 : d.card_count), 0)
+      const what = [cards > 0 && pluralize(cards, 'card', 'cards'), inside.length > 0 && pluralize(inside.length, 'baralho de dentro', 'baralhos de dentro')].filter(Boolean).join(' e ')
+      if (!await confirm({ title: `Apagar o baralho ${name}?`, confirmLabel: 'Apagar baralho', danger: true,
+        body: `${what ? `Sai da lista junto com ${what}.` : 'O baralho está vazio.'} Dá para desfazer logo depois.` })) return
+    }
+    const ran = await exclusive(async () => {
+      try {
+        const { revision_id, returned } = await track(cardsApi.deleteDeck(deck.id))
+        const back = returned ? ` ${pluralize(returned, 'card voltou', 'cards voltaram')} ao baralho de origem.` : ''
+        if (revision_id) offerUndo({ kind: 'deck_delete', text: `“${name}” foi apagado.${back}`, steps: [{ on: 'decks', revision: revision_id }] })
+      } catch (err) {
+        if (isFinal(err)) return void toast(explainSave(err))
+        // A resposta se perdeu, mas o baralho pode ter sido apagado: o Desfazer repete o pedido para descobrir e reverter.
+        offerUndo({ kind: 'deck_delete', text: 'A resposta não chegou, e o baralho pode ter sido apagado. Confira a lista.', lostDeck: { do: 'delete', id: deck.id } })
+      } finally { changed() }
+    })
+    if (!ran) toast('Outra mudança ainda está sendo salva. Tente de novo em instantes.')
+  }
   const light = () => go('/kurisu/cards/leve')
   const normal = () => go('/kurisu/cards/revisar')
   async function smooth() {
@@ -196,7 +223,7 @@ export default function DecksScreen() {
         <div className="kc-row"><h2>Baralhos</h2>{!local && <div className="ds-anchor">
           <Button size="sm" variant="ghost" icon="more" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}>Mais</Button>
           {more && <Menu label="Mais" items={extras} onClose={() => setMore(false)} />}</div>}</div>
-        {decks.length ? <Branches node={tree(decks)} asks={{ options: setOptions, all: (deck, kind) => void all(deck, kind) }} offline={offline} local={local} />
+        {decks.length ? <Branches node={tree(decks)} asks={{ options: setOptions, all: (deck, kind) => void all(deck, kind), remove: deck => void remove(deck) }} offline={offline} local={local} />
           : <EmptyState icon="cards" title="Seu primeiro baralho" hint="Importe um arquivo do Anki ou uma tabela CSV ou TSV para começar."
             action={<Button variant="primary" icon="import" onClick={() => setDialog(true)}>Importar</Button>} />}
       </section>

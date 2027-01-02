@@ -190,6 +190,7 @@ export type FilteredChanges = { query?: string; limit?: number; reschedule?: boo
 /** Ação em baralho filtrado, só com dados. Repetir a mesma ação devolve a revisão da primeira. */
 export type FilteredCall = { do: 'create'; body: NewFiltered } | { do: 'rebuild'; id: number; changes: FilteredChanges } | { do: 'empty' | 'delete'; id: number }
 /** `cards`: quantos estão no baralho. `returned`: quantos voltaram à origem. `revision_id` null: nada mudou. */
+/** Ao apagar um baralho comum, `cards` é quantos cards saíram junto; no filtrado, `returned` é quantos voltaram para casa. */
 export type FilteredDone = { duplicate: boolean; revision_id: number | null; cards?: number; returned?: number }
 /** Manutenção da coleção: com `filenames`, limpa essas mídias; sem, corrige cards e notas. */
 export interface CareCall { filenames?: string[]; client_op_id: string }
