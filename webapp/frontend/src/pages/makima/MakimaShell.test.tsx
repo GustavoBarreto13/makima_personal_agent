@@ -268,7 +268,16 @@ describe('tela Apps', () => {
     expect(screen.queryByText('sem número agora')).toBeNull()
     expect(screen.getByLabelText('Buscar agente ou ação')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Opções de Nami' }))
-    expect(await screen.findByRole('button', { name: 'Novo gasto' })).toBeTruthy()
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Novo gasto' })).toBeTruthy()
+  })
+
+  it('o atalho do cartão vai direto à tela pedida, e não aonde a pessoa parou no agente', async () => {
+    remember('kurisu', '/kurisu/caderno', 0)
+    window.location.hash = '#agentes'
+    const user = userEvent.setup()
+    render(<ShellRouter base="/"><MakimaShell /><Where /></ShellRouter>)
+    await user.click(screen.getByRole('button', { name: 'Abrir flashcards' }))
+    expect(screen.getByTestId('where').textContent).toBe('/kurisu/cards')
   })
 
   it('acha pelo nome da ação ("despesa") e abre o agente onde a pessoa parou', async () => {

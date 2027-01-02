@@ -642,7 +642,10 @@ todos os especialistas com o retrato do dia).
 - **Apps** (`screens/Apps.tsx`, spec 097): favoritos, itens fixados e todos os agentes por grupo (`APP_GROUPS`), em grade ou lista, com busca
   por nome, assunto ("agenda" acha Kaguya) ou ação ("despesa" acha Gasto; `keywords` em `quick/catalog.ts`). Tocar num agente
   abre a **última tela** dele, na altura em que ficou. Números opcionais (a tela funciona sem o resumo) e **Opções** (botão,
-  pressão prolongada ou clique direito): ação rápida, adicionar/remover/reordenar favoritos, com Desfazer.
+  pressão prolongada ou clique direito): os atalhos do agente, adicionar/remover/reordenar favoritos, com Desfazer. Cada cartão
+  mostra os **dois primeiros atalhos** de `SHORTCUTS` (`makima/lib.ts`): `href` abre a tela e `kind` abre o painel Registrar.
+  `/<agente>/adicionar` (Frieren, Akane, Marin, Mai, Futaba) abre o formulário de item novo e sai do endereço. Na
+  lista vira só ícone, e no celular em lista só o primeiro.
 - **Página inicial** (Preferências): qual tela abre com o app. Só vale no endereço `/`; link e aviso mantêm o próprio destino. A ordem também vale no seletor de agentes
   das páginas internas (`storedFavorites`).
 - **Arte do dia** (`design/ui/AgentPortrait.tsx`): artes extras em `src/design/portraits/<agentId>/` (ver o

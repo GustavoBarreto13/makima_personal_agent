@@ -50,6 +50,14 @@ Regra do usuário (2026-12-25). **Vale acima de skills e fluxos que mandem testa
 - **Tasks de spec:** não gerar uma task de teste para cada task de código.
 - **Teto:** 40 testes novos por entrega e 20 casos por teste (o `makima-check guardrails` barra). Passar disso só com aprovação do Gustavo.
 
+### 6. Inglês: o Gustavo está praticando
+Pedido do usuário (2027-01-02). Ele lê bem e quer aprender a **falar e escrever** em inglês:
+- Quando ele escrever em inglês, responda em inglês simples e claro. Em português, responda em português.
+- Corrija os erros dele no fim da resposta, sem interromper o trabalho: no máximo 3, os que mais ajudam, no formato "você disse → mais natural", com o motivo em uma linha quando não for óbvio.
+- Ele costuma ditar por voz: palavra trocada pelo ditado (ex.: "Chorizo" por "Kurisu") não é erro de inglês, não corrija.
+- Tom leve, sem nota nem cobrança. Mensagem sem erro não precisa de comentário.
+- Vale só para a conversa: código, telas, documentação e commits seguem em português.
+
 ---
 
 ## Mapa do repositório

@@ -1,6 +1,6 @@
 // Apps (specs 087 e 097): a biblioteca de agentes. Favoritos no topo, os outros por grupo, busca por nome, assunto ou
 // ação, em grade ou lista. Não depende do resumo: se `/api/hub/summary` falhar, todos os agentes continuam abrindo
-// (só os números somem). Ações rápidas: botão "Opções", pressão prolongada (celular) ou clique direito.
+// (só os números somem). Cada cartão traz até dois atalhos (ex.: Flashcards, na Kurisu). Favoritar e ordenar: botão "Opções", pressão prolongada (celular) ou clique direito.
 
 import { useRef, useState } from 'react'
 import { Button, IconButton, Modal, Page, SectionHeader, SegmentedControl, toast } from '../../../design'
@@ -18,7 +18,7 @@ import { usePins, useSearch } from '../../../search/SearchProvider'
 import { useAutoRefresh } from '../hooks'
 import { makimaApi } from '../makimaApi'
 import { Stale } from '../components/Stale'
-import { APP_GROUPS, QUICK_ACTIONS, useLoad, type HomePrefs } from '../lib'
+import { APP_GROUPS, SHORTCUTS, useLoad, type HomePrefs, type Shortcut } from '../lib'
 
 type Props = { go: (href: string) => void; prefs: HomePrefs; setPrefs: (p: Partial<HomePrefs>) => void }
 
@@ -59,7 +59,8 @@ export function Apps({ go, prefs, setPrefs }: Props) {
 
   const ids = favoriteAgents(prefs.favorites).map(a => a.id)
   const index = selected ? ids.indexOf(selected.id) : -1
-  const quick = selected && QUICK_ACTIONS[selected.id]
+  /** Segue um atalho: abre o painel Registrar aqui mesmo ou vai para a tela. */
+  const follow = (s: Shortcut) => (s.kind ? panel.open({ kind: s.kind }) : go(s.href))
   function favorite(next: string[], message: string) {
     const before = prefs.favorites
     setPrefs({ favorites: next })
@@ -86,6 +87,10 @@ export function Apps({ go, prefs, setPrefs }: Props) {
         <strong>{a.name}</strong><span>{a.domain}</span>
         {stat && stat.v !== '—' && <small><b>{stat.v}</b> · {stat.k}</small>}
       </button>
+      {/* Ficam fora do botão grande: tocar num atalho não abre o agente junto. */}
+      {SHORTCUTS[a.id] && <div className="mk-shortcuts" role="group" aria-label={'Atalhos de ' + a.name}>
+        {SHORTCUTS[a.id]!.slice(0, 2).map(s => <Button key={s.label} size="sm" icon={s.icon} aria-label={s.long} title={s.long} onClick={() => follow(s)}>{s.label}</Button>)}
+      </div>}
       <IconButton icon="more" label={'Opções de ' + a.name} onClick={() => select(a)} />
     </div>
   }
@@ -117,7 +122,7 @@ export function Apps({ go, prefs, setPrefs }: Props) {
     {!searching && <Button className="mk-agent-add" variant="ghost" icon="inbox" onClick={() => openInbox()}>Guardados</Button>}
     {selected && <Modal title={selected.name} size="sm" onClose={() => select(undefined)}>
       <div className="mk-list">
-        {quick && <Button onClick={() => go(quick.href)}>{quick.long}</Button>}
+        {SHORTCUTS[selected.id]?.map(s => <Button key={s.label} icon={s.icon} onClick={() => { select(undefined); follow(s) }}>{s.long}</Button>)}
         {index < 0 && ids.length === 4 ? <p>Remova um dos quatro favoritos para adicionar outro.</p> :
           <Button onClick={() => (index < 0 ? favorite([...ids, selected.id], `${selected.name} entrou nos favoritos`) : favorite(ids.filter(id => id !== selected.id), `${selected.name} saiu dos favoritos`))}>
             {index < 0 ? 'Adicionar aos favoritos' : 'Remover dos favoritos'}

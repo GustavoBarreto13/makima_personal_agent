@@ -119,6 +119,8 @@ export function AkaneShell() {
   // "Compartilhar → Makima" (makima://akane/compartilhar/<busca> → /akane/compartilhar/<busca>): abre o registro de filme já buscando o
   // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
+    // `/adicionar` (botão do cartão em Apps) abre a busca que guarda um filme no Quero ver.
+    if (sub === 'adicionar') { gotoSub('', true); openAdd(); return }
     const m = sub.match(/^compartilhar\/([\w-]+)$/)
     if (!m) return
     gotoSub('', true)
@@ -128,7 +130,7 @@ export function AkaneShell() {
       try { results = (await akaneApi.tmdbSearch(busca)).results } catch { /* sem TMDB: o formulário deixa buscar de novo */ }
       setLog({ initial: { ...emptyDraft(today), title: busca }, results })
     })()
-  }, [sub, gotoSub, today])
+  }, [sub, gotoSub, today, openAdd])
 
   // Linha rápida: monta o rascunho, procura o filme no TMDB e só salva direto se tiver certeza do filme e nada faltar;
   // do contrário abre o formulário para a pessoa conferir (evita gravar o filme errado). Devolve false se não há título.

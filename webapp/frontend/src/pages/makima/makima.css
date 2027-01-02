@@ -270,6 +270,9 @@
 .mk-agent-main strong { font: 800 var(--ds-text-xl)/1.2 var(--ds-font-display); }
 .mk-agent-main span, .mk-agent-main small { color: var(--ds-ink-2); font-size: var(--ds-text-sm); }
 .mk-agent-main:focus-visible { outline-offset: -4px; }
+/* Atalhos no pé do cartão: dois botões; o de nome maior fica um pouco mais largo, para o texto não encostar na borda. */
+.mk-shortcuts { display: flex; gap: var(--ds-space-2); padding: 0 var(--ds-space-3) var(--ds-space-3); }
+.mk-shortcuts button { flex: 1 1 auto; min-width: 0; gap: var(--ds-space-1); padding-inline: var(--ds-space-2); font-size: var(--ds-text-sm); }
 /* Em lista: uma linha por agente, com o retrato pequeno e o número à direita. */
 .mk-agents.mk-agents-list { grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); gap: var(--ds-space-2); }
 .mk-agents-list .mk-agent { flex-direction: row; align-items: center; max-width: none; border-radius: var(--ds-r-md); }
@@ -279,6 +282,10 @@
 .mk-agents-list .mk-agent-main strong { font-size: var(--ds-text-md); align-self: end; }
 .mk-agents-list .mk-agent-main span { grid-column: 2; align-self: start; }
 .mk-agents-list .mk-agent-main small { grid-area: 1 / 3 / 3 / 4; text-align: right; }
+/* Na lista sobra pouca largura: fica só o ícone, com a dica e o nome para o leitor de tela. */
+.mk-agents-list .mk-shortcuts { flex: none; gap: var(--ds-space-1); padding: 0; }
+.mk-agents-list .mk-shortcuts button { flex: none; }
+.mk-agents-list .mk-shortcuts .ds-lbl { display: none; }
 .mk-find { display: flex; gap: var(--ds-space-2); align-items: center; }
 .mk-find .mk-search { flex: 1; min-width: 0; }
 .mk-search { background: var(--ds-card); color: var(--ds-ink-1); border: 1px solid var(--ds-line); border-radius: var(--ds-r-sm); font: inherit; width: 100%; min-height: 44px; padding: var(--ds-space-3); }
@@ -315,6 +322,11 @@
 @container ds-frame (max-width: 639px) {
   .mk-agents { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ds-space-2); }
   .mk-agents:not(.mk-agents-list) .mk-agent-main img { height: clamp(124px,39vw,195px); }
+  /* Celular: o ícone em cima do nome, como na barra de baixo, para os dois caberem com área de toque boa. */
+  .mk-agents:not(.mk-agents-list) .mk-shortcuts { gap: var(--ds-space-1); padding: 0 var(--ds-space-2) var(--ds-space-2); }
+  .mk-agents:not(.mk-agents-list) .mk-shortcuts button { flex: 1 1 0; flex-direction: column; gap: 2px; height: auto; min-height: 48px; padding: var(--ds-space-1) 2px; border-radius: var(--ds-r-sm); font-size: var(--ds-text-xs); }
+  .mk-agents-list .mk-shortcuts button { min-width: 44px; min-height: 44px; }
+  .mk-agents-list .mk-shortcuts button + button { display: none; }
   .mk-stack { gap: var(--ds-space-3); }
   .mk-favorites img { width: 48px; height: 48px; }
   .mk-tools button { min-height: 44px; }

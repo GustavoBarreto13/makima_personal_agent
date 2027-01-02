@@ -138,10 +138,11 @@ export function MarinShell() {
   // "Compartilhar → Makima" (makima://marin/compartilhar/<busca> → /marin/compartilhar/<busca>): abre o formulário de adicionar anime já buscando o
   // item compartilhado e volta ao início com replace, para não reabrir ao voltar ou recarregar.
   useEffect(() => {
-    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    // `/adicionar` (botão do cartão em Apps) abre o mesmo formulário, em branco.
+    const m = sub.match(/^(?:compartilhar\/([\w-]+)|adicionar)$/)
     if (!m) return
     gotoSub('', true)
-    openAdd(m[1].replace(/-/g, ' '))
+    openAdd((m[1] ?? '').replace(/-/g, ' '))
   }, [sub, gotoSub, openAdd])
 
   // Processa a linha rápida: salva diretamente quando completo ou abre o formulário/cadastro.

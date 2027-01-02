@@ -91,7 +91,8 @@ export function FutabaShell() {
   const games = state.status === 'ok' ? state.data : []
   const close = () => open(undefined)
   useEffect(() => {
-    if (part === 'sessao' || part === 'compartilhar') {
+    // `/adicionar` é o botão do cartão em Apps: o mesmo formulário do compartilhar, em branco.
+    if (part === 'sessao' || part === 'compartilhar' || part === 'adicionar') {
       let title = id
       try {
         title = decodeURIComponent(id)

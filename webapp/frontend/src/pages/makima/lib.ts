@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ACTIVE_AGENTS, type AgentId } from '../../design/core/agents'
 import { addDaysISO, parseISODate } from '../../design/core/format'
 import type { IconName } from '../../design'
+import type { Kind } from '../../quick/types'
 
 export interface WidgetDef {
   id: string
@@ -202,18 +203,32 @@ export function dayName(day: string, today: string): string {
   return `${week.charAt(0).toUpperCase()}${week.slice(1)}, ${day.slice(8, 10)}/${day.slice(5, 7)}`
 }
 
-/** Ação rápida (+) de cada agente na grade da home: `label` curto no botão, `long` para leitores de tela. */
-export const QUICK_ACTIONS: Partial<Record<AgentId, { label: string; long: string; href: string }>> = {
-  nami: { label: 'Gasto', long: 'Novo gasto', href: '/nami/novo-gasto' },
-  kaguya: { label: 'Tarefa', long: 'Nova tarefa', href: '/kaguya/nova' },
-  violet: { label: 'Escrever', long: 'Escrever no diário', href: '/violet?registrar=1' },
-  frieren: { label: 'Leitura', long: 'Registrar leitura', href: '/frieren?registrar=1' },
-  komi: { label: 'Pessoa', long: 'Nova pessoa', href: '/komi?registrar=1' },
-  marin: { label: 'Episódio', long: 'Registrar episódio', href: '/marin?registrar=1' },
-  akane: { label: 'Filme', long: 'Marcar filme', href: '/akane?registrar=1' },
-  futaba: { label: 'Sessão', long: 'Registrar sessão de jogo', href: '/futaba/sessao' },
-  mai: { label: 'Episódio', long: 'Registrar episódio', href: '/mai?registrar=1' },
-  yato: { label: 'Viagem', long: 'Nova viagem', href: '/yato?registrar=1' },
+/** Um atalho do cartão do agente em Apps: abre um endereço (`href`) ou o painel Registrar já no tipo certo (`kind`). */
+export type Shortcut = { label: string; long: string; icon: IconName } & ({ href: string; kind?: never } | { kind: Kind; href?: never })
+
+/**
+ * Atalhos de cada agente em Apps. Os dois primeiros viram botões no cartão (mais que isso cansa a vista); o menu de
+ * opções mostra todos.
+ *
+ * `label` é curto (cabe no celular) e `long` diz a ação inteira, para o leitor de tela, a dica e o menu de opções.
+ * O primeiro é o mais usado: na lista do celular só ele cabe ao lado do nome.
+ */
+export const SHORTCUTS: Partial<Record<AgentId, Shortcut[]>> = {
+  kaguya: [{ label: 'Tarefa', long: 'Nova tarefa', icon: 'task', href: '/kaguya/nova' }, { label: 'Hábitos', long: 'Abrir hábitos', icon: 'habit', href: '/kaguya/habitos' }],
+  nami: [{ label: 'Gasto', long: 'Novo gasto', icon: 'expense', href: '/nami/novo-gasto' }, { label: 'Compras', long: 'Abrir lista de compras', icon: 'store', href: '/nami/lista-compras' }],
+  maomao: [{ label: 'Refeição', long: 'Registrar refeição', icon: 'dining', href: '/maomao?registrar=1' }, { label: 'Receitas', long: 'Abrir receitas', icon: 'food', href: '/maomao/receitas' }],
+  yato: [{ label: 'Viagem', long: 'Nova viagem', icon: 'trip', href: '/yato?registrar=1' }, { label: 'Mobilidade', long: 'Abrir mobilidade', icon: 'car', href: '/yato/mobilidade' }],
+  // Pedido do Gustavo: estes dois precisam abrir rápido. Escrever vem depois porque tocar no cartão já abre essa tela.
+  violet: [{ label: 'Emocional', long: 'Abrir registro emocional', icon: 'pulse', href: '/violet/emocoes' }, { label: 'Não ditos', long: 'Abrir não ditos', icon: 'quote', href: '/violet/naodito' },
+    { label: 'Escrever', long: 'Escrever no diário', icon: 'pen', href: '/violet?registrar=1' }],
+  kurisu: [{ label: 'Flashcards', long: 'Abrir flashcards', icon: 'cards', href: '/kurisu/cards' }, { label: 'Nota', long: 'Nova nota', icon: 'notebook', kind: 'note' }],
+  komi: [{ label: 'Pessoa', long: 'Nova pessoa', icon: 'person', href: '/komi?registrar=1' }, { label: 'Datas', long: 'Abrir datas', icon: 'days', href: '/komi/datas' }],
+  // Pedido do Gustavo: em "Ler, ver e jogar" é sempre a mesma dupla, guardar um item novo e logar o que leu, viu ou jogou.
+  frieren: [{ label: 'Adicionar', long: 'Adicionar livro', icon: 'add', href: '/frieren/adicionar' }, { label: 'Logar', long: 'Logar leitura', icon: 'register', href: '/frieren?registrar=1' }],
+  akane: [{ label: 'Adicionar', long: 'Adicionar filme', icon: 'add', href: '/akane/adicionar' }, { label: 'Logar', long: 'Logar filme', icon: 'register', href: '/akane?registrar=1' }],
+  marin: [{ label: 'Adicionar', long: 'Adicionar anime', icon: 'add', href: '/marin/adicionar' }, { label: 'Logar', long: 'Logar episódio de anime', icon: 'register', href: '/marin?registrar=1' }],
+  mai: [{ label: 'Adicionar', long: 'Adicionar série', icon: 'add', href: '/mai/adicionar' }, { label: 'Logar', long: 'Logar episódio de série', icon: 'register', href: '/mai?registrar=1' }],
+  futaba: [{ label: 'Adicionar', long: 'Adicionar jogo', icon: 'add', href: '/futaba/adicionar' }, { label: 'Logar', long: 'Logar sessão de jogo', icon: 'register', href: '/futaba/sessao' }],
 }
 
 /** "Boa noite" etc., pela hora LOCAL do navegador (UTC-3 do usuário; nunca UTC puro). */

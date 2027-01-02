@@ -68,10 +68,11 @@ export function MaiShell() {
 
   // "Compartilhar → Makima" (/mai/compartilhar/<busca>): abre a busca e tira o endereço do histórico.
   useEffect(() => {
-    const m = sub.match(/^compartilhar\/([\w-]+)$/)
+    // `/adicionar` (botão do cartão em Apps) abre o mesmo formulário, em branco.
+    const m = sub.match(/^(?:compartilhar\/([\w-]+)|adicionar)$/)
     if (!m) return
     gotoSub('', true)
-    openAdd(m[1].replace(/-/g, ' '))
+    openAdd((m[1] ?? '').replace(/-/g, ' '))
   }, [sub, gotoSub, openAdd])
 
   // Favoritas da Mai antiga, que só existiam neste navegador: sobem uma vez, e nunca por cima de uma escolha já salva.
